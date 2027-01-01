@@ -162,9 +162,9 @@ it('generates safe connection examples for the chosen transport and follows only
     await click('[data-strategies] > header button');
     const query = () => JSON.parse(page.query('[data-strategy-guide] details pre code')!.textContent!);
     expect(query()).toEqual({ executorSessionId: 'es_1', accountId: 'a1', kind: 'instruments' });
-    const symbol = { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' };
-    page.rerender(<StrategyView view={{ ...view, accounts: [{ ...view.accounts[0]!, instruments: [symbol] }] }} />);
-    expect(query()).toEqual({ executorSessionId: 'es_1', accountId: 'a1', kind: 'bars', symbol, timeframe: '15m', limit: 100 });
+    const instrument = { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' };
+    page.rerender(<StrategyView view={{ ...view, accounts: [{ ...view.accounts[0]!, instruments: [instrument] }] }} />);
+    expect(query()).toEqual({ executorSessionId: 'es_1', accountId: 'a1', kind: 'bars', instrument, timeframe: '15m', limit: 100 });
     await type(0, 'http://example.org');
     expect(code()).toBeUndefined();
     await type(0, 'https://example.org?key=never-include');
@@ -275,7 +275,7 @@ it.each(['zh', 'en'] as const)('copies one complete key management prompt for th
     for (const operation of ['list', 'create', 'delete']) {
       expect(prompt).toContain('executor.api_key.' + operation);
     }
-    expect(prompt).toContain('keyId');
+    expect(prompt).toContain('apiKeyId');
     expect(prompt).toContain('apiKey');
     await flush(() => (page.query('[data-key-prompt] button') as HTMLButtonElement).click());
     expect(writeText).toHaveBeenCalledTimes(1);

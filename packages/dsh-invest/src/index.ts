@@ -2041,7 +2041,7 @@ async function adoptDefaultChartInstrument(
     const charts = await extras?.charts?.(hints);
     if (charts === undefined) return;
     if (await charts.adoptDefaultInstrument()) {
-      extras?.notifyDisplay?.(typeof hints.sessionId === 'string' ? hints.sessionId : undefined, 'chart.set_symbol');
+      extras?.notifyDisplay?.(typeof hints.sessionId === 'string' ? hints.sessionId : undefined, 'chart.set_instrument');
     }
   } catch (error) {
     log.warn(`按市场偏好更新默认图表失败：${describeError(error)}`);
@@ -5211,7 +5211,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   void cleanupLegacyLiveDirectory(liveDataDir()).catch((error: unknown) => {
     log.warn(`[dsh-invest] 清理旧实盘会话目录失败:${describeError(error)}`);
   });
-  let livePersistence: ExecutorSessionPersistence | undefined;
+  let livePersistence: ReturnType<typeof createSqliteExecutorSessionPersistence> | undefined;
   const livePersistenceFor = (): ExecutorSessionPersistence => {
     livePersistence ??= createSqliteExecutorSessionPersistence({
       root: liveDataDir(),
@@ -7042,19 +7042,22 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     title: '在工作区文件上跑一次回测（指标脚本按信号线模拟，带 strategy() 的脚本按其券商账本结算），写出 result.json 并把报告追加进指定图的 chart.json（缺省是当前图）',
     args: {
       type: 'object',
-      required: ['name'],
+      required: ['runName'],
       properties: {
-        name: { type: 'string' },
-        chart: { type: 'string' },
+        runName: { type: 'string' },
+        chartSlug: { type: 'string' },
         from: { type: 'number' },
         to: { type: 'number' },
       },
     },
     idempotency: 'mutable',
     // `context.cwd` 来自工具执行上下文里的 `exec.agent.session.header.cwd`。
-    run: async (args, context) => backtestFor(
-      await resolveWorkspace.resolve({ cwd: context?.cwd }),
-    ).run(args),
+    run: async (args, context) => {
+      const { runName, chartSlug, ...range } = args as Record<string, unknown>;
+      const { name, chart, ...result } = await backtestFor(await resolveWorkspace.resolve({ cwd: context?.cwd }))
+        .run({ name: runName, chart: chartSlug, ...range });
+      return { runName: name, chartSlug: chart, ...result };
+    },
       }),
       /*
        * 回测引擎的「看」与「估」也在动作面里：界面能选引擎、看费用/滑点估算，
@@ -7066,24 +7069,25 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         title: '列出已注册的回测引擎（含它们覆盖的数据源）',
         args: { type: 'object' },
         idempotency: 'pure',
-        run: async () => backtestEngines.list(),
+        run: async () => backtestEngines.list().map(({ id, sources, ...info }) => ({ engineId: id, sourceIds: sources, ...info })),
       }),
       hostActions.register({
         name: 'backtest.estimate',
         side: 'host',
         title: '估算一组数据源的回测成本（费用/滑点）',
         args: {
-          type: 'object', required: ['sources'],
-          properties: { sources: { type: 'array', minItems: 1, items: { type: 'string' } } },
+          type: 'object', required: ['sourceIds'],
+          properties: { sourceIds: { type: 'array', minItems: 1, items: { type: 'string' } } },
         },
         idempotency: 'pure',
         run: async (args) => {
-          const sources = (args as { sources: string[] }).sources;
+          const sources = (args as { sourceIds: string[] }).sourceIds;
           // 与 `/backtest/run` 同一个「谁覆盖这组数据源」的答案：两处各自挑引擎，
           // 界面上看到的成本就可能不是这次回测实际会用的那一套。
           const engine = backtestEngines.find(sources);
           if (engine === undefined) throw new Error('engine-not-found: 没有引擎覆盖这组数据源');
-          return { engine: engine.info, estimate: await engine.estimate({ sources }) };
+          const { id: engineId, sources: sourceIds, ...info } = engine.info;
+          return { engine: { engineId, sourceIds, ...info }, estimate: await engine.estimate({ sources }) };
         },
       }),
     ];
@@ -7130,8 +7134,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             source: {
               kind: 'dsh-invest.backtest',
               jobId: prompt.jobId,
-              chart: prompt.chart,
-              ...(prompt.run === undefined ? {} : { run: prompt.run }),
+              chartSlug: prompt.chartSlug,
+              ...(prompt.runName === undefined ? {} : { runName: prompt.runName }),
             },
           });
         } catch {
@@ -8023,6 +8027,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       try { stack.dispose(); } catch { /* 已释放 */ }
     }
     executorStacks.clear();
+    // 探测常驻账户的只读连接独立于执行栈，卸载时一并释放。
+    livePersistence?.closeIdle();
     executorApis.clear();
     executorApprovals.clear();
     // 工作区级的 runtimes / 缓存也属于这次 apply:不关库，重挂后旧 sqlite 句柄会一直留着。

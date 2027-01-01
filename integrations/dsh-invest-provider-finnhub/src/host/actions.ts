@@ -29,14 +29,14 @@ function codedError(code: string, message: string): Error {
   return Object.assign(new Error(message), { code });
 }
 
-function resolveDir(cwd: string, dir: string): string {
-  if (dir.startsWith('/') || dir.startsWith('\\') || /^[A-Za-z]:/.test(dir)) {
-    throw codedError('bad-args', 'dir 必须是相对工作区的路径。');
+function resolveDir(cwd: string, outputDir: string): string {
+  if (outputDir.startsWith('/') || outputDir.startsWith('\\') || /^[A-Za-z]:/.test(outputDir)) {
+    throw codedError('bad-args', 'outputDir 必须是相对工作区的路径。');
   }
-  const target = resolve(cwd, dir);
+  const target = resolve(cwd, outputDir);
   const root = resolve(cwd);
   if (target !== root && !target.startsWith(root + sep)) {
-    throw codedError('bad-args', 'dir 不能跳出工作区。');
+    throw codedError('bad-args', 'outputDir 不能跳出工作区。');
   }
   return target;
 }
@@ -60,7 +60,7 @@ export function finnhubDownloadAction(options: {
       type: 'object',
       properties: {
         documentId: { type: 'string', description: '公告文档 id（全球公告搜索结果的 documents[].documentId）' },
-        dir: { type: 'string', description: `相对工作区的目录，缺省 ${DEFAULT_DIR}` },
+        outputDir: { type: 'string', description: `相对工作区的目录，缺省 ${DEFAULT_DIR}` },
       },
       required: ['documentId'],
     },
@@ -96,9 +96,9 @@ export function finnhubDownloadAction(options: {
       if (bytes === undefined || bytes.byteLength === 0) {
         throw codedError('data-unavailable', 'Finnhub 没有返回文件内容。');
       }
-      const dir = typeof input['dir'] === 'string' && input['dir'].trim() !== '' ? input['dir'].trim() : DEFAULT_DIR;
-      const target = join(resolveDir(cwd, dir), documentId);
-      await mkdir(resolveDir(cwd, dir), { recursive: true });
+      const outputDir = typeof input['outputDir'] === 'string' && input['outputDir'].trim() !== '' ? input['outputDir'].trim() : DEFAULT_DIR;
+      const target = join(resolveDir(cwd, outputDir), documentId);
+      await mkdir(resolveDir(cwd, outputDir), { recursive: true });
       await writeFile(target, bytes);
       return { path: target, bytes: bytes.byteLength };
     },

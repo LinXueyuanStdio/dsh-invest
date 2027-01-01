@@ -50,7 +50,7 @@ describe('research.download_pdf', () => {
     const cwd = await workspace();
     const action = researchPdfAction(seamsWith(PDF));
     const result = await action.run(
-      { url: 'https://pdf.dfcfw.com/pdf/H3_ABC123456_1.pdf', dir: 'reports' },
+      { url: 'https://pdf.dfcfw.com/pdf/H3_ABC123456_1.pdf', outputDir: 'reports' },
       { cwd },
     ) as { file: string };
     expect(result.file).toBe(join(cwd, 'reports/H3_ABC123456_1.pdf'));
@@ -61,9 +61,9 @@ describe('research.download_pdf', () => {
   it('绝对路径与 .. 都不许跳出工作区', async () => {
     const cwd = await workspace();
     const action = researchPdfAction(seamsWith(PDF));
-    await expect(action.run({ infoCode: 'AP202611281832128778', dir: '/tmp' }, { cwd }))
+    await expect(action.run({ infoCode: 'AP202611281832128778', outputDir: '/tmp' }, { cwd }))
       .rejects.toMatchObject({ code: 'bad-args' });
-    await expect(action.run({ infoCode: 'AP202611281832128778', dir: '../escape' }, { cwd }))
+    await expect(action.run({ infoCode: 'AP202611281832128778', outputDir: '../escape' }, { cwd }))
       .rejects.toMatchObject({ code: 'bad-args' });
     await expect(action.run({ infoCode: '../../etc/passwd' }, { cwd }))
       .rejects.toMatchObject({ code: 'bad-args' });
@@ -94,7 +94,7 @@ describe('research.download_pdf', () => {
     expect(action).toMatchObject({ name: 'research.download_pdf', side: 'host', class: 'headless' });
     expect(action.args).toMatchObject({ type: 'object' });
     expect(Object.keys((action.args as { properties: Record<string, unknown> }).properties).sort())
-      .toEqual(['dir', 'infoCode', 'url']);
+      .toEqual(['infoCode', 'outputDir', 'url']);
   });
 });
 

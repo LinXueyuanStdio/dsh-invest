@@ -95,8 +95,8 @@ describe('产品图谱', () => {
       },
     });
     const run = action!.run as (input: unknown) => Promise<unknown>;
-    await expect(run({ chain: 'solar', node: 'car' })).rejects.toMatchObject({ code: 'bad-args' });
-    const result = await run({ chain: 'battery' });
+    await expect(run({ chainId: 'solar', nodeId: 'car' })).rejects.toMatchObject({ code: 'bad-args' });
+    const result = await run({ chainId: 'battery' });
     expect(action!.reveal!(result)).toEqual({
       kind: 'chain:focus',
       params: { chain: 'battery', node: 'battery' },

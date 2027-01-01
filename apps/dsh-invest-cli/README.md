@@ -37,10 +37,10 @@
 dsh-invest list --search 行情
 dsh-invest help data.read_quotes
 dsh-invest source list --query tencent
-dsh-invest data search_symbol --query 茅台 --limit 3
+dsh-invest data search_instrument --query 茅台 --limit 3
 # 已安装对应数据源时
-dsh-invest data view_symbol --symbol '{"venue":"tencent","market":"stock","ticker":"600519"}' --sections '["profile","news"]'
-dsh-invest data read_quotes --symbols '[{"venue":"tencent","market":"stock","ticker":"600519"}]' --json
+dsh-invest data view_instrument --instrument '{"venue":"tencent","market":"stock","ticker":"600519"}' --sections '["profile","news"]'
+dsh-invest data read_quotes --instruments '[{"venue":"tencent","market":"stock","ticker":"600519"}]' --json
 ```
 
 `--search` 对动作全名和标题做不区分大小写的子串匹配，可与 `--group` 组合。
@@ -109,10 +109,10 @@ dsh-invest executor list_positions --executor-session-id es_1 --account-id a1 --
 参数来自动作的 `args` schema（`camelCase` → `--kebab-case`）；`required`、`enum`、
 `boolean`（`--flag` / `--no-flag` / `--flag=false`）、`array`、`object`（内联 JSON 或 `@file`）
 都在本地校验。要传复杂对象，可以把整份动作参数写进 JSON 文件，用
-`dsh-invest call data.read_quotes --args @symbols.json` 调用。文件内容示例如下。
+`dsh-invest call data.read_quotes --args @instruments.json` 调用。文件内容示例如下。
 
 ```json
-{"symbols":[{"venue":"tencent","market":"stock","ticker":"600519"}],"fields":["amount","volume"]}
+{"instruments":[{"venue":"tencent","market":"stock","ticker":"600519"}],"fields":["amount","volume"]}
 ```
 
 `--args` 只接受一个 JSON 对象，不能重复或与逐字段开关混用。对象的字段由宿主校验。

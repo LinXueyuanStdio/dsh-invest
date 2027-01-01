@@ -13,7 +13,7 @@ const sceneId = 'research:global:rates';
 const executorSessionId = 'es_1';
 const sessionId = 'agent-a';
 const title = { zh: '利率', en: 'Rates' };
-const bars = { kind: 'bars', symbol: { venue: 'demo', market: 'linear-usdt', ticker: 'BTCUSDT' }, timeframe: '1h' };
+const bars = { kind: 'bars', instrument: { venue: 'demo', market: 'linear-usdt', ticker: 'BTCUSDT' }, timeframe: '1h' };
 const contract = { margin: 'linear', settle: 'USDT' } as const;
 
 function setup() {

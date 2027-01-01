@@ -170,10 +170,10 @@ describe('watchlist.ai_columns.set', () => {
       baseRevision: 7,
       width: 260,
       metrics: [{ prompt: '打分', mode: 'each', kind: 'number' }],
-    }, CONTEXT) as { revision: number; column: WatchlistAiColumn };
+    }, CONTEXT) as { revision: number; column: { name: string; metrics: { modelProvider: string }[] } };
     expect(result.revision).toBe(8);
     expect(result.column.name).toBe('多空判断');
-    expect(result.column.metrics[0]?.provider).toBe('p');
+    expect(result.column.metrics[0]?.modelProvider).toBe('p');
     expect(commits).toHaveLength(1);
     const patch = (commits[0]!.ops[0] as { patch: { groups: WatchlistDocument['groups']; view: { columns: unknown[] } } }).patch;
     expect(patch.groups[0]?.aiColumns).toHaveLength(1);
@@ -234,15 +234,15 @@ describe('watchlist.ai_columns.remove / values / list / refresh', () => {
     });
     const action = actionOf(createAiActions({ ai: ai as never, service }), 'watchlist.ai_columns.values');
     const result = await action.run({ groupId: 'g', columnId: COLUMN.id }, CONTEXT) as {
-      rows: Array<{ membershipId: string; values: Array<{ num?: number; status: string }> }>;
+      rows: Array<{ itemId: string; values: Array<{ num?: number; status: string }> }>;
       failed: number;
     };
     expect(result.failed).toBe(1);
-    expect(result.rows[0]).toMatchObject({ membershipId: 'i-1', values: [{ num: 72, status: 'ok' }] });
-    expect(result.rows[1]).toMatchObject({ membershipId: 'i-2', values: [{ status: 'error' }] });
+    expect(result.rows[0]).toMatchObject({ itemId: 'i-1', values: [{ num: 72, status: 'ok' }] });
+    expect(result.rows[1]).toMatchObject({ itemId: 'i-2', values: [{ status: 'error' }] });
   });
 
-  it('values 分页:默认 20 行,给 total / hasMore / nextOffset', async () => {
+  it('values 分页:默认 20 行,给 total / hasMore / nextCursor', async () => {
     const document = docOf({ columns: [COLUMN] });
     const { service } = fakeService(document);
     const { ai } = fakeAi({
@@ -253,21 +253,21 @@ describe('watchlist.ai_columns.remove / values / list / refresh', () => {
     });
     const action = actionOf(createAiActions({ ai: ai as never, service }), 'watchlist.ai_columns.values');
 
-    const page = await action.run({ groupId: 'g', columnId: COLUMN.id, limit: 1, offset: 1 }, CONTEXT) as {
-      rows: Array<{ membershipId: string }>; total: number; hasMore: boolean; nextOffset?: number; limit: number;
+    const page = await action.run({ groupId: 'g', columnId: COLUMN.id, limit: 1, cursor: '1' }, CONTEXT) as {
+      rows: Array<{ itemId: string }>; total: number; hasMore: boolean; nextCursor?: string; limit: number;
     };
     expect(page.total).toBe(2);
     expect(page.limit).toBe(1);
-    expect(page.rows.map((row) => row.membershipId)).toEqual(['i-2']);
+    expect(page.rows.map((row) => row.itemId)).toEqual(['i-2']);
     expect(page.hasMore).toBe(false);
-    expect(page.nextOffset).toBeUndefined();
+    expect(page.nextCursor).toBeUndefined();
 
     const first = await action.run({ groupId: 'g', columnId: COLUMN.id, limit: 1 }, CONTEXT) as {
-      rows: Array<{ membershipId: string }>; hasMore: boolean; nextOffset?: number;
+      rows: Array<{ itemId: string }>; hasMore: boolean; nextCursor?: string;
     };
-    expect(first.rows.map((row) => row.membershipId)).toEqual(['i-1']);
+    expect(first.rows.map((row) => row.itemId)).toEqual(['i-1']);
     expect(first.hasMore).toBe(true);
-    expect(first.nextOffset).toBe(1);
+    expect(first.nextCursor).toBe('1');
   });
 
   it('list 返回带 AI 列的分组与最近一次运行', async () => {
@@ -277,10 +277,10 @@ describe('watchlist.ai_columns.remove / values / list / refresh', () => {
     });
     const action = actionOf(createAiActions({ ai: ai as never, service }), 'watchlist.ai_columns.list');
     const result = await action.run({}, CONTEXT) as {
-      groups: Array<{ columns: Array<{ id: string; lastRun?: { calls: number; status: string } }> }>;
+      groups: Array<{ columns: Array<{ columnId: string; lastRun?: { calls: number; status: string } }> }>;
     };
     expect(result.groups).toHaveLength(1);
-    expect(result.groups[0]?.columns[0]).toMatchObject({ id: COLUMN.id, lastRun: { calls: 2, status: 'ok' } });
+    expect(result.groups[0]?.columns[0]).toMatchObject({ columnId: COLUMN.id, lastRun: { calls: 2, status: 'ok' } });
   });
 
   it('refresh 透传服务结果;失败折成业务拒绝', async () => {
@@ -298,12 +298,12 @@ describe('watchlist.ai_columns.remove / values / list / refresh', () => {
     expect(busy).toMatchObject({ ok: false, code: 'ai-busy' });
   });
 
-  it('refresh 透传 membershipId;runs 读运行历史', async () => {
+  it('refresh 透传 itemId;runs 读运行历史', async () => {
     const { service } = fakeService(docOf({ columns: [COLUMN] }));
     const { ai } = fakeAi();
     const actions = createAiActions({ ai: ai as never, service });
     await actionOf(actions, 'watchlist.ai_columns.refresh')
-      .run({ groupId: 'g', columnId: COLUMN.id, membershipId: 'i-1' }, CONTEXT);
+      .run({ groupId: 'g', columnId: COLUMN.id, itemId: 'i-1' }, CONTEXT);
     expect(ai.refresh).toHaveBeenCalledWith(expect.anything(), 'g', COLUMN.id, 'zh', 'i-1');
     const history = await actionOf(actions, 'watchlist.ai_columns.runs')
       .run({ groupId: 'g', columnId: COLUMN.id, limit: 5 }, CONTEXT);

@@ -40,10 +40,10 @@ export const SKILL_CONTENT = `# 用 invest_action 走完一次交易
 - 公开研究无需交易会话或面板。先 data.search({query}) 找标的、场景、数据集和动作。
   选定资源后用 data.search_scene、data.view_scene、data.read_scene，指定来源时用对应的
   data.search_dataset、data.view_dataset、data.read_dataset。按定义传 sceneId 或 datasetId 和 params。
-- 用 data.search_symbol({query,venue,market}) 找代码。股票永续可按 venue、underlyingType 筛选。
-  用 data.list_catalogs 查覆盖，data.screen_symbols 用 sql 结构化筛选。将 rows[].symbol 原样传给 data.view_symbol 或将多项组为 symbols 传给 data.read_quotes。
-  data.view_symbol 的 sections 可选 profile、reports、news、announcements、themes、underlying、
-  alternatives（跨市场候选）、outcomes（同一事件选项）、specification、leverage、funding、margin 等。比较合约时给 symbols 和 notional 看适用档位。
+- 用 data.search_instrument({query,venue,market}) 找代码。股票永续可按 venue、underlyingType 筛选。
+  用 data.list_catalogs 查覆盖，data.screen_instruments 用 sql 结构化筛选。将 rows[].instrument 原样传给 data.view_instrument 或将多项组为 instruments 传给 data.read_quotes。
+  data.view_instrument 的 sections 可选 profile、reports、news、announcements、themes、underlying、
+  alternatives（跨市场候选）、outcomes（同一事件选项）、specification、leverage、funding、margin 等。比较合约时给 instruments 和 notional 看适用档位。
   区分参考费率与结算时间、公开档与账户档。模拟强平价只反映模拟规则。
   查不到公司与主题关联时说明缺口，不凭代码猜身份，不额外走 HTTP 或读源码补金融数据。
 - 查账户用 executor.list_accounts，实盘使用常驻 live。复制 executorSessionId 和 accountId
@@ -52,7 +52,7 @@ export const SKILL_CONTENT = `# 用 invest_action 走完一次交易
 - 执行跟踪优先 executor.subscribe。公开研究用 data.subscribe 绑定当前 Agent。
   先看 executor.list_accounts 返回的 items[].reads，只有 ledger 为 true 才查资金流水。
   账户资产用 executor.read_account({executorSessionId,accountId,sections})，默认 summary，可选 exposure、performance、reconciliation。
-  持仓与权重用 executor.list_positions，标的取 items[].symbol。positionsComplete 为 false 时不得按全部仓位汇总。
+  持仓与权重用 executor.list_positions，标的取 items[].instrument。positionsComplete 为 false 时不得按全部仓位汇总。
   策略归因先 strategy.list({query})，取 items[].strategyId 调 strategy.status({strategyId,sections})。
   默认 definition，positions、exposure、performance 只统计该策略执行会话自身的成交和模拟期初仓。净值序列用 strategy.nav。
   结果有 nextCursor 就按 cursor 续读，工具给出 next 时按指引续读。限速后等待，缺失值不可当成零。
@@ -73,7 +73,7 @@ paper 是默认；live 只有用户明确要求时才碰。
   \`executorId/accountId/accountRef/pluginId/venue/kind/mode\`，其中 \`accountId\` 与
   \`accountRef\` 必须是 1–200 字符的非空串（不会替你生成）；paper 再给 \`initialCash\`。
 - **标的三种写法别混**：下单 \`instrument = { venue, ticker, market }\`（binance 永续
-  ticker 是 \`BTC/USDT\`，market 是 \`linear-usdt\`）；账户的 \`symbols\` 也是这个形状；
+  ticker 是 \`BTC/USDT\`，market 是 \`linear-usdt\`）；账户的 \`instruments\` 也是这个形状；
   持仓/订单/成交行里的 \`instrument\` 也是这个结构，不是拼好的串；要显示就自己取 \`ticker\`。
 - **venue 有最小名义与步长**：binance 永续当前 BTC/USDT 50 USDT、ETH/USDT 20、
   SOL/USDT 5，步长 0.001 / 0.001 / 0.01。低于最小名义回 \`order-too-small\`（不是数量
@@ -88,9 +88,9 @@ paper 是默认；live 只有用户明确要求时才碰。
   带 \`result\` 与 \`reason\`）或
   \`executor.read_snapshot\` 的 orders/positions；不要因为 \`ok:true\` 就宣布成交。
 - **现价/合约规格用 \`executor.read_market\`（只读，不入队）**：给 \`executorSessionId\` +
-  symbol，返回价格和合约规格。paper 走线上 bar，规格来自线上目录和湖。不要为了读价去下试探单。
+  instrument，返回价格和合约规格。paper 走线上 bar，规格来自线上目录和湖。不要为了读价去下试探单。
 - 账户环境的行情用 executor.read_market，传 executorSessionId、accountId 和 kind；
-  bars 还需 symbol、timeframe，funding 还需 symbol。范围用 from、to、limit。
+  bars 还需 instrument、timeframe，funding 还需 instrument。范围用 from、to、limit。
   交易跟踪按 executor.subscribe 定义订阅收线帧。
   用 \`executor.list_inbox\` 确认 accepted，再从 \`executor.list_events\` 读取每组的 \`data.frames\`。
   追到日志末尾后，传 \`fromSeq: asOfSeq + 1\` 和 \`waitMs: 1000\` 可等新事件唤醒。超时或过滤后可能返回空页。
@@ -100,13 +100,13 @@ paper 是默认；live 只有用户明确要求时才碰。
 ## 0. 先把面板打开（第一步就要做）
 
 \`\`\`
-invest_action { "name": "list_actions", "args": { "auto_open_path": "strategy" } }
+invest_action { "name": "list_actions", "args": { "autoOpenPath": "strategy" } }
 \`\`\`
 
-\`list_actions\` 只有在**显式给了 \`auto_open_path\`** 时才动窗口：先展开右侧栏，再打开/切到
+\`list_actions\` 只有在**显式给了 \`autoOpenPath\`** 时才动窗口：先展开右侧栏，再打开/切到
 目标 tab（\`strategy\` = 「投资策略」tab），然后才返回 \`groups\` / \`client.paths\` /
 \`scriptEngines\`。**不带它只读清单，不会打开面板**。**每次开始新的交易任务都先带
-\`auto_open_path\` 调它**：清单是运行期事实，用户可能刚装/禁了子插件。
+\`autoOpenPath\` 调它**：清单是运行期事实，用户可能刚装/禁了子插件。
 
 - 返回里**带 \`reminder\`** = 这一次没开成（页面还在加载、用户关了那一页、或部署里
   没有右侧栏）。先按提醒里的建议**重试一次 list_actions**；只有连续失败，才把
@@ -121,7 +121,7 @@ invest_action { "name": "list_actions", "args": { "auto_open_path": "strategy" }
   匹配动作名与标题（中文标题也能搜，如 \`"下单|订单"\`），命中项才带完整参数 schema。
   **不要凭记忆猜参数**。
 - 单条完整定义用 \`view_action\`（元操作）：
-  \`{"name": "view_action", "args": { "name": "<动作名>" }}\`。
+  \`{"name": "view_action", "args": { "actionName": "<动作名>" }}\`。
 
 ## 1. 摸清现状（一次读完；能读的别问，偏好留到下一步）
 
@@ -193,7 +193,7 @@ ask_user_question { "questions": [{
 
 \`\`\`
 ask_user_question { "questions": [{
-  "id": "symbols", "header": "标的",
+  "id": "instruments", "header": "标的",
   "question": "这条策略允许交易哪些标的？（留空 = 不限制标的）",
   "options": [{ "label": "BTC/USDT" }, { "label": "ETH/USDT" }]
 }] }
@@ -202,7 +202,7 @@ ask_user_question { "questions": [{
 ## 4. 缺账户就建（paper 不是建账户；testnet/live 才建）
 
 ⚠️ 账户不再携带硬上限。上限与白名单是**策略选中的 risk rule 的配置**
-（\`riskRuleConfig.limits\`）；\`symbolAllowlist\` 为空 = 不限制标的（其余上限照常生效）。
+（\`riskRuleConfig.limits\`）；\`instrumentAllowlist\` 为空 = 不限制标的（其余上限照常生效）。
 每一项是结构化标的 \`{ "venue": "binance", "ticker": "BTC/USDT", "market": "spot" }\`
 （\`market\` 可选，单市场场馆可省略）；**不要拼** \`VENUE:TICKER\` 这类串。
 \`full-access\` 只表示「不额外问人」，不是「没有上限」——它的规则实现仍然执行
@@ -228,7 +228,7 @@ invest_action { "name": "account.create", "args": {
   ⚠️ 凭据会留在会话记录里 —— 先告诉用户这件事，再问要不要继续。
 - 如果 provider 已经注册了**全局配置**（\`provider.list\` 能列出来，例如 CCXT 的
   \`ccxt-binance\`），优先用 \`provider.configure\` 把 API Key 写进 DSH 官方凭据域，
-  而不是在会话里贴明文：\`{"id":"ccxt-binance","values":{"apiKey":"…","apiSecret":"…"}}\`。
+  而不是在会话里贴明文：\`{"providerId":"ccxt-binance","values":{"apiKey":"…","apiSecret":"…"}}\`。
   这些卡片声明的 \`env\` 是默认值，保存值会覆盖启动环境；secret 不会被 \`provider.list\` 回读。
   \`provider.list { "detail": "full" }\` 的 \`fields[].env\` 可直接对照用户的 \`.env\`，
   \`query\` 也搜 env 名；\`secrets[].source\` 说明值来自工作区 \`.env\`、启动环境还是凭据域。
@@ -238,7 +238,7 @@ invest_action { "name": "account.create", "args": {
   positionMode（one-way 或 hedge）。先查标的档位，账户 leverage 只是期望值。
   \`positionMode\` 决定下单带不带 \`positionSide\` —— 交易所是双向持仓时必须写
   \`hedge\`，不写就会每张单被 \`-4061\` 拒（那个报错长得像下单参数错，其实是账户模式）。
-- 建完把 \`id\` 记下来：下一步的执行会话要用它。
+- 建完把 \`accountId\` 记下来：下一步的执行会话要用它。
 - 读账户状态时：只有 \`connected\` / \`read-only\` / \`unauthorized\` / \`unreachable\`，
   **没有「降级」这一档** —— 一把还能提现的 Key 交易照常可用，提现权限不参与判定。
   真正不能下单的是 \`read-only\`（交易权限被关）。
@@ -250,25 +250,25 @@ invest_action { "name": "strategy.create",
   "args": {
     "name": "BTC 突破",
     "slug": "btc-breakout",
-    "document": "# 规则\\n- 只做 BTC/USDT\\n- 跌破 5 日线平仓\\n",
+    "markdown": "# 规则\\n- 只做 BTC/USDT\\n- 跌破 5 日线平仓\\n",
     "riskRuleId": "full-access",
     "riskRuleConfig": { "limits": { "maxOrderNotional": 1000,
-      "symbolAllowlist": [{ "venue": "binance", "ticker": "BTC/USDT" }] } }
+      "instrumentAllowlist": [{ "venue": "binance", "ticker": "BTC/USDT" }] } }
   } }
 \`\`\`
 
 - \`slug\` 是目录名（\`strategies/<slug>/\`）：**中文名必须显式给 slug**，规则是
   3-48 位小写字母/数字/短横线。省略时按 name 生成，生成不出会报错并告诉你补。
-- \`document\` 写进 \`strategies/<slug>/strategy.md\`，那是**这份策略的交易依据**；
+- \`markdown\` 写进 \`strategies/<slug>/strategy.md\`，那是**这份策略的交易依据**；
   以后 \`strategy.document.get\` 返回 markdown 正文和路径；写回用
   \`strategy.document.set\`。
 - 用户只说了「帮我交易」时，正文至少写清 **标的 / 入场 / 出场 / 仓位 / 风控**；
   写不出来就回第 3 步问，不要留一份空模板当策略。
 - **它会自动挂到当前会话**（\`attach\` 默认 true）。挂载 = 这个会话有权操作它的执行会话；
   不挂载的话订单会被 \`strategy-unattached\` 拒掉。
-- 逐标的杠杆写 \`symbolLeverage\`：\`{ "BTC/USDT": { "leverage": 20, "maxLeverage": 50 } }\`。
+- 逐标的杠杆写 \`instrumentLeverage\`：\`{ "BTC/USDT": { "leverage": 20, "maxLeverage": 50 } }\`。
   账户上的 \`leverage\` 只是**建议值** —— 策略没写的标的才用它；\`maxLeverage\` 是策略
-  自己设的硬上限。按计划名义金额用 data.view_symbol 查 leverage 分区。
+  自己设的硬上限。按计划名义金额用 data.view_instrument 查 leverage 分区。
 - \`riskRuleConfig\` 是**整份替换**：\`strategy.update\` 只写你给的那份，不会和旧值深合并；
   要保留 \`approval\` 之类的字段就一起带上。已经启动的执行会话用创建时冻结的快照，
   改配置只影响**下一个执行会话**。
@@ -288,9 +288,9 @@ invest_action { "name": "strategy.create",
 
 \`\`\`
 invest_action { "name": "executor.submit", "args": {
-  "executorSessionId": "es_…", "name": "script.write",
+  "executorSessionId": "es_…", "actionName": "script.write",
   "target": { "kind": "compose" },
-  "args": {
+  "actionArgs": {
     "scriptId": "btc-breakout",
     "source": "//@version=6\\nindicator('Breakout')\\nplot(close > ta.sma(close, 20) ? 1 : -1, title='signal')",
     "timeframe": "1h", "plot": "signal"
@@ -305,9 +305,9 @@ invest_action { "name": "executor.submit", "args": {
 
 \`\`\`
 invest_action { "name": "executor.submit", "args": {
-  "executorSessionId": "es_…", "name": "trigger.define",
+  "executorSessionId": "es_…", "actionName": "trigger.define",
   "target": { "kind": "compose" },
-  "args": { "kind": "market.pine", "params": {
+  "actionArgs": { "kind": "market.pine", "params": {
     "scriptId": "btc-breakout", "venue": "binance", "ticker": "BTC/USDT",
     "market": "linear-usdt", "timeframe": "1h",
     "binding": { "kind": "plot", "name": "signal", "interpretation": "position" }
@@ -343,7 +343,7 @@ invest_action { "name": "executor.submit", "args": {
 单点开关只对**内置/自定义**源有意义，用 \`source.configure\`，不要手拼整份设置：
 
 \`\`\`
-invest_action { "name": "source.configure", "args": { "id": "<源 id>", "enabled": true } }
+invest_action { "name": "source.configure", "args": { "sourceId": "<源 id>", "enabled": true } }
 \`\`\`
 
 要改代理/通用项才用 \`settings.set\`（整份合并写，只需要给你要改的那几项）：
@@ -388,7 +388,7 @@ invest_action { "name": "executor.create", "args": {
 - 实盘从资产页连接并使用已有的 \`live\` 会话。\`executor.create\` 不接收实盘账户。
 - 对话自动交易或「交易详情 → 自动交易」支持现货、股票、ETF 和具备预演能力的合约。先读
   \`executor.read_snapshot\`，确认会话模式、账户、标的、单位和持仓。缺参数时先问用户，不猜杠杆、预算或数量。
-  调用 \`executor.automation.preview\`，参数为 executorSessionId、id（新 UUID）、accountId、
+  调用 \`executor.automation.preview\`，参数为 executorSessionId、automationId（新 UUID）、accountId、
   instrument（venue、market、ticker）与 plan。合约另传 budget（计价币名义上限）和
   contract（direction 为 long 或 short、leverage、reduceOnly）。减仓时 side 与开仓相反。
   plan.kind 支持 grid、condition、dca、twap、vwap。网格和定期定量自动确定开仓方向。
@@ -396,7 +396,7 @@ invest_action { "name": "executor.create", "args": {
   展示预演的限价、数量、名义金额和预计占用。用户只要求预演时到此为止。
   用户明确要求启动且当前对话已关联时，用原参数加 reviewed（原样传回预演结果）调用
   \`executor.automation.start\`。实盘需逐单审批模式及用户本人确认启动。预演变化时重新核对。
-  用 \`executor.automation.list\` 查看进度，\`executor.automation.stop\` 传 executorSessionId 和 id。
+  用 \`executor.automation.list\` 查看进度，\`executor.automation.stop\` 传 executorSessionId 和 automationId。
   价格穿越依赖宿主在线和连续 1 分钟收盘价。不要重复手动补单。停用后已有挂单需单独处理。
 - 建完已经连到当前会话；要接管别人建的会话用 \`executor.link { executorSessionId }\`。
 - 读事实：\`executor.list_sessions\` 列会话，\`executor.read_snapshot { executorSessionId }\` 读完整视图。
@@ -449,7 +449,7 @@ invest_action { "name": "executor.create", "args": {
   "maxPositionNotional": 100000,
   "maxDailyNotional": 100000,
   "maxDailyLoss": 5000,
-  "symbolAllowlist": [{ "venue": "tencent", "ticker": "600519" }]
+  "instrumentAllowlist": [{ "venue": "tencent", "ticker": "600519" }]
 }
 \`\`\`
 
@@ -472,7 +472,7 @@ invest_action { "name": "executor.create", "args": {
 3. 用 \`executor.list\` 找执行器。A 股股票与场内基金属于不同执行器（如
    \`paper:tencent:stock\`、\`paper:tencent:etf\`），一笔 \`executor.create\` 可以带多个
    \`accounts\`。账户字段按调用时的 schema 写全：\`executorId\` / \`pluginId\` / \`kind\` /
-   \`mode\` / \`venue\` / \`accountId\` / \`accountRef\` 必填，\`symbols\` 可省略并回落到
+   \`mode\` / \`venue\` / \`accountId\` / \`accountRef\` 必填，\`instruments\` 可省略并回落到
    策略的白名单，\`initialCash\` 是纸面起始资金。
 4. 建完立刻调用一次 \`executor.seed_positions\`。它只接受还没有成交、委托或持仓的
    running paper 会话，一条会话只能调用一次；已有数据会被拒。
@@ -486,7 +486,7 @@ invest_action { "name": "executor.create", "args": {
       "accountId": "paper:es_...:paper-tencent-stock",
       "cash": 80,
       "positions": [{
-        "symbol": { "venue": "tencent", "ticker": "603667", "market": "stock" },
+        "instrument": { "venue": "tencent", "ticker": "603667", "market": "stock" },
         "qty": 2200, "avgPrice": 52.405, "sellableQty": 2200, "markPrice": 60.34
       }]
     }]
@@ -540,9 +540,9 @@ invest_action { "name": "executor.create", "args": {
 
 \`\`\`
 invest_action { "name": "executor.submit", "args": {
-  "executorSessionId": "es_…", "name": "trigger.define",
+  "executorSessionId": "es_…", "actionName": "trigger.define",
   "target": { "kind": "compose" },
-  "args": { "kind": "market.watch", "params": {
+  "actionArgs": { "kind": "market.watch", "params": {
     "channel": "price-cross", "venue": "binance",
     "instrument": "binance:linear-usdt:BTC/USDT:USDT",
     "timeframe": "1h", "level": 47000, "direction": "above"
@@ -568,7 +568,7 @@ invest_action { "name": "executor.submit", "args": {
   要看大段：\`detail:"full"\` 或 \`include:["actions"|"activity"|"turns"|"positions"]\`；
   \`limit\` 最大 200。
 - \`executor.list_actions\` 默认每行只给 \`name/owner/riskClass/target/args\`；
-  看某一条的完整 \`inputSchema\` 用 \`executor.list_actions { name:"order.place" }\`，
+  看某一条的完整 \`inputSchema\` 用 \`executor.list_actions { actionName:"order.place" }\`，
   整份用 \`detail:"full"\`。
 - \`executor.list_inbox\` 是动作回执，返回 \`{items,total,status}\`：默认 pending、尾页 20，
   \`status:"settled"\` 才看历史，\`detail:"full"\` 才带 target/admission。
@@ -587,7 +587,7 @@ invest_action { "name": "executor.list_events", "args": {
 
 其余「按需读」的动作同一套规矩：
 
-- \`data.view_symbol\` 的资讯/公告默认 10 条、默认不带摘要（\`fields:["summary"]\` 才带）；
+- \`data.view_instrument\` 的资讯/公告默认 10 条、默认不带摘要（\`fields:["summary"]\` 才带）；
   简况先给段落目录，\`profileSectionIds\` 读正文。
 - \`chart.get_state\` 只给标的/周期/revision 与 \`chart.json\` 绝对路径；
   要画线/指标明细用 \`include\`，整份文档用 \`detail:"full"\`。
@@ -609,15 +609,15 @@ invest_action { "name": "executor.list_events", "args": {
 ## 9. 下单
 
 先 \`executor.read_snapshot\` 拿到账户/执行器/持仓（默认精简），动作 schema 用
-\`executor.list_actions { name:"order.place" }\`，再用 \`executor.submit\`：
+\`executor.list_actions { actionName:"order.place" }\`，再用 \`executor.submit\`：
 
 \`\`\`
 invest_action { "name": "executor.submit", "args": {
   "executorSessionId": "es_7f2a",
-  "name": "order.place",
+  "actionName": "order.place",
   "target": { "kind": "executor", "executorId": "paper:binance:linear-usdt",
     "accountId": "paper:…", "pluginId": "binance", "mode": "paper", "kindLabel": "perp" },
-  "args": {
+  "actionArgs": {
     "instrument": { "venue": "binance", "ticker": "BTC/USDT", "market": "linear-usdt" },
     "side": "buy", "type": "limit", "qty": "0.002", "price": "46000",
     "timeInForce": "GTC"
@@ -672,7 +672,7 @@ invest_action { "name": "executor.submit", "args": {
 | 改了 \`riskRuleConfig\` 但下单仍按旧上限判 | **执行会话的风控快照在创建时冻结** | \`strategy.update\` 后**新建执行会话**（旧执行会话需要先 stop） |
 | \`binance-order-too-small\`，可数量与名义都够 | 永续 \`exchangeInfo\` **不认** \`?symbol=\`，回整张表且首行是 BTCUSDT；执行器若取首行，所有标的都按 BTC 的 tick/步长/最小名义校验（DOGE 的 0.0775 会被 tick 0.1 取整成 0） | 检查执行器的过滤器是否**按 symbol 匹配那一行**。已修；诊断时先打 \`exchangeInfo\` 看返回是几行 |
 | \`binance-error--4061\` position side 不匹配 | 账户是**双向持仓**，订单必须带 \`positionSide\`，而 \`reduceOnly\` 在双向模式下会被交易所拒 | \`account.update { positionMode: "hedge" }\`；平仓用「反向 + 同一条腿」，不要发 reduceOnly |
-| 杠杆不合法 | 超过该标的适用档位 | 用 data.view_symbol 查询实际档位，账户上的杠杆只是建议值 |
+| 杠杆不合法 | 超过该标的适用档位 | 用 data.view_instrument 查询实际档位，账户上的杠杆只是建议值 |
 | \`market-not-allowed-live\` | live 禁止普通市价单和按金额市价单 | 限价单用 \`type: "limit"\` + \`price\`，交易所条件单看执行器能力 |
 | \`order-lot-size\` | A 股/ETF 下单数量不是整手；科创板是 200 股起、1 股递增（\`qty\` 是股数，不是手数） | 改成整手；清仓不足一手才允许零股 |
 | \`t1-not-sellable\` | 当日买入的持仓 T+1 才能卖 | 读 snapshot 的 \`sellableQty\`；今天买的那部分今天不能卖 |
@@ -837,9 +837,9 @@ invest_action { "name": "profile.set", "args": { "profile": {
 
 \`\`\`
 invest_action { "name": "chart.list" }
-invest_action { "name": "chart.set_symbol", "args": { "venue": "binance", "ticker": "BTC/USDT", "market": "spot" } }
+invest_action { "name": "chart.set_instrument", "args": { "instrument": { "venue": "binance", "ticker": "BTC/USDT", "market": "spot" } } }
 invest_action { "name": "chart.set_timeframe", "args": { "timeframe": "1d" } }
-invest_action { "name": "list_actions", "args": { "auto_open_path": "chart" } }
+invest_action { "name": "list_actions", "args": { "autoOpenPath": "chart" } }
 \`\`\`
 
 周期跟画像：\`intraday\` → 60，\`swing\` → D，\`long\` → W。第一只选画像里最靠前的市场。
@@ -849,7 +849,7 @@ invest_action { "name": "list_actions", "args": { "auto_open_path": "chart" } }
 
 如果弹窗目标是 \`paper-trade\`，**不要停在「自选 + 图表」**：加载 \`dsh-invest-trading\`，
 按它第 4–7 步用 invest_action 建一个 paper 账户（余额用画像的 \`paperCapital\`，没答就 10000）、
-一个最小策略（document 至少写清标的 / 入场 / 出场 / 仓位 / 风控），再起一个 paper 执行会话。
+一个最小策略（markdown 至少写清标的 / 入场 / 出场 / 仓位 / 风控），再起一个 paper 执行会话。
 仍然**不下单**。用户说「先别建」就只把入口指给他，不追问。
 
 ## 8. 六块地图（收尾必须说清）
@@ -884,7 +884,7 @@ invest_action { "name": "list_actions", "args": { "auto_open_path": "chart" } }
 
 - 画像：profile.get 至少能读到 markets / experience / horizon / risk / goal 中用户答过的那些。
 - 自选：一个分组、5–8 条，全部来自所选且当前部署能取数的市场。
-- 图表：当前图标的 symbol 是第一只，timeframe 与 horizon 对得上。
+- 图表：当前图标的 instrument 是第一只，timeframe 与 horizon 对得上。
 - 目标 = \`paper-trade\` 时：有一个 paper 账户、一个策略、一个已启动（未下单）的执行会话；
   「资产」页能看到这个账户。
 - 对话：一条地图 + 一条「接下来可以直接说」。

@@ -109,8 +109,8 @@ export interface DatasetVersionDeclaration {
 export type DatasetDelivery = 'latest' | 'journal';
 
 export interface DatasetProvider {
-  /** <venue>:symbol-context 提供的公开标的分区，按市场声明，未覆盖的市场不参与分区读取。 */
-  readonly symbolSections?: Readonly<Record<string, readonly string[]>>;
+  /** <venue>:instrument-context 提供的公开标的分区，按市场声明，未覆盖的市场不参与分区读取。 */
+  readonly instrumentSections?: Readonly<Record<string, readonly string[]>>;
   /** Opt in only for public feeds that need no caller-supplied parameters or credentials. */
   readonly strategyPublic?: boolean;
   /** `<plugin>:<local>`，见 {@link isDatasetId}。 */

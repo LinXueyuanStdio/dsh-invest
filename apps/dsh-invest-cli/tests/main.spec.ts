@@ -47,8 +47,8 @@ const ACTIONS: readonly InvestActionInfo[] = [
     title: '批量读行情',
     args: {
       type: 'object',
-      required: ['symbols'],
-      properties: { symbols: { type: 'array' }, fields: { type: 'array' } },
+      required: ['instruments'],
+      properties: { instruments: { type: 'array' }, fields: { type: 'array' } },
     },
     idempotency: 'pure',
   },
@@ -580,12 +580,12 @@ it('没有参数 = list（spec §5）', async () => {
   expect(out.join('')).toContain('executor');
 });
 
-it('data.read_quotes 的可选 fields 不影响只传 symbols，显式冲突时拒绝派发', async () => {
+it('data.read_quotes 的可选 fields 不影响只传 instruments，显式冲突时拒绝派发', async () => {
   const { io, err } = capture();
-  const symbols = [{ venue: 'tencent', market: 'stock', ticker: '600519' }];
-  const argv = ['data', 'read_quotes', '--symbols', JSON.stringify(symbols)];
+  const instruments = [{ venue: 'tencent', market: 'stock', ticker: '600519' }];
+  const argv = ['data', 'read_quotes', '--instruments', JSON.stringify(instruments)];
   expect(await main([...argv, '--json'], io)).toBe(0);
-  expect(posts[0]?.body.args).toEqual({ symbols });
+  expect(posts[0]?.body.args).toEqual({ instruments });
   expect(await main([...argv, '--fields', 'amount'], io)).toBe(2);
   expect(err.join('')).toContain('--args');
   expect(posts).toHaveLength(1);

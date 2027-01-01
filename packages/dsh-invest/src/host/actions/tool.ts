@@ -118,14 +118,41 @@ export const TOOL_NAME = 'invest_action';
 export const TOOL_DESCRIPTION =
   '调用 dsh-invest 的一个动作或元操作。参数只有 name 与 args。\n'
   + '1) 元操作(发现动作或续读结果):\n'
-  + '· list_actions —— 不带 query 只回动作名索引。args.query 按不区分大小写的正则匹配动作名与标题(如 {"query":"^data[.]read_"})。命中项带参数 schema，超预算时仅列摘要，请缩小 query 或用 view_action。只有显式给的 args.auto_open_path 才会动窗口,把面板停在 chart / watchlist / strategy 或插件页。客户端动作只在画着本会话的页面 ready 后出现,需要它们时带 auto_open_path。\n'
-  + '· view_action —— args.name 是动作名(如 data.search_symbol)，返回参数 schema 和可用示例。数据查询用 query，拒绝未声明的顶层参数。\n'
+  + '· list_actions —— 不带 query 只回动作名索引。args.query 按不区分大小写的正则匹配动作名与标题(如 {"query":"^data[.]read_"})。命中项带参数 schema，超预算时仅列摘要，请缩小 query 或用 view_action。只有显式给的 args.autoOpenPath 才会动窗口,把面板停在 chart / watchlist / strategy 或插件页。客户端动作只在画着本会话的页面 ready 后出现,需要它们时带 autoOpenPath。\n'
+  + '· view_action —— args.actionName 是动作名(如 data.search_instrument)，返回参数 schema 和可用示例。数据查询用 query，拒绝未声明的顶层参数。\n'
   + '· read_result —— 大结果按 json-parts 分页。用返回的 next 原样续读，直到 next 为 null。parts 中 path 是原始路径，数字为数组下标，value 是内容，offset 为数组或字符串起始位置。快照仅本会话和工作区可读，最多保留 10 分钟。业务 cursor 仍传给原查询动作。\n'
   + '2) 其余 name 都是正常动作调用:args 按该动作的 schema 填;先 list_actions / view_action 查清楚,不要猜参数名。\n'
   + '· 动作可带 returns(成功结果形状)、examples(参数示例)、links(下一步常接哪个动作)、errors(错误码)。\n'
   + '执行面:动作默认在后台执行,不需要打开面板。class=render(截图类)必须由画着本会话的页面执行;class=display 只把结果建议到某个页面。\n'
   + '返回:成功是 完成(...);业务拒绝是 未完成(code);工具/路由失败是 失败(code):说明。bad-args / action-unknown 按提示修正;client-unavailable / blocked-session 不要连环重试;timeout 先读状态确认,不要直接重试。\n'
   + '本部署可能在末尾追加动作分组说明;具体动作与参数仍以 list_actions / view_action 为准。';
+
+/** 元操作的参数同时用于工具发现、校验和命名检查。 */
+export const META_ACTION_ARGS = {
+  list_actions: {
+    type: 'object', additionalProperties: false,
+    properties: {
+      autoOpenPath: {
+        type: 'string',
+        description: '仅 list_actions:显式要求时才打开右侧栏,并停在 chart = 图表 / watchlist = 自选 / strategy = 策略(插件页用自己的 id);缺省 = 只读清单,不打开面板',
+      },
+      query: {
+        type: 'string',
+        description: '数据搜索用 query。list_actions 的 query 是匹配动作名和标题的正则，超预算时只给摘要，省略时返回分组索引',
+      },
+    },
+  },
+  view_action: {
+    type: 'object', additionalProperties: false, required: ['actionName'],
+    properties: {
+      actionName: {
+        type: 'string',
+        description: 'view_action 要查看的动作名，其他动作按其参数定义填写',
+      },
+    },
+  },
+  read_result: READ_RESULT_ARGS,
+} as const;
 
 /**
  * 把注册表注入的分组说明拼到工具描述末尾。
@@ -158,7 +185,7 @@ const FAILURE_LINES: Readonly<Record<ActionErrorCode, string>> = {
 };
 
 /**
- * 没给 `auto_open_path` 时,本会话没有就绪页面的那句提醒。
+ * 没给 `autoOpenPath` 时,本会话没有就绪页面的那句提醒。
  *
  * 发现默认只读:动窗口必须由调用方显式要求。客户端动作只在页面 ready 之后才进清单,
  * 所以这里补一句「清单里少的是哪一块、要它该怎么做」;不写就成了「没列出来 = 没有
@@ -169,7 +196,7 @@ const FAILURE_LINES: Readonly<Record<ActionErrorCode, string>> = {
 function closedPanelReminder(manifest: ActionManifest): string | undefined {
   if (manifest.client.path !== undefined) return undefined;
   return '本会话没有就绪的 dsh-invest 页面,客户端动作(截图这类 render 动作)不在清单里。'
-    + '需要它们时再调一次 list_actions 并带 auto_open_path(例如 {"auto_open_path":"chart"}),'
+    + '需要它们时再调一次 list_actions 并带 autoOpenPath(例如 {"autoOpenPath":"chart"}),'
     + '只有那一步才会打开右侧栏。'
     + '宿主动作(账户/策略/执行会话/图表文档与脚本/下单/设置/行情读取)照常可用,不需要页面,'
     + '也不要据此判断「这台机器不能交易」。';
@@ -222,7 +249,7 @@ function autoOpenReminder(target: string | undefined, outcome: EnsurePageOutcome
   return `${where}(${reason})。`
     + available
     + renderOnly
-    + '请先重试一次 list_actions(可带同一个 auto_open_path);连续失败再请用户手动打开'
+    + '请先重试一次 list_actions(可带同一个 autoOpenPath);连续失败再请用户手动打开'
     + '右侧栏的 dsh-invest tab。不要据此判断「这台机器不能交易」。';
 }
 
@@ -255,12 +282,10 @@ export async function invoke(
     return pages?.read(args ?? {}, context ?? {}) ?? failure('bad-args', '此调用没有可续读的快照');
   }
   if (input.name === 'list_actions') {
-    const invalid = validateArgs({
-      additionalProperties: false, properties: { query: {}, auto_open_path: { type: 'string' } },
-    }, args ?? {});
+    const invalid = validateArgs(META_ACTION_ARGS.list_actions, args ?? {});
     if (invalid) return failure('bad-args', invalid);
     /*
-     * 发现默认是**只读**的:只有显式给了 `auto_open_path` 才动窗口。
+     * 发现默认是**只读**的:只有显式给了 `autoOpenPath` 才动窗口。
      *
      * 用户只是想看看有哪些能力时,右侧栏不该跟着每次调用弹出来。这也把「打开面板」
      * 变成调用方的一次明确选择,而不是发现的副作用。
@@ -270,12 +295,9 @@ export async function invoke(
      * 所以把失败写成 `reminder`:清单还是那份清单,只是多了一句「面板没开」。
      * 打开成功时不写 `reminder` —— 没有提醒本身就是「一切正常」。
      */
-    const autoOpenPath = args?.auto_open_path;
+    const autoOpenPath = args?.autoOpenPath;
     const target = typeof autoOpenPath === 'string' ? autoOpenPath : undefined;
     const rawQuery = args?.query;
-    if (rawQuery !== undefined && typeof rawQuery !== 'string') {
-      return failure('bad-args', 'query 必须是字符串形式的正则表达式,例如 {"query":"executor|会话"}');
-    }
     const query = typeof rawQuery === 'string' ? rawQuery.trim() : '';
     let matcher: RegExp | undefined;
     if (query !== '') {
@@ -327,11 +349,13 @@ export async function invoke(
      * 必须把这条说清楚,否则 `action-unknown` 会被读成「这个动作根本不存在」,
      * 而模型接下来会去发明一个替代动作。
      */
-    const requested = args?.name;
+    const requested = args?.actionName;
     const target = typeof requested === 'string' ? requested.trim() : '';
     if (target === '') {
-      return failure('bad-args', 'view_action 需要一个动作名,例如 {"name":"view_action","args":{"name":"chart.run_script"}}');
+      return failure('bad-args', 'view_action 需要一个动作名,例如 {"name":"view_action","args":{"actionName":"chart.run_script"}}');
     }
+    const invalid = validateArgs(META_ACTION_ARGS.view_action, args ?? {});
+    if (invalid) return failure('bad-args', invalid);
     const manifest = broker.manifest(context);
     const action = manifest.actions.find((item) => item.name === target);
     if (action === undefined) {
@@ -357,7 +381,7 @@ const INDEX_HINT =
   '这是动作索引(只有动作名,没有参数 schema)。'
   + '用 {"name":"list_actions","args":{"query":"^data[.]read_"}} 读某组定义。'
   + 'query 按不区分大小写的正则匹配动作名与标题，超预算时仅列摘要。'
-  + '单条完整定义用 {"name":"view_action","args":{"name":"<动作名>"}}。'
+  + '单条完整定义用 {"name":"view_action","args":{"actionName":"<动作名>"}}。'
   + '大结果按 next 调用 read_result 续读。';
 
 /**
@@ -458,7 +482,7 @@ function compactManifest(
     })),
     hint: '这一组超出单次渲染预算:上面只有动作名/标题/执行侧。'
       + (query === undefined ? '' : `把 query 的 /${query}/i 收窄,`)
-      + '或用 {"name":"view_action","args":{"name":"<动作名>"}} 读单条。',
+      + '或用 {"name":"view_action","args":{"actionName":"<动作名>"}} 读单条。',
   };
 }
 
@@ -682,21 +706,11 @@ export function registerInvestActionTool(
         },
         args: {
           type: 'object',
-          description: '动作参数,缺省为空对象。list_actions 用 query(正则) / auto_open_path，view_action 用 name，read_result 照抄 next.args。具体动作按其 args schema 填',
+          description: '动作参数,缺省为空对象。list_actions 用 query(正则) / autoOpenPath，view_action 用 actionName，read_result 照抄 next.args。具体动作按其 args schema 填',
           properties: {
             ...READ_RESULT_ARGS.properties,
-            auto_open_path: {
-              type: 'string',
-              description: '仅 list_actions:显式要求时才打开右侧栏,并停在 chart = 图表 / watchlist = 自选 / strategy = 策略(插件页用自己的 id);缺省 = 只读清单,不打开面板',
-            },
-            query: {
-              type: 'string',
-              description: '数据搜索用 query。list_actions 的 query 是匹配动作名和标题的正则，超预算时只给摘要，省略时返回分组索引',
-            },
-            name: {
-              type: 'string',
-              description: 'view_action 要查看的动作名，其他动作按其参数定义填写',
-            },
+            ...META_ACTION_ARGS.list_actions.properties,
+            ...META_ACTION_ARGS.view_action.properties,
           },
         },
       },

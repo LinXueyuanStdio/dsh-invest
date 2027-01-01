@@ -1,5 +1,5 @@
 /**
- * `data.view_symbol` 宿主动作:读三 section、简况两段式、失败分档与覆盖诊断。
+ * `data.view_instrument` 宿主动作:读三 section、简况两段式、失败分档与覆盖诊断。
  *
  * 这里用真的注册表 + 真的 `DetailService`(只把出站面换成不下网的替身),
  * 所以 provider 选择、缓存 key 与失败归一都走生产路径。
@@ -74,15 +74,15 @@ function setup(providers: DetailProvider[]) {
 /** 调一次动作。 */
 async function dispatch(broker: ReturnType<typeof createBroker>, args: Record<string, unknown>) {
   const { venue, ticker, section, ...rest } = args;
-  const reply = await broker.dispatch('data.view_symbol', {
-    symbol: { venue, ticker, market:'stock' }, sections:[section], ...rest,
+  const reply = await broker.dispatch('data.view_instrument', {
+    instrument: { venue, ticker, market:'stock' }, sections:[section], ...rest,
   }, { cwd: '/tmp/w' });
   if (!reply.ok) return reply;
   const view = reply.result as {sections:Record<string,unknown>};
   return { ok: true as const, result: view.sections[String(section)] };
 }
 
-describe('data.view_symbol', () => {
+describe('data.view_instrument', () => {
   it('news:返回条目、来源与 asOf', async () => {
     const { broker } = setup([testProvider()]);
     const result = await dispatch(broker, { venue: 'test', ticker: '600519', section: 'news' });
@@ -90,9 +90,9 @@ describe('data.view_symbol', () => {
       ok: true,
       result: {
         section: 'news',
-        source: { id: 'test:all' },
+        source: { providerId: 'test:all' },
         asOf: 1,
-        data: { items: [{ id: 'n1' }], nextCursor: 'c2' },
+        data: { items: [{ itemId: 'n1' }], nextCursor: 'c2' },
       },
     });
   });
@@ -181,13 +181,13 @@ describe('data.view_symbol', () => {
       ok: true,
       result: {
         section: 'profile',
-        source: { id: 'test:all' },
+        source: { providerId: 'test:all' },
         data: {
           title: '贵州茅台',
           warnings: ['股东数据缺失'],
           outline: [
-            { id: 'overview', title: '公司概况', kind: 'facts' },
-            { id: 'financials', title: '财务', kind: 'table' },
+            { profileSectionId: 'overview', title: '公司概况', kind: 'facts' },
+            { profileSectionId: 'financials', title: '财务', kind: 'table' },
           ],
           hint: expect.stringContaining('profileSectionIds'),
         },
@@ -203,7 +203,7 @@ describe('data.view_symbol', () => {
       venue: 'test', ticker: '600519', section: 'profile', profileSectionIds: ['overview', 'nope'],
     });
     const data = (result as { result: { data: Record<string, unknown> } }).result.data;
-    expect(data['sections']).toEqual([PROFILE.sections[0]]);
+    expect(data['sections']).toEqual([{ profileSectionId: 'overview', title: '公司概况', kind: 'facts', facts: [{ label: '行业', value: '白酒' }] }]);
     expect(data['missing']).toEqual(['nope']);
     // 目录仍然完整:下一次还能按 id 读另一段。
     expect(data['outline']).toHaveLength(2);
@@ -264,13 +264,13 @@ describe('data.view_symbol', () => {
 
 it('档案包含按标的匹配的来源，未覆盖分区不影响其余结果，并随 disposer 撤销', async () => {
   const { broker, registry, dispose } = setup([testProvider()]);
-  const symbol = {venue:'test',ticker:'600519',market:'stock'};
-  await expect(broker.dispatch('data.view_symbol', { symbol, sections:['profile','themes'] }, {}))
+  const instrument = {venue:'test',ticker:'600519',market:'stock'};
+  await expect(broker.dispatch('data.view_instrument', { instrument, sections:['profile','themes'] }, {}))
     .resolves.toMatchObject({ok:true,result:{
-      symbol, providers:[{id:'test:all',sections:['news','profile']}],
+      instrument, providers:[{providerId:'test:all',sections:['news','profile']}],
       sections:{profile:{ok:true}, themes:{ok:false,code:'not-covered'}},
     }});
-  await expect(broker.dispatch('data.view_symbol', { symbol, symbols:[symbol] }, {}))
+  await expect(broker.dispatch('data.view_instrument', { instrument, instruments:[instrument] }, {}))
     .resolves.toMatchObject({ok:false,code:'bad-args'});
   dispose();
   expect(registry.list()).toHaveLength(0);

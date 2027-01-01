@@ -92,7 +92,7 @@ describe('strategy.list', () => {
       items: Array<Record<string, unknown>>; total: number; revision: number;
     };
     expect(result.total).toBe(2);
-    expect(result.items[0]).toMatchObject({ strategyId: 'strat_a', slug: 'alpha', symbolCount: 2 });
+    expect(result.items[0]).toMatchObject({ strategyId: 'strat_a', slug: 'alpha', instrumentCount: 2 });
     expect(result.items[0]).not.toHaveProperty('riskRuleConfig');
     expect(result.items[0]).not.toHaveProperty('riskRuleId');
   });
@@ -143,7 +143,7 @@ describe('strategy.status', () => {
     const result = await registry.get('strategy.create')!.run({ name: 'Charlie', slug: 'charlie', strategyId: 'strat_c' }, { sessionId: 'agent' }) as { strategyId: string; revision: number };
     expect(result.strategyId).toBe('strat_c');
     expect(await registry.get('strategy.status')!.run({ strategyId: result.strategyId })).toMatchObject({
-      strategyId: 'strat_c', revision: result.revision, sections: { definition: { name: 'Charlie', attachedSessionId: 'agent' } },
+      strategyId: 'strat_c', revision: result.revision, sections: { definition: { name: 'Charlie', agentSessionId: 'agent' } },
     });
     expect(snapshot).not.toHaveBeenCalled();
   });
@@ -153,7 +153,7 @@ describe('strategy.status', () => {
     const read = registry.get('strategy.status')!;
     expect(await read.run({ strategyId: 'strat_a', sections: ['positions', 'exposure', 'performance'] })).toMatchObject({
       strategyId: 'strat_a', sections: {
-        positions: [{ symbol: { venue: 'binance', ticker: 'BTC/USDT', market: 'spot' }, qty: 1, weight: 1 }],
+        positions: [{ instrument: { venue: 'binance', ticker: 'BTC/USDT', market: 'spot' }, qty: 1, weight: 1 }],
         exposure: { gross: 100, net: 100, estimated: true }, performance: { totalPnl: 0, estimated: true },
       },
     });
@@ -197,7 +197,7 @@ describe('策略文件动作', () => {
     expect(before).toEqual({ strategyId: 'strat_a', configured: false });
 
     const written = await registry.get('strategy.signal.set')!.run({
-      strategyId: 'strat_a', script: 'plot(close)', timeframe: '5', plot: 'signal',
+      strategyId: 'strat_a', script: 'plot(close)', timeframe: '5', plotId: 'signal',
     }) as { path: string; absolutePath: string; chars: number };
     expect(written).toMatchObject({
       path: 'strategies/alpha/signal.pine',
@@ -212,7 +212,7 @@ describe('策略文件动作', () => {
       configured: true,
       path: 'strategies/alpha/signal.pine',
       absolutePath: resolve(root, 'strategies/alpha/signal.pine'),
-      config: { timeframe: '5m', plot: 'signal' },
+      config: { timeframe: '5m', plotId: 'signal' },
     });
     expect(after.script).toBeUndefined();
   });

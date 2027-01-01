@@ -1130,7 +1130,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     /**
      * 用户在 **Vela 自己的工具栏**里换了市场:文档要跟上,否则刷新一次就丢。
      *
-     * 先读文档比较一次:动作(`chart.set_symbol`)是**先提交再动画布**的,所以由动作
+     * 先读文档比较一次:动作(`chart.set_instrument`)是**先提交再动画布**的,所以由动作
      * 驱动的市场变化在这里读到的文档已经是新值,不该再提交一遍(那会凭空多一个版本)。
      *
      * 撞车(stale-revision)只重读重提**一次**(与画线同步同一条纪律):另一个标签页

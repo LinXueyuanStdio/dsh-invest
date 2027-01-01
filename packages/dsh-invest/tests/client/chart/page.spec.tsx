@@ -1104,7 +1104,7 @@ describe('display 动作:后台做完,前端跟上', () => {
     await settle();
 
     served = PUSHED;
-    await deliverDisplay('chart.set_symbol');
+    await deliverDisplay('chart.set_instrument');
 
     expect(controller().getState().symbol).toBe('coinbase:BTC-USD');
     expect(controller().getState().timeframe).toBe('D');
@@ -1201,7 +1201,7 @@ describe('display 动作:后台做完,前端跟上', () => {
     await settle();
 
     working = false;
-    await deliverDisplay('chart.set_symbol');
+    await deliverDisplay('chart.set_instrument');
 
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     expect(document.body.textContent).toContain(DICT_ZH['chart.notice.restoreFailed'].replace('{reason}', ''));
@@ -1348,7 +1348,7 @@ describe('动作的注册与注销', () => {
     expect(shell.actions.get('chart.screenshot')).toBeDefined();
     for (const name of [
       'chart.get_state',
-      'chart.set_symbol',
+      'chart.set_instrument',
       'chart.set_timeframe',
       'chart.run_script',
       'chart.apply_script',

@@ -404,7 +404,7 @@ lake ⊆ history、execution/adapter 闭集、图标 sanitize、caps 纯数据�
 | class | 例子 | 没有页面时 |
 |---|---|---|
 | `render` | `chart.screenshot` | 失败（`client-unavailable`）：结果只存在于渲染里，后台无法复现 |
-| `display` | `chart.set_symbol` / `set_timeframe` / `apply_script` | 照常执行并落盘；前端只是展示面，用户打开图表页就能看到 |
+| `display` | `chart.set_instrument` / `set_timeframe` / `apply_script` | 照常执行并落盘；前端只是展示面，用户打开图表页就能看到 |
 | `headless` | 账户/策略/Executor Session/交易/设置、`chart.get_state` / `list` / `run_script` | 照常执行，没有前端展示面 |
 
 于是**后台会话不需要切到前台**：除截图外，`invest_action` 的调用都不要求面板开着，

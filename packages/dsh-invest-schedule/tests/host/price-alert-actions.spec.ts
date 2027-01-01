@@ -42,7 +42,7 @@ function setup() {
     },
     now: () => clock.now,
     timers: clock.timersPort,
-    randomId: (() => { let next = 0; return () => `id-${String(++next)}`; })(),
+    randomId: (() => { let next = 0; return () => `alertId-${String(++next)}`; })(),
     warn: () => {},
   });
   const actions = new Map<string, InvestAction>();
@@ -54,13 +54,11 @@ function setup() {
 }
 
 const RULE = {
-  venue: 'binance',
-  ticker: 'BTCUSDT',
+  instrument: { venue: 'binance', ticker: 'BTCUSDT', market: 'spot' },
   timeframe: '1m',
   direction: 'above',
   level: 100,
   assetClass: 'crypto',
-  marketType: 'spot',
   venueLabel: { zh: '币安', en: 'Binance' },
 };
 
@@ -70,42 +68,42 @@ describe('me.schedule.price-alert.*', () => {
     const created = await actions.get('me.schedule.price-alert.create')?.run(
       { title: 'BTC 上破', rule: RULE },
       { sessionId: 'sess-1' },
-    ) as { record: { id: string; enabled: boolean; agentSessionIds?: readonly string[]; rule: { assetClass?: string; marketType?: string; venueLabel?: { zh: string; en: string } } } };
+    ) as { record: { alertId: string; enabled: boolean; agentSessionIds?: readonly string[]; rule: { assetClass?: string; instrument: { market?: string }; venueLabel?: { zh: string; en: string } } } };
     expect(created.record.enabled).toBe(true);
     expect(created.record.agentSessionIds).toEqual(['sess-1']);
-    expect(created.record.rule).toMatchObject({ assetClass: 'crypto', marketType: 'spot', venueLabel: { zh: '币安', en: 'Binance' } });
+    expect(created.record.rule).toMatchObject({ assetClass: 'crypto', instrument: { market: 'spot' }, venueLabel: { zh: '币安', en: 'Binance' } });
 
-    const list = await actions.get('me.schedule.price-alert.list')?.run({ status: 'active' }) as { alerts: Array<{ record: { id: string } }> };
-    expect(list.alerts.map((one) => one.record.id)).toContain(created.record.id);
+    const list = await actions.get('me.schedule.price-alert.list')?.run({ status: 'active' }) as { alerts: Array<{ record: { alertId: string } }> };
+    expect(list.alerts.map((one) => one.record.alertId)).toContain(created.record.alertId);
 
-    const detail = await actions.get('me.schedule.price-alert.lastEvent')?.run({ id: created.record.id }) as { hits: unknown[] };
+    const detail = await actions.get('me.schedule.price-alert.lastEvent')?.run({ alertId: created.record.alertId }) as { hits: unknown[] };
     expect(detail.hits).toEqual([]);
 
-    const paused = await actions.get('me.schedule.price-alert.pause')?.run({ id: created.record.id }) as { record: { enabled: boolean } };
+    const paused = await actions.get('me.schedule.price-alert.pause')?.run({ alertId: created.record.alertId }) as { record: { enabled: boolean } };
     expect(paused.record.enabled).toBe(false);
-    const resumed = await actions.get('me.schedule.price-alert.resume')?.run({ id: created.record.id }) as { record: { enabled: boolean } };
+    const resumed = await actions.get('me.schedule.price-alert.resume')?.run({ alertId: created.record.alertId }) as { record: { enabled: boolean } };
     expect(resumed.record.enabled).toBe(true);
 
     const retargeted = await actions.get('me.schedule.price-alert.update')?.run({
-      id: created.record.id, agentSessionIds: ['sess-2', 'sess-3'],
+      alertId: created.record.alertId, agentSessionIds: ['sess-2', 'sess-3'],
     }) as { record: { agentSessionIds?: readonly string[] } };
     expect(retargeted.record.agentSessionIds).toEqual(['sess-2', 'sess-3']);
 
     const cleared = await actions.get('me.schedule.price-alert.update')?.run({
-      id: created.record.id, agentSessionIds: [],
+      alertId: created.record.alertId, agentSessionIds: [],
     }) as { record: { agentSessionIds?: readonly string[] } };
     expect(cleared.record.agentSessionIds).toEqual([]);
 
-    const removed = await actions.get('me.schedule.price-alert.remove')?.run({ id: created.record.id }) as { deleted: boolean };
+    const removed = await actions.get('me.schedule.price-alert.remove')?.run({ alertId: created.record.alertId }) as { deleted: boolean };
     expect(removed.deleted).toBe(true);
     dispose();
     service.dispose();
   });
 
-  it('坏参数 / 未知 id 折成 bad-args', async () => {
+  it('坏参数 / 未知 alertId 折成 bad-args', async () => {
     const { service, actions, dispose } = setup();
     await expect(actions.get('me.schedule.price-alert.create')?.run({ title: 'x' })).rejects.toMatchObject({ code: 'bad-args' });
-    await expect(actions.get('me.schedule.price-alert.update')?.run({ id: 'nope', title: 'x' })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(actions.get('me.schedule.price-alert.update')?.run({ alertId: 'nope', title: 'x' })).rejects.toMatchObject({ code: 'bad-args' });
     dispose();
     service.dispose();
   });

@@ -18,6 +18,66 @@ import type { ProviderConfigRegistry } from '../invest/provider-config.ts';
 import { projectProviderConfig, writeProviderConfig } from '../invest/provider-config-routes.ts';
 import type { ProviderSecretDescribe } from '../../shared/provider-config.ts';
 import { optionalEnum, optionalInteger, optionalText } from './inputs.ts';
+import { cursorOffset, pagination } from '../data/pagination.ts';
+import type { InvestSettings } from '../../shared/settings.ts';
+
+const stringField = { type: 'string' };
+const booleanField = { type: 'boolean' };
+const stringList = { type: 'array', items: stringField };
+const proxy = { type: 'object', properties: { mode: { type: 'string', enum: ['global', 'none', 'custom'] }, url: stringField } };
+const sourceFields = { sourceId: stringField, label: stringField, enabled: booleanField, proxy };
+const settingsSchema = {
+  type: 'object', properties: {
+    schemaVersion: { type: 'integer' },
+    general: { type: 'object', properties: { compact: booleanField } },
+    replay: { type: 'object', properties: { intervalMs: { type: 'integer' }, autoPlay: booleanField, watermark: booleanField } },
+    proxy: { type: 'object', properties: { enabled: booleanField, url: stringField } },
+    builtins: { type: 'array', items: { type: 'object', required: ['sourceId'], properties: { ...sourceFields, baseUrl: stringField } } },
+    custom: { type: 'array', items: { type: 'object', required: ['sourceId'], properties: { ...sourceFields, urlTemplate: stringField } } },
+    exchangeSources: { type: 'array', items: { type: 'object', required: ['sourceId'], properties: {
+      ...sourceFields, baseUrl: stringField, connectionId: stringField, exchangeId: stringField, market: stringField,
+    } } },
+    exchanges: { type: 'array', items: { type: 'object', required: ['connectionId'], properties: {
+      connectionId: stringField, exchangeId: stringField, exchangeLabel: stringField, mode: stringField, label: stringField,
+      createdAt: { type: 'number' }, updatedAt: { type: 'number' }, credentialHint: stringField, proxy,
+      sourceIds: stringList, accountIds: stringList,
+      capabilities: { type: 'array', items: { type: 'object', required: ['capabilityId'], properties: {
+        capabilityId: stringField, label: stringField, kind: stringField, market: stringField, available: booleanField,
+        state: stringField, message: stringField,
+      } } },
+    } } },
+  },
+};
+
+function sourceResult<T extends { id: string }>({ id, ...fields }: T) {
+  return { sourceId: id, ...fields };
+}
+
+function settingsResult({ builtins, custom, exchanges, exchangeSources, ...rest }: InvestSettings) {
+  return {
+    ...rest, builtins: builtins.map(sourceResult), custom: custom.map(sourceResult),
+    exchangeSources: exchangeSources.map(sourceResult),
+    exchanges: exchanges.map(({ id, capabilities, ...item }) => ({
+      ...item, connectionId: id, capabilities: capabilities.map(({ id, ...row }) => ({ ...row, capabilityId: id })),
+    })),
+  };
+}
+
+function settingsPatch({ builtins, custom, exchanges, exchangeSources, ...rest }: Partial<ReturnType<typeof settingsResult>>) {
+  const source = <T extends { sourceId: string }>({ sourceId, ...row }: T) => ({ ...row, id: sourceId });
+  return {
+    ...rest, ...(builtins && { builtins: builtins.map(source) }), ...(custom && { custom: custom.map(source) }),
+    ...(exchangeSources && { exchangeSources: exchangeSources.map(source) }),
+    ...(exchanges && { exchanges: exchanges.map(({ connectionId, capabilities, ...item }) => ({
+      ...item, id: connectionId, capabilities: capabilities?.map(({ capabilityId, ...row }) => ({ ...row, id: capabilityId })),
+    })) }),
+  };
+}
+
+function providerResult(entry: unknown) {
+  const { id, ...fields } = entry as Record<string, unknown>;
+  return { providerId: id, ...fields };
+}
 
 /** 注册选项。 */
 export interface SettingsActionsOptions {
@@ -91,7 +151,7 @@ export function registerSettingsActions(
         /** true 只看核心内置源,false 只看插件源。 */
         builtin: { type: 'boolean' },
         limit: { type: 'integer', minimum: 1, description: '每页条数,默认 20,最大 200' },
-        offset: { type: 'integer', minimum: 0 },
+        cursor: pagination.cursor,
       },
     },
     returns: {
@@ -99,7 +159,7 @@ export function registerSettingsActions(
       required: ['total', 'sources'],
       properties: {
         total: { type: 'integer', description: '过滤后的数据源总数' },
-        offset: { type: 'integer' },
+        cursor: pagination.cursor,
         limit: { type: 'integer' },
         counts: {
           type: 'object',
@@ -116,7 +176,7 @@ export function registerSettingsActions(
           items: {
             type: 'object',
             properties: {
-              id: { type: 'string' },
+              sourceId: { type: 'string' },
               label: { type: 'object', description: '{zh,en}' },
               builtin: { type: 'boolean' },
               assetClass: { type: 'string' },
@@ -124,7 +184,7 @@ export function registerSettingsActions(
             },
           },
         },
-        nextOffset: { type: 'integer', description: '还有下一页时给下一次的 offset' },
+        nextCursor: { type: 'string', description: '还有下一页时给下一次的 cursor' },
         hint: { type: 'string' },
       },
     },
@@ -132,14 +192,14 @@ export function registerSettingsActions(
     run: async (args) => {
       const value = (args ?? {}) as {
         query?: unknown; assetClass?: unknown; marketType?: unknown; builtin?: unknown;
-        limit?: unknown; offset?: unknown;
+        limit?: unknown; cursor?: unknown;
       };
       const needle = typeof value.query === 'string' ? value.query.trim().toLowerCase() : '';
       const assetClass = typeof value.assetClass === 'string' ? value.assetClass : undefined;
       const marketType = typeof value.marketType === 'string' ? value.marketType : undefined;
       const builtin = typeof value.builtin === 'boolean' ? value.builtin : undefined;
       const limit = optionalInteger(args, 'limit', 1, 200) ?? 20;
-      const offset = optionalInteger(args, 'offset', 0, 100_000) ?? 0;
+      const offset = cursorOffset(args);
       const plugin = options.pluginSources?.() ?? [];
       // 内置在前、插件在后:与设置页的分组顺序一致,agent 读到的顺序和人看到的一样。
       const all = [...BUILTIN_SOURCES, ...plugin];
@@ -167,7 +227,7 @@ export function registerSettingsActions(
       const next = offset + page.length;
       return {
         total: filtered.length,
-        offset,
+        cursor: String(offset),
         limit,
         counts: {
           builtin: all.filter((source) => source.builtin === true).length,
@@ -176,15 +236,15 @@ export function registerSettingsActions(
           byMarketType,
         },
         sources: page.map((source) => ({
-          id: source.id, label: source.label, builtin: source.builtin === true,
+          sourceId: source.id, label: source.label, builtin: source.builtin === true,
           ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
           ...(source.marketType === undefined ? {} : { marketType: source.marketType }),
         })),
-        ...(next < filtered.length ? { nextOffset: next } : {}),
+        ...(next < filtered.length ? { nextCursor: String(next) } : {}),
         ...(next < filtered.length || filtered.length === 0
           ? { hint: filtered.length === 0
             ? '没有匹配的数据源;换 query,或先不带条件看 counts 里的类别分布。'
-            : `还有 ${filtered.length - next} 条;用 query / assetClass / marketType 收窄,或带 offset 翻页。` }
+            : `还有 ${filtered.length - next} 条;用 query / assetClass / marketType 收窄,或带 cursor 翻页。` }
           : {}),
       };
     },
@@ -197,9 +257,9 @@ export function registerSettingsActions(
   add({
     name: 'source.configure', side: 'host', title: '启用/停用一个数据源', idempotency: 'mutable',
     args: {
-      type: 'object', required: ['id'],
+      type: 'object', required: ['sourceId'],
       properties: {
-        id: { type: 'string' }, enabled: { type: 'boolean' },
+        sourceId: { type: 'string' }, enabled: { type: 'boolean' },
         /** 只对内置源有意义。 */
         baseUrl: { type: 'string' },
         /** 只对自定义源有意义（内置源用它取数会拼错地址）。 */
@@ -207,11 +267,11 @@ export function registerSettingsActions(
       },
     },
     run: async (args, context) => {
-      const value = args as { id: string; enabled?: boolean; baseUrl?: string; urlTemplate?: string };
+      const value = args as { sourceId: string; enabled?: boolean; baseUrl?: string; urlTemplate?: string };
       const current = await runtime.read(hintsOf(context));
-      const builtin = current.builtins.find((item) => item.id === value.id);
-      const custom = current.custom.find((item) => item.id === value.id);
-      if (builtin === undefined && custom === undefined) throw new Error(`unknown source: ${value.id}`);
+      const builtin = current.builtins.find((item) => item.id === value.sourceId);
+      const custom = current.custom.find((item) => item.id === value.sourceId);
+      if (builtin === undefined && custom === undefined) throw new Error(`unknown source: ${value.sourceId}`);
       /*
        * 内置与自定义是两张表，但「改这一行」是同一件事：一个 apply，两份 patch。
        * 地址字段不同（内置是 baseUrl，自定义是 urlTemplate），把它们混成一个字段
@@ -219,18 +279,18 @@ export function registerSettingsActions(
        */
       const enabled = value.enabled === undefined ? {} : { enabled: value.enabled };
       const apply = <T extends { readonly id: string }>(items: readonly T[], patch: Record<string, unknown>): T[] =>
-        Object.keys(patch).length === 0 ? [...items] : items.map((item) => (item.id === value.id ? { ...item, ...patch } : item));
+        Object.keys(patch).length === 0 ? [...items] : items.map((item) => (item.id === value.sourceId ? { ...item, ...patch } : item));
       const next = {
         ...current,
         builtins: apply(current.builtins, { ...enabled, ...(value.baseUrl === undefined ? {} : { baseUrl: value.baseUrl }) }),
         custom: apply(current.custom, { ...enabled, ...(value.urlTemplate === undefined ? {} : { urlTemplate: value.urlTemplate }) }),
       };
       const saved = await runtime.write(next, hintsOf(context));
-      const savedBuiltin = saved.builtins.find((item) => item.id === value.id);
-      const savedCustom = saved.custom.find((item) => item.id === value.id);
+      const savedBuiltin = saved.builtins.find((item) => item.id === value.sourceId);
+      const savedCustom = saved.custom.find((item) => item.id === value.sourceId);
       return {
-        settings: saved,
-        source: savedBuiltin ?? savedCustom,
+        settings: settingsResult(saved),
+        source: savedBuiltin ? sourceResult(savedBuiltin) : savedCustom && sourceResult(savedCustom),
       };
     },
   });
@@ -255,7 +315,7 @@ export function registerSettingsActions(
   add({
     name: 'settings.get', side: 'host', title: '读当前工作区的设置（数据源/代理）', idempotency: 'pure',
     args: { type: 'object' },
-    run: async (_args, context) => runtime.read(hintsOf(context)),
+    run: async (_args, context) => settingsResult(await runtime.read(hintsOf(context))),
   });
   add({
     name: 'settings.set', side: 'host', title: '写设置（整份规整后落盘）', idempotency: 'mutable',
@@ -266,7 +326,7 @@ export function registerSettingsActions(
          * 与 `GET /settings` 的形状一致。非法值会被 `normalizeSettings` 退回默认，
          * 而不是报错 —— 设置存储的契约是「永不抛错」。
          */
-        settings: { type: 'object' },
+        settings: settingsSchema,
       },
     },
     /*
@@ -274,9 +334,9 @@ export function registerSettingsActions(
      * 打回出厂值。agent 改一项时不该顺手清掉用户刚配的代理。
      */
     run: async (args, context) => {
-      const patch = (args as { settings: Record<string, unknown> }).settings;
+      const patch = settingsPatch((args as { settings: Parameters<typeof settingsPatch>[0] }).settings);
       const current = await runtime.read(hintsOf(context));
-      return runtime.write({ ...current, ...patch }, hintsOf(context));
+      return settingsResult(await runtime.write({ ...current, ...patch }, hintsOf(context)));
     },
   });
 
@@ -293,15 +353,15 @@ export function registerSettingsActions(
     add({
       name: 'provider.list',
       side: 'host',
-      title: '列出 provider 配置(默认只给 id/label/是否已配置;字段与值用 id 或 detail:"full";query 也匹配字段的 env 名)',
+      title: '列出 provider 配置(默认只给 id/label/是否已配置;字段与值用 providerId 或 detail:"full";query 也匹配字段的 env 名)',
       idempotency: 'pure',
       args: {
         type: 'object',
         properties: {
-          id: { type: 'string', description: '只看这一个 provider(完整字段、值、脱敏后的 secret 状态)' },
+          providerId: { type: 'string', description: '只看这一个 provider(完整字段、值、脱敏后的 secret 状态)' },
           query: { type: 'string', description: '按 id / 双语名 / 插件名 / 字段的 env 名子串过滤' },
           limit: { type: 'integer', minimum: 1, description: '每页条数,默认 20,最大 100' },
-          offset: { type: 'integer', minimum: 0 },
+          cursor: pagination.cursor,
           detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 整页完整字段' },
         },
       },
@@ -320,24 +380,24 @@ export function registerSettingsActions(
           },
           errors: { type: 'array', items: { type: 'object' } },
           revision: { type: 'integer' },
-          nextOffset: { type: 'integer' },
+          nextCursor: { type: 'string' },
         },
       },
-      examples: [{}, { id: 'lixinger' }, { query: 'binance', detail: 'full' }],
+      examples: [{}, { providerId: 'lixinger' }, { query: 'binance', detail: 'full' }],
       run: async (args, context) => {
         const workspaceRoot = await options.workspaceRoot?.(hintsOf(context));
-        const id = optionalText(args, 'id');
+        const id = optionalText(args, 'providerId');
         const query = optionalText(args, 'query')?.toLowerCase();
         const limit = optionalInteger(args, 'limit', 1, 100) ?? 20;
-        const offset = optionalInteger(args, 'offset', 0, 100_000) ?? 0;
+        const offset = cursorOffset(args);
         const detail = optionalEnum(args, 'detail', ['compact', 'full'] as const);
-        const errors: Array<{ id: string; message: string }> = [];
+        const errors: Array<{ providerId: string; message: string }> = [];
         const full: unknown[] = [];
         for (const backend of registry.list()) {
           try {
             full.push(await projectProviderConfig(backend, workspaceRoot, options.describeSecret));
           } catch (error) {
-            errors.push({ id: backend.id, message: error instanceof Error ? error.message : String(error) });
+            errors.push({ providerId: backend.id, message: error instanceof Error ? error.message : String(error) });
           }
         }
         const providerIdOf = (entry: unknown): string => String((entry as { id?: unknown }).id ?? '');
@@ -372,7 +432,7 @@ export function registerSettingsActions(
         });
         const next = offset + page.length;
         return {
-          providers: rows,
+          providers: rows.map(providerResult),
           total: filtered.length,
           counts: {
             total: full.length,
@@ -380,27 +440,27 @@ export function registerSettingsActions(
           },
           errors,
           revision: registry.revision(),
-          ...(next < filtered.length ? { nextOffset: next } : {}),
+          ...(next < filtered.length ? { nextCursor: String(next) } : {}),
         };
       },
     });
     add({
       name: 'provider.configure', side: 'host', title: '写一个 provider 的配置（含 API Key）', idempotency: 'mutable',
       args: {
-        type: 'object', required: ['id', 'values'],
+        type: 'object', required: ['providerId', 'values'],
         properties: {
-          id: { type: 'string' },
+          providerId: { type: 'string' },
           /**
            * 字段名来自 `provider.list`。secret 留空 = 不改；非空值写入 provider
            * 自己的后端（默认是官方凭据域）。
            */
-          values: { type: 'object' },
+          values: { type: 'object', additionalProperties: { type: ['string', 'boolean', 'number'] }, description: '键名和取值见 provider.list({providerId}) 的 fields' },
         },
       },
       run: async (args, context) => {
-        const value = args as { id: string; values: Record<string, unknown> };
+        const value = args as { providerId: string; values: Record<string, unknown> };
         const workspaceRoot = await options.workspaceRoot?.(hintsOf(context));
-        return await writeProviderConfig(registry, value.id, value.values, workspaceRoot, options.describeSecret);
+        return providerResult(await writeProviderConfig(registry, value.providerId, value.values, workspaceRoot, options.describeSecret));
       },
     });
   }

@@ -52,14 +52,14 @@ node e2e/backtest/acceptance.mjs
 
 ## 连接已有执行会话
 
-用户从执行会话的「策略 → API Key」创建具名密钥，复制创建结果并交给可信进程。每个会话可签发多把。每把密钥可以供多个实例使用，持有者共享账户权限。需要单独撤销的接入方请分别签发。列表仅返回 keyId、名称、尾号和创建时间。密钥摘要和元数据保存在所属执行会话的 `session.sqlite`，与订单、事件和调用记录共用同一数据库。升级时按工作区和会话迁入旧摘要，原密钥继续有效。宿主只在内存里维护路由索引，鉴权时仍查会话库。
+用户从执行会话的「策略 → API Key」创建具名密钥，复制创建结果并交给可信进程。每个会话可签发多把。每把密钥可以供多个实例使用，持有者共享账户权限。需要单独撤销的接入方请分别签发。列表仅返回 apiKeyId、名称、尾号和创建时间。密钥摘要和元数据保存在所属执行会话的 `session.sqlite`，与订单、事件和调用记录共用同一数据库。升级时按工作区和会话迁入旧摘要，原密钥继续有效。宿主只在内存里维护路由索引，鉴权时仍查会话库。
 
 已绑定的 Agent 可通过 `invest_action` 管理密钥。
 
 ```json
 {"name":"executor.api_key.create","args":{"executorSessionId":"es_demo","name":"research"}}
 {"name":"executor.api_key.list","args":{"executorSessionId":"es_demo"}}
-{"name":"executor.api_key.delete","args":{"executorSessionId":"es_demo","keyId":"<keyId>"}}
+{"name":"executor.api_key.delete","args":{"executorSessionId":"es_demo","apiKeyId":"<apiKeyId>"}}
 ```
 
 创建成功时，`invest_action` 直接在结果的 `apiKey` 字段返回一次完整密钥。工具结果可能保留在 Agent 会话历史里，请妥善保存密钥，避免在回复和日志中复述。丢失后请重新签发。外部策略不得通过 Bearer 调用管理接口。删除后原密钥不能再发请求，使用它的 WS 连接会断开。现有持仓、委托和策略绑定不变。轮换时先创建新密钥，再切换客户端，最后删除旧密钥。
@@ -77,13 +77,13 @@ HTTP 请求使用 `Authorization: Bearer <EXECUTOR_SESSION_API_KEY>` 和 `X-Stra
 
 ## 从执行会话读取行情
 
-完成绑定后，WS、CLI 和 Agent 的 `invest_action` 用 `executor.read_market`。查现价和规格传 `executorSessionId` 和 `symbol`。查执行器行情时传 `executorSessionId`、快照里的 `accountId` 和 `kind`，按需附上标的、周期与时间范围。账户决定 Provider 和交易环境，客户端不能指定上游地址或凭据。
+完成绑定后，WS、CLI 和 Agent 的 `invest_action` 用 `executor.read_market`。查现价和规格传 `executorSessionId` 和 `instrument`。查执行器行情时传 `executorSessionId`、快照里的 `accountId` 和 `kind`，按需附上标的、周期与时间范围。账户决定 Provider 和交易环境，客户端不能指定上游地址或凭据。
 
 ```sh
-dsh-invest call executor.read_market --json --args '{"executorSessionId":"es_demo","accountId":"paper-a","kind":"bars","symbol":{"venue":"binance","market":"linear-usdt","ticker":"BTC/USDT:USDT"},"timeframe":"15m","limit":100}'
+dsh-invest call executor.read_market --json --args '{"executorSessionId":"es_demo","accountId":"paper-a","kind":"bars","instrument":{"venue":"binance","market":"linear-usdt","ticker":"BTC/USDT:USDT"},"timeframe":"15m","limit":100}'
 ```
 
-REST 用 `GET /dsh-invest/executor-sessions/{executorSessionId}/market`，将示例中的其他字段交给 URL 参数编码器，`symbol` 先序列化为 JSON。WS 的 `call` 帧和 Agent 直接传上面的参数对象。未实现该接口的执行器返回 `unsupported`。
+REST 用 `GET /dsh-invest/executor-sessions/{executorSessionId}/market`，将示例中的其他字段交给 URL 参数编码器，`instrument` 先序列化为 JSON。WS 的 `call` 帧和 Agent 直接传上面的参数对象。未实现该接口的执行器返回 `unsupported`。
 
 | kind | 结果 |
 | --- | --- |
@@ -91,14 +91,14 @@ REST 用 `GET /dsh-invest/executor-sessions/{executorSessionId}/market`，将示
 | `instruments` | 合约列表、交易状态、计价资产与数量和价格约束 |
 | `marks` | 各标的的标记价和观测时间 |
 | `fundingIntervals` | 交易所公布的资金费结算间隔，单位为毫秒 |
-| `funding` | 指定 `symbol` 已结算的资金费率及时间 |
-| `bars` | 指定 `symbol` 和 `timeframe` 的 OHLCV、计价成交额、成交笔数和主动买入量额 |
+| `funding` | 指定 `instrument` 已结算的资金费率及时间 |
+| `bars` | 指定 `instrument` 和 `timeframe` 的 OHLCV、计价成交额、成交笔数和主动买入量额 |
 
 各响应携带 `kind`，列表在 `items`。后两项可传含端点的 `from`、`to`（Unix 毫秒）和 `limit`（默认 500，最多 1000）。前向翻页从上页最后一条的 `time + 1` 开始。最新一根 K 线可能尚未收盘，策略按自己的时钟决定可用字段。推送继续使用 `executor.subscribe` 和 `executor.list_events`。
 
 行情走已有 Provider 服务。K 线走 HostFeed 和 venue 的 history。时间、产品规则、标记价与资金费率走共享 DatasetReader，由市场声明的 `publicDataset` 提供。Testnet 按 `testnetVenue` 选测试网，缺失时拒绝读取。执行器插件无需另写行情客户端。
 
-Agent 用 `executor.subscribe` 订阅会话行情，例如 `{"executorSessionId":"es_demo","kind":"bars","symbol":{"venue":"binance","market":"linear-usdt","ticker":"BTC/USDT:USDT"},"timeframe":"15m"}`。退订时向 `executor.unsubscribe` 传入 `executorSessionId` 和 `subscriptionId`。
+Agent 用 `executor.subscribe` 订阅会话行情，例如 `{"executorSessionId":"es_demo","kind":"bars","instrument":{"venue":"binance","market":"linear-usdt","ticker":"BTC/USDT:USDT"},"timeframe":"15m"}`。退订时向 `executor.unsubscribe` 传入 `executorSessionId` 和 `subscriptionId`。
 
 持执行会话密钥的外部策略通过 REST `POST /subscribe` 订阅实时行情，例如 `{"kind":"bars","key":{"venue":"binance","family":"perp","contract":{"margin":"linear","settle":"USDT"},"symbol":"BTCUSDT","timeframe":"15m","closedOnly":true}}`。策略提交时携带唯一的 `actionId`，按返回的 `subscriptionId` 在 `executor.list_events` 中筛选 `plugin:strategy-market`，结束后调用 `POST /unsubscribe`。先用 `executor.list_inbox` 按 `actionId` 查到最终的 `accepted`，入队时的 ID 仅用于关联。只在当前订阅下游过滤未收线帧，其他消费者仍可接收盘中更新。上游确认收线时为 `meta.closed`，轮询源跨入下一根后投递上一根最后快照时为 `meta.inferredClose`。订阅随宿主停止，重启后需重新订阅。
 

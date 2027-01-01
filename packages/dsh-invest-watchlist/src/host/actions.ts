@@ -266,7 +266,7 @@ function groupRowOf(
   include: ReadonlySet<ListInclude>,
 ): Record<string, unknown> {
   return {
-    id: group.id,
+    groupId: group.id,
     name: group.name,
     parentId: group.parentId,
     order: group.order,
@@ -301,10 +301,10 @@ function itemRowOf(
   full: boolean,
 ): Record<string, unknown> {
   return {
-    id: item.id,
-    venue: item.venue,
+    itemId: item.id,
+    instrument: { venue: item.venue,
     ticker: item.ticker,
-    ...(item.market === undefined ? {} : { market: item.market }),
+    ...(item.market === undefined ? {} : { market: item.market }) },
     ...(item.family === undefined ? {} : { family: item.family }),
     ...(item.name === undefined ? {} : { name: item.name }),
     groupId: item.groupId,
@@ -357,10 +357,10 @@ function listViewOf(
   const next = offset + page.length;
   out['items'] = page.map((item) => itemRowOf(item, include, full));
   out['total'] = scoped.length;
-  out['offset'] = offset;
+  out['cursor'] = String(offset);
   out['limit'] = limit;
   out['hasMore'] = next < scoped.length;
-  if (next < scoped.length) out['nextOffset'] = next;
+  if (next < scoped.length) out['nextCursor'] = String(next);
   return out;
 }
 
@@ -383,15 +383,16 @@ function additionsOf(value: unknown): WatchlistAddition[] | undefined {
   const additions: WatchlistAddition[] = [];
   for (const entry of value) {
     const record = recordOf(entry);
-    if (record === undefined) return undefined;
-    if (typeof record['venue'] !== 'string' || record['venue'].trim() === '') return undefined;
-    if (typeof record['ticker'] !== 'string' || record['ticker'].trim() === '') return undefined;
+    const instrument = recordOf(record?.instrument);
+    if (!record || !instrument) return undefined;
+    if (typeof instrument['venue'] !== 'string' || instrument['venue'].trim() === '') return undefined;
+    if (typeof instrument['ticker'] !== 'string' || instrument['ticker'].trim() === '') return undefined;
     if (typeof record['groupId'] !== 'string' || record['groupId'] === '') return undefined;
     additions.push({
-      venue: record['venue'].trim(),
-      ticker: record['ticker'].trim(),
-      ...(typeof record['market'] === 'string' && record['market'].trim() !== ''
-        ? { market: record['market'].trim() }
+      venue: instrument['venue'].trim(),
+      ticker: instrument['ticker'].trim(),
+      ...(typeof instrument['market'] === 'string' && instrument['market'].trim() !== ''
+        ? { market: instrument['market'].trim() }
         : {}),
       ...(typeof record['family'] === 'string' && record['family'].trim() !== ''
         ? { family: record['family'].trim() as never }
@@ -426,7 +427,7 @@ export function createWatchlistActions(
       properties: {
         groupId: { type: 'string', description: '只看这个分组的条目;不给就是全部' },
         limit: { type: 'integer', minimum: 1, description: `条目每页条数,默认 ${LIST_LIMIT_DEFAULT},最大 ${LIST_LIMIT_MAX}` },
-        offset: { type: 'integer', minimum: 0, description: '条目从第几条开始,默认 0' },
+        cursor: { type: 'string', description: '上次返回的 nextCursor' },
         include: {
           type: 'array',
           items: { type: 'string', enum: [...LIST_INCLUDE_VALUES] },
@@ -455,7 +456,7 @@ export function createWatchlistActions(
           items: {
             type: 'object',
             properties: {
-              id: { type: 'string' },
+              groupId: { type: 'string' },
               name: { type: 'string' },
               parentId: { description: '顶层分组为 null' },
               order: { type: 'integer' },
@@ -471,10 +472,12 @@ export function createWatchlistActions(
           items: {
             type: 'object',
             properties: {
-              id: { type: 'string', description: 'membership id,remove/move/pin 用它' },
-              venue: { type: 'string' },
-              ticker: { type: 'string' },
-              market: { type: 'string' },
+              itemId: { type: 'string', description: 'membership id,remove/move/pin 用它' },
+              instrument: { type: 'object', required: ['venue', 'ticker'], properties: {
+                venue: { type: 'string' },
+                ticker: { type: 'string' },
+                market: { type: 'string' },
+              } },
               family: { type: 'string' },
               name: { type: 'string' },
               groupId: { type: 'string' },
@@ -483,10 +486,10 @@ export function createWatchlistActions(
           },
         },
         total: { type: 'integer', description: '按 groupId 过滤后的条目总数;带 items 时才有' },
-        offset: { type: 'integer' },
+        cursor: { type: 'string', description: '上次返回的 nextCursor' },
         limit: { type: 'integer' },
         hasMore: { type: 'boolean' },
-        nextOffset: { type: 'integer', description: '还有下一页时给下一次的 offset' },
+        nextCursor: { type: 'string' },
       },
     },
     examples: [
@@ -512,16 +515,14 @@ export function createWatchlistActions(
       }
       const groupId = typeof rawGroupId === 'string' ? rawGroupId.trim() : undefined;
       const rawLimit = input['limit'];
-      const rawOffset = input['offset'];
+      const cursor = input['cursor'];
+      if (cursor !== undefined && (typeof cursor !== 'string' || !/^(0|[1-9]\d*)$/.test(cursor) || !Number.isSafeInteger(Number(cursor)))) throw codedError('bad-args', 'cursor 无效');
       const limit = rawLimit === undefined
         ? LIST_LIMIT_DEFAULT
         : Math.min(LIST_LIMIT_MAX, Math.max(1, integerOf(rawLimit) ?? LIST_LIMIT_DEFAULT));
-      const offset = rawOffset === undefined ? 0 : (integerOf(rawOffset) ?? 0);
+      const offset = cursor === undefined ? 0 : Number(cursor);
       if (rawLimit !== undefined && integerOf(rawLimit) === undefined) {
         throw codedError('bad-args', 'limit 必须是非负整数');
-      }
-      if (rawOffset !== undefined && integerOf(rawOffset) === undefined) {
-        throw codedError('bad-args', 'offset 必须是非负整数');
       }
       const read = await service.get(scopeOfContext(context));
       if (!read.ok) {
@@ -549,11 +550,13 @@ export function createWatchlistActions(
           minItems: 1,
           items: {
             type: 'object',
-            required: ['venue', 'ticker', 'groupId'],
+            required: ['instrument', 'groupId'],
             properties: {
-              venue: { type: 'string', description: '行情来源 id,例如 binance / tencent' },
-              ticker: { type: 'string', description: '源侧 ticker,例如 BTC/USDT / 600519' },
-              market: { type: 'string', description: '规范市场键,例如 spot / linear-usdt;单市场 venue 可省' },
+              instrument: { type: 'object', required: ['venue', 'ticker'], properties: {
+                venue: { type: 'string', description: '行情来源 id,例如 binance / tencent' },
+                ticker: { type: 'string', description: '源侧 ticker,例如 BTC/USDT / 600519' },
+                market: { type: 'string', description: '规范市场键,例如 spot / linear-usdt;单市场 venue 可省' },
+              } },
               family: { type: 'string', description: '市场家族,例如 spot / perp / stock;缺省按 market 投影' },
               name: { type: 'string', description: '显示名,例如 比特币 / 贵州茅台' },
               groupId: { type: 'string', description: '目标分组 id(从 watchlist.list 的分组里选)' },
@@ -573,7 +576,7 @@ export function createWatchlistActions(
       if (baseRevision === undefined) throw codedError('bad-args', 'baseRevision 必须是非负整数');
       const additions = additionsOf(input['items']);
       if (additions === undefined || additions.length === 0) {
-        throw codedError('bad-args', 'items 必须是非空数组,每项含 venue、ticker 与 groupId');
+        throw codedError('bad-args', 'items 必须是非空数组,每项含 instrument 与 groupId');
       }
       const marketsOf = options.marketsOf;
       if (marketsOf !== undefined) {
@@ -748,7 +751,7 @@ export function createWatchlistActions(
       if (!result.ok) return commitResult(result);
       return {
         revision: result.document.revision,
-        group: { id: group.id, name: group.name, order: group.order },
+        group: { groupId: group.id, name: group.name, order: group.order },
       };
     },
   };
@@ -786,7 +789,7 @@ export function createWatchlistActions(
       const clash = read.document.groups.find((group) => group.id !== groupId && group.name.trim() === name);
       if (clash !== undefined) return rejected('duplicate-group', `分组 '${name}' 已经存在(id:${clash.id})`);
       if (target.name === name) {
-        return { revision: read.document.revision, group: { id: groupId, name } };
+        return { revision: read.document.revision, group: { groupId, name } };
       }
       const groups = read.document.groups.map((group) => (
         group.id === groupId ? { ...group, name } : group
@@ -797,7 +800,7 @@ export function createWatchlistActions(
         baseRevision,
       );
       if (!result.ok) return commitResult(result);
-      return { revision: result.document.revision, group: { id: groupId, name } };
+      return { revision: result.document.revision, group: { groupId, name } };
     },
   };
 
@@ -811,8 +814,8 @@ export function createWatchlistActions(
       properties: {
         baseRevision: { type: 'integer', minimum: 0 },
         groupId: { type: 'string' },
-        moveItemsTo: { type: 'string', description: '把组内成员移到这个分组(与 deleteItems 二选一)' },
-        deleteItems: { type: 'boolean', description: '连组内成员一起删(与 moveItemsTo 二选一)' },
+        targetGroupId: { type: 'string', description: '把组内成员移到这个分组(与 deleteItems 二选一)' },
+        deleteItems: { type: 'boolean', description: '连组内成员一起删(与 targetGroupId 二选一)' },
       },
     },
     idempotency: 'mutable',
@@ -824,18 +827,18 @@ export function createWatchlistActions(
       if (typeof groupId !== 'string' || groupId.trim() === '') throw codedError('bad-args', 'groupId 必须是非空字符串');
       const baseRevision = integerOf(input['baseRevision']);
       if (baseRevision === undefined) throw codedError('bad-args', 'baseRevision 必须是非负整数');
-      const rawMove = input['moveItemsTo'];
+      const rawMove = input['targetGroupId'];
       if (rawMove !== undefined && (typeof rawMove !== 'string' || rawMove.trim() === '')) {
-        throw codedError('bad-args', 'moveItemsTo 必须是非空字符串');
+        throw codedError('bad-args', 'targetGroupId 必须是非空字符串');
       }
       const rawDelete = input['deleteItems'];
       if (rawDelete !== undefined && typeof rawDelete !== 'boolean') {
         throw codedError('bad-args', 'deleteItems 必须是布尔值');
       }
-      const moveItemsTo = typeof rawMove === 'string' ? rawMove.trim() : undefined;
+      const targetGroupId = typeof rawMove === 'string' ? rawMove.trim() : undefined;
       const deleteItems = rawDelete === true;
-      if (moveItemsTo !== undefined && deleteItems) {
-        throw codedError('bad-args', 'moveItemsTo 与 deleteItems 只能给一个');
+      if (targetGroupId !== undefined && deleteItems) {
+        throw codedError('bad-args', 'targetGroupId 与 deleteItems 只能给一个');
       }
       const scope = scopeOfContext(context);
       const read = await readForWrite(service, scope);
@@ -850,21 +853,21 @@ export function createWatchlistActions(
         return rejected('group-has-children', `分组 '${groupId}' 下还有子分组 '${child.id}',先处理子分组`);
       }
       const members = read.document.items.filter((item) => item.groupId === groupId);
-      if (members.length > 0 && moveItemsTo === undefined && !deleteItems) {
+      if (members.length > 0 && targetGroupId === undefined && !deleteItems) {
         return rejected(
           'group-not-empty',
-          `分组 '${groupId}' 里还有 ${members.length} 条;用 moveItemsTo 移到别的分组,或 deleteItems:true 一起删`,
+          `分组 '${groupId}' 里还有 ${members.length} 条;用 targetGroupId 移到别的分组,或 deleteItems:true 一起删`,
         );
       }
-      if (moveItemsTo !== undefined) {
-        if (moveItemsTo === groupId) throw codedError('bad-args', 'moveItemsTo 不能是分组自己');
-        if (!read.document.groups.some((group) => group.id === moveItemsTo)) {
-          return rejected('missing-group', `目标分组 '${moveItemsTo}' 不存在`);
+      if (targetGroupId !== undefined) {
+        if (targetGroupId === groupId) throw codedError('bad-args', 'targetGroupId 不能是分组自己');
+        if (!read.document.groups.some((group) => group.id === targetGroupId)) {
+          return rejected('missing-group', `目标分组 '${targetGroupId}' 不存在`);
         }
       }
       const ops: WatchlistOp[] = [];
-      if (moveItemsTo !== undefined) {
-        ops.push({ kind: 'move', itemIds: members.map((item) => item.id), groupId: moveItemsTo });
+      if (targetGroupId !== undefined) {
+        ops.push({ kind: 'move', itemIds: members.map((item) => item.id), groupId: targetGroupId });
       } else if (deleteItems && members.length > 0) {
         ops.push({ kind: 'remove', itemIds: members.map((item) => item.id) });
       }

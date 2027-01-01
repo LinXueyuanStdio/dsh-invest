@@ -749,9 +749,9 @@ describe('notifyDisplay(后台做完之后顺手让前端刷新)', () => {
     pageA.receive(ready({ sessionId: 'A' }));
     pageB.receive(ready({ sessionId: 'B' }));
 
-    channel.notifyDisplay('A', 'chart.set_symbol');
+    channel.notifyDisplay('A', 'chart.set_instrument');
 
-    expect(pageA.frames()).toEqual([{ ch: 'evt', topic: 'display', action: 'chart.set_symbol' }]);
+    expect(pageA.frames()).toEqual([{ ch: 'evt', topic: 'display', action: 'chart.set_instrument' }]);
     expect(pageB.frames()).toEqual([]);
     /*
      * 还没自报 ready 的连接**也要发**。2026-11-01 实测:agent `session.start` 成功、
@@ -762,7 +762,7 @@ describe('notifyDisplay(后台做完之后顺手让前端刷新)', () => {
      * 「页面挂载时本来就会读到最新数据」这个理由只对图表成立(它挂载即读文档);
      * 对一条**开着但还没握手完**的 Executor Session 详情页不成立 —— 它已经画完了,不会自己再读。
      */
-    expect(unbound.frames()).toEqual([{ ch: 'evt', topic: 'display', action: 'chart.set_symbol' }]);
+    expect(unbound.frames()).toEqual([{ ch: 'evt', topic: 'display', action: 'chart.set_instrument' }]);
     channel.dispose();
   });
 
@@ -785,12 +785,12 @@ describe('notifyDisplay(后台做完之后顺手让前端刷新)', () => {
 
   test('没有页面时静默;旧客户端的 legacy 连接按 undefined 会话收', () => {
     const channel = createChannel();
-    expect(() => channel.notifyDisplay('A', 'chart.set_symbol')).not.toThrow();
+    expect(() => channel.notifyDisplay('A', 'chart.set_instrument')).not.toThrow();
     const legacy = new FakeSocket();
     channel.attach(legacy);
     legacy.receive(ready());
-    channel.notifyDisplay(undefined, 'chart.set_symbol');
-    expect(legacy.frames()).toEqual([{ ch: 'evt', topic: 'display', action: 'chart.set_symbol' }]);
+    channel.notifyDisplay(undefined, 'chart.set_instrument');
+    expect(legacy.frames()).toEqual([{ ch: 'evt', topic: 'display', action: 'chart.set_instrument' }]);
     channel.dispose();
   });
 });

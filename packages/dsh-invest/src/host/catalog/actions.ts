@@ -6,7 +6,7 @@
  * 的语义、keyset 游标与刷新目标解析只有一份实现。
  *
  * 合约标的类型由来源直接提供，本地目录尚未同步时也能查。
- * `data.screen_symbols` 没有 HTTP 路由，直接走
+ * `data.screen_instruments` 没有 HTTP 路由，直接走
  * `CatalogService.screen`；只读 SQL 的护栏在 store 的 AST 双层校验 + SQLite
  * authorizer 里，动作本身不另造一套。
  *
@@ -30,7 +30,7 @@ import {
   stringsOf,
 } from '../actions/inputs.ts';
 import { pageOf, pagination } from '../data/pagination.ts';
-import { SYMBOL_SCHEMA, type SymbolRef } from '../data/symbol-ref.ts';
+import { INSTRUMENT_SCHEMA, type ActionInstrument } from '../data/instrument-ref.ts';
 import { handleCatalogRoute, type CatalogRouteDeps } from './routes.ts';
 import { CatalogScreenError } from './screen.ts';
 import { SCREEN_MAX_ROWS } from './sqlsafe.ts';
@@ -51,7 +51,7 @@ const VENUES_MAX = 64;
 const CURSOR_MAX = 4096;
 
 export interface CatalogUnderlying {
-  readonly symbol: SymbolRef;
+  readonly instrument: ActionInstrument;
   readonly underlyingType: string;
   readonly underlyingSubType?: readonly string[];
   readonly baseAsset?: string;
@@ -92,11 +92,11 @@ function ok(reply: Reply): Record<string, unknown> {
   return reply.body;
 }
 
-function missingInCatalog({ venue, market, ticker }: SymbolRef) {
+function missingInCatalog({ venue, market, ticker }: ActionInstrument) {
   return {
     ok: false,
     code: 'not-found',
-    message: `目录里没有 ${venue}:${ticker} (${market})，先用 data.search_symbol 找代码。`,
+    message: `目录里没有 ${venue}:${ticker} (${market})，先用 data.search_instrument 找代码。`,
   };
 }
 
@@ -118,39 +118,39 @@ function searchOf(pairs: readonly (readonly [string, string | undefined])[]): st
   return text === '' ? '' : `?${text}`;
 }
 
-function instrumentQuery({ venue, market, ticker }: SymbolRef): string {
+function instrumentQuery({ venue, market, ticker }: ActionInstrument): string {
   return searchOf([['venue', venue], ['ticker', ticker], ['market', market]]);
 }
 
-function symbolRow({ venue, market, ticker, ...fields }: Record<string, unknown>) {
-  return { ...fields, symbol: { venue, market, ticker } };
+function instrumentRow({ venue, market, ticker, ...fields }: Record<string, unknown>) {
+  return { ...fields, instrument: { venue, market, ticker } };
 }
 
-function symbolRows(rows: unknown, eventVenue?: string) {
+function instrumentRows(rows: unknown, eventVenue?: string) {
   // 同一事件下的 outcome 都在发起查询的 venue，HTTP 仅返回各行的 market 和 ticker。
   if (!Array.isArray(rows)) throw codedError('data-unavailable', '目录未返回标的列表');
-  return rows.map((row) => symbolRow({ venue: eventVenue, ...recordOf(row) }));
+  return rows.map((row) => instrumentRow({ venue: eventVenue, ...recordOf(row) }));
 }
 
 /** 只读取请求的档案分区。预测市场的同事件选项与跨源候选各自保留缺失状态。 */
 export async function readCatalogSection(
   deps: CatalogRouteDeps,
-  symbol: SymbolRef,
+  instrument: ActionInstrument,
   section: 'identity' | 'alternatives' | 'outcomes',
 ) {
   const route = { identity: 'instrument', alternatives: 'alternatives', outcomes: 'event' }[section];
-  const reply = await call(deps, 'GET', '/catalog/' + route + instrumentQuery(symbol));
-  if (reply.status === 404) return missingInCatalog(symbol);
-  if (section === 'outcomes') return { rows: symbolRows(ok(reply)['rows'], symbol.venue) };
+  const reply = await call(deps, 'GET', '/catalog/' + route + instrumentQuery(instrument));
+  if (reply.status === 404) return missingInCatalog(instrument);
+  if (section === 'outcomes') return { rows: instrumentRows(ok(reply)['rows'], instrument.venue) };
   if (section === 'alternatives') {
     const body = ok(reply);
     return {
       ...(body['name'] === undefined ? {} : { name: body['name'] }),
-      candidates: symbolRows(body['candidates']),
+      candidates: instrumentRows(body['candidates']),
     };
   }
   const { ok: _ok, asOf, stale, generation, ...row } = ok(reply);
-  return { row: symbolRow(row), asOf, stale, generation };
+  return { row: instrumentRow(row), asOf, stale, generation };
 }
 
 /** slot 摘要里只保留 agent 决策要用的字段。 */
@@ -158,7 +158,7 @@ function compactSlot(slot: Record<string, unknown>): Record<string, unknown> {
   const lastError = recordOf(slot['lastError']);
   const missing = Array.isArray(slot['missing']) ? slot['missing'] : [];
   return {
-    id: slot['id'],
+    catalogId: slot['id'],
     venue: slot['venue'],
     market: slot['market'],
     ...(slot['assetClass'] === undefined ? {} : { assetClass: slot['assetClass'] }),
@@ -183,7 +183,7 @@ function compactSlot(slot: Record<string, unknown>): Record<string, unknown> {
 function searchResultOf(body: Record<string, unknown>): Record<string, unknown> {
   return {
     query: body['q'],
-    rows: symbolRows(body['rows']),
+    rows: instrumentRows(body['rows']),
     total: body['total'],
     limit: body['limit'],
     revision: body['revision'],
@@ -223,16 +223,16 @@ async function searchUnderlyings(
   const compact = term.replace(/[/_:.-]/g, '');
   const type = underlyingType.toUpperCase();
   const hits = items.filter((item) =>
-    item.symbol.venue === venue
-    && (market === undefined || item.symbol.market === market)
+    item.instrument.venue === venue
+    && (market === undefined || item.instrument.market === market)
     && item.underlyingType.toUpperCase() === type
-    && (item.symbol.ticker.toUpperCase().includes(term)
-      || (compact && item.symbol.ticker.toUpperCase().replace(/[/_:.-]/g, '').includes(compact))
+    && (item.instrument.ticker.toUpperCase().includes(term)
+      || (compact && item.instrument.ticker.toUpperCase().replace(/[/_:.-]/g, '').includes(compact))
       || item.baseAsset?.toUpperCase().includes(term)));
   return {
     query,
-    underlyingTypes: [...new Set(items.filter(item => item.symbol.venue === venue
-      && (!market || item.symbol.market === market)).map(item => item.underlyingType))].sort(),
+    underlyingTypes: [...new Set(items.filter(item => item.instrument.venue === venue
+      && (!market || item.instrument.market === market)).map(item => item.underlyingType))].sort(),
     rows: hits.slice(start, start + limit),
     total: hits.length,
     limit,
@@ -240,7 +240,7 @@ async function searchUnderlyings(
   };
 }
 
-const { venue: VENUE, market: MARKET } = SYMBOL_SCHEMA.properties;
+const { venue: VENUE, market: MARKET } = INSTRUMENT_SCHEMA.properties;
 const catalogFilters = {
   venue: VENUE,
   venues: {
@@ -263,12 +263,12 @@ function searchAssetClasses(args: unknown) {
 
 const SYMBOL_ROWS = {
   type: 'array',
-  items: { type: 'object', required: ['symbol'], properties: { symbol: SYMBOL_SCHEMA } },
+  items: { type: 'object', required: ['instrument'], properties: { instrument: INSTRUMENT_SCHEMA } },
 } as const;
 
 const SEARCH_RETURNS = {
   type: 'object',
-  description: '将 rows[].symbol 传给 data.view_symbol，用 nextCursor 翻页。合约清单可包含 underlyingType、baseAsset 和 contractType。',
+  description: '将 rows[].instrument 传给 data.view_instrument，用 nextCursor 翻页。合约清单可包含 underlyingType、baseAsset 和 contractType。',
   properties: {
     query: { type: 'string' },
     rows: SYMBOL_ROWS,
@@ -283,7 +283,7 @@ const SEARCH_RETURNS = {
 
 const SCREEN_RETURNS = {
   type: 'object',
-  description: '只读 SQL 的结果行（含 symbol 和目录列）',
+  description: '只读 SQL 的结果行（含 instrument 和目录列）',
   properties: {
     rows: SYMBOL_ROWS,
     truncated: { type: 'boolean', description: '结果超过本次 limit 时为 true' },
@@ -301,7 +301,7 @@ export function createCatalogActions(
   readUnderlyings?: ReadUnderlyings,
 ): InvestAction[] {
   const search: InvestAction = {
-    name: 'data.search_symbol',
+    name: 'data.search_instrument',
     side: 'host',
     title: '按名称、代码或事件搜索标的，支持按来源、市场、品种和合约标的类型筛选',
     args: {
@@ -336,7 +336,7 @@ export function createCatalogActions(
       { query: '', venues: ['tencent'], assetClasses: ['etf'], market: 'etf', limit: 20 },
     ],
     errors: ['bad-args', 'not-implemented', 'data-unavailable', 'superseded'],
-    links: ['data.view_symbol', 'data.list_catalogs', 'watchlist.add'],
+    links: ['data.view_instrument', 'data.list_catalogs', 'watchlist.add'],
     async run(args, context) {
       const query = optionalText(args, 'query', 200) ?? '';
       const venues = searchVenues(args);
@@ -394,7 +394,7 @@ export function createCatalogActions(
     timeoutMs: 5_000,
     examples: [{ venue: 'tencent' }, { assetClass: 'etf', limit: 20 }],
     errors: ['bad-args', 'not-implemented'],
-    links: ['data.refresh_catalog', 'data.search_symbol'],
+    links: ['data.refresh_catalog', 'data.search_instrument'],
     async run(args, context) {
       const venues = searchVenues(args);
       const market = optionalText(args, 'market', MARKET.maxLength);
@@ -445,7 +445,7 @@ export function createCatalogActions(
     timeoutMs: 15_000,
     examples: [{ venue: 'tencent', market: 'etf' }, { venue: 'binance', market: 'spot', force: true }],
     errors: ['bad-args', 'not-implemented'],
-    links: ['data.list_catalogs', 'data.search_symbol'],
+    links: ['data.list_catalogs', 'data.search_instrument'],
     async run(args, context) {
       const venue = requiredText(args, 'venue', VENUE.maxLength);
       const market = optionalText(args, 'market', MARKET.maxLength);
@@ -479,7 +479,7 @@ export function createCatalogActions(
   };
 
   const screen: InvestAction = {
-    name: 'data.screen_symbols',
+    name: 'data.screen_instruments',
     side: 'host',
     title: '对当前目录快照跑一条只读 SQL（筛选/排序/取前 N；表只有 screen_instrument）',
     args: {
@@ -508,20 +508,20 @@ export function createCatalogActions(
       { sql: "SELECT * FROM screen_instrument WHERE asset_class = 'etf' AND market_cap > 0 ORDER BY market_cap DESC", limit: 50 },
     ],
     errors: ['bad-args', 'not-implemented'],
-    links: ['data.list_catalogs', 'watchlist.dynamic.create', 'data.view_symbol'],
+    links: ['data.list_catalogs', 'watchlist.dynamic.create', 'data.view_instrument'],
     async run(args, context) {
       const sql = requiredText(args, 'sql', SQL_MAX_LENGTH);
       const limit = optionalInteger(args, 'limit', 1, SCREEN_MAX_ROWS) ?? SCREEN_LIMIT_DEFAULT;
       const deps = depsFor(context);
       if (!deps.service.available()) {
-        throw codedError('not-implemented', '标的目录还没就绪（SQLite 索引未打开），data.screen_symbols 现在跑不了。');
+        throw codedError('not-implemented', '标的目录还没就绪（SQLite 索引未打开），data.screen_instruments 现在跑不了。');
       }
       try {
         const { rows, truncated } = deps.service.screen(sql, limit);
         if (rows.some((row) => !row.market.trim())) {
           throw codedError('bad-args', 'SQL 结果必须包含 venue、market 与 ticker 列');
         }
-        return { rows: symbolRows(rows), truncated };
+        return { rows: instrumentRows(rows), truncated };
       } catch (error) {
         if (error instanceof CatalogScreenError) throw codedError('bad-args', error.message);
         throw error;
@@ -547,8 +547,8 @@ export function registerCatalogActions(
   const disposers = [
     registry.describe(
       'data.list_catalogs',
-      '用 data.search_symbol 查标的，将 rows[].symbol 传给 data.view_symbol，alternatives 查跨市场候选，outcomes 查同事件选项。'
-      + 'data.list_catalogs 列出目录覆盖，data.screen_symbols 用只读 SQL 筛选，data.refresh_catalog 会发起刷新。',
+      '用 data.search_instrument 查标的，将 rows[].instrument 传给 data.view_instrument，alternatives 查跨市场候选，outcomes 查同事件选项。'
+      + 'data.list_catalogs 列出目录覆盖，data.screen_instruments 用只读 SQL 筛选，data.refresh_catalog 会发起刷新。',
     ),
     ...createCatalogActions(depsFor, readUnderlyings).map((action) => registry.register(action)),
   ];

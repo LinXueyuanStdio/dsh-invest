@@ -16,7 +16,7 @@ DSH 应用插件:把 **Binance** 接入 [`dsh-invest`](../../packages/dsh-invest
 
 ## 查询 U 本位永续合约
 
-用 `data.search_symbol` 传入 `venue: "binance"` 和 `underlyingType: "EQUITY"`，可以查到交易中的股票永续合约。将返回的 `rows[].symbol` 传给 `data.view_symbol`。以下参数查询某个合约的公开规则，并用假设的名义价值和杠杆估算保证金。
+用 `data.search_instrument` 传入 `venue: "binance"` 和 `underlyingType: "EQUITY"`，可以查到交易中的股票永续合约。将返回的 `rows[].symbol` 传给 `data.view_instrument`。以下参数查询某个合约的公开规则，并用假设的名义价值和杠杆估算保证金。
 
 ```json
 {
@@ -28,9 +28,9 @@ DSH 应用插件:把 **Binance** 接入 [`dsh-invest`](../../packages/dsh-invest
 }
 ```
 
-- `binance:underlyings` 和 `binance:symbol-context` 共享 [Binance 合约表](https://fapi.binance.com/fapi/v1/exchangeInfo)。表里有标的代码、资产类别和子类，未提供公司全名、行业和主题。
+- `binance:underlyings` 和 `binance:instrument-context` 共享 [Binance 合约表](https://fapi.binance.com/fapi/v1/exchangeInfo)。表里有标的代码、资产类别和子类，未提供公司全名、行业和主题。
 - [公开风险档位](https://www.binance.com/bapi/futures/v1/friendly/future/common/brackets) 按名义价值取档，区间左开右闭。金额以报价资产计。初始保证金按名义价值除以指定杠杆估算，维持保证金按名义价值乘以该档维持保证金率，再减去速算扣除额。账户档位可能有调整。[实际强平价](https://www.binance.com/en-AE/support/faq/detail/b3c689c1f50a44cabb3a84e663b81d93) 还需要持仓和账户信息，本查询不会读取账户。
-- `funding.reference` 是标记价格接口的参考费率，`funding.settlements.items` 按结算时间倒序。`data.view_symbol` 的 `limit` 默认 10，最多 50。直接读取 `binance:symbol-context` 时默认 3，最多 1000。费率为小数，时间为 Unix 毫秒。未公布调整周期时，`funding.terms` 会注明原因。
+- `funding.reference` 是标记价格接口的参考费率，`funding.settlements.items` 按结算时间倒序。`data.view_instrument` 的 `limit` 默认 10，最多 50。直接读取 `binance:instrument-context` 时默认 3，最多 1000。费率为小数，时间为 Unix 毫秒。未公布调整周期时，`funding.terms` 会注明原因。
 - 合约表、档位和费率调整表按工作区复用 60 秒，单标的上下文缓存 5 秒。各分区独立返回来源。缺失时查看 `available: false` 和 `reason`。
 
 ## 历史订单流回测

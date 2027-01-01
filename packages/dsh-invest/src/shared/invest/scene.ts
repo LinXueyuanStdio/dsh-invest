@@ -74,7 +74,7 @@ export const DEFAULT_SCENE_MIN_INTERVAL_MS = 5_000;
  */
 export interface SceneDeclaration {
   /** 标的档案分区。应用负责把规范身份映射为本场景的参数，不覆盖时返回 undefined。 */
-  readonly symbolSections?: Readonly<Record<string, (
+  readonly instrumentSections?: Readonly<Record<string, (
     symbol: { venue: string; market: string; ticker: string }, limit: number,
   ) => Record<string, unknown> | undefined>>;
   /** 稳定 id，例如 `market:global`。 */

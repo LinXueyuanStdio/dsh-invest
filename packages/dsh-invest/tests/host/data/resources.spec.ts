@@ -72,8 +72,8 @@ describe('金融数据集与场景', () => {
       datasetId, params: { area: { type: 'string' } }, schema: { type: 'object' }, fields: [{ key: 'rate', unit: '%' }],
     });
     expect(await run('view_scene', { sceneId, params: { area: 'CN' } }, { cwd: '/a' })).toMatchObject({
-      sceneId, version: 3, pinned: datasetId, configured: true,
-      candidates: [{ source: datasetId, params: { area: { type: 'string' } }, adapted: true }],
+      sceneId, version: 3, pinnedDatasetId: datasetId, configured: true,
+      candidates: [{ datasetId, params: { area: { type: 'string' } }, adapted: true }],
     });
     expect(read).not.toHaveBeenCalled();
     remove();
@@ -97,7 +97,7 @@ describe('金融数据集与场景', () => {
     expect(read).not.toHaveBeenCalled();
     const result = await broker.dispatch('data.read_dataset', { ...args, fields: ['title'], limit: 1 }, { cwd: '/a' });
     expect(result).toMatchObject({
-      ok: true, result: { source: args.datasetId, nextCursor: '1', data: { data: { items: [{ title: 'news' }] } } },
+      ok: true, result: { datasetId: args.datasetId, nextCursor: '1', data: { data: { items: [{ title: 'news' }] } } },
     });
     expect(JSON.stringify(result)).not.toContain('hidden');
     expect(read).toHaveBeenCalledWith('news', expect.objectContaining({ ticker: '600519' }), { workspace: '/a' });
@@ -109,13 +109,13 @@ describe('金融数据集与场景', () => {
     const args = { datasetId, params, fields: ['rate'], limit: 1 };
     const ctx = { cwd: '/a', sessionId: 'caller' };
     expect(await run('read_dataset', args, ctx)).toMatchObject({
-      data: { area: 'CN', rows: [{ rate: 1 }] }, source: datasetId, total: 2, asOf: 12, nextCursor: '1',
+      data: { area: 'CN', rows: [{ rate: 1 }] }, datasetId, total: 2, asOf: 12, nextCursor: '1',
     });
     expect(await run('read_dataset', { ...args, cursor: '1' }, ctx)).toMatchObject({
       data: { rows: [{ rate: 0 }] }, cached: true,
     });
     expect(await run('read_scene', { sceneId, params }, ctx)).toMatchObject({
-      data: rows, source: datasetId, version: 3, asOf: 12, cached: true,
+      data: rows, datasetId, version: 3, asOf: 12, cached: true,
     });
     expect(read).toHaveBeenCalledTimes(1);
     expect(read.mock.calls[0]?.[0]).toMatchObject({ params, workspace: '/a' });
@@ -144,7 +144,7 @@ describe('金融数据集与场景', () => {
       id: source, title, read: async () => rows, params: { area: { type: 'string' }, mode: { type: 'string' } },
     });
     deps.runtime.provideSceneBinding({ scene: sceneId, source, sceneVersion: 3 });
-    expect(await run('read_scene', { sceneId, params })).toMatchObject({ source, data: rows });
+    expect(await run('read_scene', { sceneId, params })).toMatchObject({ datasetId: source, data: rows });
     expect(read).not.toHaveBeenCalled();
   });
 

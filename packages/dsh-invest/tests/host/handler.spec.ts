@@ -365,7 +365,7 @@ describe('GET /actions', () => {
     });
     // 客户端动作必须在出口被滤掉:CLI 拿到也执行不了,列出来只会让 list 说谎。
     registry.register({
-      name: 'chart.set_symbol',
+      name: 'chart.set_instrument',
       side: 'client',
       title: '切换标的',
       args: {},
@@ -393,7 +393,7 @@ describe('GET /actions', () => {
     const listed = body.actions as unknown as Array<{ side: string; name: string }>;
     expect(listed.every((action) => action.side === 'host')).toBe(true);
     expect(listed.some((action) => action.name === 'settings.get')).toBe(true);
-    expect(listed.some((action) => action.name === 'chart.set_symbol')).toBe(false);
+    expect(listed.some((action) => action.name === 'chart.set_instrument')).toBe(false);
   });
 
   test('没有接动作面 → 503 not-implemented（不是 404）', async () => {
@@ -458,7 +458,7 @@ describe('POST /actions/:name', () => {
   });
   // 客户端动作没有 HTTP 执行体:派发它只能得到一个说不清的失败。
   registry.register({
-    name: 'chart.set_symbol',
+    name: 'chart.set_instrument',
     side: 'client',
     title: '切换标的',
     args: {},
@@ -507,7 +507,7 @@ describe('POST /actions/:name', () => {
   });
 
   test('客户端动作不在派发面 → 200 + action-unknown', async () => {
-    const res = await post('/actions/chart.set_symbol', { args: {} });
+    const res = await post('/actions/chart.set_instrument', { args: {} });
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body)).toMatchObject({ ok: false, code: 'action-unknown' });
   });
@@ -727,7 +727,7 @@ describe('apply 的接线', () => {
     });
     const provided = new Map<string, unknown>();
     const webServer = options.webServer === undefined
-      ? { register(route: { kind: string; path: string; handler: Handler }) { routes.push(route); return () => { /* 撤销 */ }; } }
+      ? { register(route: { kind: string; path: string; handler: Handler }) { routes.push(route); return () => { routes.splice(routes.indexOf(route), 1); }; } }
       : options.webServer;
     return {
       routes,
@@ -762,7 +762,8 @@ describe('apply 的接线', () => {
     expect(routes).toHaveLength(1);
     expect(routes[0]?.kind).toBe('prefix');
     expect(routes[0]?.path).toBe(ROUTE_PREFIX);
-    expect(cleanups).toHaveLength(20);
+    for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+    expect(routes).toHaveLength(0);
   });
 
   test('把宿主动作注册表提供为 investActions,子插件注册的动作就在清单里', () => {

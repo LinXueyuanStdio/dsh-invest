@@ -66,7 +66,7 @@ function hostAction(name: string, overrides: Partial<InvestAction> = {}): Invest
     name,
     side: 'host',
     title: name,
-    args: { type: 'object' },
+    args: { type: 'object', additionalProperties: true },
     idempotency: 'pure',
     run: async (args) => ({ echo: args }),
     ...overrides,
@@ -167,14 +167,14 @@ describe('list_actions 与合并清单', () => {
   test('query 是正则,匹配名称或标题,命中项带完整参数 schema', async () => {
     const broker = makeBroker({
       host: [
-        hostAction('data.view_symbol', { title: '读一个标的的详情' }),
-        hostAction('data.search_symbol', { title: '列出详情数据源' }),
+        hostAction('data.view_instrument', { title: '读一个标的的详情' }),
+        hostAction('data.search_instrument', { title: '列出详情数据源' }),
         hostAction('trade.place', { title: '下一张订单' }),
       ],
     });
     const byName = manifestOf(await invoke(broker, { name: 'list_actions', args: { query: '^data\\.' } }));
-    expect(byName.actions.map((action) => action.name)).toEqual(['data.view_symbol', 'data.search_symbol']);
-    expect(byName.actions[0]?.args).toEqual({ type: 'object' });
+    expect(byName.actions.map((action) => action.name)).toEqual(['data.view_instrument', 'data.search_instrument']);
+    expect(byName.actions[0]?.args).toEqual({ type: 'object', additionalProperties: true });
     // 清单里只有元数据,执行体不出宿主。
     expect(byName.actions[0]).not.toHaveProperty('run');
     // 标题也参与匹配:agent 不需要知道确切的动作名才能找到能力。
@@ -182,7 +182,7 @@ describe('list_actions 与合并清单', () => {
     expect(byTitle.actions.map((action) => action.name)).toEqual(['trade.place']);
     // 正则的或与分组也照常工作。
     const byRegex = manifestOf(await invoke(broker, { name: 'list_actions', args: { query: 'data|trade' } }));
-    expect(byRegex.actions.map((action) => action.name)).toEqual(['data.view_symbol', 'data.search_symbol', 'trade.place']);
+    expect(byRegex.actions.map((action) => action.name)).toEqual(['data.view_instrument', 'data.search_instrument', 'trade.place']);
     // 没有命中时是一份空清单,而不是把全部动作倒出来;并给下一步提示。
     const none = manifestOf(await invoke(broker, { name: 'list_actions', args: { query: 'zzz' } }));
     expect(none.actions).toEqual([]);
@@ -190,7 +190,7 @@ describe('list_actions 与合并清单', () => {
   });
 
   test('query 不是合法正则时回 bad-args,并给出形状', async () => {
-    const broker = makeBroker({ host: [hostAction('data.view_symbol')] });
+    const broker = makeBroker({ host: [hostAction('data.view_instrument')] });
     const invalid = expectCode(await invoke(broker, { name: 'list_actions', args: { query: '[' } }), 'bad-args');
     expect(invalid.message).toContain('正则');
     expectCode(await invoke(broker, { name: 'list_actions', args: { query: 42 } }), 'bad-args');
@@ -260,7 +260,7 @@ describe('view_action(读单条动作定义)', () => {
     const broker = makeBroker({ host: [{ ...SCRIPT_ACTION, run }] });
     const result = await invoke(broker, {
       name: 'view_action',
-      args: { name: 'chart.run_script' },
+      args: { actionName: 'chart.run_script' },
     });
     if (!result.ok) throw new Error(result.message);
     expect(result.result).toMatchObject({
@@ -276,11 +276,11 @@ describe('view_action(读单条动作定义)', () => {
 
   test('客户端动作按当前页面自报的清单查;未知动作给出下一步', async () => {
     const broker = makeBroker({ client: [clientAction('watchlist.add')] });
-    const found = await invoke(broker, { name: 'view_action', args: { name: 'watchlist.add' } });
+    const found = await invoke(broker, { name: 'view_action', args: { actionName: 'watchlist.add' } });
     expect(found.ok).toBe(true);
     if (found.ok) expect(found.result).toMatchObject({ name: 'watchlist.add', side: 'client' });
 
-    const missing = await invoke(broker, { name: 'view_action', args: { name: 'nope.nope' } });
+    const missing = await invoke(broker, { name: 'view_action', args: { actionName: 'nope.nope' } });
     expectCode(missing, 'action-unknown');
     if (!missing.ok) expect(missing.message).toContain('list_actions');
   });
@@ -516,7 +516,7 @@ describe('参数预校验(JSON Schema 子集)', () => {
     expect(validateArgs(null as never, {})).toBeUndefined();
     expect(validateArgs({ type: 'object', required: 1, properties: 1 } as never, {})).toBeUndefined();
     expect(validateArgs({ type: 'array', items: [{}] } as never, ['x'])).toBeUndefined();
-    expect(validateArgs({ type: 'object', properties: { extra: { type: 'string' } } }, { other: 1 }))
+    expect(validateArgs({ type: 'object', additionalProperties: true, properties: { extra: { type: 'string' } } }, { other: 1 }))
       .toBeUndefined();
   });
 });
@@ -538,12 +538,12 @@ describe('invoke(工具参数的形状)', () => {
 
   test('list_actions 是工具内处理的伪动作,不要求注册', async () => {
     const broker = makeBroker();
-    const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'invest' } });
+    const result = await invoke(broker, { name: 'list_actions', args: { autoOpenPath: 'invest' } });
     expect(indexOf(result).groups).toEqual([]);
     expect(indexOf(await invoke(broker, { name: 'list_actions' })).groups).toEqual([]);
   });
 
-  test('list_actions 的 auto_open_path 在返回清单前触发导航', async () => {
+  test('list_actions 的 autoOpenPath 在返回清单前触发导航', async () => {
     const navigate = vi.fn();
     const face: ClientFace = {
       connected: () => true,
@@ -558,7 +558,7 @@ describe('invoke(工具参数的形状)', () => {
     const broker = makeBroker({ face });
     const manifest = manifestOf(await invoke(broker, {
       name: 'list_actions',
-      args: { auto_open_path: 'chart' },
+      args: { autoOpenPath: 'chart' },
     }));
     expect(manifest.client).toEqual({ connected: true, paths: ['chart'], path: 'chart' });
     expect(navigate).toHaveBeenCalledWith('chart');
@@ -1218,7 +1218,7 @@ describe('apply 的接线', () => {
     apply(host.ctx as never);
     for (const name of [
       'account.create', 'strategy.create', 'allocation.replace', 'source.configure',
-      'download.create', 'backtest.run', 'data.view_symbol',
+      'download.create', 'backtest.run', 'data.view_instrument',
     ]) {
       const manifest = manifestOf(await host.tools[0]!.execute({
         name: 'list_actions', args: { query: name },
@@ -1253,7 +1253,7 @@ describe('apply 的接线', () => {
       'strategy.create', 'strategy.update', 'strategy.attach', 'strategy.detach',
       'executor.list', 'risk.list', 'reconcile.list', 'strategy.nav',
       'allocation.list', 'allocation.replace', 'network.egress_ip', 'backtest.run',
-      'data.view_symbol', 'data.search_symbol', 'data.list_catalogs', 'data.refresh_catalog', 'data.screen_symbols',
+      'data.view_instrument', 'data.search_instrument', 'data.list_catalogs', 'data.refresh_catalog', 'data.screen_instruments',
       'data.read_quotes', 'data.read_bars', 'data.read_trades', 'data.read_orderbook',
     ]));
     expect(index.client).toEqual({ connected: false, paths: [] });
@@ -1288,7 +1288,7 @@ describe('apply 的接线', () => {
     const indexText = indexBlock?.type === 'text' ? indexBlock.text : '';
     expect(indexText).toContain('"groups"');
     expect(indexText).not.toContain('已截断');
-    expect(indexText).toContain('data.view_symbol');
+    expect(indexText).toContain('data.view_instrument');
     expect(indexText).toContain('download.markets');
 
     // query:整组完整 schema 超过普通结果的 4000 字符,但清单有自己的预算。
@@ -1371,7 +1371,7 @@ test('补充文档只补动作没声明的字段，动作自己写的优先', as
   const { actionInfo } = await import('../../../src/shared/actions.ts');
   const info = actionInfo({
     name: 'executor.read_snapshot', side: 'host', title: '读执行会话的完整视图',
-    idempotency: 'pure', args: { type: 'object' },
+    idempotency: 'pure', args: { type: 'object', additionalProperties: true },
     async run() { return undefined; },
   });
   expect(info.returns).toBeTruthy();
@@ -1379,7 +1379,7 @@ test('补充文档只补动作没声明的字段，动作自己写的优先', as
   /* 动作自己写了 examples 时不被表覆盖 */
   const own = actionInfo({
     name: 'executor.read_snapshot', side: 'host', title: 'x', idempotency: 'pure',
-    args: { type: 'object' }, examples: [{ mine: 1 }],
+    args: { type: 'object', additionalProperties: true }, examples: [{ mine: 1 }],
     async run() { return undefined; },
   });
   expect(own.examples).toEqual([{ mine: 1 }]);

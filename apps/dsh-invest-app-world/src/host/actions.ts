@@ -62,7 +62,7 @@ function focusOf(value: unknown): WorldFocus {
   const record = recordOf(value);
   if (record === undefined) failure('参数必须是 JSON 对象。');
   const country = textArg(record, 'country', 64);
-  const indicator = textArg(record, 'indicator', 64);
+  const indicator = textArg(record, 'indicatorCode', 64);
   if (indicator !== undefined && !/^[A-Za-z0-9_.-]+$/.test(indicator)) {
     failure('indicator 必须是单个 World Bank 指标代码（如 NY.GDP.PCAP.CD）。');
   }
@@ -92,8 +92,12 @@ function focusOf(value: unknown): WorldFocus {
   };
 }
 
-function focusResult(focus: WorldFocus): { readonly focus: WorldFocus } {
-  return { focus };
+function worldParams({ indicatorCode, ...focus }: Record<string, unknown>) {
+  return { ...focus, ...(indicatorCode ? { indicator: indicatorCode } : {}) };
+}
+
+function focusResult({ indicator, ...focus }: WorldFocus) {
+  return { focus: { ...focus, ...(indicator && { indicatorCode: indicator }) } };
 }
 
 interface WorldViewRequest {
@@ -107,7 +111,7 @@ function revealOf(result: unknown): WorldViewRequest | undefined {
   if (focus === undefined) return undefined;
   return {
     kind: WORLD_PAGE_KIND,
-    params: focus as Record<string, unknown>,
+    params: worldParams(focus as Record<string, unknown>),
     title: '世界',
   };
 }
@@ -116,7 +120,7 @@ const FOCUS_ARGS = {
   type: 'object',
   properties: {
     country: { type: 'string', description: '国家 ISO3 / ISO2 或中英文名称，如 CHN / China / 中国' },
-    indicator: { type: 'string', description: 'World Bank WDI 指标代码，如 NY.GDP.PCAP.CD；省略则保持当前指标' },
+    indicatorCode: { type: 'string', description: 'World Bank WDI 指标代码，如 NY.GDP.PCAP.CD；省略则保持当前指标' },
     lens: {
       type: 'string',
       enum: WORLD_LENSES.map((one) => one.id),
@@ -143,7 +147,7 @@ const COMPARE_ARGS = {
       maxItems: 3,
       description: '要比较的 2–3 个国家（ISO3 / ISO2 / 名称）',
     },
-    indicator: { type: 'string', description: 'World Bank WDI 指标代码；省略则保持当前指标' },
+    indicatorCode: { type: 'string', description: 'World Bank WDI 指标代码；省略则保持当前指标' },
     mode: { type: 'string', enum: ['level', 'change'], description: 'level = 指标水平；change = 年度变化' },
     year: { type: 'string', description: '四位年份如 2024；latest 或不传 = 各国最新可用' },
   },

@@ -207,7 +207,8 @@ afterEach(async () => {
   else process.env.DSH_HOME = savedHome;
   if (savedWorkspace === undefined) delete process.env.DSH_INVEST_WORKSPACE;
   else process.env.DSH_INVEST_WORKSPACE = savedWorkspace;
-  await rm(home, { recursive: true, force: true });
+  // 宿主异步关闭常驻会话，Windows 在 SQLite 文件句柄释放前会返回 EBUSY。
+  await rm(home, { recursive: true, force: true, maxRetries: 2, retryDelay: 50 });
 });
 
 describe('invest 服务装配', () => {
@@ -669,7 +670,7 @@ describe('actionFaceOf', () => {
     const registry = createActionRegistry();
     registry.register(action('echo', 'host', async () => ({ x: 1 })));
     // 客户端动作在出口被滤掉:CLI 拿到也执行不了,列出来只会让 list 说谎。
-    registry.register(action('chart.set_symbol', 'client', async () => undefined));
+    registry.register(action('chart.set_instrument', 'client', async () => undefined));
     const face = actionFaceOf(registry);
     expect(face.manifest().map((one) => one.name)).toEqual(['echo']);
     await expect(face.run('echo', {}, {})).resolves.toEqual({ ok: true, result: { x: 1 } });
@@ -677,11 +678,11 @@ describe('actionFaceOf', () => {
 
   it('名字不存在 / 不是宿主动作 → action-unknown;执行体抛错折成带码的失败', async () => {
     const registry = createActionRegistry();
-    registry.register(action('chart.set_symbol', 'client', async () => undefined));
+    registry.register(action('chart.set_instrument', 'client', async () => undefined));
     registry.register(action('boom', 'host', async () => { throw new Error('boom'); }));
     const face = actionFaceOf(registry);
     expect(await face.run('nope', {}, {})).toMatchObject({ ok: false, code: 'action-unknown' });
-    expect(await face.run('chart.set_symbol', {}, {})).toMatchObject({ ok: false, code: 'action-unknown' });
+    expect(await face.run('chart.set_instrument', {}, {})).toMatchObject({ ok: false, code: 'action-unknown' });
     // 抛错在这一层翻译成信封(与代理同一个出口):路由只认得 HTTP,再往下折只会
     // 把带码的失败压成 script-error。
     expect(await face.run('boom', {}, {})).toMatchObject({
@@ -982,6 +983,7 @@ describe('全局实盘会话', () => {
     }));
     await writer.append([{ v: 2, seq: 1, at: Date.now(), type: 'session/started', data: { by: 'host' } }]);
     await writer.close();
+    persistence.closeIdle();
     // 真正活着的另一个进程 + 本机 hostname：锁不被回收，open 必然抛 duplicate。
     const holder = await foreignProcess();
     try {
@@ -1036,6 +1038,7 @@ describe('全局实盘会话', () => {
     }));
     await writer.append([{ v: 2, seq: 1, at: Date.now(), type: 'session/started', data: { by: 'host' } }]);
     await writer.close();
+    persistence.closeIdle();
     const lockFile = join(root, 'session.lock');
     const holder = await foreignProcess();
     const ownerPid = holder.pid;

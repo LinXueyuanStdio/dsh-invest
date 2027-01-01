@@ -6,12 +6,12 @@ import { searchResources, type ResourceDeps } from './resources.ts';
 
 type Row = Record<string, unknown>;
 const keywords: Record<string, string> = {
-  'data.view_symbol':
+  'data.view_instrument':
     '换源 跨市场 等价代码 同一事件 预测市场 选项 alternatives outcomes 合约信息 标的 公司 简况 新闻 资讯 公告 研报 主题 行业 估值 财务 合约 规格 永续 股票 杠杆 档位 保证金 强平 资金费率 funding leverage margin risk',
-  'data.search_symbol': '代码 股票 永续 底层资产 underlyingType equity tradfi ticker',
+  'data.search_instrument': '代码 股票 永续 底层资产 underlyingType equity tradfi ticker',
   'data.list_catalogs': '目录 覆盖 市场 数据源 状态',
   'data.refresh_catalog': '刷新 更新目录',
-  'data.screen_symbols': '筛选 选股 排行 市值 成交额 sql',
+  'data.screen_instruments': '筛选 选股 排行 市值 成交额 sql',
   'strategy.list': '策略 归因 组合 列表 strategy attribution',
   'strategy.status': '策略 归因 组合 持仓 权重 敞口 业绩 盈亏 收益 attribution exposure performance',
   'strategy.nav': '策略 归因 净值 业绩 收益 曲线 nav',
@@ -29,7 +29,7 @@ const keywords: Record<string, string> = {
   'executor.list_ledger_entries': '账户 资金 流水 资金流水 ledger',
   'executor.subscribe': '交易 订阅 持仓 订单 账户 策略 信号 执行会话',
 };
-const types = ['symbol', 'scene', 'dataset', 'action'] as const;
+const types = ['instrument', 'scene', 'dataset', 'action'] as const;
 
 function score(text: string, tokens: string[]): number {
   const haystack = text.toLowerCase();
@@ -39,8 +39,8 @@ function score(text: string, tokens: string[]): number {
 export function registerDataSearch(registry: ActionRegistry, deps: ResourceDeps): () => void {
   const describe = registry.describe(
     'data.discovery',
-    '金融研究先 data.search({query}) 找数据和动作；已知资源用 data.search_symbol / search_dataset / search_scene。' +
-      '完整传递 rows[].symbol 给 data.view_symbol（含公司、主题、合约规格、杠杆、费率、保证金分区）或 data.read_quotes 的 symbols。' +
+    '金融研究先 data.search({query}) 找数据和动作；已知资源用 data.search_instrument / search_dataset / search_scene。' +
+      '完整传递 rows[].instrument 给 data.view_instrument（含公司、主题、合约规格、杠杆、费率、保证金分区）或 data.read_quotes 的 instruments。' +
       '账户资产用 executor.read_account / executor.list_positions，策略归因用 strategy.list / strategy.status / strategy.nav。sections 选分区，fields 选字段。公开数据无需交易账户。研究订阅用 data.subscribe，交易跟踪、持仓成交、策略信号优先 executor.subscribe。账户先 executor.list_accounts（常驻实盘 live）。' +
       '先等 view_action 返回再调用。缺字段请查来源与覆盖，不要推断为零或自行请求 HTTP。',
   );
@@ -54,7 +54,7 @@ export function registerDataSearch(registry: ActionRegistry, deps: ResourceDeps)
     const offset = Number(cursor);
     const kinds = recordOf(args)?.types ?? types;
     if (!Array.isArray(kinds) || !kinds.length || kinds.some((kind) => !types.includes(kind))) {
-      throw codedError('bad-args', 'types 只接受 symbol、scene、dataset、action');
+      throw codedError('bad-args', 'types 只接受 instrument、scene、dataset、action');
     }
     const tokens = [
       ...new Set(
@@ -91,10 +91,10 @@ export function registerDataSearch(registry: ActionRegistry, deps: ResourceDeps)
             score: rank,
             row: {
               kind: 'action',
-              name,
+              actionName: name,
               title: action.title,
               required: action.args.required ?? [],
-              next: { name: 'view_action', args: { name } },
+              next: { name: 'view_action', args: { actionName: name } },
             },
           });
       }
@@ -112,27 +112,27 @@ export function registerDataSearch(registry: ActionRegistry, deps: ResourceDeps)
           });
       }
     }
-    const lookup = registry.get('data.search_symbol');
-    const symbolArgs = { query, ...(venue ? { venue } : {}), ...(market ? { market } : {}), limit: 20 };
-    let symbolSearch: Row | undefined;
-    if (lookup && kinds.includes('symbol')) {
+    const lookup = registry.get('data.search_instrument');
+    const instrumentArgs = { query, ...(venue ? { venue } : {}), ...(market ? { market } : {}), limit: 20 };
+    let instrumentSearch: Row | undefined;
+    if (lookup && kinds.includes('instrument')) {
       try {
-        const page = recordOf(await lookup.run(symbolArgs, context));
+        const page = recordOf(await lookup.run(instrumentArgs, context));
         if (Array.isArray(page?.rows)) {
           for (const entry of page.rows) {
-            const { symbol, name } = recordOf(entry) ?? {};
-            if (symbol)
+            const { instrument, name } = recordOf(entry) ?? {};
+            if (instrument)
               hits.push({
                 score: 2,
-                row: { kind: 'symbol', symbol, name, next: { name: 'data.view_symbol', args: { symbol } } },
+                row: { kind: 'instrument', instrument, name, next: { name: 'data.view_instrument', args: { instrument } } },
               });
           }
         }
         if (page?.nextCursor)
-          symbolSearch = { name: lookup.name, args: { ...symbolArgs, cursor: page.nextCursor } };
+          instrumentSearch = { name: lookup.name, args: { ...instrumentArgs, cursor: page.nextCursor } };
       } catch {
         context?.signal?.throwIfAborted();
-        symbolSearch = { unavailable: true, name: lookup.name, args: symbolArgs };
+        instrumentSearch = { unavailable: true, name: lookup.name, args: instrumentArgs };
       }
     }
     const items = hits
@@ -143,11 +143,11 @@ export function registerDataSearch(registry: ActionRegistry, deps: ResourceDeps)
       query,
       items,
       total: hits.length,
-      symbolSearch,
+      instrumentSearch,
       ...(offset + limit < hits.length ? { nextCursor: String(offset + limit) } : {}),
       ...(hits.length
         ? {}
-        : { hint: '用更短的关键词，或用 data.search_symbol、data.search_scene、data.search_dataset 浏览。' }),
+        : { hint: '用更短的关键词，或用 data.search_instrument、data.search_scene、data.search_dataset 浏览。' }),
     };
   }
   const remove = registry.register({
@@ -170,10 +170,10 @@ export function registerDataSearch(registry: ActionRegistry, deps: ResourceDeps)
       },
     },
     examples: [{ query: '永续 杠杆 资金费率' }, { query: '财经日历' }],
-    links: ['data.search_symbol', 'data.search_scene', 'data.search_dataset', 'data.view_symbol'],
+    links: ['data.search_instrument', 'data.search_scene', 'data.search_dataset', 'data.view_instrument'],
     returns: {
       type: 'object',
-      description: 'items[].next 给出可直接调用的动作。标的候选最多 20 个，更多用 symbolSearch 翻页。',
+      description: 'items[].next 给出可直接调用的动作。标的候选最多 20 个，更多用 instrumentSearch 翻页。',
     },
     run: search,
   });

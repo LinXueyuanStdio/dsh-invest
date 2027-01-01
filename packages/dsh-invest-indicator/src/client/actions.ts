@@ -14,6 +14,12 @@ import { openIndicatorPicker } from './picker/open.ts';
 import type { IndicatorFamily, IndicatorTab } from './picker/types.ts';
 
 /** 带失败码的错误。 */
+function cursorOffset(value: unknown): number {
+  if (value === undefined) return 0;
+  if (typeof value !== 'string' || !/^(0|[1-9]\d*)$/.test(value) || !Number.isSafeInteger(Number(value))) throw coded('bad-args', 'cursor 无效');
+  return Number(value);
+}
+
 function coded(code: string, message: string): Error {
   return Object.assign(new Error(message), { code });
 }
@@ -56,7 +62,7 @@ const TABS: readonly IndicatorTab[] = ['onChart', 'popular', 'mine', 'favorites'
 function handleView(handle: IndicatorHandleView, overlay: boolean): Record<string, unknown> {
   return {
     handleId: handle.id,
-    source: handle.nativeType === undefined ? 'script' : 'native',
+    indicatorSource: handle.nativeType === undefined ? 'script' : 'native',
     ...(handle.nativeType === undefined ? {} : { type: handle.nativeType }),
     title: handle.title,
     overlay,
@@ -82,13 +88,13 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     args: {
       type: 'object',
       properties: {
-        q: { type: 'string' },
+        query: { type: 'string' },
         categories: { type: 'array', items: { type: 'string', enum: [...FAMILIES] }, maxItems: 8 },
-        source: { type: 'string', enum: ['all', 'native', 'library'] },
+        indicatorSource: { type: 'string', enum: ['all', 'native', 'library'] },
         sort: { type: 'string', enum: ['relevance', 'title', 'updated'] },
-        offset: { type: 'integer', minimum: 0 },
+        cursor: { type: 'string', description: '上次返回的 nextCursor' },
         limit: { type: 'integer', minimum: 1, maximum: 100 },
-        ids: { type: 'array', items: { type: 'string' }, maxItems: 100 },
+        indicatorIds: { type: 'array', items: { type: 'string' }, maxItems: 100 },
       },
     },
     class: 'headless',
@@ -99,21 +105,21 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     errors: ['bad-args', 'client-unavailable', 'ui-not-ready', 'data-unavailable'],
     async run(args, api) {
       const value = objectOf(args);
-      const q = optionalText(value['q'], 'q') ?? '';
-      const source = value['source'] === undefined ? 'all' : value['source'];
-      if (source !== 'all' && source !== 'native' && source !== 'library') throw coded('bad-args', 'source 不合法');
+      const q = optionalText(value['query'], 'query') ?? '';
+      const source = value['indicatorSource'] === undefined ? 'all' : value['indicatorSource'];
+      if (source !== 'all' && source !== 'native' && source !== 'library') throw coded('bad-args', 'indicatorSource 不合法');
       const sortValue = value['sort'] === undefined ? 'relevance' : value['sort'];
       if (sortValue !== 'relevance' && sortValue !== 'title' && sortValue !== 'updated') throw coded('bad-args', 'sort 不合法');
       const sort = sortValue as 'relevance' | 'title' | 'updated';
-      const offset = integerOf(value['offset'], 'offset', 0, 0, Number.MAX_SAFE_INTEGER);
+      const offset = cursorOffset(value.cursor);
       const limit = integerOf(value['limit'], 'limit', 50, 1, 100);
       const categories = value['categories'] === undefined ? [] : value['categories'];
       if (!Array.isArray(categories) || categories.length > 8 || categories.some((one) => typeof one !== 'string' || !FAMILIES.includes(one as IndicatorFamily))) {
         throw coded('bad-args', 'categories 不合法');
       }
-      const ids = value['ids'] === undefined ? undefined : value['ids'];
+      const ids = value['indicatorIds'] === undefined ? undefined : value['indicatorIds'];
       if (ids !== undefined && (!Array.isArray(ids) || ids.length > 100 || ids.some((one) => typeof one !== 'string' || one.trim() === ''))) {
-        throw coded('bad-args', 'ids 不合法');
+        throw coded('bad-args', 'indicatorIds 不合法');
       }
       const idList = ids === undefined ? undefined : ids.map((one) => one.trim());
       const handles = api.indicators.handles();
@@ -154,8 +160,8 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
       return {
         items: items.map((entry) => (entry.kind === 'native'
           ? {
-            id: entry.id,
-            source: 'native',
+            indicatorId: entry.id,
+            indicatorSource: 'native',
             type: entry.type,
             title: displayTitle(entry, api.locale),
             nameZh: entry.title,
@@ -164,8 +170,8 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
             present: entry.presentCount > 0,
           }
           : {
-            id: entry.id,
-            source: 'library',
+            indicatorId: entry.id,
+            indicatorSource: 'library',
             ownership: entry.source,
             key: entry.externalKey,
             title: displayTitle(entry, api.locale),
@@ -180,7 +186,7 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
         totalNative,
         totalLibrary,
         hasMore: idList === undefined && (libraryPage?.hasMore === true),
-        ...(idList === undefined && libraryPage?.nextOffset !== undefined ? { nextOffset: libraryPage.nextOffset } : {}),
+        ...(idList === undefined && libraryPage?.nextOffset !== undefined ? { nextCursor: String(libraryPage.nextOffset) } : {}),
       };
     },
   };
@@ -201,7 +207,7 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
       const metas = await api.indicators.native();
       const overlay = new Map(nativeEntries(metas, handles).map((entry) => [entry.type, entry.overlay]));
       return {
-        chart: api.symbol,
+        instrument: api.instrument,
         count: handles.length,
         items: handles.map((handle) => handleView(handle, handle.nativeType === undefined ? true : (overlay.get(handle.nativeType) ?? true))),
       };
@@ -212,7 +218,7 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     id: 'dsh-invest-indicator:agent-open',
     name: 'chart.indicator_open',
     title: '打开指标选择器（默认热门）',
-    args: { type: 'object', properties: { tab: { type: 'string', enum: [...TABS] }, q: { type: 'string' } } },
+    args: { type: 'object', properties: { tabId: { type: 'string', enum: [...TABS] }, query: { type: 'string' } } },
     class: 'display',
     idempotency: 'pure',
     autoOpen: 'chart',
@@ -221,11 +227,11 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     errors: ['bad-args', 'client-unavailable', 'ui-not-ready'],
     async run(args, api) {
       const value = objectOf(args);
-      const tab = value['tab'] === undefined ? 'popular' : value['tab'];
-      if (typeof tab !== 'string' || !TABS.includes(tab as IndicatorTab)) throw coded('bad-args', 'tab 不合法');
-      const query = optionalText(value['q'], 'q');
+      const tab = value['tabId'] === undefined ? 'popular' : value['tabId'];
+      if (typeof tab !== 'string' || !TABS.includes(tab as IndicatorTab)) throw coded('bad-args', 'tabId 不合法');
+      const query = optionalText(value['query'], 'query');
       openIndicatorPicker(api, { tab: tab as IndicatorTab, ...(query === undefined ? {} : { query }) });
-      return { opened: true, tab };
+      return { opened: true, tabId: tab };
     },
   };
 
@@ -234,8 +240,8 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     name: 'chart.indicator_add',
     title: '把一条指标加到当前图表（原生 type 或指标库 UUID）',
     args: {
-      type: 'object', required: ['id'],
-      properties: { id: { type: 'string' }, inputs: { type: 'object' } },
+      type: 'object', required: ['indicatorId'],
+      properties: { indicatorId: { type: 'string' }, inputs: { type: 'object', additionalProperties: true, description: '以指标输入参数名为键' } },
     },
     class: 'display',
     idempotency: 'mutable',
@@ -245,7 +251,7 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     errors: ['bad-args', 'client-unavailable', 'already-present', 'data-unavailable', 'ui-not-ready'],
     async run(args, api) {
       const value = objectOf(args);
-      const id = textOf(value['id'], 'id');
+      const id = textOf(value['indicatorId'], 'indicatorId');
       const inputs = value['inputs'] === undefined ? undefined : objectOf(value['inputs']);
       const handles = api.indicators.handles();
       let title = id;
@@ -300,8 +306,8 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     name: 'chart.indicator_favorite',
     title: '收藏 / 取消收藏一条指标（不改图表）',
     args: {
-      type: 'object', required: ['id', 'favorite'],
-      properties: { id: { type: 'string' }, favorite: { type: 'boolean' } },
+      type: 'object', required: ['indicatorId', 'favorite'],
+      properties: { indicatorId: { type: 'string' }, favorite: { type: 'boolean' } },
     },
     class: 'headless',
     idempotency: 'pure',
@@ -311,7 +317,7 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     errors: ['bad-args', 'not-found', 'client-unavailable'],
     async run(args, _api) {
       const value = objectOf(args);
-      const id = textOf(value['id'], 'id');
+      const id = textOf(value['indicatorId'], 'indicatorId');
       if (typeof value['favorite'] !== 'boolean') throw coded('bad-args', 'favorite 必须是布尔值');
       try {
         await favoriteIndicator(id, value['favorite']);
@@ -319,7 +325,7 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
         if (reason instanceof IndicatorApiError && reason.status === 404) throw coded('not-found', '指标不存在');
         throw coded('client-unavailable', reason instanceof Error ? reason.message : String(reason));
       }
-      return { id, favorite: value['favorite'] };
+      return { indicatorId: id, favorite: value['favorite'] };
     },
   };
 

@@ -84,7 +84,7 @@ const RISK_RULE_CONFIG_ARGS = {
         maxDrawdownPct: { type: 'number' },
         pauseAfterConsecutiveLosses: { type: 'number' },
         maxSlippageBps: { type: 'number' },
-        symbolAllowlist: {
+        instrumentAllowlist: {
           type: 'array',
           description: '允许交易的标的；空表 = 不限制。每项用结构化字段，不要拼 venue:ticker。',
           items: INSTRUMENT_ARGS,
@@ -143,9 +143,9 @@ function strategySummaryOf(strategy: Strategy): Record<string, unknown> {
     slug: strategy.slug,
     name: strategy.name,
     ...(strategy.riskRuleId === undefined ? {} : { riskRuleId: strategy.riskRuleId }),
-    ...(strategy.attachedSessionId === undefined ? {} : { attachedSessionId: strategy.attachedSessionId }),
+    ...(strategy.attachedSessionId === undefined ? {} : { agentSessionId: strategy.attachedSessionId }),
     updatedAt: strategy.updatedAt,
-    symbolCount: strategy.riskRuleConfig?.limits.symbolAllowlist?.length ?? 0,
+    instrumentCount: strategy.riskRuleConfig?.limits.symbolAllowlist?.length ?? 0,
   };
 }
 
@@ -189,8 +189,46 @@ function executorFullOf(executor: ExecutorInfo): Record<string, unknown> {
   };
 }
 
+const RECONCILE_CONFIG = {
+  type: 'object', properties: {
+    target: { type: 'string', enum: ['current', 'new'] }, timeoutMs: { type: 'integer' },
+  },
+};
+
+const LEVERAGE_CONFIG = {
+  type: 'object', description: '以 instrumentId 为键，每项指定 leverage 或 maxLeverage',
+  additionalProperties: { type: 'object', properties: {
+    leverage: { type: 'number', minimum: 1, maximum: 125 },
+    maxLeverage: { type: 'number', minimum: 1, maximum: 125 },
+  } },
+};
+
+function signalConfig<T extends { readonly plot?: string }>({ plot, ...fields }: T) {
+  return { ...fields, ...(plot && { plotId: plot }) };
+}
+
+function strategyInput({ instrumentLeverage, riskRuleConfig, ...fields }: Record<string, unknown>): Record<string, unknown> {
+  const config = riskRuleConfig as { limits?: Record<string, unknown> } | undefined;
+  const { instrumentAllowlist, ...limits } = config?.limits ?? {};
+  return {
+    ...fields,
+    ...(instrumentLeverage === undefined ? {} : { symbolLeverage: instrumentLeverage }),
+    ...(config === undefined ? {} : { riskRuleConfig: { ...config, limits: { ...limits, symbolAllowlist: instrumentAllowlist } } }),
+  };
+}
+
+function strategyDefinition({ symbolLeverage, riskRuleConfig, attachedSessionId, ...fields }: Omit<Strategy, 'id'>) {
+  const { symbolAllowlist, ...limits } = riskRuleConfig?.limits ?? {};
+  return {
+    ...fields,
+    ...(attachedSessionId && { agentSessionId: attachedSessionId }),
+    ...(symbolLeverage && { instrumentLeverage: symbolLeverage }),
+    ...(riskRuleConfig && { riskRuleConfig: { ...riskRuleConfig, limits: { ...limits, instrumentAllowlist: symbolAllowlist } } }),
+  };
+}
+
 function strategyReceipt({ value: { id, ...strategy }, revision }: { value: Strategy; revision: number }) {
-  return { ...strategy, strategyId: id, revision };
+  return { ...strategyDefinition(strategy), strategyId: id, revision };
 }
 
 function accountReceipt({ value: { id, ...account }, revision }: { value: TradingAccount; revision: number }) {
@@ -298,7 +336,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         leverage: { type: 'number' }, marginMode: { type: 'string', enum: ['cross', 'isolated'] },
         positionMode: { type: 'string', enum: ['one-way', 'hedge'] },
         /** 执行器声明的凭据字段。**值会留在会话记录里**，见 §15 的告知义务。 */
-        credentials: { type: 'object' },
+        credentials: { type: 'object', additionalProperties: { type: 'string' }, description: '凭据键见 executor.list 的凭据字段定义' },
       },
     },
     run: async (args, context) => {
@@ -342,8 +380,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         revision: { type: 'integer' }, total: { type: 'integer' }, nextCursor: { type: 'string' },
         items: { type: 'array', items: { type: 'object', properties: {
           strategyId: { type: 'string' }, slug: { type: 'string' }, name: { type: 'string' },
-          riskRuleId: { type: 'string' }, attachedSessionId: { type: 'string' },
-          updatedAt: { type: 'integer' }, symbolCount: { type: 'integer' },
+          riskRuleId: { type: 'string' }, agentSessionId: { type: 'string' },
+          updatedAt: { type: 'integer' }, instrumentCount: { type: 'integer' },
         } } },
       },
     },
@@ -365,7 +403,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         items: { type: 'string', enum: STRATEGY_SECTIONS },
         description: '默认 definition。持仓与盈亏仅按该策略执行会话的自身成交和模拟期初仓归因，权重以总敞口为分母。' },
     } },
-    returns: { type: 'object', description: 'strategyId、revision、availableSections 和所选 sections。标的在 positions[].symbol。estimated 为 true 表示存在缺少标记价、按成本估算的仓位。' },
+    returns: { type: 'object', description: 'strategyId、revision、availableSections 和所选 sections。标的在 positions[].instrument。estimated 为 true 表示存在缺少标记价、按成本估算的仓位。' },
     links: ['strategy.list', 'strategy.nav', 'executor.list_accounts', 'data.read_quotes'],
     examples: [{ strategyId: 'strat_alpha', sections: ['positions', 'exposure', 'performance'] }],
     run: async (args, context) => {
@@ -377,7 +415,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       if (!strategy) throw codedError('unknown-path', '未找到策略，请用 strategy.list 核对 strategyId');
       const { id, ...definition } = strategy;
       const sections: Record<string, unknown> = {};
-      if (requested.has('definition')) sections.definition = definition;
+      if (requested.has('definition')) sections.definition = strategyDefinition(definition);
       let asOf: number | undefined;
       if ([...requested].some(key => key !== 'definition')) {
         const result = await rt.portfolioViews(strategyId);
@@ -386,9 +424,9 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         asOf = view.asOf;
         const { positions, exposure, realizedPnl, unrealizedPnl } = view;
         const estimated = positions.some(position => position.markSource === 'cost');
-        if (requested.has('positions')) sections.positions = positions.map(({ instrument, ...row }) => ({ symbol: instrument, ...row }));
+        if (requested.has('positions')) sections.positions = positions;
         if (requested.has('exposure')) sections.exposure = { ...exposure, estimated,
-          positions: positions.map(({ instrument, notional, weight }) => ({ symbol: instrument, notional, weight })) };
+          positions: positions.map(({ instrument, notional, weight }) => ({ instrument, notional, weight })) };
         if (requested.has('performance')) sections.performance = { estimated, realizedPnl, unrealizedPnl, totalPnl: realizedPnl + unrealizedPnl };
       }
       return { strategyId, name: strategy.name, slug: strategy.slug, revision: snapshot.revision,
@@ -404,17 +442,17 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         name: { type: 'string' },
         /** 省略时按 name 生成。 */
         strategyId: { type: 'string' }, slug: { type: 'string' },
-        description: { type: 'string' }, tags: { type: 'array' }, sourceIds: { type: 'array' },
+        description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, sourceIds: { type: 'array', items: { type: 'string' } },
         /** 单选的风控规则 id（内置或插件注册）。 */
         riskRuleId: { type: 'string' }, riskRuleConfig: RISK_RULE_CONFIG_ARGS,
         /** 单选的对账策略 id（`record` / `auto-review` / `halt`）。 */
-        reconcilePolicyId: { type: 'string' }, reconcilePolicyConfig: { type: 'object' },
+        reconcilePolicyId: { type: 'string' }, reconcilePolicyConfig: RECONCILE_CONFIG,
         /** 逐标的杠杆：`{ "BTC/USDT": { "leverage": 20, "maxLeverage": 50 } }`。 */
-        symbolLeverage: { type: 'object' },
+        instrumentLeverage: LEVERAGE_CONFIG,
         /** 省略时读当前集合的 revision（创建仍是 CAS）。 */
         baseRevision: { type: 'number' },
         /** 策略正文（`strategies/<slug>/strategy.md`）。一次调用就写完，免得再补一次。 */
-        document: { type: 'string' },
+        markdown: { type: 'string' },
         /** 建完直接挂到调用方会话；缺省 true —— 建了策略却不挂载，下单会被拒。 */
         attach: { type: 'boolean' },
       },
@@ -434,7 +472,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         throw new Error(`strategy.slug is invalid: 名称「${name}」生成不出合法 slug（3-48 位小写字母/数字/短横线），请显式传 slug`);
       }
       const parsed = parseStrategy({
-        ...value,
+        ...strategyInput(value),
         id: optionalText(args, 'strategyId', 200) ?? `strat_${slug}`,
         slug,
       });
@@ -445,8 +483,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       }
       const baseRevision = typeof value.baseRevision === 'number' ? value.baseRevision : snapshot.revision;
       const created = await rt.createStrategy(parsed.value, baseRevision);
-      if (typeof value.document === 'string' && value.document.trim() !== '') {
-        await rt.writeStrategyDocument(created.value.id, value.document);
+      if (typeof value.markdown === 'string' && value.markdown.trim() !== '') {
+        await rt.writeStrategyDocument(created.value.id, value.markdown);
       }
       /*
        * 默认挂到调用方会话。这不是「顺手帮你做一步」：`placeOrder` 与 `emitSignal`
@@ -506,7 +544,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
      * 缺省 label 由消费方退回 id（与界面同一条规则）。
      */
     run: async (_args, context) => (await runtime(context)).riskRules.list().map((rule) => ({
-      id: rule.id,
+      riskRuleId: rule.id,
       ...(rule.version === undefined ? {} : { version: rule.version }),
       ...(rule.label === undefined ? {} : { label: rule.label }),
       ...(rule.description === undefined ? {} : { description: rule.description }),
@@ -518,7 +556,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     // 与 risk.list 同一形状：id + label + description，agent 才能把「差异交给谁」
     // 讲清楚，而不是念一串标识符。
     run: async () => RECONCILE_POLICIES.map((policy) => ({
-      id: policy.id,
+      reconcilePolicyId: policy.id,
       label: policy.label,
       description: policy.description,
       builtin: true,
@@ -535,12 +573,12 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       type: 'object', required: ['strategyId'],
       properties: {
         strategyId: { type: 'string' }, baseRevision: { type: 'number' },
-        name: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array' },
-        sourceIds: { type: 'array' }, riskRuleId: { type: 'string' },
+        name: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } },
+        sourceIds: { type: 'array', items: { type: 'string' } }, riskRuleId: { type: 'string' },
         riskRuleConfig: RISK_RULE_CONFIG_ARGS,
-        reconcilePolicyId: { type: 'string' }, reconcilePolicyConfig: { type: 'object' },
+        reconcilePolicyId: { type: 'string' }, reconcilePolicyConfig: RECONCILE_CONFIG,
         /** 整份替换，不做深合并：删掉某个标的就把它从这份表里去掉。 */
-        symbolLeverage: { type: 'object' },
+        instrumentLeverage: LEVERAGE_CONFIG,
       },
     },
     run: async (args, context) => {
@@ -550,8 +588,9 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const current = snapshot.items.find((item) => item.id === value.strategyId);
       if (current === undefined) throw new Error('strategy-not-found');
       const patch: Record<string, unknown> = {};
+      const input = strategyInput(value);
       for (const key of ['name', 'description', 'tags', 'sourceIds', 'riskRuleId', 'riskRuleConfig', 'reconcilePolicyId', 'reconcilePolicyConfig', 'symbolLeverage'] as const) {
-        if (Object.hasOwn(value, key)) patch[key] = value[key];
+        if (Object.hasOwn(input, key)) patch[key] = input[key];
       }
       const next = { ...current, ...patch };
       const parsed = parseStrategy(next);
@@ -652,7 +691,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         configured: true,
         path: script.path,
         absolutePath: resolve(rt.workspaceRoot, script.path),
-        config: script.config,
+        config: signalConfig(script.config),
         ...sizeOf(script.script),
       };
     },
@@ -663,22 +702,22 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       type: 'object', required: ['strategyId', 'script'],
       properties: {
         strategyId: { type: 'string' }, script: { type: 'string' },
-        timeframe: { type: 'string' }, plot: { type: 'string' },
+        timeframe: { type: 'string' }, plotId: { type: 'string' },
       },
     },
     run: async (args, context) => {
-      const value = args as { strategyId: string; script: string; timeframe?: string; plot?: string };
+      const value = args as { strategyId: string; script: string; timeframe?: string; plotId?: string };
       const rt = await runtime(context);
       const written = await rt.writeSignalScript(value.strategyId, {
         script: value.script,
         ...(value.timeframe === undefined ? {} : { timeframe: value.timeframe }),
-        ...(value.plot === undefined ? {} : { plot: value.plot }),
+        ...(value.plotId === undefined ? {} : { plot: value.plotId }),
       });
       return {
         strategyId: value.strategyId,
         path: written.path,
         absolutePath: resolve(rt.workspaceRoot, written.path),
-        config: written.config,
+        config: signalConfig(written.config),
         chars: written.script.length,
       };
     },
@@ -699,16 +738,16 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     name: 'strategy.attach', side: 'host', title: '把策略挂到一个会话（默认调用方会话）', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['strategyId'],
-      properties: { strategyId: { type: 'string' }, sessionId: { type: 'string' } },
+      properties: { strategyId: { type: 'string' }, agentSessionId: { type: 'string' } },
     },
     run: async (args, context) => {
-      const value = args as { strategyId: string; sessionId?: string };
+      const value = args as { strategyId: string; agentSessionId?: string };
       /*
        * 有会话线索时永远用调用方自己的：挂载=授权，允许传别人的 sessionId
        * 就等于允许替别人授权。只有非会话调用（旧客户端）才接受显式 id。
        */
-      const sessionId = context?.sessionId ?? value.sessionId;
-      if (sessionId === undefined || sessionId === '') throw new Error('sessionId is required');
+      const sessionId = context?.sessionId ?? value.agentSessionId;
+      if (sessionId === undefined || sessionId === '') throw new Error('agentSessionId is required');
       return strategyReceipt(await attachStrategy(await runtime(context), value.strategyId, sessionId, context));
     },
   });
@@ -782,7 +821,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         balance: { type: 'number' },
         leverage: { type: 'number' }, marginMode: { type: 'string', enum: ['cross', 'isolated'] },
         positionMode: { type: 'string', enum: ['one-way', 'hedge'] },
-        credentials: { type: 'object' },
+        credentials: { type: 'object', additionalProperties: { type: 'string' }, description: '凭据键见 executor.list 的凭据字段定义' },
       },
     },
     run: async (args, context) => {
@@ -810,13 +849,22 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   });
   add({
     name: 'allocation.list', side: 'host', title: '读归因表', idempotency: 'pure', args: { type: 'object' },
-    run: async (_args, context) => (await runtime(context)).allocations.read(),
+    run: async (_args, context) => {
+      const { items, revision } = await (await runtime(context)).allocations.read();
+      return { allocations: items, revision };
+    },
   });
   add({
     name: 'allocation.replace', side: 'host', title: '整表替换归因', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['allocations', 'baseRevision'],
-      properties: { allocations: { type: 'array' }, baseRevision: { type: 'number' } },
+      properties: { allocations: { type: 'array', items: {
+        type: 'object', required: ['accountId', 'strategyId', 'instrument', 'share'],
+        properties: {
+          strategyId: { type: 'string' }, accountId: { type: 'string' }, instrument: INSTRUMENT_ARGS,
+          share: { type: 'number', minimum: 0, maximum: 1, description: '归因比例，大于 0 且不超过 1' },
+        },
+      } }, baseRevision: { type: 'number' } },
     },
     run: async (args, context) => {
       const value = args as { allocations: unknown[]; baseRevision: number };

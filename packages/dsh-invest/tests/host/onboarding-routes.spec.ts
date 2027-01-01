@@ -221,7 +221,7 @@ describe('引导偏好 → 默认图表标的', () => {
       ticker: '600519',
       region: 'cn',
     });
-    expect(displayed).toEqual([{ sessionId: undefined, action: 'chart.set_symbol' }]);
+    expect(displayed).toEqual([{ sessionId: undefined, action: 'chart.set_instrument' }]);
   });
 
   it('设置页改画像里的常用市场也会更新待定的初始图', async () => {
@@ -243,7 +243,7 @@ describe('引导偏好 → 默认图表标的', () => {
       venue: 'tencent',
       ticker: '600519',
     });
-    expect(displayed).toEqual([{ sessionId: undefined, action: 'chart.set_symbol' }]);
+    expect(displayed).toEqual([{ sessionId: undefined, action: 'chart.set_instrument' }]);
   });
 });
 

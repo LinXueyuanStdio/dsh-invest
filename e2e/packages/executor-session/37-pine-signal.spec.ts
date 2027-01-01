@@ -198,12 +198,12 @@ test.describe('US-PINE 策略种子 → 会话脚本 → market.pine 信号', ()
     const submit = async (name: string, args: Record<string, unknown>): Promise<void> => {
       const result = await action<ActionReceipt>(page, token, workspace, sessionId, 'executor.submit', {
         executorSessionId,
-        name,
+        actionName: name,
         target: { kind: 'compose' },
         actor: 'agent',
         agentSessionId: sessionId,
         admission: 'next-step',
-        args,
+        actionArgs: args,
       });
       const receipt = result.ok ? result.result : result;
       if (!receipt.ok) throw new Error(`executor.submit ${name} ${receipt.code ?? ''}: ${receipt.message ?? ''}`);

@@ -763,14 +763,14 @@ describe('动作 lane（T6 并轨）', () => {
     socket.receive(JSON.stringify({ ch: 'hello', protocol: 1, revision: 'test', sessionId: 's1' }));
     await flush();
     socket.receive(JSON.stringify({
-      ch: 'page', path: '/chart', paths: ['/chart'], actions: [{ name: 'chart.set_symbol' }],
+      ch: 'page', path: '/chart', paths: ['/chart'], actions: [{ name: 'chart.set_instrument' }],
       scriptEngines: [], epoch: 4,
     }));
     await flush();
 
     expect(rec.frames).toEqual([{
       ch: 'evt', topic: 'ready', path: '/chart', paths: ['/chart'],
-      actions: [{ name: 'chart.set_symbol' }], scriptEngines: [], epoch: 4, sessionId: 's1',
+      actions: [{ name: 'chart.set_instrument' }], scriptEngines: [], epoch: 4, sessionId: 's1',
     }]);
     server.close();
   });
@@ -827,11 +827,11 @@ describe('动作 lane（T6 并轨）', () => {
     await flush();
     expect(rec.frames).toEqual([{ ch: 'res', id: 'a1', ok: true, result: { ok: true } }]);
 
-    rec.socket().send(JSON.stringify({ ch: 'req', id: 'a2', action: 'chart.set_symbol', args: { symbol: 'BTC' } }));
+    rec.socket().send(JSON.stringify({ ch: 'req', id: 'a2', action: 'chart.set_instrument', args: { symbol: 'BTC' } }));
     await flush();
 
     const reqs = socket.frames().filter((frame) => frame.ch === 'req');
-    expect(reqs).toEqual([{ ch: 'req', id: 'a2', action: 'chart.set_symbol', args: { symbol: 'BTC' } }]);
+    expect(reqs).toEqual([{ ch: 'req', id: 'a2', action: 'chart.set_instrument', args: { symbol: 'BTC' } }]);
     expect(socket.frames().some((frame) => frame.ch === 'evt')).toBe(false);
     server.close();
   });

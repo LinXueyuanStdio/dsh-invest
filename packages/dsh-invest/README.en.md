@@ -200,7 +200,7 @@ timers.
 | `class` | Example | Without a page |
 |---|---|---|
 | `render` | `chart.screenshot` | fails with `client-unavailable` |
-| `display` | `chart.set_symbol` / `set_timeframe` / `apply_script` | runs and persists; the page catches up |
+| `display` | `chart.set_instrument` / `set_timeframe` / `apply_script` | runs and persists; the page catches up |
 | `headless` | accounts / strategies / executor sessions / trading / `data.read_quotes` / `data.list_catalogs` | runs without a page |
 
 Background sessions therefore do not need the panel open. `list_actions` may open the panel

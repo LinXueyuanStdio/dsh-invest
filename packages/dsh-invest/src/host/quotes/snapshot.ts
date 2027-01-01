@@ -4,7 +4,7 @@ import type { DepthLevel } from '../../shared/detail.ts';
 import { marketOfKey } from '../../shared/invest/identity.ts';
 import type { StreamTrade } from '../../shared/invest/stream.ts';
 import { recordOf } from '../actions/inputs.ts';
-import type { SymbolRef } from '../data/symbol-ref.ts';
+import type { ActionInstrument } from '../data/instrument-ref.ts';
 import type { MuxBroker } from '../mux/broker.ts';
 import type { MuxSink } from '../mux/server.ts';
 
@@ -48,18 +48,18 @@ function levelsOf(value: unknown, limit: number): DepthLevel[] {
 export async function readPublicSnapshot(
   broker: Pick<MuxBroker, 'subscribe'>,
   kind: PublicKind,
-  symbol: SymbolRef,
+  instrument: ActionInstrument,
   limit: number,
   workspace: string | undefined,
   signal: AbortSignal,
 ) {
-  const market = marketOfKey(symbol.market);
+  const market = marketOfKey(instrument.market);
   if (market === undefined) throw codedError('bad-args', '未知市场键');
   const { payload, meta } = await new Promise<Frame>((resolve, reject) => {
     void broker.subscribe({
       kind, workspace, signal,
       key: {
-        venue: symbol.venue, symbol: symbol.ticker, ...market, timeframe: '1m',
+        venue: instrument.venue, symbol: instrument.ticker, ...market, timeframe: '1m',
         ...(kind === 'orderbook' ? { depth: limit } : { limit }),
       },
       sink: {
@@ -81,7 +81,7 @@ export async function readPublicSnapshot(
       else signal.addEventListener('abort', release, { once: true });
     }, reject);
   });
-  const info = { symbol, limit, replay: meta?.replay === true };
+  const info = { instrument, limit, replay: meta?.replay === true };
   if (kind === 'trades') {
     // 推送源一次可只给一笔，limit 是上限，不为凑数保持订阅。
     const rows = Array.isArray(payload) ? payload : [payload];

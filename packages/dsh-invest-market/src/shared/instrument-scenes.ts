@@ -388,7 +388,7 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_FINANCIALS,
-    symbolSections: { financials: companyParamsOf },
+    instrumentSections: { financials: companyParamsOf },
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('index', { zh: '个股财务', en: 'Company financials' }),
     validate: validateFinancials,
@@ -420,14 +420,14 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_STOCK_SECTORS,
-    symbolSections: { themes: sectorParamsOf, industry: sectorParamsOf },
+    instrumentSections: { themes: sectorParamsOf, industry: sectorParamsOf },
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('index', { zh: '个股所属板块', en: 'Stock sectors' }),
     validate: validateStockSectors,
   },
   {
     id: SCENE_STOCK_RESEARCH,
-    symbolSections: {
+    instrumentSections: {
       reports(symbol, limit) {
         const stock = symbol.market === 'stock' && sectorParamsOf(symbol);
         return stock ? { ...stock, limit } : undefined;
@@ -487,7 +487,7 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_COMPANY_FUNDAMENTAL,
-    symbolSections: { valuation: companyParamsOf },
+    instrumentSections: { valuation: companyParamsOf },
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('index', { zh: '个股估值', en: 'Company valuation' }),
     validate: validateCompanyFundamental,
@@ -495,7 +495,7 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_TRACKING_FUND,
-    symbolSections: {
+    instrumentSections: {
       related(symbol) {
         if (symbol.market !== 'stock' || !['tencent.index', 'eastmoney.index'].includes(symbol.venue)) return undefined;
         const index = indexCodeOfInstrument(symbol);

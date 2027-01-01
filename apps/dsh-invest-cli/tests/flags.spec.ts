@@ -59,22 +59,22 @@ it('缺省值：profile=web、start-timeout=30s、布尔全关', () => {
 });
 
 it('全局开关可以出现在动作参数前后，动作参数保持顺序', () => {
-  const parsed = parseGlobal(['data', 'search_symbol', '--json', '--limit', '5', '--verbose']);
-  expect(parsed).toMatchObject({ command: ['data', 'search_symbol'], raw: ['--limit', '5'] });
+  const parsed = parseGlobal(['data', 'search_instrument', '--json', '--limit', '5', '--verbose']);
+  expect(parsed).toMatchObject({ command: ['data', 'search_instrument'], raw: ['--limit', '5'] });
   expect(globalsOf(parsed).json).toBe(true);
   expect(globalsOf(parsed).verbose).toBe(true);
 });
 
 it('全局开关也能出现在命令路径之前', () => {
-  const parsed = parseGlobal(['--json', '--profile', 'dev', 'data', 'search_symbol']);
-  expect(parsed).toMatchObject({ command: ['data', 'search_symbol'], raw: [] });
+  const parsed = parseGlobal(['--json', '--profile', 'dev', 'data', 'search_instrument']);
+  expect(parsed).toMatchObject({ command: ['data', 'search_instrument'], raw: [] });
   expect(globalsOf(parsed)).toMatchObject({ json: true, profile: 'dev' });
 });
 
 it('-- 之后一律进 raw，连全局开关也不认', () => {
-  const parsed = parseGlobal(['data', 'search_symbol', '--', '--json', '--limit', '5']);
+  const parsed = parseGlobal(['data', 'search_instrument', '--', '--json', '--limit', '5']);
   expect(parsed).toMatchObject({
-    command: ['data', 'search_symbol'],
+    command: ['data', 'search_instrument'],
     raw: ['--json', '--limit', '5'],
   });
   expect(globalsOf(parsed).json).toBe(false);
@@ -161,15 +161,15 @@ it('枚举之外的值本地就报错', () => {
 });
 
 it('数组既接受重复开关也接受逗号分隔', () => {
-  const spec = action('x.y', { properties: { symbols: { type: 'array' } } });
-  expect(buildActionArgs(spec, ['--symbols', 'BTC', '--symbols', 'ETH,SOL'])).toEqual({
-    args: { symbols: ['BTC', 'ETH', 'SOL'] },
+  const spec = action('x.y', { properties: { tickers: { type: 'array' } } });
+  expect(buildActionArgs(spec, ['--tickers', 'BTC', '--tickers', 'ETH,SOL'])).toEqual({
+    args: { tickers: ['BTC', 'ETH', 'SOL'] },
   });
-  expect(buildActionArgs(spec, ['--symbols', 'BTC,ETH'])).toEqual({
-    args: { symbols: ['BTC', 'ETH'] },
+  expect(buildActionArgs(spec, ['--tickers', 'BTC,ETH'])).toEqual({
+    args: { tickers: ['BTC', 'ETH'] },
   });
-  expect(buildActionArgs(spec, ['--symbols', '["BTC","ETH"]'])).toEqual({
-    args: { symbols: ['BTC', 'ETH'] },
+  expect(buildActionArgs(spec, ['--tickers', '["BTC","ETH"]'])).toEqual({
+    args: { tickers: ['BTC', 'ETH'] },
   });
 });
 

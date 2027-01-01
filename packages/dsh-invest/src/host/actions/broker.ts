@@ -131,7 +131,7 @@ export interface Broker {
    * 这个部署有没有客户端半。
    *
    * `manifest.client.connected` 为 false 有两种原因:根本没有页面半,或者页面没为
-   * 本会话连上。前者不该建议「带 auto_open_path 打开面板」—— 那儿没有面板可开。
+   * 本会话连上。前者不该建议「带 autoOpenPath 打开面板」—— 那儿没有面板可开。
    */
   hasClient(): boolean;
   /**

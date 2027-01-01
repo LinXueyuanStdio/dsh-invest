@@ -19,6 +19,7 @@ const handle: IndicatorHandleView = {
 function apiOf(over: Partial<ChartApi['indicators']> = {}): ChartApi {
   return {
     symbol: 'BINANCE:BTCUSDT',
+    instrument: { venue: 'binance', ticker: 'BTCUSDT' },
     locale: 'zh',
     surface: 'chart',
     indicators: {
@@ -76,8 +77,8 @@ afterEach(() => { vi.unstubAllGlobals(); clearIndicatorCache(); });
 describe('图表 Agent 动作', () => {
   it('search 走服务端分页，total 分开原生与库', async () => {
     const fetchMock = stubFetch();
-    const result = await action('chart.indicator_search').run({ offset: 50, limit: 20 }, apiOf()) as {
-      items: { id: string }[]; total: number; totalNative: number; totalLibrary: number; hasMore: boolean;
+    const result = await action('chart.indicator_search').run({ cursor: '50', limit: 20 }, apiOf()) as {
+      items: { indicatorId: string }[]; total: number; totalNative: number; totalLibrary: number; hasMore: boolean;
     };
     expect(fetchMock).toHaveBeenCalled();
     const called = new URL(String(fetchMock.mock.calls[0]?.[0]), 'http://local');
@@ -87,28 +88,29 @@ describe('图表 Agent 动作', () => {
     expect(result.totalLibrary).toBe(143);
     expect(result.total).toBe(145);
     expect(result.hasMore).toBe(true);
-    expect(result.items.some((item) => item.id === 'uuid-ema')).toBe(true);
+    expect(result.items.some((item) => item.indicatorId === 'uuid-ema')).toBe(true);
   });
 
   it('ids 混合原生与库条目时按给定顺序返回', async () => {
     stubFetch();
     const result = await action('chart.indicator_search').run({
-      ids: ['uuid-ema', 'native:rsi'],
-    }, apiOf()) as { items: { id: string }[] };
-    expect(result.items.map((item) => item.id)).toEqual(['uuid-ema', 'native:rsi']);
+      indicatorIds: ['uuid-ema', 'native:rsi'],
+    }, apiOf()) as { items: { indicatorId: string }[] };
+    expect(result.items.map((item) => item.indicatorId)).toEqual(['uuid-ema', 'native:rsi']);
   });
 
   it('add 返回真实标题，list 带 overlay', async () => {
     stubFetch();
     const api = apiOf();
-    const added = await action('chart.indicator_add').run({ id: 'uuid-ema' }, api) as { title: string };
+    const added = await action('chart.indicator_add').run({ indicatorId: 'uuid-ema' }, api) as { title: string };
     expect(added.title).toBe('指数均线');
     expect(api.indicators.add).toHaveBeenCalledWith(expect.objectContaining({ kind: 'script', title: '指数均线' }));
     const listed = await action('chart.indicator_list').run({}, api) as { items: { overlay: boolean }[] };
+    expect(listed).toMatchObject({ instrument: api.instrument });
     expect(listed.items[0]?.overlay).toBe(false);
   });
 
   it('open 的非法 tab 回 bad-args', async () => {
-    await expect(action('chart.indicator_open').run({ tab: 'nope' }, apiOf())).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(action('chart.indicator_open').run({ tabId: 'nope' }, apiOf())).rejects.toMatchObject({ code: 'bad-args' });
   });
 });

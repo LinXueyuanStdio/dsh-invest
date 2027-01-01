@@ -188,8 +188,8 @@ describe('宿主帧', () => {
   test('evt 三种 topic', () => {
     expect(parseHostFrame(asJson({ ch: 'evt', topic: 'navigate', path: 'chart', sessionId: 's1' })))
       .toEqual({ ch: 'evt', topic: 'navigate', path: 'chart', sessionId: 's1' });
-    expect(parseHostFrame(asJson({ ch: 'evt', topic: 'display', action: 'chart.set_symbol' })))
-      .toEqual({ ch: 'evt', topic: 'display', action: 'chart.set_symbol' });
+    expect(parseHostFrame(asJson({ ch: 'evt', topic: 'display', action: 'chart.set_instrument' })))
+      .toEqual({ ch: 'evt', topic: 'display', action: 'chart.set_instrument' });
     expect(parseHostFrame(asJson({ ch: 'evt', topic: 'view', kind: 'chart', params: { a: 1 } })))
       .toEqual({ ch: 'evt', topic: 'view', kind: 'chart', params: { a: 1 } });
     expect(parseHostFrame(asJson({ ch: 'evt', topic: 'navigate' }))).toBeUndefined();

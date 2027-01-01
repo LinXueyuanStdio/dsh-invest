@@ -61,7 +61,7 @@ const READY = {
   topic: 'ready',
   path: '/chart',
   paths: ['/chart'],
-  actions: [{ name: 'chart.set_symbol' }],
+  actions: [{ name: 'chart.set_instrument' }],
   scriptEngines: [],
   epoch: 7,
 } as const;
@@ -77,8 +77,8 @@ describe('出站：通道帧 → mux 帧', () => {
     socket.send(JSON.stringify({ ch: 'evt', topic: 'not-ready' }));
 
     expect(transport.sent).toEqual([
-      { ch: 'page', path: '/chart', paths: ['/chart'], actions: [{ name: 'chart.set_symbol' }], scriptEngines: [], epoch: 7 },
-      { ch: 'page', path: '/chart', paths: ['/chart'], actions: [{ name: 'chart.set_symbol' }], scriptEngines: [], epoch: 7, ready: false },
+      { ch: 'page', path: '/chart', paths: ['/chart'], actions: [{ name: 'chart.set_instrument' }], scriptEngines: [], epoch: 7 },
+      { ch: 'page', path: '/chart', paths: ['/chart'], actions: [{ name: 'chart.set_instrument' }], scriptEngines: [], epoch: 7, ready: false },
     ]);
   });
 
@@ -117,12 +117,12 @@ describe('入站：mux 帧 → 通道帧', () => {
     const socket = new Lane('ws://x');
     const events = record(socket);
 
-    transport.frame({ ch: 'req', id: 'a1', action: 'chart.set_symbol', args: { symbol: 'BTC' } });
+    transport.frame({ ch: 'req', id: 'a1', action: 'chart.set_instrument', args: { symbol: 'BTC' } });
     transport.frame({ ch: 'evt', topic: 'superseded' });
     transport.frame({ ch: 'frame', id: 'bars:1', seq: 1, payload: {} });
 
     expect(events).toEqual([
-      'message:{"ch":"req","id":"a1","action":"chart.set_symbol","args":{"symbol":"BTC"}}',
+      'message:{"ch":"req","id":"a1","action":"chart.set_instrument","args":{"symbol":"BTC"}}',
       'message:{"ch":"evt","topic":"superseded"}',
     ]);
   });

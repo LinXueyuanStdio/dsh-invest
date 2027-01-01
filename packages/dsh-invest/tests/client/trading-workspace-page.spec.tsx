@@ -715,7 +715,7 @@ describe('display 通知:agent 改了 Executor Session 状态时页面要自动�
       expect([action, refreshesTradingPage(action)]).toEqual([action, true]);
     }
     // 图表页自己订阅 chart.;本页不画分配与信号;设置/自选是别的页。
-    for (const action of ['chart.set_symbol', 'chart.apply_script', 'allocation.replace', 'signal.emit', 'settings.write', 'watchlist.add']) {
+    for (const action of ['chart.set_instrument', 'chart.apply_script', 'allocation.replace', 'signal.emit', 'settings.write', 'watchlist.add']) {
       expect([action, refreshesTradingPage(action)]).toEqual([action, false]);
     }
   });

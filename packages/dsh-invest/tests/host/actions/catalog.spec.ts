@@ -104,7 +104,7 @@ describe('action catalog module', () => {
     expect(traces[2]).toMatchObject({ action: '(no name)', outcome: 'failed', code: 'bad-args' });
     expect(traces[0]?.payload).toBeUndefined();
     await registered[0]!.execute({
-      name: 'executor.submit', args: { name: 'order.place', executorSessionId: 'es', args: { text: 'private' } },
+      name: 'executor.submit', args: { actionName: 'order.place', executorSessionId: 'es', actionArgs: { text: 'private' } },
     }, { agent: { session: { id: 's1' } } });
     expect(traces[3]).toMatchObject({ sessionId: 's1', executorSessionId: 'es', operation: 'order.place' });
     await registered[0]!.execute({ name: 'read_result', args: { resultId: 'private', page: 2 } });

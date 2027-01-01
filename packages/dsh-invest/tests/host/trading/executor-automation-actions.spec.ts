@@ -13,11 +13,12 @@ const request = {
   plan: { kind: 'grid', lower: 10, upper: 11, levels: 1, cycles: 1, qty: 2 },
   contract: { direction: 'long', reduceOnly: false, leverage: 2 }, budget: 20,
 } as const;
+const { id: automationId, ...fields } = request;
 const preview: AutomationPreview = {
-  ...request, notional: 20, reserved: 10, reserveCurrency: 'USDT', currency: 'USDT', unit: 'coin',
+  ...fields, notional: 20, reserved: 10, reserveCurrency: 'USDT', currency: 'USDT', unit: 'coin',
 };
 const item = { ...request, status: 'running' } as const;
-const args = { ...request, executorSessionId: 'es' };
+const args = { ...fields, automationId, executorSessionId: 'es' };
 
 function fixture(mode: 'paper' | 'live', confirmLiveAutomation?: ExecutorActionOptions['confirmLiveAutomation']) {
   const registry = createActionRegistry();
@@ -50,11 +51,11 @@ it('按当前会话和工作区路由预演、启动、列出和停用，模拟�
   expect(validateArgs(action('start').args, { ...args, reviewed: preview })).toBeUndefined();
   expect(await action('preview').run(args, context)).toBe(preview);
   expect(control.preview).toHaveBeenCalledWith('es', request);
-  expect(await action('start').run({ ...args, reviewed: preview, confirmLive: true, actor: 'human' }, context)).toBe(item);
+  expect(await action('start').run({ ...args, reviewed: preview, confirmLive: true, actor: 'human' }, context)).toEqual({ ...fields, automationId, status: 'running' });
   expect(control.start).toHaveBeenCalledWith('es', { ...request, reviewed: preview }, undefined);
-  expect(await action('list').run({ executorSessionId: 'es' }, context)).toEqual([item]);
-  expect(await action('stop').run({ executorSessionId: 'es', id: args.id }, context)).toMatchObject({ status: 'stopped' });
-  expect(control.stop).toHaveBeenCalledWith('es', args.id);
+  expect(await action('list').run({ executorSessionId: 'es' }, context)).toEqual([{ ...fields, automationId, status: 'running' }]);
+  expect(await action('stop').run({ executorSessionId: 'es', automationId: args.automationId }, context)).toMatchObject({ status: 'stopped' });
+  expect(control.stop).toHaveBeenCalledWith('es', args.automationId);
   expect(automationsFor).toHaveBeenCalledWith(context, 'es');
   dispose();
   for (const name of ['preview', 'start', 'stop', 'list']) expect(action(name)).toBeUndefined();
@@ -98,7 +99,7 @@ it('实盘未启用逐单审批时仍可预演和停用，但不能启动', asyn
   await expect(action('start').run({ ...args, confirmLive: true }, context)).rejects.toThrow('human-approval-required');
   await action('preview').run(args, context);
   await action('stop').run(args, context);
-  expect(control.stop).toHaveBeenCalledWith('es', args.id);
+  expect(control.stop).toHaveBeenCalledWith('es', args.automationId);
   expect(confirm).not.toHaveBeenCalled();
   expect(control.start).not.toHaveBeenCalled();
 });

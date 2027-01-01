@@ -11,10 +11,10 @@ import { instrumentRefKey } from '../../../src/shared/invest/identity.ts';
 import type { WatchlistQuote } from '../../../src/shared/watchlist.ts';
 
 const stock = { venue: 'tencent', market: 'stock', ticker: '600519' };
-const symbol = { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' };
+const instrument = { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' };
 const context = { cwd: '/tmp/w', sessionId: 'session' };
 
-function quoteOf(target: typeof symbol, overrides: Partial<WatchlistQuote> = {}): WatchlistQuote {
+function quoteOf(target: typeof instrument, overrides: Partial<WatchlistQuote> = {}): WatchlistQuote {
   return {
     key: instrumentRefKey(target), ...target, price: 10, prevClose: 9, pct: 11.11, chg: 1,
     providerId: target.venue, asOf: 1_000, fetchedAt: 2_000, stale: false, ...overrides,
@@ -41,26 +41,26 @@ describe('data.read_quotes', () => {
   });
 
   it('按完整身份去重和重排，原样传递 ticker 和工作区，分别标明缺少的字段和标的', async () => {
-    const other = { ...symbol, market: 'spot' };
+    const other = { ...instrument, market: 'spot' };
     const readRows = vi.fn<QuoteService['readRows']>(async () => ({
       ok: true, quotes: [
         quoteOf(stock, { price: 1500, spark: [1, 2], cells: { 'demo:pe': 0, hidden: 1 } }),
-        quoteOf(symbol, { funding: 0, stale: true }),
+        quoteOf(instrument, { funding: 0, stale: true }),
       ],
     }));
     const { dispatch } = setup({}, readRows);
     const fields = ['funding', 'demo:pe'];
-    const result = await dispatch('quotes', { symbols: [symbol, stock, symbol, other], fields });
-    expect(readRows).toHaveBeenCalledWith([symbol, stock, other], { workspace: '/ws', fields, signal: expect.any(AbortSignal) });
+    const result = await dispatch('quotes', { instruments: [instrument, stock, instrument, other], fields });
+    expect(readRows).toHaveBeenCalledWith([instrument, stock, other], { workspace: '/ws', fields, signal: expect.any(AbortSignal) });
     expect(result).toMatchObject({ ok: true, result: {
       quotes: [
-        { symbol, funding: 0, stale: true, missingFields: [{ field: 'demo:pe', reason: expect.any(String) }] },
-        { symbol: stock, price: 1500, cells: { 'demo:pe': 0 }, missingFields: [{
+        { instrument, funding: 0, stale: true, missingFields: [{ field: 'demo:pe', reason: expect.any(String) }] },
+        { instrument: stock, price: 1500, cells: { 'demo:pe': 0 }, missingFields: [{
           field: 'funding', reason: expect.any(String),
-          next: { name: 'data.view_symbol', args: { symbol: stock, sections: ['funding'] } },
+          next: { name: 'data.view_instrument', args: { instrument: stock, sections: ['funding'] } },
         }] },
       ],
-      missing: [{ symbol: other, reason: expect.any(String) }],
+      missing: [{ instrument: other, reason: expect.any(String) }],
     } });
     expect(JSON.stringify(result)).not.toMatch(/spark|hidden|fieldAsOf/);
   });
@@ -76,10 +76,10 @@ describe('data.read_quotes', () => {
       aggregator: createTickerAggregator({ hub: { subscribe } }),
     });
     const { dispatch } = setup({}, service.readRows);
-    const result = await dispatch('quotes', { symbols: [symbol], fields: ['price'] });
-    expect(subscribe.mock.calls[0]?.[1]).toMatchObject({ workspace: '/ws', series: { symbol: symbol.ticker } });
+    const result = await dispatch('quotes', { instruments: [instrument], fields: ['price'] });
+    expect(subscribe.mock.calls[0]?.[1]).toMatchObject({ workspace: '/ws', series: { symbol: instrument.ticker } });
     expect(result).toMatchObject({ ok: true, result: { quotes: [{
-      symbol, price: 10, missingFields: [{ field: 'prev-close' }, { field: 'pct' }, { field: 'chg' }],
+      instrument, price: 10, missingFields: [{ field: 'prev-close' }, { field: 'pct' }, { field: 'chg' }],
     }] } });
     expect(result).not.toHaveProperty('result.quotes.0.pct');
     expect(result).not.toHaveProperty('result.quotes.0.prevClose');
@@ -87,7 +87,7 @@ describe('data.read_quotes', () => {
 
   it('上游失败可重试，原文不进入模型', async () => {
     const { dispatch } = setup({}, async () => ({ ok: false, code: 'quote-failed', message: 'token=secret' }));
-    const result = await dispatch('quotes', { symbols: [stock] });
+    const result = await dispatch('quotes', { instruments: [stock] });
     expect(result).toMatchObject({ ok: false, code: 'data-unavailable', retryable: true });
     expect(JSON.stringify(result)).not.toContain('secret');
   });
@@ -106,7 +106,7 @@ describe('data.read_quotes', () => {
       aggregator: { read: async () => ({ rows: [], asOf: 1 }) },
     });
     const { dispatch } = setup({}, service.readRows);
-    const result = await dispatch('quotes', { symbols: [stock, symbol] });
+    const result = await dispatch('quotes', { instruments: [stock, instrument] });
     expect(result).toMatchObject({
       ok: false, code: 'data-unavailable', retryable: true,
       message: expect.stringContaining('rate-limited，retryAfterMs=3000'),
@@ -130,14 +130,14 @@ describe('data.read_quotes', () => {
       }),
     });
     const { dispatch } = setup({}, service.readRows);
-    expect(await dispatch('quotes', { symbols: [symbol] }, controller.signal)).toMatchObject({ code: 'superseded' });
+    expect(await dispatch('quotes', { instruments: [instrument] }, controller.signal)).toMatchObject({ code: 'superseded' });
     expect(stop).toHaveBeenCalledTimes(1);
     expect(bars).not.toHaveBeenCalled();
   });
 
   it.each([
-    { symbols: [] }, { symbols: [{ venue: 'tencent', ticker: 'x' }] }, { symbols: [{ ...stock, extra: true }] },
-    { symbols: [symbol] }, { symbols: [stock], fields: ['Not A Field'] }, { symbols: [stock], accountId: 'x' },
+    { instruments: [] }, { instruments: [{ venue: 'tencent', ticker: 'x' }] }, { instruments: [{ ...stock, extra: true }] },
+    { instruments: [instrument] }, { instruments: [stock], fields: ['Not A Field'] }, { instruments: [stock], accountId: 'x' },
   ])('拒绝不完整、未知或多余参数 %o', async (args) => {
     const { dispatch } = setup({ venues: () => ['tencent'] });
     expect(await dispatch('quotes', args)).toMatchObject({ ok: false, code: 'bad-args' });
@@ -150,18 +150,18 @@ describe('data.read_bars', () => {
     const bars = vi.fn(async () => ({ bars: [{ ...bar, time: 1 }, bar], stale: true, asOf: 7 }));
     const feed = vi.fn(async () => ({ bars }));
     const { dispatch } = setup({ feed });
-    const result = await dispatch('bars', { symbol, timeframe: '60m', from: 0, to: 1000, limit: 1 });
+    const result = await dispatch('bars', { instrument, timeframe: '60m', from: 0, to: 1000, limit: 1 });
     expect(feed).toHaveBeenCalledWith({ ...context, workspace: '/ws' });
-    expect(bars).toHaveBeenCalledExactlyOnceWith({ ...symbol, timeframe: '1h', from: 0, to: 1000, limit: 1 });
+    expect(bars).toHaveBeenCalledExactlyOnceWith({ ...instrument, timeframe: '1h', from: 0, to: 1000, limit: 1 });
     expect(result).toMatchObject({ ok: true, result: {
-      symbol, timeframe: '1h', bars: [bar], stale: true, asOf: 7, truncated: true,
+      instrument, timeframe: '1h', bars: [bar], stale: true, asOf: 7, truncated: true,
     } });
   });
 
   it.each([{ timeframe: 'oops' }, { from: 2, to: 1 }, { limit: 0 }, { limit: 201 }, { from: 0.1 }])(
     '非法窗口在取数前拦下 %o', async (args) => {
       const { dispatch } = setup();
-      expect(await dispatch('bars', { symbol, timeframe: '1h', ...args })).toMatchObject({ ok: false, code: 'bad-args' });
+      expect(await dispatch('bars', { instrument, timeframe: '1h', ...args })).toMatchObject({ ok: false, code: 'bad-args' });
     },
   );
 
@@ -169,7 +169,7 @@ describe('data.read_bars', () => {
     const controller = new AbortController();
     const bars = vi.fn();
     const { dispatch } = setup({ feed: async () => { controller.abort(); return { bars }; } });
-    expect(await dispatch('bars', { symbol, timeframe: '1h' }, controller.signal)).toMatchObject({ code: 'superseded' });
+    expect(await dispatch('bars', { instrument, timeframe: '1h' }, controller.signal)).toMatchObject({ code: 'superseded' });
     expect(bars).not.toHaveBeenCalled();
   });
 });
@@ -184,10 +184,10 @@ describe('公共行情首帧', () => {
       return { stop };
     });
     const { dispatch } = setup({ mux: () => ({ subscribe }) });
-    const result = await dispatch('trades', { symbol, limit: 1 });
+    const result = await dispatch('trades', { instrument, limit: 1 });
     expect(subscribe.mock.calls[0]?.[0]).toMatchObject({
       workspace: '/ws', kind: 'trades',
-      key: { venue: symbol.venue, symbol: symbol.ticker, family: 'perp', contract: { margin: 'linear', settle: 'USDT' }, limit: 1 },
+      key: { venue: instrument.venue, symbol: instrument.ticker, family: 'perp', contract: { margin: 'linear', settle: 'USDT' }, limit: 1 },
     });
     expect(result).toMatchObject({ ok: true, result: { trades: [trade], replay: true, asOf: 100 } });
     expect(JSON.stringify(result)).not.toContain('private');
@@ -208,8 +208,8 @@ describe('公共行情首帧', () => {
     });
     try {
       const { dispatch } = setup({ mux: () => mux });
-      expect(await dispatch('orderbook', { symbol: stock, limit: 1 })).toMatchObject({ ok: true, result: {
-        symbol: stock, orderbook: { bids: [bids[0]], asks: [asks[0]] }, asOf: 5, stale: true,
+      expect(await dispatch('orderbook', { instrument: stock, limit: 1 })).toMatchObject({ ok: true, result: {
+        instrument: stock, orderbook: { bids: [bids[0]], asks: [asks[0]] }, asOf: 5, stale: true,
       } });
       expect(mux.stats().refs).toBe(0);
     } finally {
@@ -225,9 +225,9 @@ describe('公共行情首帧', () => {
         return { stop };
       },
     }) });
-    const trades = await dispatch('trades', { symbol });
+    const trades = await dispatch('trades', { instrument });
     expect(trades).toMatchObject({ ok: false, code: 'not-implemented', retryable: false });
-    const book = await dispatch('orderbook', { symbol });
+    const book = await dispatch('orderbook', { instrument });
     expect(book).toMatchObject({ ok: false, code: 'data-unavailable', retryable: true });
     expect(JSON.stringify([trades, book])).not.toContain('secret');
     expect(stop).toHaveBeenCalledTimes(2);
@@ -244,7 +244,7 @@ describe('公共行情首帧', () => {
         expect(signal.aborted).toBe(true);
       }),
     }) });
-    expect(await dispatch('trades', { symbol }, controller.signal)).toMatchObject({ code: 'superseded' });
+    expect(await dispatch('trades', { instrument }, controller.signal)).toMatchObject({ code: 'superseded' });
     release({ stop });
     await Promise.resolve();
     expect(stop).toHaveBeenCalledTimes(1);
@@ -255,7 +255,7 @@ describe('公共行情首帧', () => {
     try {
       const stop = vi.fn();
       const { dispatch } = setup({ mux: () => ({ subscribe: async () => ({ stop }) }) });
-      const pending = dispatch('orderbook', { symbol });
+      const pending = dispatch('orderbook', { instrument });
       await vi.advanceTimersByTimeAsync(20_000);
       expect(await pending).toMatchObject({ ok: false, code: 'timeout' });
       expect(stop).toHaveBeenCalledTimes(1);

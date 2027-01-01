@@ -86,7 +86,7 @@ describe('组合视图', () => {
     const executors = createExecutorRegistry();
     executors.register({ id: executorId, venue: 'test', marketType: 'stock', modes: ['live'], place: async () => ({}), snapshot });
     runtime = createTestRuntime({ root, executors, executorSessions: async () => views,
-      instrumentName: symbol => symbol.market === 'stock' ? '示例' : undefined });
+      instrumentName: instrument => instrument.market === 'stock' ? '示例' : undefined });
     const parsed = parseAccount({ id: accountId, label: 'Live', executorId, mode: 'live' });
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);

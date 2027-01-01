@@ -1,7 +1,7 @@
 /** 2027-01-01 会话 2a79476d 的研究链。仅模拟底层网络，经过正式动作、broker、读取器与 provider。 */
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { createDatasetGate } from '../../../../../integrations/dsh-invest-provider-binance/src/host/dataset-http.ts';
-import { symbolDatasets } from '../../../../../integrations/dsh-invest-provider-binance/src/host/symbol-context.ts';
+import { instrumentDatasets } from '../../../../../integrations/dsh-invest-provider-binance/src/host/instrument-context.ts';
 import sample from '../../../../../integrations/dsh-invest-provider-binance/tests/fixtures/tsla-usdm.json';
 import { createBroker } from '../../../src/host/actions/broker.ts';
 import { invoke } from '../../../src/host/actions/tool.ts';
@@ -41,7 +41,7 @@ function setup() {
     providerOf: (id) => runtime.datasetOf(id),
   });
   const deps = { runtime, reader, scenes };
-  runtime.provideDatasets(symbolDatasets().map(createDatasetGate()));
+  runtime.provideDatasets(instrumentDatasets().map(createDatasetGate()));
   const details = createTestDetails();
   const service = createDetailService({ registry: details, fetchJsonFor: async () => fetchJson });
   registerDetailActions(registry, service, details, { resources: deps });
@@ -98,35 +98,35 @@ it('股票永续研究从搜索到合约、报价与费用，无交易会话，�
     ok: true,
     result: {
       items: expect.arrayContaining([
-        expect.objectContaining({ name: 'data.view_symbol' }),
-        expect.objectContaining({ name: 'data.search_symbol' }),
+        expect.objectContaining({ actionName: 'data.view_instrument' }),
+        expect.objectContaining({ actionName: 'data.search_instrument' }),
         expect.objectContaining({ datasetId: 'binance:underlyings' }),
       ]),
     },
   });
   expect(fetchJson).not.toHaveBeenCalled();
-  const result = await call('data.search_symbol', {
+  const result = await call('data.search_instrument', {
     venue: 'binance',
     market: 'linear-usdt',
     underlyingType: 'EQUITY',
   });
   expect(result).toMatchObject({
     ok: true,
-    result: { total: 1, underlyingTypes: expect.arrayContaining(['EQUITY']), rows: [{ symbol: tsla }] },
+    result: { total: 1, underlyingTypes: expect.arrayContaining(['EQUITY']), rows: [{ instrument: tsla }] },
   });
   if (!result.ok) throw new Error(result.message);
-  const symbol = (result.result as { rows: { symbol: typeof tsla }[] }).rows[0]!.symbol;
-  await expect(call('data.read_quotes', { symbols: [symbol], fields: ['funding'] })).resolves.toMatchObject({
+  const instrument = (result.result as { rows: { instrument: typeof tsla }[] }).rows[0]!.instrument;
+  await expect(call('data.read_quotes', { instruments: [instrument], fields: ['funding'] })).resolves.toMatchObject({
     ok: true,
     result: {
       quotes: [
-        { symbol, price: 388.59, missingFields: [{ field: 'funding', next: { name: 'data.view_symbol' } }] },
+        { instrument, price: 388.59, missingFields: [{ field: 'funding', next: { name: 'data.view_instrument' } }] },
       ],
     },
   });
   await expect(
-    call('data.view_symbol', {
-      symbol,
+    call('data.view_instrument', {
+      instrument,
       sections: ['specification', 'underlying', 'themes', 'leverage', 'funding', 'margin'],
       notional: 5000,
       leverage: 25,
@@ -136,13 +136,13 @@ it('股票永续研究从搜索到合约、报价与费用，无交易会话，�
   ).resolves.toMatchObject({
     ok: true,
     result: {
-      symbol,
+      instrument,
       sections: {
         specification: { ok: true, data: { minNotional: 5, stepSize: 0.01 } },
         underlying: { ok: true, data: { underlyingType: 'EQUITY' } },
         themes: { ok: false, code: 'not-covered' },
         leverage: {
-          source: 'binance:symbol-context',
+          datasetId: 'binance:instrument-context',
           data: { selectedTier: { maxLeverage: 25, cap: 150000 } },
         },
         funding: { data: { reference: { rate: 0 }, settlements: { items: [{ rate: 0 }, { rate: 0 }] } } },
@@ -165,7 +165,7 @@ it('应用动态注册研报场景后，统一搜索、专用查询和标的档�
     title,
     version: 1,
     validate: () => true,
-    symbolSections: { reports: (ref) => (ref.market === 'stock' ? { ticker: ref.ticker } : undefined) },
+    instrumentSections: { reports: (ref) => (ref.market === 'stock' ? { ticker: ref.ticker } : undefined) },
   });
   runtime.provideSceneBinding({ scene: sceneId, sceneVersion: 1, source: datasetId });
   const params = { ticker: '600519' };
@@ -175,18 +175,18 @@ it('应用动态注册研报场景后，统一搜索、专用查询和标的档�
   });
   await expect(call('data.read_scene', { sceneId, params })).resolves.toMatchObject({
     ok: true,
-    result: { source: datasetId },
+    result: { datasetId },
   });
   await expect(
-    call('data.view_symbol', {
-      symbols: [{ venue: 'tencent', market: 'stock', ...params }, tsla],
+    call('data.view_instrument', {
+      instruments: [{ venue: 'tencent', market: 'stock', ...params }, tsla],
       sections: ['reports'],
     }),
   ).resolves.toMatchObject({
     ok: true,
     result: {
       items: [
-        { sections: { reports: { source: datasetId, data: { items: [{ title: '行业研究' }] } } } },
+        { sections: { reports: { datasetId, data: { items: [{ title: '行业研究' }] } } } },
         { sections: { reports: { code: 'not-covered' } } },
       ],
     },
@@ -200,10 +200,10 @@ it('查实盘余额、持仓和流水时，搜索只发现执行会话入口，�
     ok: true,
     result: {
       items: expect.arrayContaining([
-        expect.objectContaining({ name: 'executor.list_accounts' }),
-        expect.objectContaining({ name: 'executor.read_account' }),
-        expect.objectContaining({ name: 'executor.list_positions' }),
-        expect.objectContaining({ name: 'executor.list_ledger_entries' }),
+        expect.objectContaining({ actionName: 'executor.list_accounts' }),
+        expect.objectContaining({ actionName: 'executor.read_account' }),
+        expect.objectContaining({ actionName: 'executor.list_positions' }),
+        expect.objectContaining({ actionName: 'executor.list_ledger_entries' }),
       ]),
     },
   });
@@ -215,7 +215,7 @@ it('自然语言发现策略归因和账户敞口，无需连接交易所', asyn
   await expect(call('data.search', { query: '策略归因 账户敞口 持仓权重 净值', types: ['action'] })).resolves.toMatchObject({
     ok: true, result: { items: expect.arrayContaining([
       'strategy.list', 'strategy.status', 'strategy.nav', 'executor.read_account', 'executor.list_positions',
-    ].map(name => expect.objectContaining({ name }))) },
+    ].map(name => expect.objectContaining({ actionName: name }))) },
   });
   expect(fetchJson).not.toHaveBeenCalled();
 });
@@ -227,11 +227,11 @@ it('档案仅展示当前市场和公开场景可读的分区', async () => {
   runtime.provideDataset({ id: 'sample:control', title, control: true, read });
   runtime.provideScene({
     id: 'instrument:control', title, version: 1, validate: () => true,
-    symbolSections: { themes: () => ({}) },
+    instrumentSections: { themes: () => ({}) },
   });
   runtime.provideSceneBinding({ scene: 'instrument:control', sceneVersion: 1, source: 'sample:control' });
-  const symbol = { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' };
-  await expect(call('data.view_symbol', { symbol, sections: ['themes', 'leverage', 'datasets'] }))
+  const instrument = { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' };
+  await expect(call('data.view_instrument', { instrument, sections: ['themes', 'leverage', 'datasets'] }))
     .resolves.toMatchObject({
       ok: true, result: { sections: {
         themes: { code: 'not-covered' }, leverage: { code: 'not-covered' }, datasets: [],
@@ -242,9 +242,9 @@ it('档案仅展示当前市场和公开场景可读的分区', async () => {
 });
 
 it.each([
-  ['跨市场换源', 'data.view_symbol'],
+  ['跨市场换源', 'data.view_instrument'],
   ['市场目录覆盖', 'data.list_catalogs'],
-  ['按市值筛选', 'data.screen_symbols'],
+  ['按市值筛选', 'data.screen_instruments'],
   ['最新报价', 'data.read_quotes'],
   ['历史K线', 'data.read_bars'],
   ['公开逐笔成交', 'data.read_trades'],
@@ -254,7 +254,7 @@ it.each([
   await expect(call('data.search', { query, types: ['action'] })).resolves.toMatchObject({
     ok: true,
     result: { items: expect.arrayContaining([
-      expect.objectContaining({ name, next: { name: 'view_action', args: { name } } }),
+      expect.objectContaining({ actionName: name, next: { name: 'view_action', args: { actionName: name } } }),
     ]) },
   });
   expect(fetchJson).not.toHaveBeenCalled();

@@ -8,7 +8,7 @@ export function paperOptions(executorSessionId) {
   return { executorSessionId, accounts: [{
     executorId: 'paper:binance:linear-usdt', pluginId: 'binance', kind: 'perp', mode: 'paper',
     accountId: 'paper-a', venue: 'binance', accountRef: 'paper:a', initialCash: 1000, leverage: 20,
-    symbols: [],
+    instruments: [],
   }], riskMode: 'full-access' };
 }
 
@@ -118,9 +118,9 @@ export async function paperHost(tls, scriptedModel, feed = 'public-feed.mjs') {
     }
     async function provision(executorSessionId) {
       const issued = await action('executor.api_key.create', { executorSessionId, name: 'Paper test' });
-      if (!issued.apiKey || !issued.keyId) throw Error('API key not issued');
+      if (!issued.apiKey || !issued.apiKeyId) throw Error('API key not issued');
       secrets.add(issued.apiKey);
-      issuedKeys.set(issued.apiKey, { executorSessionId, keyId: issued.keyId });
+      issuedKeys.set(issued.apiKey, { executorSessionId, apiKeyId: issued.apiKeyId });
       return issued.apiKey;
     }
     async function revoke(apiKey) {

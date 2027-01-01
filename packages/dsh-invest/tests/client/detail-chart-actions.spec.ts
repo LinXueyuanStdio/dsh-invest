@@ -36,12 +36,12 @@ afterEach(() => {
 });
 
 describe('detail.chart actions', () => {
-  it('注册 screenshot/get_state/set_timeframe/set_symbol', () => {
+  it('注册 screenshot/get_state/set_timeframe/set_instrument', () => {
     dispose = registerDetailChartActions(registry, () => currentPort);
     expect(actions.map((action) => action.name)).toEqual([
       'detail.chart.screenshot',
       'detail.chart.get_state',
-      'detail.chart.set_symbol',
+      'detail.chart.set_instrument',
       'detail.chart.set_timeframe',
     ]);
   });
@@ -61,7 +61,7 @@ describe('detail.chart actions', () => {
     await expect(byName.get('detail.chart.get_state')!.run({})).resolves.toEqual({ state: { charts: [{ timeframe: 'D' }] } });
     await byName.get('detail.chart.set_timeframe')!.run({ timeframe: '60' });
     expect(port.setTimeframe).toHaveBeenCalledWith('60');
-    await byName.get('detail.chart.set_symbol')!.run({ venue: 'binance', ticker: 'BTCUSDT' });
+    await byName.get('detail.chart.set_instrument')!.run({ instrument: { venue: 'binance', ticker: 'BTCUSDT' } });
     expect(port.setSymbol).toHaveBeenCalledWith({ venue: 'binance', ticker: 'BTCUSDT' });
   });
 });

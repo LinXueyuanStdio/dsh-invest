@@ -141,16 +141,16 @@ async function viewResource(
   const report = scenes.report(id, context?.cwd);
   const candidates = registry.candidatesOf(id).map(({ source, binding }) => {
     const info = datasets.get(source);
+    const { source: _, ...coverage } = report?.candidates.find(candidate => candidate.source === source) ?? {};
     return {
-      ...report?.candidates.find(candidate => candidate.source === source),
-      source, registered: !!info, adapted: !!binding.adapt, checksCoverage: !!binding.supports,
+      ...coverage, datasetId: source, registered: !!info, adapted: !!binding.adapt, checksCoverage: !!binding.supports,
       ...(info && definition(info)),
     };
   });
   return {
     sceneId: id, title: scene.title, version: scene.version, push: !!scene.push,
     minIntervalMs: scenes.floorMs(id), configured, candidates,
-    next: report?.next, reason: report?.reason, pinned: report?.pinned,
+    nextDatasetId: report?.next, reason: report?.reason, pinnedDatasetId: report?.pinned,
   };
 }
 
@@ -206,7 +206,7 @@ async function readResource(
     throw codedError(code === 'bad-request' ? 'bad-args' : 'data-unavailable', `${code}: ${redactString(message)}${retry}`);
   }
   return {
-    [kind + 'Id']: id, version, source: provider?.id ?? result.source, asOf: result.asOf,
+    [kind + 'Id']: id, version, datasetId: provider?.id ?? result.source, asOf: result.asOf,
     cached: !!result.cached, stale: !!result.stale, degraded: !!result.degraded, floorMs: result.floorMs,
     ...(result.error && { error: { ...result.error, message: redactString(result.error.message) } }),
     ...project(result.data, fields, page),
@@ -221,7 +221,7 @@ export function registerResourceActions(registry: ActionRegistry, deps: Resource
       const key = kind + 'Id';
       const label = kind === 'dataset' ? '数据集' : '场景';
       const identity = { [key]: { type: 'string' } };
-      const params = { type: 'object', description: '按资源定义填写查询参数，工作区由宿主绑定' };
+      const params = { type: 'object', additionalProperties: true, description: '按资源定义填写查询参数，工作区由宿主绑定' };
       const sample = { [key]: kind === 'dataset' ? DETAIL_DATASET_IDS.news : DETAIL_SCENES.news };
       const register = (
         verb: 'search' | 'view' | 'read', title: string, properties: Record<string, unknown>,
@@ -237,7 +237,7 @@ export function registerResourceActions(registry: ActionRegistry, deps: Resource
             : { ...sample, params: { venue: 'tencent', ticker: '600519' }, limit: 10 }],
           returns: verb === 'search' ? { items: 'array', total: 'number', nextCursor: 'string?' }
             : verb === 'view' ? { [key]: 'string', version: 'number', title: 'LocalizedText' }
-            : { [key]: 'string', source: 'string', asOf: 'epoch ms', stale: 'boolean', data: 'JSON', nextCursor: 'string?' },
+            : { [key]: 'string', datasetId: 'string', asOf: 'epoch ms', stale: 'boolean', data: 'JSON', nextCursor: 'string?' },
           async run(value, context) {
             checkSignal(context?.signal);
             const input = recordOf(value);

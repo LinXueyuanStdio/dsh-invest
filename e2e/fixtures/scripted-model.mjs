@@ -192,10 +192,10 @@ function lastBar(messages) {
 function watchTemplateCall(messages) {
   const count = completedCallCount(messages);
   const ma = '//@version=6\nindicator("MA 20")\nplot(ta.sma(close, 20), "MA20", color.orange)';
-  if (count === 0) return { action: 'list_actions', args: { auto_open_path: 'chart' } };
-  if (count === 1) return { action: 'chart.set_symbol', args: { venue: 'tencent', market: 'stock', ticker: '600519' } };
+  if (count === 0) return { action: 'list_actions', args: { autoOpenPath: 'chart' } };
+  if (count === 1) return { action: 'chart.set_instrument', args: { instrument: { venue: 'tencent', market: 'stock', ticker: '600519' } } };
   if (count === 2) return { action: 'chart.set_timeframe', args: { timeframe: 'D' } };
-  if (count === 3) return { action: 'chart.apply_script', args: { source: ma, title: 'MA 20' } };
+  if (count === 3) return { action: 'chart.apply_script', args: { scriptSource: ma, title: 'MA 20' } };
   if (count === 4) return { action: 'chart.bars', args: { limit: 2 } };
   if (count === 5) {
     const bar = lastBar(messages);
@@ -205,8 +205,7 @@ function watchTemplateCall(messages) {
       action: 'me.schedule.price-alert.create',
       args: {
         title: '600519 跌破 3%',
-        rule: { venue: 'tencent', ticker: '600519', timeframe: '1h', direction: 'below', level },
-        delivery: 'inbox',
+        rule: { instrument: { venue: 'tencent', ticker: '600519', market: 'stock' }, timeframe: '1h', direction: 'below', level },
       },
     };
   }
@@ -220,7 +219,7 @@ function paperTemplateCall(messages) {
   const suffix = binding ? '_' + binding : '';
   const slug = binding ? 'template-paper-' + binding : 'template-paper';
   const count = completedCallCount(messages);
-  if (count === 0) return { action: 'list_actions', args: { auto_open_path: 'strategy' } };
+  if (count === 0) return { action: 'list_actions', args: { autoOpenPath: 'strategy' } };
   if (count === 1) {
     return {
       action: 'strategy.create',
@@ -228,9 +227,9 @@ function paperTemplateCall(messages) {
         strategyId: 'strat_template_paper' + suffix,
         slug,
         name: '纸面盘 · BTC/USDT 永续 1 小时',
-        document: '# 纸面盘 · BTC/USDT 永续 1 小时\n\n先把执行会话跑起来；策略细节留到会话里。\n',
+        markdown: '# 纸面盘 · BTC/USDT 永续 1 小时\n\n先把执行会话跑起来；策略细节留到会话里。\n',
         riskRuleId: 'full-access',
-        riskRuleConfig: { limits: { maxOrderNotional: 1000, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } },
+        riskRuleConfig: { limits: { maxOrderNotional: 1000, instrumentAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } },
         sourceIds: ['binance'],
       },
     };
@@ -255,7 +254,7 @@ function paperTemplateCall(messages) {
           marginMode: 'cross',
           positionMode: 'one-way',
           // header 的标的必须是结构字段（venue/ticker/market），不能再传旧的三段字符串。
-          symbols: [{ venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' }],
+          instruments: [{ venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' }],
         }],
       },
     };
@@ -268,16 +267,16 @@ function chartTemplateCall(messages) {
   const count = completedCallCount(messages);
   const bollinger = '//@version=6\nindicator("Bollinger Bands")\nbasis = ta.sma(close, 20)\ndev = ta.stdev(close, 20)\nplot(basis, "Basis", color.blue)\nplot(basis + 2 * dev, "Upper", color.gray)\nplot(basis - 2 * dev, "Lower", color.gray)';
   const macd = '//@version=6\nindicator("MACD")\nfast = ta.ema(close, 12)\nslow = ta.ema(close, 26)\nmacd = fast - slow\nsignal = ta.ema(macd, 9)\nplot(macd, "MACD", color.blue)\nplot(signal, "Signal", color.orange)';
-  if (count === 0) return { action: 'list_actions', args: { auto_open_path: 'chart' } };
-  if (count === 1) return { action: 'chart.apply_script', args: { source: bollinger, title: 'Bollinger Bands (BB)' } };
-  if (count === 2) return { action: 'chart.apply_script', args: { source: macd, title: 'MACD' } };
+  if (count === 0) return { action: 'list_actions', args: { autoOpenPath: 'chart' } };
+  if (count === 1) return { action: 'chart.apply_script', args: { scriptSource: bollinger, title: 'Bollinger Bands (BB)' } };
+  if (count === 2) return { action: 'chart.apply_script', args: { scriptSource: macd, title: 'MACD' } };
   if (count === 3) return { action: 'chart.bars', args: { limit: 2 } };
   if (count === 4) {
     const bar = lastBar(messages);
     return {
       action: 'chart.add_drawing',
       args: {
-        type: 'hline',
+        drawingType: 'hline',
         points: [{ time: bar?.time ?? Date.now(), price: bar?.close ?? 60000 }],
         label: '我画的线',
         color: '#2962ff',
@@ -316,7 +315,7 @@ function callFor(messages) {
     if (calls.length === 0) return { action: 'chart.screenshot', args: {} };
     return undefined;
   }
-  const list = { action: 'list_actions', args: { auto_open_path: 'strategy' } };
+  const list = { action: 'list_actions', args: { autoOpenPath: 'strategy' } };
   // 还没有调用、或还没有结果（首轮）→ 先开面板。
   if (calls.length === 0 || last === undefined) return list;
   // 客户端 shell 还没连上时导航是 no-op（broker 的 connected=false），重试一次。
@@ -330,7 +329,7 @@ function callFor(messages) {
         slug: SCRIPTED_TOKEN,
         document: `# ${STRATEGY_NAME}\n\n只做 BTC/USDT：突破时买入 0.001，风控用 full-access。\n`,
         riskRuleId: 'full-access',
-        riskRuleConfig: { limits: { maxOrderNotional: 100, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } },
+        riskRuleConfig: { limits: { maxOrderNotional: 100, instrumentAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } },
         sourceIds: ['binance'],
       },
     };
@@ -351,7 +350,7 @@ function callFor(messages) {
           venue: 'binance',
           accountId: ACCOUNT_ID,
           accountRef: `paper:${SCRIPTED_TOKEN}:paper:binance:spot`,
-          symbols: [{ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' }],
+          instruments: [{ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' }],
           initialCash: 10000,
         }],
       },
@@ -363,12 +362,12 @@ function callFor(messages) {
       action: 'executor.submit',
       args: {
         executorSessionId: executorSessionId ?? 'pending',
-        name: 'order.place',
+        actionName: 'order.place',
         target: {
           kind: 'executor', executorId: 'paper:binance:spot', accountId: ACCOUNT_ID,
           pluginId: 'binance', mode: 'paper', kindLabel: 'spot',
         },
-        args: {
+        actionArgs: {
           instrument: { venue: 'binance', ticker: 'BTC/USDT', market: 'spot' },
           side: 'buy', type: 'market', qty: '0.001', referencePrice: '60000',
         },

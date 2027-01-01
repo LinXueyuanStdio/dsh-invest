@@ -16,9 +16,9 @@ function invalid(): never {
 }
 
 function queryOf(params: Row) {
-  const { symbol, sections: requested, notional, leverage, side, limit = 3 } = params;
-  const ref = softRecord(symbol);
-  if (Object.keys(params).some(key => !['symbol', 'sections', 'notional', 'leverage', 'side', 'limit'].includes(key))
+  const { instrument, sections: requested, notional, leverage, side, limit = 3 } = params;
+  const ref = softRecord(instrument);
+  if (Object.keys(params).some(key => !['instrument', 'sections', 'notional', 'leverage', 'side', 'limit'].includes(key))
     || !ref || Object.keys(ref).some(key => !['venue', 'market', 'ticker'].includes(key))
     || ref.venue !== SOURCE_IDS.main || typeof ref.market !== 'string' || !ref.market
     || typeof ref.ticker !== 'string' || !ref.ticker.trim() || ref.ticker.length > 128
@@ -206,15 +206,15 @@ async function funding(ctx: DatasetReadContext, { ticker, limit }: Query, readTe
   return { ...(available ? { available } : unavailable('funding-unavailable')), reference, settlements, terms: adjustments };
 }
 
-export function symbolDatasets(now = Date.now): DatasetProvider[] {
+export function instrumentDatasets(now = Date.now): DatasetProvider[] {
   const instruments = batch(exchange, body => rowOf(body).symbols, now);
   const limits = batch(brackets, body => rowOf(rowOf(body).data).brackets, now);
   const readTerms = batch(terms, body => body, now);
   return [{
     id: 'binance:underlyings', strategyPublic: true,
     description: {
-      zh: '交易中的股票、商品和外汇永续。按 underlyingType 分类，股票可用 data.search_symbol 的 EQUITY 等分类筛选。无公司主题关系。',
-      en: 'Active TradFi perpetuals by underlyingType. Use data.search_symbol for classes such as EQUITY. No issuer themes.',
+      zh: '交易中的股票、商品和外汇永续。按 underlyingType 分类，股票可用 data.search_instrument 的 EQUITY 等分类筛选。无公司主题关系。',
+      en: 'Active TradFi perpetuals by underlyingType. Use data.search_instrument for classes such as EQUITY. No issuer themes.',
     },
     title: { zh: '币安 TradFi 永续标的', en: 'Binance TradFi perpetual underlyings' },
     minIntervalMs: 60_000, cacheTtlMs: 60_000,
@@ -229,17 +229,17 @@ export function symbolDatasets(now = Date.now): DatasetProvider[] {
         const asset = underlying(row);
         const quote = symbolText(row.quoteAsset, 'quoteAsset');
         const ticker = canonicalSymbolOf(LINEAR_MARKET, asset.baseAsset + '/' + quote) ?? malformed();
-        items.push({ symbol: { venue: SOURCE_IDS.main, market: LINEAR_MARKET, ticker }, ...asset });
+        items.push({ instrument: { venue: SOURCE_IDS.main, market: LINEAR_MARKET, ticker }, ...asset });
       }
       return { items };
     },
   }, {
-    id: 'binance:symbol-context',
-    symbolSections: { [LINEAR_MARKET]: sections },
+    id: 'binance:instrument-context',
+    instrumentSections: { [LINEAR_MARKET]: sections },
     title: { zh: '币安 U 本位永续合约信息', en: 'Binance USDⓈ-M perpetual contract context' },
     minIntervalMs: 5000, cacheTtlMs: 5000,
     params: {
-      symbol: { type: 'object', description: 'binance / linear-usdt / ticker' },
+      instrument: { type: 'object', description: 'binance / linear-usdt / ticker' },
       sections: { type: 'array', items: { enum: sections } },
       notional: { type: 'number', description: 'Position value in quote asset' },
       leverage: { type: 'integer', minimum: 1 }, side: { enum: ['buy', 'sell'] },

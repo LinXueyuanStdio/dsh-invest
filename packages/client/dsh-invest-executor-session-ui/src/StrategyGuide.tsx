@@ -31,10 +31,10 @@ export function StrategyGuide({ view, t }: { view: ExecutorSessionView; t: Trans
   const { executorSessionId, accounts } = view;
   const mode = accounts[0]?.mode;
   const accountId = accounts[0]?.accountId;
-  const symbol = accounts[0]?.instruments?.[0];
-  const market = symbol?.market ?? view.executors.find(item => item.accountId === accountId)?.marketType;
-  const marketQuery = symbol && market
-    ? { executorSessionId, accountId, kind: 'bars', symbol: { ...symbol, market }, timeframe: '15m', limit: 100 }
+  const instrument = accounts[0]?.instruments?.[0];
+  const market = instrument?.market ?? view.executors.find(item => item.accountId === accountId)?.marketType;
+  const marketQuery = instrument && market
+    ? { executorSessionId, accountId, kind: 'bars', instrument: { ...instrument, market }, timeframe: '15m', limit: 100 }
     : { executorSessionId, accountId, kind: 'instruments' };
   const available = (view.status === 'running' || view.status === 'created')
     && mode && mode !== 'backtest' && accounts.every(account => account.mode === mode);

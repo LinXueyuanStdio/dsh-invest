@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { createDatasetGate } from '../src/host/dataset-http.ts';
-import { symbolDatasets } from '../src/host/symbol-context.ts';
+import { instrumentDatasets } from '../src/host/instrument-context.ts';
 import { usdmMarketDataset } from '../src/host/usdm-market.ts';
 import sample from './fixtures/tsla-usdm.json';
 
@@ -21,26 +21,26 @@ function fixture() {
   };
   const fetchJson = vi.fn(async (url: string) => ({ status: 200, body: responses[new URL(url).pathname.split('/').pop()!] }));
   const clock = () => now;
-  const datasets = symbolDatasets(clock).map(createDatasetGate(clock, async ms => { now += ms; }));
+  const datasets = instrumentDatasets(clock).map(createDatasetGate(clock, async ms => { now += ms; }));
   const get = (id: string) => datasets.find(item => item.id === 'binance:' + id)!;
   const ctx = { port: { fetchJson }, signal: new AbortController().signal, params: {} };
   return {
     ctx, responses, fetchJson, clock, advance: (ms: number) => { now += ms; },
     index: (workspace?: string) => get('underlyings').read({ ...ctx, workspace }),
     read: (sections: string[], params = {}, signal = ctx.signal) =>
-      get('symbol-context').read({ ...ctx, params: { symbol, sections, ...params }, signal }),
+      get('instrument-context').read({ ...ctx, params: { instrument: symbol, sections, ...params }, signal }),
   };
 }
 
 it('TradFi 搜索与合约规格合并同一工作区的在途读取，测试网与主网行情也识别 TradFi 永续', async () => {
   const f = fixture();
   const [list, context] = await Promise.all([f.index(), f.read(['specification', 'underlying'])]);
-  expect(list).toMatchObject({ items: [{ symbol, underlyingType: 'EQUITY', baseAsset: 'TSLA' }] });
+  expect(list).toMatchObject({ items: [{ instrument: symbol, underlyingType: 'EQUITY', baseAsset: 'TSLA' }] });
   expect(context).toMatchObject({
     specification: { available: true, tickSize: 0.01, minQty: 0.01, minNotional: 5, maxQty: 20000, marketMaxQty: 2000 },
     underlying: { tradFi: true, underlyingType: 'EQUITY', underlyingSubType: ['TradFi'] },
   });
-  await f.read(['underlying'], { symbol: { ...symbol, ticker: 'BTCUSDT' } });
+  await f.read(['underlying'], { instrument: { ...symbol, ticker: 'BTCUSDT' } });
   expect(f.fetchJson).toHaveBeenCalledTimes(1);
   await f.index('other');
   f.advance(60_000);
@@ -108,11 +108,11 @@ it('档位失败不影响规格，冷却期不拨号，畸形或缺失的档位�
 
 it('非法参数、未覆盖的市场与取消信号都不出站', async () => {
   const f = fixture();
-  for (const params of [{ symbol: { ...symbol, venue: 'other' } }, { symbol: { ...symbol, ticker: 'TSLA/USDT:BTC' } }, { unknown: 0 }, { sections: ['unknown'] },
+  for (const params of [{ instrument: { ...symbol, venue: 'other' } }, { instrument: { ...symbol, ticker: 'TSLA/USDT:BTC' } }, { unknown: 0 }, { sections: ['unknown'] },
     { limit: 1001 }, { notional: -1 }, { leverage: 1.5 }, { side: 'short' }]) {
     await expect(f.read(['funding'], params)).rejects.toMatchObject({ code: 'bad-args' });
   }
-  await expect(f.read(['funding'], { symbol: { ...symbol, market: 'spot' } })).resolves.toMatchObject({
+  await expect(f.read(['funding'], { instrument: { ...symbol, market: 'spot' } })).resolves.toMatchObject({
     funding: { available: false, reason: 'unsupported-market' },
   });
   await expect(f.read(['funding'], {}, AbortSignal.abort())).rejects.toMatchObject({ name: 'AbortError' });
@@ -141,7 +141,7 @@ it('共享请求进行中取消单个调用者，不把取消变成业务缺项'
   const active = f.index();
   controller.abort();
   await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
-  await expect(active).resolves.toMatchObject({ items: [{ symbol }] });
+  await expect(active).resolves.toMatchObject({ items: [{ instrument: symbol }] });
   expect(f.fetchJson).toHaveBeenCalledTimes(1);
 });
 

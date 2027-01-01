@@ -134,7 +134,7 @@ function subscriptionArg(args: Record<string, unknown>, key: string): CanvasSubs
   const value = args[key];
   if (value === null) return null;
   try {
-    return normalizeSubscription(value, key);
+    return normalizeSubscription(subscriptionInput(value), key);
   } catch (error) {
     throw new CanvasActionError('bad-args', describeError(error));
   }
@@ -154,9 +154,69 @@ export interface CanvasActionDeps {
 }
 
 /** 一次动作的结果:整份文档 + 目标 slug。 */
-interface DocumentResult {
-  readonly slug: string;
-  readonly document: CanvasDocument;
+function documentResult({ cards, edges, ...rest }: CanvasDocument) {
+  return {
+    ...rest,
+    cards: cards.map(({ id, type, w, h, z, subscription, ...card }) => ({
+      ...card, cardId: id, cardType: type, width: w, height: h, zIndex: z,
+      ...(subscription && { subscription: {
+        datasetId: subscription.id, sceneId: subscription.scene, params: subscription.params, sceneParams: subscription.sceneParams,
+      } }),
+    })),
+    edges: edges.map(({ id, from, to, ...edge }) => ({ ...edge, edgeId: id, fromCardId: from, toCardId: to })),
+  };
+}
+
+const configSchema = { type: 'object', additionalProperties: true, description: '由卡片类型定义的配置' };
+const subscriptionSchema = {
+  type: 'object', required: ['datasetId'], properties: {
+    datasetId: { type: 'string' }, sceneId: { type: 'string' },
+    params: { type: 'object', additionalProperties: true, description: '参数见 data.view_dataset' },
+    sceneParams: { type: 'object', additionalProperties: true, description: '参数见 data.view_scene' },
+  },
+};
+const nullableSubscription = { ...subscriptionSchema, type: ['object', 'null'] };
+
+function subscriptionInput(value: unknown) {
+  if (value === null || typeof value !== 'object') return value;
+  const { datasetId, sceneId, params, sceneParams } = value as Record<string, unknown>;
+  return { id: datasetId, scene: sceneId, params, sceneParams };
+}
+
+const textField = { type: 'string' };
+const numberField = { type: 'number' };
+const position = { x: numberField, y: numberField };
+const size = { width: numberField, height: numberField };
+const cardFields = { enabled: { type: 'boolean' }, zIndex: { type: 'integer' }, config: configSchema };
+function operation(operationType: string, fields: Record<string, unknown>, ...required: string[]) {
+  return {
+    type: 'object', required: ['operationType', ...required], additionalProperties: false,
+    properties: { operationType: { type: 'string', enum: [operationType] }, ...fields },
+  };
+}
+const operationSchema = {
+  oneOf: [
+    operation('add_card', { cardType: textField, cardId: textField, title: textField, ...position, ...size, ...cardFields, subscription: subscriptionSchema }, 'cardType'),
+    operation('remove_card', { cardId: textField }, 'cardId'),
+    operation('move_card', { cardId: textField, ...position }, 'cardId', 'x', 'y'),
+    operation('resize_card', { cardId: textField, ...size }, 'cardId', 'width', 'height'),
+    operation('update_card', { cardId: textField, ...cardFields, title: { type: ['string', 'null'] } }, 'cardId'),
+    operation('connect', { fromCardId: textField, toCardId: textField, fromSide: textField, toSide: textField, label: textField }, 'fromCardId', 'toCardId'),
+    operation('disconnect', { edgeId: textField }, 'edgeId'),
+    operation('set_subscription', { cardId: textField, subscription: nullableSubscription }, 'cardId', 'subscription'),
+  ],
+};
+
+function operationInput(value: unknown) {
+  const { operationType, cardId, edgeId, fromCardId, toCardId, width, height, zIndex, subscription, ...fields } = argsOf(value);
+  return {
+    ...fields, type: operationType,
+    ...(cardId === undefined ? {} : operationType === 'add_card' ? { id: cardId } : { card: cardId }),
+    ...(edgeId !== undefined && { edge: edgeId }),
+    ...(fromCardId !== undefined && { from: fromCardId, to: toCardId }),
+    ...(width !== undefined && { w: width }), ...(height !== undefined && { h: height }), ...(zIndex !== undefined && { z: zIndex }),
+    ...(subscription !== undefined && { subscription: subscriptionInput(subscription) }),
+  };
 }
 
 /** 解析动作的工作区:cwd → env。两者都没有就是参数错。 */
@@ -174,11 +234,11 @@ async function edit(
   store: CanvasStore,
   canvas: string,
   mutate: (document: CanvasDocument) => CanvasDocument,
-): Promise<DocumentResult> {
+) {
   const document = await store.load(workspace, canvas);
   const next = mutate(document);
   const saved = await store.save(workspace, canvas, next, document.revision);
-  return { slug: canvas, document: saved };
+  return { canvasSlug: canvas, document: documentResult(saved) };
 }
 
 const CANVAS_ARG = {
@@ -240,7 +300,7 @@ export function registerCanvasActions(registry: ActionRegistry, deps: CanvasActi
         argsOf(args);
         const workspace = workspaceOf(context, env);
         const canvases = await store.list(workspace);
-        return { workspace, canvases };
+        return { workspace, canvases: canvases.map(({ slug, ...item }) => ({ canvasSlug: slug, ...item })) };
       });
     },
   });
@@ -250,15 +310,15 @@ export function registerCanvasActions(registry: ActionRegistry, deps: CanvasActi
     side: 'host',
     class: 'display',
     title: '读一份画布文档(cards / edges / 订阅 / 视图)',
-    args: { type: 'object', properties: { canvas: CANVAS_ARG }, required: ['canvas'] },
+    args: { type: 'object', properties: { canvasSlug: CANVAS_ARG }, required: ['canvasSlug'] },
     displayAt: DISPLAY_AT,
     idempotency: 'pure',
     async run(args, context) {
       return run(async () => {
         const value = argsOf(args);
-        const canvas = text(value, 'canvas');
+        const canvas = text(value, 'canvasSlug');
         const document = await store.load(workspaceOf(context, env), canvas);
-        return { slug: canvas, document };
+        return { canvasSlug: canvas, document: documentResult(document) };
       });
     },
   });
@@ -279,7 +339,7 @@ export function registerCanvasActions(registry: ActionRegistry, deps: CanvasActi
         const value = argsOf(args);
         const name = optionalText(value, 'name');
         const created = await store.create(workspaceOf(context, env), name === undefined ? {} : { name });
-        return created;
+        return { canvasSlug: created.slug, document: documentResult(created.document) };
       });
     },
   });
@@ -291,15 +351,15 @@ export function registerCanvasActions(registry: ActionRegistry, deps: CanvasActi
     title: '给画布改名(目录 slug 不变)',
     args: {
       type: 'object',
-      properties: { canvas: CANVAS_ARG, name: { type: 'string' } },
-      required: ['canvas', 'name'],
+      properties: { canvasSlug: CANVAS_ARG, name: { type: 'string' } },
+      required: ['canvasSlug', 'name'],
     },
     displayAt: DISPLAY_AT,
     idempotency: 'mutable',
     async run(args, context) {
       return run(async () => {
         const value = argsOf(args);
-        const canvas = text(value, 'canvas');
+        const canvas = text(value, 'canvasSlug');
         return edit(workspaceOf(context, env), store, canvas, (document) => renameCanvas(document, value['name']));
       });
     },
@@ -310,16 +370,16 @@ export function registerCanvasActions(registry: ActionRegistry, deps: CanvasActi
     side: 'host',
     class: 'display',
     title: '删除一张画布(目录移进 .trash,可找回)',
-    args: { type: 'object', properties: { canvas: CANVAS_ARG }, required: ['canvas'] },
+    args: { type: 'object', properties: { canvasSlug: CANVAS_ARG }, required: ['canvasSlug'] },
     displayAt: DISPLAY_AT,
     idempotency: 'mutable',
     async run(args, context) {
       return run(async () => {
         const value = argsOf(args);
-        const canvas = text(value, 'canvas');
+        const canvas = text(value, 'canvasSlug');
         const removed = await store.remove(workspaceOf(context, env), canvas);
         if (!removed) throw new CanvasActionError('bad-args', `没有这个画布:${canvas}`);
-        return { slug: canvas, removed: true };
+        return { canvasSlug: canvas, removed: true };
       });
     },
   });
@@ -332,27 +392,27 @@ export function registerCanvasActions(registry: ActionRegistry, deps: CanvasActi
     args: {
       type: 'object',
       properties: {
-        canvas: CANVAS_ARG,
-        ops: {
+        canvasSlug: CANVAS_ARG,
+        operations: {
           type: 'array',
-          description: `操作数组,最多 ${CANVAS_MAX_OPS} 条;type 支持 add_card / remove_card / move_card / resize_card / update_card / connect / disconnect / set_subscription`,
-          items: { type: 'object' },
+          description: `操作数组,最多 ${CANVAS_MAX_OPS} 条;operationType 支持 add_card / remove_card / move_card / resize_card / update_card / connect / disconnect / set_subscription`,
+          items: operationSchema, minItems: 1, maxItems: CANVAS_MAX_OPS,
         },
       },
-      required: ['canvas', 'ops'],
+      required: ['canvasSlug', 'operations'],
     },
     displayAt: DISPLAY_AT,
     idempotency: 'mutable',
     async run(args, context) {
       return run(async () => {
         const value = argsOf(args);
-        const canvas = text(value, 'canvas');
-        const ops = canvasOpsOf(value['ops']);
+        const canvas = text(value, 'canvasSlug');
+        const ops = canvasOpsOf(Array.isArray(value.operations) ? value.operations.map(operationInput) : value.operations);
         const workspace = workspaceOf(context, env);
         const current = await store.load(workspace, canvas);
         const { document, summary } = applyCanvasOps(current, ops);
         const saved = await store.save(workspace, canvas, document, current.revision);
-        return { slug: canvas, summary, document: saved };
+        return { canvasSlug: canvas, summary, document: documentResult(saved) };
       });
     },
   });
@@ -365,28 +425,25 @@ export function registerCanvasActions(registry: ActionRegistry, deps: CanvasActi
     args: {
       type: 'object',
       properties: {
-        canvas: CANVAS_ARG,
-        type: { type: 'string', description: '卡片类型:quote / watchlist / kline / session / note / agent,或下游注册的 id' },
+        canvasSlug: CANVAS_ARG,
+        cardType: { type: 'string', description: '卡片类型:quote / watchlist / kline / session / note / agent,或下游注册的 id' },
         x: { type: 'number' },
         y: { type: 'number' },
-        w: { type: 'number' },
-        h: { type: 'number' },
+        width: { type: 'number' },
+        height: { type: 'number' },
         title: { type: 'string' },
-        config: { type: 'object', description: '类型专属配置(标的、周期、笔记正文、renderer id……)' },
-        subscription: {
-          type: 'object',
-          description: '数据集订阅 { id, scene?, params?, sceneParams? };场景在册时由宿主自动选 provider',
-        },
+        config: configSchema,
+        subscription: subscriptionSchema,
       },
-      required: ['canvas', 'type'],
+      required: ['canvasSlug', 'cardType'],
     },
     displayAt: DISPLAY_AT,
     idempotency: 'mutable',
     async run(args, context) {
       return run(async () => {
         const value = argsOf(args);
-        const canvas = text(value, 'canvas');
-        const type = text(value, 'type');
+        const canvas = text(value, 'canvasSlug');
+        const type = text(value, 'cardType');
         const subscription = subscriptionArg(value, 'subscription');
         const config = optionalObject(value, 'config');
         const created = await edit(workspaceOf(context, env), store, canvas, (document) => {
@@ -395,8 +452,8 @@ export function registerCanvasActions(registry: ActionRegistry, deps: CanvasActi
             ...(optionalText(value, 'title') === undefined ? {} : { title: optionalText(value, 'title') }),
             ...(optionalNumber(value, 'x') === undefined ? {} : { x: optionalNumber(value, 'x') }),
             ...(optionalNumber(value, 'y') === undefined ? {} : { y: optionalNumber(value, 'y') }),
-            ...(optionalNumber(value, 'w') === undefined ? {} : { w: optionalNumber(value, 'w') }),
-            ...(optionalNumber(value, 'h') === undefined ? {} : { h: optionalNumber(value, 'h') }),
+            ...(optionalNumber(value, 'width') === undefined ? {} : { w: optionalNumber(value, 'width') }),
+            ...(optionalNumber(value, 'height') === undefined ? {} : { h: optionalNumber(value, 'height') }),
             ...(subscription === undefined || subscription === null ? {} : { subscription }),
             ...(config === undefined ? {} : { config }),
           });
@@ -413,14 +470,14 @@ export function registerCanvasActions(registry: ActionRegistry, deps: CanvasActi
     side: 'host',
     class: 'display',
     title: '删一张卡(与它相连的线一起删)',
-    args: { type: 'object', properties: { canvas: CANVAS_ARG, card: CARD_ARG }, required: ['canvas', 'card'] },
+    args: { type: 'object', properties: { canvasSlug: CANVAS_ARG, cardId: CARD_ARG }, required: ['canvasSlug', 'cardId'] },
     displayAt: DISPLAY_AT,
     idempotency: 'mutable',
     async run(args, context) {
       return run(async () => {
         const value = argsOf(args);
-        const canvas = text(value, 'canvas');
-        const card = text(value, 'card');
+        const canvas = text(value, 'canvasSlug');
+        const card = text(value, 'cardId');
         let removedEdges: readonly string[] = [];
         const result = await edit(workspaceOf(context, env), store, canvas, (document) => {
           const removal = removeCard(document, card);
@@ -439,16 +496,16 @@ export function registerCanvasActions(registry: ActionRegistry, deps: CanvasActi
     title: '挪一张卡(画布坐标)',
     args: {
       type: 'object',
-      properties: { canvas: CANVAS_ARG, card: CARD_ARG, x: { type: 'number' }, y: { type: 'number' } },
-      required: ['canvas', 'card', 'x', 'y'],
+      properties: { canvasSlug: CANVAS_ARG, cardId: CARD_ARG, x: { type: 'number' }, y: { type: 'number' } },
+      required: ['canvasSlug', 'cardId', 'x', 'y'],
     },
     displayAt: DISPLAY_AT,
     idempotency: 'mutable',
     async run(args, context) {
       return run(async () => {
         const value = argsOf(args);
-        const canvas = text(value, 'canvas');
-        const card = text(value, 'card');
+        const canvas = text(value, 'canvasSlug');
+        const card = text(value, 'cardId');
         const x = numberArg(value, 'x');
         const y = numberArg(value, 'y');
         return edit(workspaceOf(context, env), store, canvas, (document) => moveCard(document, card, x, y));
@@ -463,18 +520,18 @@ export function registerCanvasActions(registry: ActionRegistry, deps: CanvasActi
     title: '改一张卡的尺寸(小于该类型最小值时夹到最小值)',
     args: {
       type: 'object',
-      properties: { canvas: CANVAS_ARG, card: CARD_ARG, w: { type: 'number' }, h: { type: 'number' } },
-      required: ['canvas', 'card', 'w', 'h'],
+      properties: { canvasSlug: CANVAS_ARG, cardId: CARD_ARG, width: { type: 'number' }, height: { type: 'number' } },
+      required: ['canvasSlug', 'cardId', 'width', 'height'],
     },
     displayAt: DISPLAY_AT,
     idempotency: 'mutable',
     async run(args, context) {
       return run(async () => {
         const value = argsOf(args);
-        const canvas = text(value, 'canvas');
-        const card = text(value, 'card');
-        const w = numberArg(value, 'w');
-        const h = numberArg(value, 'h');
+        const canvas = text(value, 'canvasSlug');
+        const card = text(value, 'cardId');
+        const w = numberArg(value, 'width');
+        const h = numberArg(value, 'height');
         return edit(workspaceOf(context, env), store, canvas, (document) => resizeCard(document, card, w, h));
       });
     },
@@ -488,27 +545,27 @@ export function registerCanvasActions(registry: ActionRegistry, deps: CanvasActi
     args: {
       type: 'object',
       properties: {
-        canvas: CANVAS_ARG,
-        card: CARD_ARG,
+        canvasSlug: CANVAS_ARG,
+        cardId: CARD_ARG,
         title: { type: ['string', 'null'], description: 'null = 恢复类型名' },
         enabled: { type: 'boolean' },
-        z: { type: 'integer' },
-        config: { type: 'object' },
+        zIndex: { type: 'integer' },
+        config: configSchema,
       },
-      required: ['canvas', 'card'],
+      required: ['canvasSlug', 'cardId'],
     },
     displayAt: DISPLAY_AT,
     idempotency: 'mutable',
     async run(args, context) {
       return run(async () => {
         const value = argsOf(args);
-        const canvas = text(value, 'canvas');
-        const card = text(value, 'card');
+        const canvas = text(value, 'canvasSlug');
+        const card = text(value, 'cardId');
         const title = 'title' in value
           ? (value['title'] === null ? null : text(value, 'title'))
           : undefined;
         const enabled = optionalBoolean(value, 'enabled');
-        const z = optionalNumber(value, 'z');
+        const z = optionalNumber(value, 'zIndex');
         const config = optionalObject(value, 'config');
         return edit(workspaceOf(context, env), store, canvas, (document) => patchCard(document, card, {
           ...(title === undefined ? {} : { title }),
@@ -528,23 +585,23 @@ export function registerCanvasActions(registry: ActionRegistry, deps: CanvasActi
     args: {
       type: 'object',
       properties: {
-        canvas: CANVAS_ARG,
-        from: CARD_ARG,
-        to: CARD_ARG,
+        canvasSlug: CANVAS_ARG,
+        fromCardId: CARD_ARG,
+        toCardId: CARD_ARG,
         fromSide: { type: 'string', enum: ['left', 'right', 'top', 'bottom'] },
         toSide: { type: 'string', enum: ['left', 'right', 'top', 'bottom'] },
         label: { type: 'string' },
       },
-      required: ['canvas', 'from', 'to'],
+      required: ['canvasSlug', 'fromCardId', 'toCardId'],
     },
     displayAt: DISPLAY_AT,
     idempotency: 'mutable',
     async run(args, context) {
       return run(async () => {
         const value = argsOf(args);
-        const canvas = text(value, 'canvas');
-        const from = text(value, 'from');
-        const to = text(value, 'to');
+        const canvas = text(value, 'canvasSlug');
+        const from = text(value, 'fromCardId');
+        const to = text(value, 'toCardId');
         const fromSide = sideArg(value['fromSide'], 'fromSide');
         const toSide = sideArg(value['toSide'], 'toSide');
         const label = optionalText(value, 'label');
@@ -570,14 +627,14 @@ export function registerCanvasActions(registry: ActionRegistry, deps: CanvasActi
     side: 'host',
     class: 'display',
     title: '断一条线',
-    args: { type: 'object', properties: { canvas: CANVAS_ARG, edge: { type: 'string' } }, required: ['canvas', 'edge'] },
+    args: { type: 'object', properties: { canvasSlug: CANVAS_ARG, edgeId: { type: 'string' } }, required: ['canvasSlug', 'edgeId'] },
     displayAt: DISPLAY_AT,
     idempotency: 'mutable',
     async run(args, context) {
       return run(async () => {
         const value = argsOf(args);
-        const canvas = text(value, 'canvas');
-        const edge = text(value, 'edge');
+        const canvas = text(value, 'canvasSlug');
+        const edge = text(value, 'edgeId');
         return edit(workspaceOf(context, env), store, canvas, (document) => disconnectCards(document, edge));
       });
     },
@@ -591,19 +648,19 @@ export function registerCanvasActions(registry: ActionRegistry, deps: CanvasActi
     args: {
       type: 'object',
       properties: {
-        canvas: CANVAS_ARG,
-        card: CARD_ARG,
-        subscription: { type: ['object', 'null'] },
+        canvasSlug: CANVAS_ARG,
+        cardId: CARD_ARG,
+        subscription: nullableSubscription,
       },
-      required: ['canvas', 'card', 'subscription'],
+      required: ['canvasSlug', 'cardId', 'subscription'],
     },
     displayAt: DISPLAY_AT,
     idempotency: 'mutable',
     async run(args, context) {
       return run(async () => {
         const value = argsOf(args);
-        const canvas = text(value, 'canvas');
-        const card = text(value, 'card');
+        const canvas = text(value, 'canvasSlug');
+        const card = text(value, 'cardId');
         const subscription = subscriptionArg(value, 'subscription');
         if (subscription === undefined) throw new CanvasActionError('bad-args', '缺少 subscription');
         return edit(workspaceOf(context, env), store, canvas, (document) => setSubscription(document, card, subscription));

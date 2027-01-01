@@ -125,7 +125,7 @@ export function withActionTrace(
           const onTrace = await beginAgent(context.sessionId, context.cwd).catch(() => undefined);
           const started = Date.now();
           const operation = rawName === 'executor.submit' && typeof payload?.args === 'object' && payload.args !== null
-            ? (payload.args as Record<string, unknown>)['name'] : undefined;
+            ? (payload.args as Record<string, unknown>)['actionName'] : undefined;
           const target = rawName.startsWith('executor.') && typeof payload?.args === 'object' && payload.args !== null
             ? (payload.args as Record<string, unknown>)['executorSessionId'] : undefined;
           const record = async (outcome: ActionTraceOutcome, code?: string): Promise<void> => {

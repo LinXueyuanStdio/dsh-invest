@@ -2,7 +2,7 @@
  * 宿主动作：让 agent 直接建/刷动态分组。
  *
  * 与 HTTP 路由共用 `runDynamic`：模型把问句翻成只读 SQL，宿主校验、执行、写组。
- * 模型默认取当前会话选择；动作参数里也能显式指定 provider/model。
+ * 模型默认取当前会话选择；动作参数里也能显式指定 modelProvider/modelName。
  *
  * @module dsh-invest-watchlist/host/dynamic-actions
  */
@@ -101,17 +101,17 @@ const RETURNS = {
 /** 造两条动态分组动作。 */
 export function createDynamicActions(options: DynamicActionOptions): InvestAction[] {
   const resolveModel = (input: Record<string, unknown>): { provider: string; model: string } => {
-    const provider = textOf(input['provider']);
-    const model = textOf(input['model']);
+    const provider = textOf(input['modelProvider']);
+    const model = textOf(input['modelName']);
     if (provider !== '' || model !== '') {
       if (provider === '' || model === '') {
-        throw codedError('bad-args', 'provider 与 model 要一起给');
+        throw codedError('bad-args', 'modelProvider 与 modelName 要一起给');
       }
       return { provider, model };
     }
     const fallback = options.defaultModel?.();
     if (fallback === undefined) {
-      throw codedError('bad-args', '当前会话没有模型；先选模型，或在参数里给 provider/model');
+      throw codedError('bad-args', '当前会话没有模型；先选模型，或在参数里给 modelProvider/modelName');
     }
     return fallback;
   };
@@ -126,8 +126,8 @@ export function createDynamicActions(options: DynamicActionOptions): InvestActio
       properties: {
         prompt: { type: 'string', description: '自然语言筛选问句，例如「成交额前 20 的 A 股」' },
         name: { type: 'string', description: '分组名；省略时用模型生成的名字' },
-        provider: { type: 'string', description: '模型 provider；省略时用当前会话模型' },
-        model: { type: 'string', description: '模型 id；省略时用当前会话模型' },
+        modelProvider: { type: 'string', description: '模型 provider；省略时用当前会话模型' },
+        modelName: { type: 'string', description: '模型 id；省略时用当前会话模型' },
       },
     },
     returns: RETURNS,

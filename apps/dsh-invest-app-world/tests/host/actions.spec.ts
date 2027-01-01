@@ -47,7 +47,7 @@ describe('world.focus / world.compare', () => {
     const action = actions.get(WORLD_ACTION_FOCUS)!;
     const result = await action.run({
       country: 'China',
-      indicator: 'ny.gdp.pcap.cd',
+      indicatorCode: 'ny.gdp.pcap.cd',
       lens: 'growth',
       mode: 'change',
       year: '2022',
@@ -56,7 +56,7 @@ describe('world.focus / world.compare', () => {
     expect(result).toEqual({
       focus: {
         country: 'China',
-        indicator: 'ny.gdp.pcap.cd',
+        indicatorCode: 'ny.gdp.pcap.cd',
         lens: 'growth',
         mode: 'change',
         year: '2022',
@@ -65,13 +65,13 @@ describe('world.focus / world.compare', () => {
     });
     expect(action.reveal?.(result)).toEqual({
       kind: WORLD_PAGE_KIND,
-      params: (result as { focus: unknown }).focus,
+      params: { country: 'China', lens: 'growth', indicator: 'ny.gdp.pcap.cd', mode: 'change', year: '2022', compare: ['USA', 'IND'] },
       title: '世界',
     });
     await expect(action.run({ year: 'latest' })).resolves.toEqual({ focus: { year: null } });
     await expect(action.run({ year: '24' })).rejects.toMatchObject({ code: 'bad-args' });
     await expect(action.run({ lens: 'wrong' })).rejects.toMatchObject({ code: 'bad-args' });
-    await expect(action.run({ indicator: 'A;B' })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(action.run({ indicatorCode: 'A;B' })).rejects.toMatchObject({ code: 'bad-args' });
     await expect(action.run({ compare: ['a', 'b', 'c', 'd'] })).rejects.toMatchObject({ code: 'bad-args' });
     dispose();
   });
@@ -80,11 +80,11 @@ describe('world.focus / world.compare', () => {
     const { registry, actions } = fakeRegistry();
     const dispose = registerWorldActions(registry);
     const action = actions.get(WORLD_ACTION_COMPARE)!;
-    const result = await action.run({ countries: ['CHN', 'USA'], indicator: 'SP.POP.TOTL', mode: 'level' });
+    const result = await action.run({ countries: ['CHN', 'USA'], indicatorCode: 'SP.POP.TOTL', mode: 'level' });
     expect(result).toEqual({
       focus: {
         country: 'CHN',
-        indicator: 'SP.POP.TOTL',
+        indicatorCode: 'SP.POP.TOTL',
         mode: 'level',
         compare: ['CHN', 'USA'],
       },

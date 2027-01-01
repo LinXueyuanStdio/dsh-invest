@@ -61,115 +61,115 @@ describe('canvas.* 动作', () => {
 
   it('create → add_card → connect → move/resize → set_subscription', async () => {
     const created = await run('canvas.create', { name: 'Logic' });
-    const slug = created['slug'] as string;
+    const slug = created['canvasSlug'] as string;
     expect(slug).toBe('logic');
 
     const added = await run('canvas.add_card', {
-      canvas: slug,
-      type: 'quote',
+      canvasSlug: slug,
+      cardType: 'quote',
       x: 10,
       y: 20,
-      subscription: { id: 'sina:global', scene: 'market:global' },
+      subscription: { datasetId: 'sina:global', sceneId: 'market:global' },
     });
     expect((added['document'] as { cards: unknown[] }).cards).toHaveLength(1);
 
-    const second = await run('canvas.add_card', { canvas: slug, type: 'note', x: 300, y: 40 });
-    const cardIds = (second['document'] as { cards: Array<{ id: string }> }).cards.map((one) => one.id);
-    const connected = await run('canvas.connect', { canvas: slug, from: cardIds[0], to: cardIds[1], label: 'then' });
+    const second = await run('canvas.add_card', { canvasSlug: slug, cardType: 'note', x: 300, y: 40 });
+    const cardIds = (second['document'] as { cards: Array<{ cardId: string }> }).cards.map((one) => one.cardId);
+    const connected = await run('canvas.connect', { canvasSlug: slug, fromCardId: cardIds[0], toCardId: cardIds[1], label: 'then' });
     expect((connected['document'] as { edges: Array<{ label?: string }> }).edges[0]?.label).toBe('then');
 
-    const moved = await run('canvas.move_card', { canvas: slug, card: cardIds[0], x: 64, y: 96 });
-    const card = (moved['document'] as { cards: Array<{ id: string; x: number; y: number }> }).cards
-      .find((one) => one.id === cardIds[0]);
+    const moved = await run('canvas.move_card', { canvasSlug: slug, cardId: cardIds[0], x: 64, y: 96 });
+    const card = (moved['document'] as { cards: Array<{ cardId: string; x: number; y: number }> }).cards
+      .find((one) => one.cardId === cardIds[0]);
     expect(card).toMatchObject({ x: 64, y: 96 });
 
-    const resized = await run('canvas.resize_card', { canvas: slug, card: cardIds[0], w: 10, h: 10 });
-    const resizedCard = (resized['document'] as { cards: Array<{ id: string; w: number; h: number }> }).cards
-      .find((one) => one.id === cardIds[0]);
-    expect(resizedCard?.w).toBeGreaterThanOrEqual(240);
-    expect(resizedCard?.h).toBeGreaterThanOrEqual(140);
+    const resized = await run('canvas.resize_card', { canvasSlug: slug, cardId: cardIds[0], width: 10, height: 10 });
+    const resizedCard = (resized['document'] as { cards: Array<{ cardId: string; width: number; height: number }> }).cards
+      .find((one) => one.cardId === cardIds[0]);
+    expect(resizedCard?.width).toBeGreaterThanOrEqual(240);
+    expect(resizedCard?.height).toBeGreaterThanOrEqual(140);
 
     const subscribed = await run('canvas.set_subscription', {
-      canvas: slug,
-      card: cardIds[0],
-      subscription: { id: 'eastmoney:hot-stocks', params: { limit: 5 } },
+      canvasSlug: slug,
+      cardId: cardIds[0],
+      subscription: { datasetId: 'eastmoney:hot-stocks', params: { limit: 5 } },
     });
-    const subscribedCard = (subscribed['document'] as { cards: Array<{ id: string; subscription?: { id: string } }> }).cards
-      .find((one) => one.id === cardIds[0]);
-    expect(subscribedCard?.subscription?.id).toBe('eastmoney:hot-stocks');
+    const subscribedCard = (subscribed['document'] as { cards: Array<{ cardId: string; subscription?: { datasetId: string } }> }).cards
+      .find((one) => one.cardId === cardIds[0]);
+    expect(subscribedCard?.subscription?.datasetId).toBe('eastmoney:hot-stocks');
   });
 
   it('apply_ops 一批只写一次盘,并回报变化摘要', async () => {
-    const { slug } = await run('canvas.create', { name: 'Batch' }) as { slug: string };
+    const { canvasSlug: slug } = await run('canvas.create', { name: 'Batch' }) as { canvasSlug: string };
     const applied = await run('canvas.apply_ops', {
-      canvas: slug,
-      ops: [
-        { type: 'add_card', cardType: 'note', id: 'c-1', x: 0, y: 0 },
-        { type: 'add_card', cardType: 'quote', id: 'c-2', x: 300, y: 0 },
-        { type: 'connect', from: 'c-1', to: 'c-2' },
-        { type: 'set_subscription', card: 'c-2', subscription: { id: 'sina:global' } },
+      canvasSlug: slug,
+      operations: [
+        { operationType: 'add_card', cardType: 'note', cardId: 'c-1', x: 0, y: 0 },
+        { operationType: 'add_card', cardType: 'quote', cardId: 'c-2', x: 300, y: 0 },
+        { operationType: 'connect', fromCardId: 'c-1', toCardId: 'c-2' },
+        { operationType: 'set_subscription', cardId: 'c-2', subscription: { datasetId: 'sina:global' } },
       ],
     });
     expect((applied['document'] as { revision: number }).revision).toBe(2);
     expect((applied['document'] as { cards: unknown[] }).cards).toHaveLength(2);
     expect((applied['summary'] as { addedEdgeIds: string[] }).addedEdgeIds).toHaveLength(1);
-    const read = await run('canvas.get', { canvas: slug });
+    const read = await run('canvas.get', { canvasSlug: slug });
     expect((read['document'] as { edges: unknown[] }).edges).toHaveLength(1);
   });
 
   it('apply_ops 里任何一条失败都不写盘', async () => {
-    const { slug } = await run('canvas.create', { name: 'Atomic' }) as { slug: string };
-    await run('canvas.add_card', { canvas: slug, type: 'note', id: 'c-1' });
-    const before = await run('canvas.get', { canvas: slug });
+    const { canvasSlug: slug } = await run('canvas.create', { name: 'Atomic' }) as { canvasSlug: string };
+    await run('canvas.add_card', { canvasSlug: slug, cardType: 'note', cardId: 'c-1' });
+    const before = await run('canvas.get', { canvasSlug: slug });
     await expect(run('canvas.apply_ops', {
-      canvas: slug,
-      ops: [
-        { type: 'add_card', cardType: 'note' },
-        { type: 'connect', from: 'c-1', to: 'missing' },
+      canvasSlug: slug,
+      operations: [
+        { operationType: 'add_card', cardType: 'note' },
+        { operationType: 'connect', fromCardId: 'c-1', toCardId: 'missing' },
       ],
     })).rejects.toMatchObject({ code: 'bad-args' });
-    const after = await run('canvas.get', { canvas: slug });
+    const after = await run('canvas.get', { canvasSlug: slug });
     expect((after['document'] as { revision: number }).revision)
       .toBe((before['document'] as { revision: number }).revision);
     expect((after['document'] as { cards: unknown[] }).cards).toHaveLength(1);
   });
 
   it('删卡连带删线;断线只删线', async () => {
-    const { slug } = await run('canvas.create', { name: 'x' }) as { slug: string };
-    const first = await run('canvas.add_card', { canvas: slug, type: 'note' });
-    const second = await run('canvas.add_card', { canvas: slug, type: 'note' });
-    const ids = (second['document'] as { cards: Array<{ id: string }> }).cards.map((one) => one.id);
-    const connected = await run('canvas.connect', { canvas: slug, from: ids[0], to: ids[1] });
+    const { canvasSlug: slug } = await run('canvas.create', { name: 'x' }) as { canvasSlug: string };
+    const first = await run('canvas.add_card', { canvasSlug: slug, cardType: 'note' });
+    const second = await run('canvas.add_card', { canvasSlug: slug, cardType: 'note' });
+    const ids = (second['document'] as { cards: Array<{ cardId: string }> }).cards.map((one) => one.cardId);
+    const connected = await run('canvas.connect', { canvasSlug: slug, fromCardId: ids[0], toCardId: ids[1] });
     const edgeId = connected['edgeId'] as string;
 
-    const disconnected = await run('canvas.disconnect', { canvas: slug, edge: edgeId });
+    const disconnected = await run('canvas.disconnect', { canvasSlug: slug, edgeId: edgeId });
     expect((disconnected['document'] as { edges: unknown[] }).edges).toHaveLength(0);
 
-    await run('canvas.connect', { canvas: slug, from: ids[0], to: ids[1] });
-    const removed = await run('canvas.remove_card', { canvas: slug, card: ids[0] });
+    await run('canvas.connect', { canvasSlug: slug, fromCardId: ids[0], toCardId: ids[1] });
+    const removed = await run('canvas.remove_card', { canvasSlug: slug, cardId: ids[0] });
     expect((removed['document'] as { edges: unknown[] }).edges).toHaveLength(0);
     expect((removed['removedEdges'] as string[]).length).toBe(1);
     expect((first['document'] as { cards: unknown[] }).cards).toHaveLength(1);
   });
 
   it('update_card 改标题 / 停用 / 层叠', async () => {
-    const { slug } = await run('canvas.create', { name: 'x' }) as { slug: string };
-    const added = await run('canvas.add_card', { canvas: slug, type: 'note' });
-    const cardId = (added['card'] as { id: string }).id;
-    const updated = await run('canvas.update_card', { canvas: slug, card: cardId, title: '判断', enabled: false, z: 9 });
-    const card = (updated['document'] as { cards: Array<{ id: string; title?: string; enabled: boolean; z: number }> }).cards[0];
-    expect(card).toMatchObject({ title: '判断', enabled: false, z: 9 });
-    const cleared = await run('canvas.update_card', { canvas: slug, card: cardId, title: null });
+    const { canvasSlug: slug } = await run('canvas.create', { name: 'x' }) as { canvasSlug: string };
+    const added = await run('canvas.add_card', { canvasSlug: slug, cardType: 'note' });
+    const cardId = (added['card'] as { cardId: string }).cardId;
+    const updated = await run('canvas.update_card', { canvasSlug: slug, cardId: cardId, title: '判断', enabled: false, zIndex: 9 });
+    const card = (updated['document'] as { cards: Array<{ cardId: string; title?: string; enabled: boolean; zIndex: number }> }).cards[0];
+    expect(card).toMatchObject({ title: '判断', enabled: false, zIndex: 9 });
+    const cleared = await run('canvas.update_card', { canvasSlug: slug, cardId: cardId, title: null });
     expect((cleared['document'] as { cards: Array<{ title?: string }> }).cards[0]?.title).toBeUndefined();
   });
 
   it('改名的目录不变;删除移进 .trash;list 反映出来', async () => {
-    const { slug } = await run('canvas.create', { name: 'Old' }) as { slug: string };
-    const renamed = await run('canvas.rename', { canvas: slug, name: 'New' });
+    const { canvasSlug: slug } = await run('canvas.create', { name: 'Old' }) as { canvasSlug: string };
+    const renamed = await run('canvas.rename', { canvasSlug: slug, name: 'New' });
     expect((renamed['document'] as { name: string }).name).toBe('New');
     const list = await run('canvas.list', {});
-    expect((list['canvases'] as Array<{ slug: string }>).map((one) => one.slug)).toEqual([slug]);
-    await run('canvas.delete', { canvas: slug });
+    expect((list['canvases'] as Array<{ canvasSlug: string }>).map((one) => one.canvasSlug)).toEqual([slug]);
+    await run('canvas.delete', { canvasSlug: slug });
     const after = await run('canvas.list', {});
     expect(after['canvases']).toEqual([]);
   });
@@ -178,22 +178,22 @@ describe('canvas.* 动作', () => {
     const action = actions.get('canvas.list')!;
     await expect(action.run({}, {})).rejects.toMatchObject({ code: 'bad-args' });
 
-    const { slug } = await run('canvas.create', { name: 'x' }) as { slug: string };
-    const added = await run('canvas.add_card', { canvas: slug, type: 'note' });
-    const cardId = (added['card'] as { id: string }).id;
-    await expect(run('canvas.connect', { canvas: slug, from: cardId, to: cardId }))
+    const { canvasSlug: slug } = await run('canvas.create', { name: 'x' }) as { canvasSlug: string };
+    const added = await run('canvas.add_card', { canvasSlug: slug, cardType: 'note' });
+    const cardId = (added['card'] as { cardId: string }).cardId;
+    await expect(run('canvas.connect', { canvasSlug: slug, fromCardId: cardId, toCardId: cardId }))
       .rejects.toMatchObject({ code: 'bad-args' });
   });
 
   it('读一份不存在的画布是 bad-args(对 agent 是「参数里那个 slug 不对」)', async () => {
-    await expect(run('canvas.get', { canvas: 'nope' })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(run('canvas.get', { canvasSlug: 'nope' })).rejects.toMatchObject({ code: 'bad-args' });
   });
 
   it('坏文件是 not-implemented,不是 bad-args(改参数没用)', async () => {
-    const { slug } = await run('canvas.create', { name: 'Broken' }) as { slug: string };
+    const { canvasSlug: slug } = await run('canvas.create', { name: 'Broken' }) as { canvasSlug: string };
     const file = join(workspace, '.dsh', 'invest', 'canvas', slug, 'layout.json');
     await writeFile(file, '{ nope', 'utf8');
-    await expect(run('canvas.get', { canvas: slug })).rejects.toMatchObject({ code: 'not-implemented' });
+    await expect(run('canvas.get', { canvasSlug: slug })).rejects.toMatchObject({ code: 'not-implemented' });
     // 动作没有把原文件改掉。
     expect(await readFile(file, 'utf8')).toBe('{ nope');
   });

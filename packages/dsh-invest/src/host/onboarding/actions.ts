@@ -1,3 +1,4 @@
+import * as profile from '../../shared/onboarding.ts';
 /**
  * 投资画像的宿主动作：`profile.get` / `profile.set`。
  *
@@ -72,7 +73,19 @@ export function registerOnboardingActions(
       type: 'object',
       required: ['profile'],
       properties: {
-        profile: { type: 'object', description: '见 dsh-invest-onboarding 技能里的画像形状' },
+        profile: { type: 'object', properties: {
+          version: { type: 'integer', enum: [1] }, updatedAt: { type: 'string' },
+          markets: { type: 'array', items: { type: 'string', enum: profile.ONBOARDING_MARKETS } },
+          goal: { type: 'string', enum: profile.ONBOARDING_GOALS },
+          experience: { type: 'string', enum: profile.PROFILE_EXPERIENCES },
+          horizon: { type: 'string', enum: profile.PROFILE_HORIZONS },
+          risk: { type: 'string', enum: profile.PROFILE_RISKS },
+          style: { type: 'array', items: { type: 'string', enum: profile.PROFILE_STYLES } },
+          paperCapital: { type: 'object', required: ['currency', 'amount'], properties: {
+            currency: { type: 'string' }, amount: { type: 'number' },
+          } },
+          notes: { type: 'string' },
+        } },
       },
     },
     idempotency: 'mutable',

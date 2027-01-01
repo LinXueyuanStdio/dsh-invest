@@ -41,10 +41,10 @@ describe('指标库 Agent 动作', () => {
     const { registry } = await setup();
     const search = registry.get('indicator.search');
     expect(search).toBeDefined();
-    const result = await search!.run({ q: 'ema', limit: 5 }) as { items: { id: string; title: string }[] };
+    const result = await search!.run({ query: 'ema', limit: 5 }) as { items: { indicatorId: string; title: string }[] };
     expect(result.items.length).toBeGreaterThan(0);
     const get = registry.get('indicator.get');
-    const source = await get!.run({ id: result.items[0]!.id }) as { source: string; sourceHash: string };
+    const source = await get!.run({ indicatorId: result.items[0]!.indicatorId }) as { source: string; sourceHash: string };
     expect(source.source).toContain('//@version=6');
     expect(source.sourceHash).toHaveLength(64);
   });
@@ -65,14 +65,14 @@ describe('指标库 Agent 动作', () => {
     });
     const attach = registry.get('executor.indicator_attach');
     const result = await attach!.run({ executorSessionId: 'es_1', indicatorId: id }) as {
-      attached: boolean; name: string; scriptId?: string; digest?: string; chars?: number;
+      attached: boolean; scriptName: string; scriptId?: string; digest?: string; chars?: number;
     };
     expect(result.attached).toBe(true);
-    expect(result.name).toBe('E2E 挂载');
+    expect(result.scriptName).toBe('E2E 挂载');
     expect(result).toMatchObject({ scriptId: 'scr_1', digest: 'd1', chars: 7 });
     expect(submit).toHaveBeenCalledWith(expect.objectContaining({
-      executorSessionId: 'es_1', name: 'script.write', target: expect.objectContaining({ kind: 'compose' }),
-      args: expect.objectContaining({ indicatorId: id, title: 'E2E 挂载', script: '//@version=6\nplot(close)' }),
+      executorSessionId: 'es_1', actionName: 'script.write', target: expect.objectContaining({ kind: 'compose' }),
+      actionArgs: expect.objectContaining({ indicatorId: id, title: 'E2E 挂载', script: '//@version=6\nplot(close)' }),
     }), undefined);
   });
 
@@ -108,7 +108,7 @@ describe('指标库 Agent 动作', () => {
       run: async () => ({}),
     });
     const attach = registry.get('executor.indicator_attach');
-    await expect(attach!.run({ executorSessionId: 'es_1', indicatorId: id, plot: 'missing' }))
+    await expect(attach!.run({ executorSessionId: 'es_1', indicatorId: id, plotId: 'missing' }))
       .rejects.toMatchObject({ code: 'plot-not-found' });
   });
 });

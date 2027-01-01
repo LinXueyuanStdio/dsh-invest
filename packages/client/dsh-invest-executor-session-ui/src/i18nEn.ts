@@ -178,7 +178,7 @@ export const DICT_EN = {
   'executor.strategy.configure': 'How can an Agent manage keys?',
   'executor.strategy.keyActions': 'Copy this prompt into a linked Agent conversation. The full key is returned once and may remain in the conversation history.',
   'executor.strategy.keyPromptTitle': 'Key management prompt',
-  'executor.strategy.keyPrompt': 'Use invest_action to manage API keys for execution session {executorSessionId}. First call executor.api_key.list and show each name, keyId, last four characters and creation time. Then ask if I want to create or delete a key. If I request a new key, call executor.api_key.create with the name I provide. Create only one key and return its keyId and full apiKey once. If I request deletion, wait for me to confirm the exact keyId before calling executor.api_key.delete, then verify the result.',
+  'executor.strategy.keyPrompt': 'Use invest_action to manage API keys for execution session {executorSessionId}. First call executor.api_key.list and show each name, apiKeyId, last four characters and creation time. Then ask if I want to create or delete a key. If I request a new key, call executor.api_key.create with the name I provide. Create only one key and return its apiKeyId and full apiKey once. If I request deletion, wait for me to confirm the exact apiKeyId before calling executor.api_key.delete, then verify the result.',
   'executor.strategy.encryption': 'Send Authorization: Bearer <API key>. Use HTTP only on loopback and direct HTTPS / WSS for remote hosts. Keep keys out of source, URLs and logs.',
   'executor.strategy.guide': 'Connect a strategy',
   'executor.strategy.empty': 'No linked strategies',

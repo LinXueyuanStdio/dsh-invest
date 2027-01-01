@@ -119,7 +119,7 @@ async function turnError(page: Page): Promise<string | undefined> {
  */
 async function waitForPanel(page: Page): Promise<void> {
   /*
-   * 交易工作区有**自己的 tab**（US-9）。agent 的 `auto_open_path: "strategy"` 打开
+   * 交易工作区有**自己的 tab**（US-9）。agent 的 `autoOpenPath: "strategy"` 打开
    * 的是它，而不是把投资 tab 的路径切成 strategy —— 后者会让图表 tab 没有回程。
    */
   const panel = page.locator('.dsh-invest-trade-root').first();

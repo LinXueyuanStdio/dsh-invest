@@ -33,7 +33,7 @@ function clientAction(name = 'chart.run_script', overrides: Partial<InvestAction
     name,
     side: 'client',
     title: name,
-    args: { type: 'object' },
+    args: { type: 'object', additionalProperties: true },
     autoOpen: 'chart',
     idempotency: 'pure',
     ...overrides,
@@ -46,7 +46,7 @@ function hostAction(name = 'backtest.run', overrides: Partial<InvestAction> = {}
     name,
     side: 'host',
     title: name,
-    args: { type: 'object' },
+    args: { type: 'object', additionalProperties: true },
     idempotency: 'pure',
     run: async (args) => ({ echo: args }),
     ...overrides,
@@ -217,13 +217,13 @@ describe('dispatch:宿主动作', () => {
     const notifyDisplay = vi.fn();
     const broker = makeBroker({
       hostActions: [
-        hostAction('chart.set_symbol', { class: 'display' }),
+        hostAction('chart.set_instrument', { class: 'display' }),
         hostAction('chart.get_state'),
       ],
       face: face({ notifyDisplay }),
     });
-    expect(await broker.dispatch('chart.set_symbol', {}, { sessionId: 'A' })).toMatchObject({ ok: true });
-    expect(notifyDisplay).toHaveBeenCalledWith('A', 'chart.set_symbol');
+    expect(await broker.dispatch('chart.set_instrument', {}, { sessionId: 'A' })).toMatchObject({ ok: true });
+    expect(notifyDisplay).toHaveBeenCalledWith('A', 'chart.set_instrument');
 
     // 读文档不需要前端跟:没有落盘就没有要刷的东西。
     expect(await broker.dispatch('chart.get_state', {}, { sessionId: 'A' })).toMatchObject({ ok: true });
@@ -233,23 +233,23 @@ describe('dispatch:宿主动作', () => {
   test('动作失败不推通知', async () => {
     const notifyDisplay = vi.fn();
     const broker = makeBroker({
-      hostActions: [hostAction('chart.set_symbol', {
+      hostActions: [hostAction('chart.set_instrument', {
         class: 'display',
         run: async () => { throw new Error('boom'); },
       })],
       face: face({ notifyDisplay }),
     });
-    expectCode(await broker.dispatch('chart.set_symbol', {}), 'script-error');
+    expectCode(await broker.dispatch('chart.set_instrument', {}), 'script-error');
     expect(notifyDisplay).not.toHaveBeenCalled();
   });
 
   test('通知抛错不改写一次成功的动作(通知是建议)', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
     const broker = makeBroker({
-      hostActions: [hostAction('chart.set_symbol', { class: 'display' })],
+      hostActions: [hostAction('chart.set_instrument', { class: 'display' })],
       face: face({ notifyDisplay: () => { throw new Error('socket gone'); } }),
     });
-    await expect(broker.dispatch('chart.set_symbol', {})).resolves.toMatchObject({ ok: true });
+    await expect(broker.dispatch('chart.set_instrument', {})).resolves.toMatchObject({ ok: true });
   });
 });
 
@@ -534,14 +534,14 @@ describe('manifest', () => {
    */
   test('同名动作只出现一次,宿主在前(旧页面半的自报被去重)', () => {
     const broker = makeBroker({
-      hostActions: [hostAction('chart.set_symbol')],
+      hostActions: [hostAction('chart.set_instrument')],
       clientActions: [
-        clientAction('chart.set_symbol'),
+        clientAction('chart.set_instrument'),
         clientAction('chart.screenshot'),
       ],
     });
     const listed = broker.manifest().actions;
-    expect(listed.map((action) => action.name)).toEqual(['chart.set_symbol', 'chart.screenshot']);
+    expect(listed.map((action) => action.name)).toEqual(['chart.set_instrument', 'chart.screenshot']);
     expect(listed[0]?.side).toBe('host');
     expect(listed[1]?.side).toBe('client');
   });
@@ -784,7 +784,7 @@ describe('ensurePage(把面板摆到位的那一步)', () => {
         shellRequestAny: async () => failure('blocked-session', '这一页现在画的是会话 B,不是 A'),
       }),
     });
-    const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'chart' } }, { sessionId: 'sess-a' });
+    const result = await invoke(broker, { name: 'list_actions', args: { autoOpenPath: 'chart' } }, { sessionId: 'sess-a' });
     // 发现调用照常成功:清单是清单,提醒只是提醒。
     expect(result.ok).toBe(true);
     const reminder = (resultOf(result) as { reminder?: string }).reminder ?? '';
@@ -842,18 +842,18 @@ describe('ensurePage(把面板摆到位的那一步)', () => {
   });
 });
 
-describe('list_actions 的 auto_open_path', () => {
-  test('带 auto_open_path 时先请壳停在那个页面,仍然返回清单', async () => {
+describe('list_actions 的 autoOpenPath', () => {
+  test('带 autoOpenPath 时先请壳停在那个页面,仍然返回清单', async () => {
     const shellRequest = vi.fn(async (): Promise<ActionResult> => ({ ok: true, result: { path: 'chart', readyExpected: true } }));
     const broker = makeBroker({ face: face({ shellRequest }) });
 
-    const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'chart' } });
+    const result = await invoke(broker, { name: 'list_actions', args: { autoOpenPath: 'chart' } });
     const manifest = resultOf(result) as { groups: unknown[]; client: { path?: string } };
     expect(manifest.client.path).toBe('chart');
     expect(shellRequest).toHaveBeenCalledWith(ENSURE_UI_ACTION, { path: 'chart' }, expect.any(Number), undefined);
   });
 
-  test('不带 auto_open_path 时不碰窗口:发现默认只读', async () => {
+  test('不带 autoOpenPath 时不碰窗口:发现默认只读', async () => {
     const shellRequest = vi.fn(async (): Promise<ActionResult> => ({ ok: true, result: { path: 'chart', readyExpected: true } }));
     const broker = makeBroker({ face: face({ shellRequest }) });
     const result = await invoke(broker, { name: 'list_actions' });
@@ -861,7 +861,7 @@ describe('list_actions 的 auto_open_path', () => {
     expect(shellRequest).not.toHaveBeenCalled();
   });
 
-  test('不带 auto_open_path 且本会话没有就绪页面:提醒说清客户端动作不在清单里', async () => {
+  test('不带 autoOpenPath 且本会话没有就绪页面:提醒说清客户端动作不在清单里', async () => {
     const shellRequest = vi.fn(async (): Promise<ActionResult> => ({ ok: true, result: {} }));
     const broker = makeBroker({
       face: face({ paths: () => [], readyPath: () => undefined, shellRequest }),
@@ -871,7 +871,7 @@ describe('list_actions 的 auto_open_path', () => {
     expect(shellRequest).not.toHaveBeenCalled();
     expect(Array.isArray(body.groups)).toBe(true);
     const reminder = body.reminder ?? '';
-    expect(reminder).toContain('auto_open_path');
+    expect(reminder).toContain('autoOpenPath');
     expect(reminder).toContain('客户端动作');
     // 提醒与正文的先后同样重要:排在末尾会被清单预算截掉。
     expect(Object.keys(body)[0]).toBe('reminder');
@@ -885,7 +885,7 @@ describe('list_actions 的 auto_open_path', () => {
 
   test('没有客户端时照样返回清单,不是失败', async () => {
     const broker = makeBroker();
-    const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'chart' } });
+    const result = await invoke(broker, { name: 'list_actions', args: { autoOpenPath: 'chart' } });
     expect(result.ok).toBe(true);
     expect((resultOf(result) as { groups: unknown[] }).groups).toEqual([]);
   });
@@ -899,7 +899,7 @@ describe('list_actions 的 auto_open_path', () => {
     const broker = makeBroker({
       face: face({ connected: () => false, pageSessions: () => ['sess-a'] }),
     });
-    const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'chart' } }, { sessionId: 'sess-b' });
+    const result = await invoke(broker, { name: 'list_actions', args: { autoOpenPath: 'chart' } }, { sessionId: 'sess-b' });
     const reminder = (resultOf(result) as { reminder?: string }).reminder ?? '';
     expect(reminder).toContain('sess-a');
     expect(reminder).toContain('切窗口');
@@ -912,7 +912,7 @@ describe('list_actions 的 auto_open_path', () => {
     const broker = makeBroker({
       face: face({ shellRequest: async () => failure('unknown-path', '没有路径 chart') }),
     });
-    const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'chart' } });
+    const result = await invoke(broker, { name: 'list_actions', args: { autoOpenPath: 'chart' } });
     expect(result.ok).toBe(true);
     expect((resultOf(result) as { reminder?: string }).reminder).toContain('没有路径 chart');
   });
@@ -922,7 +922,7 @@ describe('list_actions 的 auto_open_path', () => {
     const broker = makeBroker({
       face: face({ readyPath: () => undefined, paths: () => [], waitReady: async () => false }),
     });
-    const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'strategy' } });
+    const result = await invoke(broker, { name: 'list_actions', args: { autoOpenPath: 'strategy' } });
     expect(result.ok).toBe(true);
     const body = resultOf(result) as { groups: unknown[]; reminder?: string };
     // 清单还是那份清单（宿主动作照常可发现）。
@@ -940,18 +940,18 @@ describe('list_actions 的 auto_open_path', () => {
 
   test('开起来了就没有 reminder（没有提醒本身就是成功）', async () => {
     const broker = makeBroker({ face: face({ readyPath: () => 'chart' }) });
-    const body = resultOf(await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'chart' } })) as { reminder?: string };
+    const body = resultOf(await invoke(broker, { name: 'list_actions', args: { autoOpenPath: 'chart' } })) as { reminder?: string };
     expect(body.reminder).toBeUndefined();
   });
 
-  test('auto_open_path 不是字符串时当作没给:不动窗口', async () => {
+  test('autoOpenPath 不是字符串时当作没给:不动窗口', async () => {
     const shellRequest = vi.fn(async (): Promise<ActionResult> => ({ ok: true, result: { path: 'chart', readyExpected: true } }));
     const broker = makeBroker({ face: face({ shellRequest }) });
-    await invoke(broker, { name: 'list_actions', args: { auto_open_path: 42 } });
+    await invoke(broker, { name: 'list_actions', args: { autoOpenPath: 42 } });
     expect(shellRequest).not.toHaveBeenCalled();
   });
 
-  test('工具 schema 声明了 nested auto_open_path', () => {
+  test('工具 schema 声明了 nested autoOpenPath', () => {
     const definitions: InvestActionToolDefinition[] = [];
     registerInvestActionTool({
       register(definition) {
@@ -963,8 +963,8 @@ describe('list_actions 的 auto_open_path', () => {
     const args = (definitions[0]!.parameters as {
       properties: { args: { properties: Record<string, { type: string }>; description: string } };
     }).properties.args;
-    expect(args.properties.auto_open_path?.type).toBe('string');
-    expect(args.description).toContain('auto_open_path');
+    expect(args.properties.autoOpenPath?.type).toBe('string');
+    expect(args.description).toContain('autoOpenPath');
   });
 });
 
@@ -982,7 +982,7 @@ describe('真实通道 + 代理(integration)', () => {
     const socket = new FakeSocket();
     channel.attach(socket);
 
-    const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'strategy' } });
+    const result = await invoke(broker, { name: 'list_actions', args: { autoOpenPath: 'strategy' } });
     expect(result.ok).toBe(true);
     const body = resultOf(result) as { reminder?: string; client: { connected: boolean; paths: string[] } };
     // connected 为真但 paths 为空：正是「socket 在、页面没开」的样子。

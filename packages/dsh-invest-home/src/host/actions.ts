@@ -128,6 +128,7 @@ function optionalCards(value: unknown): HomeLayoutPatch['cards'] {
       throw codedError('bad-args', `cards['${id}'].span 只允许 1 或 2`);
     }
     cards[id] = {
+      ...(typeof change.cardId === 'string' ? { selected: change.cardId } : {}),
       ...(enabled === undefined ? {} : { enabled }),
       ...(span === undefined ? {} : { span: span as 1 | 2 }),
     };
@@ -191,14 +192,14 @@ export function layoutResetArgsOf(value: unknown): { readonly baseRevision?: num
  */
 function compactCardOf(card: HomeCardView): Record<string, unknown> {
   return {
-    id: card.id,
+    cardId: card.id,
     local: card.local,
     name: card.name,
     enabled: card.enabled,
     available: card.available,
     position: card.position,
     span: card.span,
-    ...(card.provider === undefined ? {} : { provider: card.provider }),
+    ...(card.provider === undefined ? {} : { providerId: card.provider }),
     ...(card.reason === undefined ? {} : { reason: card.reason }),
   };
 }
@@ -247,7 +248,10 @@ const SET_ARGS = {
     },
     cards: {
       type: 'object',
-      description: "按 local 打补丁:{ '<local>': { enabled?: boolean, span?: 1|2, selected?: '<full card id>' } }",
+      description: '按 local 补丁更新卡位，cardId 为完整卡片标识',
+      additionalProperties: { type: 'object', properties: {
+        enabled: { type: 'boolean' }, span: { type: 'integer', enum: [1, 2] }, cardId: { type: 'string' },
+      } },
     },
   },
 } as const;

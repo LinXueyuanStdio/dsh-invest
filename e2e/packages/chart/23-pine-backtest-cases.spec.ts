@@ -472,9 +472,9 @@ test.describe('Pine 回测面板用例', () => {
         'if bar_index == 0', '    strategy.entry("L", strategy.long, qty=1)',
         'if bar_index == 1', '    strategy.close("L")',
       ].join('\n');
-      const second = await hostAction('chart.backtest.run', { chart, source: onClose, margin, from: start, to: end - 1, waitMs: 60_000 });
+      const second = await hostAction('chart.backtest.run', { chartSlug: chart, scriptSource: onClose, margin, from: start, to: end - 1, waitMs: 60_000 });
       expect(second).toMatchObject({ ok: true, result: { status: 'done' } });
-      const closeRun = (second.result as { run: string }).run;
+      const closeRun = (second.result as { runName: string }).runName;
       const closeReport = JSON.parse(await readFile(join(dir, closeRun, 'result.json'), 'utf8'));
       expect(closeReport.trades).toMatchObject([{ entryTime: bar(0).at(-1)!.time, exitTime: bar(1).at(-1)!.time }]);
       await writeFile(testInfo.outputPath(prefix + '-close-report.json'), JSON.stringify(closeReport, null, 2));
@@ -488,9 +488,9 @@ test.describe('Pine 回测面板用例', () => {
         'if bar_index == 2', '    strategy.entry("Canceled", strategy.long, limit=36.48, qty=1)',
         'if bar_index == 3', '    strategy.cancel("Canceled")',
       ].join('\n');
-      const partial = await hostAction('chart.backtest.run', { chart, source: split, margin, from: start, to: end - 1, waitMs: 60_000 });
+      const partial = await hostAction('chart.backtest.run', { chartSlug: chart, scriptSource: split, margin, from: start, to: end - 1, waitMs: 60_000 });
       expect(partial).toMatchObject({ ok: true, result: { status: 'done' } });
-      const partialRun = (partial.result as { run: string }).run;
+      const partialRun = (partial.result as { runName: string }).runName;
       const splitReport = JSON.parse(await readFile(join(dir, partialRun, 'result.json'), 'utf8'));
       await writeFile(testInfo.outputPath(prefix + '-partial-report.json'), JSON.stringify(splitReport, null, 2));
       const makers = bar(1).filter(t => !t.sell && t.price > 36.60);
@@ -748,9 +748,9 @@ test.describe('Pine 回测面板用例', () => {
         expect(report.contract.funding).toBeCloseTo(netFunding, 9);
         expect(report.metrics.finalEquity).toBeCloseTo(wallet, 8);
       }
-      const replay = await hostAction('chart.backtest.run', { chart, source, margin, from: start, to: end - 1, waitMs: 120_000 });
+      const replay = await hostAction('chart.backtest.run', { chartSlug: chart, scriptSource: source, margin, from: start, to: end - 1, waitMs: 120_000 });
       expect(replay).toMatchObject({ ok: true, result: { status: 'done', run: expect.any(String) } });
-      const replayRun = (replay.result as { run: string }).run;
+      const replayRun = (replay.result as { runName: string }).runName;
       expect(replayRun).not.toBe(run);
       const repeated = await reportOf(replayRun);
       expect(repeated.contract).toEqual(report.contract);

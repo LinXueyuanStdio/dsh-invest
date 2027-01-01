@@ -153,7 +153,7 @@ describe('reportToHost', () => {
         setTimer: timer.setTimer,
         clearTimer: timer.clearTimer,
       });
-      reportToHost('display.received', { action: 'chart.set_symbol' });
+      reportToHost('display.received', { action: 'chart.set_instrument' });
       expect(bridgeFetch).toHaveBeenCalledTimes(1);
       dispose();
     } finally {

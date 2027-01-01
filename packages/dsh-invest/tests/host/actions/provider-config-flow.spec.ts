@@ -88,15 +88,15 @@ describe('provider 配置的动作流程', () => {
     for (const [env, id] of expected) {
       const listed = await broker.dispatch('provider.list', { detail: 'full', query: env }, { cwd: root });
       if (!listed.ok) throw new Error(listed.message);
-      const providers = (listed.result as { providers: Array<{ id: string; fields: Array<{ env?: string }> }> }).providers;
+      const providers = (listed.result as { providers: Array<{ providerId: string; fields: Array<{ env?: string }> }> }).providers;
       expect(providers).toHaveLength(1);
-      expect(providers[0]!.id).toBe(id);
+      expect(providers[0]!.providerId).toBe(id);
       expect(providers[0]!.fields.some((field) => field.env === env)).toBe(true);
       expect((providers[0] as unknown as { secrets: Record<string, { source?: string }> }).secrets['apiKey']?.source)
         .toBe('workspace-env');
 
       const configured = await broker.dispatch('provider.configure', {
-        id, values: { apiKey: `from-action-${id}` },
+        providerId: id, values: { apiKey: `from-action-${id}` },
       }, { cwd: root });
       expect(configured).toMatchObject({ ok: true, result: { secrets: { apiKey: { configured: true } } } });
       expect(store.get(env)).toBe(`from-action-${id}`);

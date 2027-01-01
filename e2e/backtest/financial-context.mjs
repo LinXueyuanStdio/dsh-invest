@@ -15,8 +15,8 @@ try {
   }
   const query = 'binance 上人形机器人股票的永续合约有哪些？我想去做空，给我找个高杠杆的';
   const discovery = await read('data.search', { query, limit: 6 });
-  for (const name of ['data.search_symbol', 'data.view_symbol']) {
-    const hit = discovery.items.find(item => item.name === name);
+  for (const name of ['data.search_instrument', 'data.view_instrument']) {
+    const hit = discovery.items.find(item => item.actionName === name);
     assert.ok(hit, name);
     assert.match(await invoke(hit.next.name, hit.next.args), /underlying/i);
   }
@@ -24,17 +24,17 @@ try {
   const venue = 'binance';
   const catalogs = await read('data.list_catalogs', { venue, limit: 1 });
   assert.equal(catalogs.catalogs[0].venue, venue);
-  const list = await read('data.search_symbol', { venue, market, underlyingType: 'EQUITY' });
-  const { symbol } = list.rows[0];
-  assert.equal(symbol.ticker, 'TSLA/USDT:USDT');
-  const { quotes } = await read('data.read_quotes', { symbols: [symbol], fields: ['amount', 'funding'] });
+  const list = await read('data.search_instrument', { venue, market, underlyingType: 'EQUITY' });
+  const { instrument } = list.rows[0];
+  assert.equal(instrument.ticker, 'TSLA/USDT:USDT');
+  const { quotes } = await read('data.read_quotes', { instruments: [instrument], fields: ['amount', 'funding'] });
   assert.equal(quotes[0].price, 388.59);
   assert.equal(quotes[0].amount, 1234567);
   const next = quotes[0].missingFields.find(item => item.field === 'funding').next;
-  assert.equal(next.name, 'data.view_symbol');
-  assert.deepEqual(next.args.symbol, symbol);
-  const { sections } = await read('data.view_symbol', {
-    symbol, sections: ['specification', 'themes', 'margin', 'leverage', 'alternatives', 'outcomes'], notional: 5000, leverage: 25, side: 'sell',
+  assert.equal(next.name, 'data.view_instrument');
+  assert.deepEqual(next.args.instrument, instrument);
+  const { sections } = await read('data.view_instrument', {
+    instrument, sections: ['specification', 'themes', 'margin', 'leverage', 'alternatives', 'outcomes'], notional: 5000, leverage: 25, side: 'sell',
   });
   assert.ok(sections.alternatives && sections.outcomes);
   assert.equal(sections.themes.code, 'not-covered');
@@ -45,8 +45,8 @@ try {
   const { sections: { funding } } = await read(next.name, { ...next.args, limit: 2 });
   assert.equal(funding.data.reference.rate, 0);
   assert.equal(funding.data.settlements.items.length, 2);
-  const full = await read('data.view_symbol', {
-    symbols: [symbol, { venue, market, ticker: 'BTC/USDT:USDT' }],
+  const full = await read('data.view_instrument', {
+    instruments: [instrument, { venue, market, ticker: 'BTC/USDT:USDT' }],
     sections: ['specification', 'underlying', 'leverage', 'margin', 'funding', 'themes', 'datasets'],
     notional: 5000, leverage: 25, limit: 2,
   });
@@ -65,7 +65,7 @@ try {
   const datasetId = 'binance:underlyings';
   assert.match(await invoke('data.view_dataset', { datasetId }), /underlyingType/);
   assert.match(await invoke('data.read_dataset', { datasetId }), /TSLA/);
-  assert.match(await invoke('view_action', { name: 'data.subscribe' }), /executor.subscribe/);
+  assert.match(await invoke('view_action', { actionName: 'data.subscribe' }), /executor.subscribe/);
   const { subscriptionId } = await read('data.subscribe', { datasetId });
   assert.ok(subscriptionId);
   assert.ok((await read('data.list_subscriptions', {})).subscriptions.some(s => s.subscriptionId === subscriptionId));
@@ -74,11 +74,11 @@ try {
   const strategyId = 'strat_context';
   const created = await read('strategy.create', {
     strategyId, slug: 'context', name: '验收组合', riskRuleId: 'full-access', sourceIds: [venue],
-    document: '仅在隔离模拟环境中验证组合读取，不下单。',
+    markdown: '仅在隔离模拟环境中验证组合读取，不下单。',
   });
   const assetActions = await read('data.search', { query: '策略归因 账户敞口 持仓', types: ['action'] });
   for (const name of ['strategy.list', 'strategy.status', 'executor.read_account', 'executor.list_positions']) {
-    assert.ok(assetActions.items.some(item => item.name === name), name);
+    assert.ok(assetActions.items.some(item => item.actionName === name), name);
   }
   const strategies = await read('strategy.list', { query: '验收组合' });
   assert.equal(strategies.items[0].strategyId, strategyId);
@@ -87,7 +87,7 @@ try {
   const stock = { venue: 'tencent', market: 'stock', ticker: '603667' };
   await invoke('executor.create', { executorSessionId, strategyId, riskMode: 'full-access',
     accounts: [{ accountId: 'paper-a', executorId: 'paper:tencent:stock', pluginId: 'tencent', kind: 'stock',
-      venue: stock.venue, mode: 'paper', accountRef: 'paper:cash-a', initialCash: 1000, symbols: [stock] }] });
+      venue: stock.venue, mode: 'paper', accountRef: 'paper:cash-a', initialCash: 1000, instruments: [stock] }] });
   const { sections: attribution } = await read('strategy.status', {
     strategyId: strategies.items[0].strategyId, sections: ['positions', 'exposure', 'performance'],
   });
@@ -111,18 +111,18 @@ try {
   // A cash paper executor supports an opening position without sending an order.
   const target = { executorSessionId, accountId };
   const seed = await invoke('executor.seed_positions', { executorSessionId,
-    accounts: [{ accountId: target.accountId, cash: 500, positions: [{ symbol: stock, qty: 100, avgPrice: 5, markPrice: 6 }] }] });
+    accounts: [{ accountId: target.accountId, cash: 500, positions: [{ instrument: stock, qty: 100, avgPrice: 5, markPrice: 6 }] }] });
   assert.match(seed, /^完成\(/);
   const positions = await read('executor.list_positions', target);
   assert.equal(positions.positionsComplete, true);
   assert.equal(Number(positions.items[0].qty), 100);
-  assert.deepEqual(positions.items[0].symbol, stock);
+  assert.deepEqual(positions.items[0].instrument, stock);
   const assets = await read('executor.read_account', { ...target, sections: ['summary', 'exposure'] });
   assert.equal(assets.sections.exposure.gross, 600);
   const status = await read('strategy.status', { strategyId, sections: ['positions', 'exposure', 'performance'] });
   assert.equal(status.sections.positions[0].qty, 100);
   assert.equal(status.sections.positions[0].markSource, 'snapshot');
-  assert.deepEqual(status.sections.positions[0].symbol, stock);
+  assert.deepEqual(status.sections.positions[0].instrument, stock);
   const history = await read('strategy.nav', { strategyId });
   assert.ok(history.points.length > 0);
   assert.equal(status.sections.exposure.gross, 600);

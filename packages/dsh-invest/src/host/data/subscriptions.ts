@@ -17,7 +17,7 @@ import { isAccountStreamKind } from '../trading/executor-account-stream.ts';
 import { injectionBodyOf } from '../trading/inject-delivery.ts';
 import { agentDenyOf } from '../trading/wake-policy.ts';
 import { assertResourceAccess, resourceParams } from './resources.ts';
-import { SYMBOL_SCHEMA, symbolOf } from './symbol-ref.ts';
+import { INSTRUMENT_SCHEMA, instrumentOf } from './instrument-ref.ts';
 
 interface SubscriptionDeps {
   runtime: Pick<InvestRuntime, 'marketOf' | 'datasetOf' | 'sceneRegistry'>;
@@ -34,7 +34,7 @@ const executorHint = '交易、账户、执行信号请优先用 executor.subscr
 const accounts = ['orders', 'positions', 'balance', 'myTrades'];
 const text = { type: 'string', minLength: 1 };
 const scope = { executorSessionId: { ...text, description: '已通过 executor.create 或 executor.link 关联的执行会话' } };
-const bars = { kind: 'bars', symbol: { venue: 'binance', market: 'spot', ticker: 'BTCUSDT' }, timeframe: '1m' };
+const bars = { kind: 'bars', instrument: { venue: 'binance', market: 'spot', ticker: 'BTCUSDT' }, timeframe: '1m' };
 type Fields = Record<string, unknown>;
 type Topic = { kind: KindId; key: unknown };
 
@@ -69,10 +69,10 @@ function topicOf(runtime: SubscriptionDeps['runtime'], input: Fields, executorSe
   const denial = isKindId(kind) && agentDenyOf(kind, undefined);
   if (denial) throw codedError('bad-args', denial);
   if (kind === 'bars') {
-    only(input, 'kind', 'symbol', 'timeframe');
-    const { venue, market, ticker } = symbolOf(input.symbol);
+    only(input, 'kind', 'instrument', 'timeframe');
+    const { venue, market, ticker } = instrumentOf(input.instrument);
     const decl = runtime.marketOf(venue, market);
-    if (!decl) throw codedError('bad-args', '请使用 data.search_symbol 返回的市场');
+    if (!decl) throw codedError('bad-args', '请使用 data.search_instrument 返回的市场');
     return { kind, key: normalizeMarketKey({
       venue, symbol: ticker, family: decl.family, contract: decl.contract, timeframe: requiredText(input, 'timeframe'),
     }) };
@@ -99,7 +99,7 @@ function describeTopic(kind: string, key: unknown): Fields {
   if (kind === 'bars') {
     try {
       const bar = normalizeMarketKey(value);
-      return { kind, symbol: { venue: bar.venue, market: marketKeyOf(bar.family, bar.contract), ticker: bar.symbol }, timeframe: bar.timeframe };
+      return { kind, instrument: { venue: bar.venue, market: marketKeyOf(bar.family, bar.contract), ticker: bar.symbol }, timeframe: bar.timeframe };
     } catch { return { kind }; }
   }
   return { kind, ...typeof value.alertId === 'string' && { alertId: value.alertId },
@@ -232,9 +232,9 @@ function declaration(operation: Operation, trading: boolean): Omit<InvestAction,
       properties: {
         ...properties, datasetId: { ...text, description: trading ? '执行信号用 ' + signals + '，成交提示用 ' + executions : '取自 data.search_dataset' },
         sceneId: { ...text, description: '取自 data.search_scene' },
-        params: { type: 'object', description: '仅普通数据集或场景，按资源定义填写，工作区与会话由宿主绑定' },
-        kind: { type: 'string', enum: ['bars', 'alerts', ...trading ? accounts : []], description: 'bars 必填 symbol、timeframe，alerts 可选 alertId' },
-        symbol: SYMBOL_SCHEMA, timeframe: { ...text, description: 'K 线周期，例如 1m、1h、1d' }, alertId: text,
+        params: { type: 'object', additionalProperties: true, description: '仅普通数据集或场景，按资源定义填写，工作区与会话由宿主绑定' },
+        kind: { type: 'string', enum: ['bars', 'alerts', ...trading ? accounts : []], description: 'bars 必填 instrument、timeframe，alerts 可选 alertId' },
+        instrument: INSTRUMENT_SCHEMA, timeframe: { ...text, description: 'K 线周期，例如 1m、1h、1d' }, alertId: text,
         ...trading && { accountId: { ...text, description: '筛选会话内的账户流或成交提示' } },
       },
     },

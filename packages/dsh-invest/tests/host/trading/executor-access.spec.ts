@@ -8,7 +8,7 @@ import { accessFailure, executorCall, executorHttp, type ExecutorAccess } from '
 const executorSessionId = 'es_one';
 const strategySessionId = 'strategy';
 const accountId = 'paper';
-const symbol = { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' };
+const instrument = { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' };
 const bars = { kind: 'bars', timeframe: '15m', from: 1, to: 100, limit: 2 };
 
 function fixture() {
@@ -18,7 +18,7 @@ function fixture() {
     async snapshot() {
       return {
         executorSessionId, status: 'running', accounts: [{ accountId, mode: 'paper' }],
-        executors: [{ accountId, venue: symbol.venue, marketType: symbol.market, kind: 'perp' }],
+        executors: [{ accountId, venue: instrument.venue, marketType: instrument.market, kind: 'perp' }],
         strategies: [{ strategySessionId, expectedMode: 'paper' }],
         actions: [{ available: true, name: 'subscribe', target: { kind: 'compose' } }],
       } as never;
@@ -41,36 +41,36 @@ function fixture() {
   return { access, api, get, trace };
 }
 
-it('binds private strategy REST queries and flat CLI/WS reads to the same account and symbol', async () => {
+it('binds private strategy REST queries and flat CLI/WS reads to the same account and instrument', async () => {
   const { access, api, get, trace } = fixture();
-  const query = { ...bars, ticker: symbol.ticker };
+  const query = { ...bars, ticker: instrument.ticker };
   api.readMarket = vi.fn(async () => ({ kind: 'bars' as const, items: [] }));
-  api.inspectMarket = vi.fn(async () => ({ instrument: symbol, price: '10' }));
+  api.inspectMarket = vi.fn(async () => ({ instrument, price: '10' }));
   api.orderForm = vi.fn(async () => ({ form: null }));
-  const args = { accountId, symbol, ...bars };
+  const args = { accountId, instrument, ...bars };
   const native = await get('market', { accountId, query });
-  expect(native).toMatchObject({ kind: 'bars', symbol, items: [] });
+  expect(native).toMatchObject({ kind: 'bars', instrument, items: [] });
   expect(await get('market', args)).toEqual(native);
   expect(await executorCall(access, strategySessionId, 'executor.read_market', { executorSessionId, ...args })).toEqual(native);
   expect(api.readMarket).toHaveBeenCalledTimes(3);
   expect(api.readMarket).toHaveBeenCalledWith(executorSessionId, { accountId, query });
   expect(trace).toHaveBeenCalledWith(expect.objectContaining({
-    action: 'executor.read_market', strategySessionId, argKeys: ['accountId', 'executorSessionId', 'from', 'kind', 'limit', 'symbol', 'timeframe', 'to'],
+    action: 'executor.read_market', strategySessionId, argKeys: ['accountId', 'executorSessionId', 'from', 'instrument', 'kind', 'limit', 'timeframe', 'to'],
   }), 'local');
-  expect(JSON.stringify(trace.mock.calls)).not.toContain(symbol.ticker);
-  expect(await get('market', { symbol })).toMatchObject({ symbol, price: '10' });
-  expect(api.inspectMarket).toHaveBeenCalledWith(executorSessionId, { instrument: symbol });
-  expect(await get('order-form', { accountId, ticker: symbol.ticker })).toEqual({ form: null });
-  expect(api.orderForm).toHaveBeenCalledWith(executorSessionId, { accountId, ticker: symbol.ticker });
+  expect(JSON.stringify(trace.mock.calls)).not.toContain(instrument.ticker);
+  expect(await get('market', { instrument })).toMatchObject({ instrument, price: '10' });
+  expect(api.inspectMarket).toHaveBeenCalledWith(executorSessionId, { instrument });
+  expect(await get('order-form', { accountId, ticker: instrument.ticker })).toEqual({ form: null });
+  expect(api.orderForm).toHaveBeenCalledWith(executorSessionId, { accountId, ticker: instrument.ticker });
 });
 
-it('passes the symbol and page filters to each private account reader', async () => {
+it('passes the instrument and page filters to each private account reader', async () => {
   const { api, get } = fixture();
   for (const path of ['orders', 'fills', 'ledger'] as const) {
     api[path] = vi.fn(async () => ({ scope: 'session' as const, asOfSeq: 4, complete: true, items: [] }));
-    await get(path, { accountId, symbol, cursor: 'page-2', limit: 5 });
+    await get(path, { accountId, instrument, cursor: 'page-2', limit: 5 });
     expect(api[path]).toHaveBeenCalledWith(executorSessionId, expect.objectContaining({
-      accountId, instrument: symbol, cursor: 'page-2', limit: 5,
+      accountId, instrument, cursor: 'page-2', limit: 5,
     }));
   }
 });
@@ -79,14 +79,14 @@ it('rejects conflicting sources, undeclared parameters and global discovery befo
   const { api, access, get } = fixture();
   api.readMarket = vi.fn();
   for (const args of [
-    { accountId, symbol, query: { kind: 'marks' } },
+    { accountId, instrument, query: { kind: 'marks' } },
     { accountId, query: { kind: 'marks', executorSessionId: 'foreign' } },
-    { accountId, symbol: { ...symbol, venue: 'other' }, ...bars },
-    { accountId, symbol: { ...symbol, url: 'forbidden' }, ...bars },
+    { accountId, instrument: { ...instrument, venue: 'other' }, ...bars },
+    { accountId, instrument: { ...instrument, url: 'forbidden' }, ...bars },
   ]) expect(await get('market', args).catch(accessFailure)).toMatchObject({ status: 400 });
   await expect(executorCall(access, strategySessionId, 'executor.list_accounts', { executorSessionId }))
     .rejects.toMatchObject({ status: 403 });
-  const invalid = { executorSessionId, accountId, ...bars, symbol, url: 'x' };
+  const invalid = { executorSessionId, accountId, ...bars, instrument, url: 'x' };
   expect(await executorCall(access, strategySessionId, 'executor.read_market', invalid).catch(accessFailure))
     .toMatchObject({ status: 400 });
   expect(api.readMarket).not.toHaveBeenCalled();
@@ -98,7 +98,7 @@ it('preserves the provider retry status and strategy actor without exposing upst
   expect(await get('market', { accountId, query: { kind: 'time' } }).catch(accessFailure))
     .toMatchObject({ status: 429, code: 'rate-limited', message: 'rate-limited' });
   const submit = vi.spyOn(api, 'submit');
-  const args = { kind: 'bars', key: { venue: symbol.venue, symbol: symbol.ticker, timeframe: '15m' } };
+  const args = { kind: 'bars', key: { venue: instrument.venue, symbol: instrument.ticker, timeframe: '15m' } };
   await executorHttp(access, 'POST', '/executor-sessions/es_one/subscribe', strategySessionId, { ...args, actionId: 's1' });
   expect(submit).toHaveBeenCalledWith(executorSessionId, expect.objectContaining({
     actor: 'strategy', strategySessionId, name: 'subscribe', args,

@@ -1653,8 +1653,8 @@ describe('download.* 动作', () => {
     const cache = openCache(root);
     const { registry, dispose } = actionsFor(root, cache);
     const body = {
-      venue: 'binance', marketType: 'usdm', mode: 'static',
-      symbols: ['AAA'], kinds: ['trade'], tfs: ['5m'],
+      venue: 'binance', market: 'usdm', mode: 'static',
+      tickers: ['AAA'], kinds: ['trade'], timeframes: ['5m'],
       from: NOW - 7 * DAY, to: NOW - DAY, requestId: 'req-1',
     };
     const created = await registry.get('download.create')!.run(body) as {
@@ -1717,8 +1717,8 @@ describe('download.* 动作', () => {
     const cache = openCache(root);
     const { registry, dispose } = actionsFor(root, cache);
     const created = await registry.get('download.create')!.run({
-      venue: 'binance', marketType: 'usdm', mode: 'static', symbols: ['AAA'],
-      kinds: ['trade'], tfs: ['5m', '1h'], from: NOW - 7 * DAY, to: NOW - DAY,
+      venue: 'binance', market: 'usdm', mode: 'static', tickers: ['AAA'],
+      kinds: ['trade'], timeframes: ['5m', '1h'], from: NOW - 7 * DAY, to: NOW - DAY,
     }) as { intent: { intentId: string } };
 
     // 只把 1h 序列写到终点；5m 一条都没写。
@@ -1742,8 +1742,8 @@ describe('download.* 动作', () => {
     const cache = openCache(root);
     const { registry, dispose } = actionsFor(root, cache, { readOnly: () => true });
     await expect(registry.get('download.create')!.run({
-      venue: 'binance', marketType: 'usdm', mode: 'static', symbols: ['AAA'],
-      kinds: ['trade'], tfs: ['5m'], from: NOW - 7 * DAY, to: NOW - DAY,
+      venue: 'binance', market: 'usdm', mode: 'static', tickers: ['AAA'],
+      kinds: ['trade'], timeframes: ['5m'], from: NOW - 7 * DAY, to: NOW - DAY,
     })).rejects.toMatchObject({ code: 'read-only' });
     await expect(registry.get('download.list')!.run({})).resolves.toMatchObject({ intents: [] });
     dispose();

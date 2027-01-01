@@ -59,7 +59,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     errors: ['bad-args', 'data-unavailable'],
   },
   'executor.list_positions': {
-    returns: { type: 'object', description: '按 executorSessionId 和 accountId 读取持仓与权重，标的字段为 symbol，分页用 nextCursor' },
+    returns: { type: 'object', description: '按 executorSessionId 和 accountId 读取持仓与权重，标的字段为 instrument，分页用 nextCursor' },
     links: ['executor.read_account', 'order.place'],
   },
   'account.setMarginMode': { returns: RECEIPT, links: ['executor.read_snapshot'] },
@@ -193,11 +193,11 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'trigger.disarm': { links: ['trigger.arm'] },
 
   /* ---- 行情 / 下载 ---- */
-  'download.markets': { returns: LIST, links: ['download.symbols'] },
-  'download.symbols': { returns: LIST, links: ['download.create'] },
+  'download.markets': { returns: LIST, links: ['download.instruments'] },
+  'download.instruments': { returns: LIST, links: ['download.create'] },
   'download.create': {
-    examples: [{ venue: 'binance', marketType: 'linear-usdt', mode: 'static', symbols: ['BTCUSDT'], tfs: ['1h'], from: '2026-01-01', to: '2026-01-02' }],
-    returns: { type: 'object', description: 'intent 摘要（id、状态、进度）' },
+    examples: [{ venue: 'binance', market: 'linear-usdt', mode: 'static', tickers: ['BTCUSDT'], timeframes: ['1h'], from: '2026-01-01', to: '2026-01-02' }],
+    returns: { type: 'object', description: 'intent 摘要（intentId、状态、进度）' },
     links: ['download.wait', 'download.status', 'download.series'],
     errors: ['bad-args', 'read-only'],
   },
@@ -224,9 +224,9 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   },
   'chart.backtest.run': {
     examples: [{
-      source: '//@version=6\nstrategy("MA", initial_capital=100000)\nstrategy.entry("L", strategy.long)',
+      scriptSource: '//@version=6\nstrategy("MA", initial_capital=100000)\nstrategy.entry("L", strategy.long)',
       from: '2025-01-01', to: '2025-12-31', wait: false,
-    }, { study: 's1', from: '2025-01-01', to: '2025-12-31' }],
+    }, { studyId: 's1', from: '2025-01-01', to: '2025-12-31' }],
     returns: {
       type: 'object',
       description: '完成时 status=done、run、metrics、reportAppended;仍在跑时 status=running、jobId,完成后摘要会投回本会话',
@@ -239,7 +239,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     links: ['chart.backtest.result', 'chart.backtest.list'],
   },
   'chart.backtest.result': {
-    examples: [{ run: 'main-20261213-120000000', trades: 20, equity: 24 }],
+    examples: [{ runName: 'main-20261213-120000000', trades: 20, equity: 24 }],
     returns: { type: 'object', description: '指标全量,成交与净值采样;tradeCount 是总成交数' },
     links: ['chart.backtest.run', 'chart.apply_script'],
     errors: ['bad-args'],
@@ -249,7 +249,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     links: ['chart.backtest.result', 'chart.backtest.run'],
   },
   'chart.screenshot': { returns: { type: 'object', description: '截图文件路径' }, links: ['chart.bars'], errors: ['client-unavailable', 'ui-not-ready'] },
-  'detail.open': { returns: RECEIPT, links: ['data.view_symbol'] },
+  'detail.open': { returns: RECEIPT, links: ['data.view_instrument'] },
   'detail.close': { returns: RECEIPT, links: ['detail.open'] },
   'detail.state': { returns: { type: 'object', description: '当前详情页状态' }, links: ['detail.open'] },
   'detail.chart.screenshot': { returns: { type: 'object', description: '截图文件路径' }, links: ['detail.open'], errors: ['client-unavailable'] },
@@ -257,16 +257,16 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   /* ---- 设置 / 数据源 ---- */
   'source.list': { returns: { type: 'object', description: '一页数据源 + total/counts;query/assetClass/marketType 收窄' }, links: ['source.configure'] },
   'source.configure': {
-    examples: [{ id: 'custom_source_id', enabled: true }],
+    examples: [{ sourceId: 'custom_source_id', enabled: true }],
     returns: { type: 'object', description: '更新后的设置与数据源' },
     links: ['source.list', 'provider.configure', 'account.test'],
     errors: ['bad-args'],
   },
   'settings.get': { returns: { type: 'object', description: '当前设置与 revision' }, links: ['settings.set'] },
   'settings.set': { returns: { type: 'object', description: '写入后的设置' }, links: ['settings.get'], errors: ['stale-revision'] },
-  'provider.list': { returns: { type: 'object', description: 'provider 摘要行 + total/counts;id 或 detail:"full" 才带字段与脱敏 secret 状态' }, links: ['provider.configure'] },
+  'provider.list': { returns: { type: 'object', description: 'provider 摘要行 + total/counts;providerId 或 detail:"full" 才带字段与脱敏 secret 状态' }, links: ['provider.configure'] },
   'provider.configure': {
-    examples: [{ id: 'binance', values: { apiKey: '…', secret: '…' } }],
+    examples: [{ providerId: 'binance', values: { apiKey: '…', secret: '…' } }],
     returns: { type: 'object', description: '配置结果；secret 只写不读' },
     links: ['provider.list', 'account.test'],
     errors: ['bad-args'],
@@ -276,10 +276,10 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   /* ---- 自选 ---- */
   'watchlist.list': {
     returns: { type: 'object', description: '分组摘要与计数；include 带 items 时再加条目页与 revision' },
-    links: ['watchlist.add', 'data.view_symbol'],
+    links: ['watchlist.add', 'data.view_instrument'],
   },
   'watchlist.add': {
-    examples: [{ venue: 'binance', ticker: 'NVDAUSDT', market: 'linear-usdt', family: 'perp' }],
+    examples: [{ baseRevision: 0, items: [{ instrument: { venue: 'binance', ticker: 'NVDAUSDT', market: 'linear-usdt' }, family: 'perp', groupId: 'default' }] }],
     returns: RECEIPT,
     links: ['watchlist.list', 'chart.bars'],
     errors: ['bad-args'],
@@ -298,7 +298,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
 
   /* ---- 画布 ---- */
   'canvas.list': { returns: LIST, links: ['canvas.get'] },
-  'canvas.create': { examples: [{ title: '我的研究板' }], returns: { type: 'object', description: '新画布与 id' }, links: ['canvas.get', 'canvas.connect'] },
+  'canvas.create': { examples: [{ name: '我的研究板' }], returns: { type: 'object', description: '新画布与 canvasSlug' }, links: ['canvas.get', 'canvas.connect'] },
   'canvas.get': { returns: { type: 'object', description: '画布内容与 revision' }, links: ['canvas.create'] },
   'canvas.rename': { returns: RECEIPT, links: ['canvas.get'] },
   'canvas.delete': { returns: RECEIPT, links: ['canvas.list'] },
@@ -311,7 +311,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'backtest.engines': { returns: LIST, links: ['backtest.estimate'] },
   'backtest.estimate': { returns: { type: 'object', description: '数据量与耗时估算' }, links: ['backtest.run'], errors: ['data-unavailable'] },
   'backtest.run': {
-    examples: [{ name: 'smoke' }],
+    examples: [{ runName: 'smoke' }],
     returns: { type: 'object', description: '回测结果与统计' },
     links: ['strategy.nav'],
     errors: ['bad-args', 'data-unavailable'],

@@ -2,7 +2,7 @@
 import { codedError, type ActionRunContext } from '../../shared/actions.ts';
 import { datasetTopicKey } from '../../shared/invest/dataset.ts';
 import { thrownCode } from '../actions/broker.ts';
-import { SYMBOL_SCHEMA, symbolOf, type SymbolRef } from '../data/symbol-ref.ts';
+import { INSTRUMENT_SCHEMA, instrumentOf, type ActionInstrument } from '../data/instrument-ref.ts';
 import { restrictedDataset, type ResourceDeps } from '../data/resources.ts';
 import {
   type DetailProviderInfo,
@@ -66,7 +66,7 @@ function profileSectionIdsOf(args: unknown): string[] | undefined {
  */
 function profileView(document: ProfileDocument, profileSectionIds: string[] | undefined): Record<string, unknown> {
   const outline = document.sections.map((section) => ({
-    id: section.id,
+    profileSectionId: section.id,
     title: section.title,
     kind: section.kind,
   }));
@@ -88,7 +88,7 @@ function profileView(document: ProfileDocument, profileSectionIds: string[] | un
   const missing = profileSectionIds.filter((id) => !document.sections.some((section) => section.id === id));
   return {
     ...base,
-    sections,
+    sections: sections.map(({ id, ...section }) => ({ profileSectionId: id, ...section })),
     ...(missing.length === 0 ? {} : { missing }),
   };
 }
@@ -105,7 +105,7 @@ function profileView(document: ProfileDocument, profileSectionIds: string[] | un
  */
 function feedView(feed: NewsFeed, fields: ReadonlySet<string>, limit: number): Record<string, unknown> {
   const items: Array<Record<string, unknown>> = feed.items.slice(0, limit).map((item: NewsItem) => ({
-    id: item.id,
+    itemId: item.id,
     title: item.title,
     source: item.source,
     publishedAt: item.publishedAt,
@@ -127,7 +127,7 @@ function feedView(feed: NewsFeed, fields: ReadonlySet<string>, limit: number): R
 }
 
 type Row = Record<string, unknown>;
-interface SymbolDeps {
+interface InstrumentDeps {
   catalog?: CatalogDepsFor;
   resources?: ResourceDeps;
 }
@@ -163,11 +163,11 @@ const SECTIONS = [
 
 function readOptions(args: unknown) {
   const input = recordOf(args) ?? {};
-  const one = input.symbol !== undefined;
-  if (one === (input.symbols !== undefined)) throw codedError('bad-args', 'symbol 和 symbols 必须二选一');
-  const targets = one ? [input.symbol] : input.symbols;
+  const one = input.instrument !== undefined;
+  if (one === (input.instruments !== undefined)) throw codedError('bad-args', 'instrument 和 instruments 必须二选一');
+  const targets = one ? [input.instrument] : input.instruments;
   if (!Array.isArray(targets) || targets.length === 0 || targets.length > 20) {
-    throw codedError('bad-args', 'symbols 一次 1–20 个标的');
+    throw codedError('bad-args', 'instruments 一次 1–20 个标的');
   }
   const sections = stringsOf(args, 'sections', SECTIONS.length) ?? ['identity'];
   const cursor = optionalText(args, 'cursor');
@@ -185,7 +185,7 @@ function readOptions(args: unknown) {
     throw codedError('bad-args', 'notional 必须大于 0');
   return {
     one,
-    symbols: targets.map(symbolOf),
+    instruments: targets.map(instrumentOf),
     sections,
     risk,
     cursor,
@@ -201,14 +201,14 @@ type Options = ReturnType<typeof readOptions>;
 async function detailSection(
   service: DetailService,
   section: DetailSection,
-  symbol: SymbolRef,
+  instrument: ActionInstrument,
   opts: Options,
   context?: ActionRunContext,
 ) {
   const { locale, limit, cursor } = opts;
   const result = await service.read(
     section,
-    { ...symbol, locale, limit, cursor },
+    { ...instrument, locale, limit, cursor },
     { workspace: context?.cwd, sessionId: context?.sessionId },
   );
   if (!result.ok) return result;
@@ -216,19 +216,20 @@ async function detailSection(
     section === 'profile'
       ? profileView(result.data as ProfileDocument, opts.profileSectionIds)
       : feedView(result.data as NewsFeed, opts.fields, limit);
-  return { ...result, data };
+  const { id: providerId, ...source } = result.source;
+  return { ...result, source: { providerId, ...source }, data };
 }
 
-function sceneSections(deps: ResourceDeps | undefined, symbol: SymbolRef, limit: number) {
+function sceneSections(deps: ResourceDeps | undefined, instrument: ActionInstrument, limit: number) {
   const found = new Map<string, { sceneId: string; params: Row }>();
   if (deps) {
     const registry = deps.runtime.sceneRegistry();
     for (const { id, candidates } of deps.runtime.scenes()) {
       if (!candidates.length) continue;
-      const mappings = registry.scene(id)?.symbolSections;
+      const mappings = registry.scene(id)?.instrumentSections;
       if (!mappings || candidates.some(id => restrictedDataset(deps.runtime, id))) continue;
       for (const [key, map] of Object.entries(mappings)) {
-        const params = map(symbol, limit);
+        const params = map(instrument, limit);
         if (params && !found.has(key)) found.set(key, { sceneId: id, params });
       }
     }
@@ -236,25 +237,25 @@ function sceneSections(deps: ResourceDeps | undefined, symbol: SymbolRef, limit:
   return found;
 }
 
-async function symbolView(
+async function instrumentView(
   registry: ActionRegistry,
   service: DetailService,
   details: InvestDetailsCatalog,
-  sources: SymbolDeps | undefined,
-  symbol: SymbolRef,
+  sources: InstrumentDeps | undefined,
+  instrument: ActionInstrument,
   opts: Options,
   context?: ActionRunContext,
 ) {
   const all = new Map(details.list().map((info) => [info.id, info]));
   const providers = details
-    .providers(symbol)
+    .providers(instrument)
     .map((provider) => all.get(provider.id))
     .filter((info): info is DetailProviderInfo => info !== undefined);
   const deps = sources?.resources;
-  const scenes = sceneSections(deps, symbol, opts.limit);
-  const provider = deps?.runtime.datasetOf(symbol.venue + ':symbol-context');
+  const scenes = sceneSections(deps, instrument, opts.limit);
+  const provider = deps?.runtime.datasetOf(instrument.venue + ':instrument-context');
   const contractSections = provider && deps && !restrictedDataset(deps.runtime, provider.id)
-    ? provider.symbolSections?.[symbol.market] ?? []
+    ? provider.instrumentSections?.[instrument.market] ?? []
     : [];
   const dataset = contractSections.length ? provider : undefined;
   const supported = new Set([
@@ -270,7 +271,7 @@ async function symbolView(
   if (contract.length && dataset && deps) {
     const page = await deps.reader.read(
       dataset,
-      { symbol, sections: contract, limit: opts.limit, ...opts.risk },
+      { instrument, sections: contract, limit: opts.limit, ...opts.risk },
       options,
     );
     const values = page.ok ? recordOf(page.data) : undefined;
@@ -281,12 +282,12 @@ async function symbolView(
           ? {
               ok: data.available !== false,
               data,
-              source: dataset.id,
+              datasetId: dataset.id,
               asOf: page.asOf,
               stale: !!page.stale,
               ...(page.error && { code: page.error.code }),
             }
-          : { ok: false, code: page.error?.code ?? 'not-covered', source: dataset.id };
+          : { ok: false, code: page.error?.code ?? 'not-covered', datasetId: dataset.id };
     }
   }
   for (const key of opts.sections) {
@@ -295,18 +296,21 @@ async function symbolView(
     const scene = scenes.get(key);
     try {
       if (sources?.catalog && (key === 'identity' || key === 'alternatives' || key === 'outcomes')) {
-        sections[key] = await readCatalogSection(sources.catalog(context), symbol, key);
+        sections[key] = await readCatalogSection(sources.catalog(context), instrument, key);
       } else if (key === 'profile' || key === 'news' || key === 'announcements') {
-        sections[key] = await detailSection(service, key, symbol, opts, context);
+        sections[key] = await detailSection(service, key, instrument, opts, context);
       } else if (key === 'quote' && registry.get('data.read_quotes')) {
-        sections[key] = await registry.get('data.read_quotes')!.run({ symbols: [symbol] }, context);
+        sections[key] = await registry.get('data.read_quotes')!.run({ instruments: [instrument] }, context);
       } else if (scene && deps) {
         const { sceneId, params } = scene;
         const page = await deps.scenes.read(sceneId, params, {
           ...options,
           topic: datasetTopicKey(context?.cwd, sceneId, params, 'scene'),
         });
-        sections[key] = { sceneId, ...page };
+        if (page.ok) {
+          const { source: datasetId, ...result } = page;
+          sections[key] = { sceneId, datasetId, ...result };
+        } else sections[key] = { sceneId, ...page };
       } else if (key === 'scenes') {
         sections[key] = Array.from(scenes, ([section, value]) => ({ section, ...value }));
       } else if (key === 'datasets') {
@@ -331,7 +335,8 @@ async function symbolView(
       sections[key] = { ok: false, code: thrownCode(error) ?? 'data-unavailable' };
     }
   }
-  return { symbol, sections, availableSections: [...supported, 'datasets', 'scenes'], providers };
+  return { instrument, sections, availableSections: [...supported, 'datasets', 'scenes'],
+    providers: providers.map(({ id, ...info }) => ({ providerId: id, ...info })) };
 }
 
 /** 详情、目录和行情使用同一标的身份。各分区保留自己的来源和失败状态。 */
@@ -339,10 +344,10 @@ export function registerDetailActions(
   registry: ActionRegistry,
   service: DetailService,
   details: InvestDetailsCatalog,
-  deps?: SymbolDeps,
+  deps?: InstrumentDeps,
 ): () => void {
   return registry.register({
-    name: 'data.view_symbol',
+    name: 'data.view_instrument',
     side: 'host',
     idempotency: 'pure',
     timeoutMs: 60_000,
@@ -351,10 +356,10 @@ export function registerDetailActions(
     args: {
       type: 'object',
       additionalProperties: false,
-      oneOf: [{ required: ['symbol'] }, { required: ['symbols'] }],
+      oneOf: [{ required: ['instrument'] }, { required: ['instruments'] }],
       properties: {
-        symbol: SYMBOL_SCHEMA,
-        symbols: { type: 'array', items: SYMBOL_SCHEMA, minItems: 1, maxItems: 20 },
+        instrument: INSTRUMENT_SCHEMA,
+        instruments: { type: 'array', items: INSTRUMENT_SCHEMA, minItems: 1, maxItems: 20 },
         sections: {
           type: 'array',
           items: { type: 'string', enum: SECTIONS },
@@ -382,11 +387,11 @@ export function registerDetailActions(
     },
     examples: [
       {
-        symbol: { venue: 'tencent', ticker: '600519', market: 'stock' },
+        instrument: { venue: 'tencent', ticker: '600519', market: 'stock' },
         sections: ['identity', 'alternatives', 'profile', 'news', 'reports'],
       },
       {
-        symbol: { venue: 'binance', market: 'linear-usdt', ticker: 'TSLA/USDT:USDT' },
+        instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'TSLA/USDT:USDT' },
         sections: ['underlying', 'specification', 'leverage', 'funding', 'margin'],
         notional: 5000,
         leverage: 25,
@@ -394,10 +399,10 @@ export function registerDetailActions(
     ],
     returns: {
       type: 'object',
-      description: 'symbol、sections、providers、availableSections。批量返回 items。缺失分区不表示零值。',
+      description: 'instrument、sections、providers、availableSections。批量返回 items。缺失分区不表示零值。',
     },
     links: [
-      'data.search_symbol',
+      'data.search_instrument',
       'data.read_quotes',
       'data.view_scene',
       'data.view_dataset',
@@ -406,8 +411,8 @@ export function registerDetailActions(
     async run(args, context) {
       const opts = readOptions(args);
       const items = [];
-      for (const symbol of opts.symbols) {
-        items.push(await symbolView(registry, service, details, deps, symbol, opts, context));
+      for (const instrument of opts.instruments) {
+        items.push(await instrumentView(registry, service, details, deps, instrument, opts, context));
       }
       return opts.one ? items[0] : { items };
     },

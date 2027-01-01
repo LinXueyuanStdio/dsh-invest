@@ -18,7 +18,7 @@ const bindings = [
   ['chain:flow', 'eastmoney:stock-fund-flow', '个股资金流', 'Fund flows', 60000],
 ] as const;
 
-function focusAction(getMarket: () => Market | undefined): InvestAction {
+export function focusAction(getMarket: () => Market | undefined): InvestAction {
   return {
     name: 'chain.focus',
     side: 'host',
@@ -29,20 +29,20 @@ function focusAction(getMarket: () => Market | undefined): InvestAction {
     args: {
       type: 'object',
       properties: {
-        chain: { type: 'string', enum: maps.map((c) => c.id) },
-        node: {
+        chainId: { type: 'string', enum: maps.map((c) => c.id) },
+        nodeId: {
           type: 'string',
           description: maps
             .map((c) => c.id + ' = ' + c.nodes.map((n) => n.id + ' (' + n.name.zh + ')').join(', '))
             .join(' / '),
         },
       },
-      required: ['chain'],
+      required: ['chainId'],
     },
     async run(args) {
-      const input = args as { chain?: unknown; node?: unknown } | null;
-      const chain = maps.find((c) => c.id === input?.chain);
-      const node = chain?.nodes.find((n) => n.id === (input?.node === undefined ? chain.focus : input.node));
+      const input = args as { chainId?: unknown; nodeId?: unknown } | null;
+      const chain = maps.find((c) => c.id === input?.chainId);
+      const node = chain?.nodes.find((n) => n.id === (input?.nodeId === undefined ? chain.focus : input.nodeId));
       if (!chain || !node) throw Object.assign(new Error('请指定有效产业链及其环节。'), { code: 'bad-args' });
       const market = getMarket();
       let matches: string[] = [];
@@ -58,8 +58,8 @@ function focusAction(getMarket: () => Market | undefined): InvestAction {
         }
       }
       return {
-        chain: chain.id,
-        node: node.id,
+        chainId: chain.id,
+        nodeId: node.id,
         companies: [...new Set([...node.firms.map((f) => f.symbol), ...matches])],
         productMatches: matches,
         inputs: node.inputs,
@@ -67,7 +67,7 @@ function focusAction(getMarket: () => Market | undefined): InvestAction {
       };
     },
     reveal(result) {
-      const { chain, node } = result as { chain: string; node: string };
+      const { chainId: chain, nodeId: node } = result as { chainId: string; nodeId: string };
       return { kind: 'chain:focus', params: { chain, node } };
     },
   };

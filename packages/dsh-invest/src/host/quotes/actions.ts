@@ -6,14 +6,14 @@ import { BASE_QUOTE_FIELDS, isQuoteFieldId, ROW_CONTRACT_FIELDS } from '../../sh
 import { canonicalTimeframe } from '../../shared/market/time.ts';
 import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import { optionalInteger, recordOf, requiredText, stringsOf } from '../actions/inputs.ts';
-import { SYMBOL_SCHEMA, symbolOf, type SymbolRef } from '../data/symbol-ref.ts';
+import { INSTRUMENT_SCHEMA, instrumentOf, type ActionInstrument } from '../data/instrument-ref.ts';
 import type { HostFeed } from '../feed/index.ts';
 import type { MuxBroker } from '../mux/broker.ts';
 import type { WorkspaceHints } from '../workspace.ts';
 import type { QuoteService } from './service.ts';
 import { readPublicSnapshot } from './snapshot.ts';
 
-const SYMBOLS_MAX = 20;
+const INSTRUMENTS_MAX = 20;
 const FIELDS_MAX = 16;
 const TIMEOUT_MS = 20_000;
 const EXAMPLE = { venue: 'binance', market: 'spot', ticker: 'BTCUSDT' };
@@ -30,15 +30,15 @@ const COMMON = {
   idempotency: 'pure',
   timeoutMs: TIMEOUT_MS,
   errors: ['bad-args', 'not-implemented', 'data-unavailable', 'superseded', 'timeout'],
-  links: ['data.search_symbol', 'data.view_symbol'],
+  links: ['data.search_instrument', 'data.view_instrument'],
 } as const;
 
-function checkedSymbol(value: unknown, venues?: readonly string[]): SymbolRef {
-  const symbol = symbolOf(value);
-  if (venues && !venues.includes(symbol.venue)) {
-    throw codedError('bad-args', '没有这个 venue，请用 data.search_symbol 查找完整标的');
+function checkedInstrument(value: unknown, venues?: readonly string[]): ActionInstrument {
+  const instrument = instrumentOf(value);
+  if (venues && !venues.includes(instrument.venue)) {
+    throw codedError('bad-args', '没有这个 venue，请用 data.search_instrument 查找完整标的');
   }
-  return symbol;
+  return instrument;
 }
 
 /** 未知异常和 provider 原文可能含 URL 或凭据，只用错误码分类。 */
@@ -49,12 +49,12 @@ function readError(error: unknown) {
     case 'upstream-error':
       return Object.assign(new Error('行情源暂时不可用，请稍后重试'), { code, retryAfterMs });
     case 'cancelled': return codedError('superseded', '行情读取已取消');
-    case 'bad-args': return codedError('bad-args', '请用 data.search_symbol 核对标的、市场及请求的周期');
+    case 'bad-args': return codedError('bad-args', '请用 data.search_instrument 核对标的、市场及请求的周期');
     case 'not-covered':
     case 'unsupported':
     case 'not-implemented':
-      return codedError('not-implemented', '数据源未覆盖本次行情请求，请用 data.search_symbol 选择其他来源或周期');
-    default: return codedError('data-unavailable', '行情暂不可用，请稍后重试或用 data.search_symbol 查找其他来源');
+      return codedError('not-implemented', '数据源未覆盖本次行情请求，请用 data.search_instrument 选择其他来源或周期');
+    default: return codedError('data-unavailable', '行情暂不可用，请稍后重试或用 data.search_instrument 查找其他来源');
   }
 }
 
@@ -104,7 +104,7 @@ const QUOTE_FIELDS = {
 };
 
 /** 不投影自选展示用的占位值和走势序列，保留真实的 0。 */
-function rowView(quote: WatchlistQuote, symbol: SymbolRef, fields: readonly string[]) {
+function rowView(quote: WatchlistQuote, instrument: ActionInstrument, fields: readonly string[]) {
   const values: Record<string, number> = {};
   const cells: Record<string, number | string> = {};
   const missingFields = [];
@@ -124,13 +124,13 @@ function rowView(quote: WatchlistQuote, symbol: SymbolRef, fields: readonly stri
       missingFields.push({
         field, reason: placeholder ? '缺少推算该字段的前收或涨跌数据' : '本次报价未提供该字段的有效值',
         ...(field === 'funding' ? {
-          next: { name: 'data.view_symbol', args: { symbol, sections: ['funding'] } },
+          next: { name: 'data.view_instrument', args: { instrument, sections: ['funding'] } },
         } : {}),
       });
     }
   }
   return {
-    symbol, ...values, missingFields, ...(Object.keys(cells).length ? { cells } : {}),
+    instrument, ...values, missingFields, ...(Object.keys(cells).length ? { cells } : {}),
     providerId: quote.providerId, asOf: quote.asOf, fetchedAt: quote.fetchedAt, stale: quote.stale,
   };
 }
@@ -141,9 +141,9 @@ function quoteAction(service: Pick<QuoteService, 'readRows'>, deps: QuoteActionD
     name: 'data.read_quotes',
     title: '批量读取最新价、涨跌和指定行情字段，列明缺失的标的和字段',
     args: {
-      type: 'object', additionalProperties: false, required: ['symbols'],
+      type: 'object', additionalProperties: false, required: ['instruments'],
       properties: {
-        symbols: { type: 'array', minItems: 1, maxItems: SYMBOLS_MAX, items: SYMBOL_SCHEMA },
+        instruments: { type: 'array', minItems: 1, maxItems: INSTRUMENTS_MAX, items: INSTRUMENT_SCHEMA },
         fields: {
           type: 'array', minItems: 1, maxItems: FIELDS_MAX, items: { type: 'string' },
           description: '额外字段 id，例如 volume、amount、turnover、vr、funding 或插件字段。默认含 volume、amount。',
@@ -158,7 +158,7 @@ function quoteAction(service: Pick<QuoteService, 'readRows'>, deps: QuoteActionD
           items: {
             type: 'object',
             properties: {
-              symbol: SYMBOL_SCHEMA, ...QUOTE_FIELDS,
+              instrument: INSTRUMENT_SCHEMA, ...QUOTE_FIELDS,
               cells: { type: 'object', description: '指定的其他行情字段' },
               missingFields: { type: 'array', description: '字段 field、缺失原因 reason 和可选的下一步 next' },
               providerId: { type: 'string' }, asOf: { type: 'integer' }, fetchedAt: { type: 'integer' },
@@ -166,33 +166,33 @@ function quoteAction(service: Pick<QuoteService, 'readRows'>, deps: QuoteActionD
             },
           },
         },
-        missing: { type: 'array', description: '未取得报价的 symbol 和 reason' },
+        missing: { type: 'array', description: '未取得报价的 instrument 和 reason' },
       },
     },
-    examples: [{ symbols: [EXAMPLE], fields: ['amount', 'volume'] }],
+    examples: [{ instruments: [EXAMPLE], fields: ['amount', 'volume'] }],
     async run(args, context) {
-      const input = recordOf(args)?.symbols;
-      if (!Array.isArray(input) || !input.length || input.length > SYMBOLS_MAX) {
-        throw codedError('bad-args', `symbols 必须有 1 至 ${SYMBOLS_MAX} 项`);
+      const input = recordOf(args)?.instruments;
+      if (!Array.isArray(input) || !input.length || input.length > INSTRUMENTS_MAX) {
+        throw codedError('bad-args', `instruments 必须有 1 至 ${INSTRUMENTS_MAX} 项`);
       }
-      const symbols = new Map<string, SymbolRef>();
+      const instruments = new Map<string, ActionInstrument>();
       const venues = deps.venues?.();
       for (const value of input) {
-        const symbol = checkedSymbol(value, venues);
-        symbols.set(instrumentRefKey(symbol), symbol);
+        const instrument = checkedInstrument(value, venues);
+        instruments.set(instrumentRefKey(instrument), instrument);
       }
       const fields = stringsOf(args, 'fields', FIELDS_MAX) ?? BASE_QUOTE_FIELDS;
       if (!fields.every(isQuoteFieldId)) throw codedError('bad-args', 'fields 请使用小写字段 id，如 prev-close 或 funding');
       return readOnce(deps, context, async (workspace, signal) => {
-        const result = await service.readRows([...symbols.values()], { workspace, fields, signal });
+        const result = await service.readRows([...instruments.values()], { workspace, fields, signal });
         if (!result.ok) throw result.cause ?? codedError('data-unavailable', '没有取得报价');
         const byKey = new Map(result.quotes.map((quote) => [quote.key, quote]));
         const quotes = [];
         const missing = [];
-        for (const [key, symbol] of symbols) {
+        for (const [key, instrument] of instruments) {
           const quote = byKey.get(key);
-          if (quote) quotes.push(rowView(quote, symbol, fields));
-          else missing.push({ symbol, reason: '本次报价没有覆盖该标的，请用 data.search_symbol 核对市场和代码' });
+          if (quote) quotes.push(rowView(quote, instrument, fields));
+          else missing.push({ instrument, reason: '本次报价没有覆盖该标的，请用 data.search_instrument 核对市场和代码' });
         }
         if (!quotes.length) throw codedError('data-unavailable', '没有取得报价');
         return { quotes, missing };
@@ -215,9 +215,9 @@ function seriesAction(kind: 'bars' | 'trades' | 'orderbook', deps: QuoteActionDe
     name: `data.read_${kind}`,
     title: titles[kind],
     args: {
-      type: 'object', additionalProperties: false, required: isBars ? ['symbol', 'timeframe'] : ['symbol'],
+      type: 'object', additionalProperties: false, required: isBars ? ['instrument', 'timeframe'] : ['instrument'],
       properties: {
-        symbol: SYMBOL_SCHEMA,
+        instrument: INSTRUMENT_SCHEMA,
         ...(isBars ? {
           timeframe: { type: 'string', description: '例如 1m、1h、1d、1M' },
           from: { type: 'integer', minimum: 0, description: '起点，epoch 毫秒' },
@@ -226,11 +226,11 @@ function seriesAction(kind: 'bars' | 'trades' | 'orderbook', deps: QuoteActionDe
         limit: { type: 'integer', minimum: 1, maximum: max, default: defaultLimit },
       },
     },
-    examples: [{ symbol: EXAMPLE, ...(isBars ? { timeframe: '1h' } : {}), limit: 5 }],
+    examples: [{ instrument: EXAMPLE, ...(isBars ? { timeframe: '1h' } : {}), limit: 5 }],
     returns: {
-      type: 'object', required: ['symbol', kind, 'stale'],
+      type: 'object', required: ['instrument', kind, 'stale'],
       properties: {
-        symbol: SYMBOL_SCHEMA, limit: { type: 'integer' }, asOf: { type: 'integer' }, stale: { type: 'boolean' },
+        instrument: INSTRUMENT_SCHEMA, limit: { type: 'integer' }, asOf: { type: 'integer' }, stale: { type: 'boolean' },
         ...(isBars ? { timeframe: { type: 'string' }, truncated: { type: 'boolean' } } : { replay: { type: 'boolean' } }),
         [kind]: kind === 'orderbook'
           ? { type: 'object', description: 'bids、asks 为从最优价开始的 price、volume 档位，marketClosed 表示休市' }
@@ -238,13 +238,13 @@ function seriesAction(kind: 'bars' | 'trades' | 'orderbook', deps: QuoteActionDe
       },
     },
     async run(args, context) {
-      const symbol = checkedSymbol(recordOf(args)?.symbol, deps.venues?.());
+      const instrument = checkedInstrument(recordOf(args)?.instrument, deps.venues?.());
       const limit = optionalInteger(args, 'limit', 1, max) ?? defaultLimit;
       if (kind !== 'bars') {
         return readOnce(deps, context, async (workspace, signal) => {
           const broker = deps.mux?.();
           if (!broker) throw codedError('not-implemented', '公共行情订阅服务未启用');
-          return readPublicSnapshot(broker, kind, symbol, limit, workspace, signal);
+          return readPublicSnapshot(broker, kind, instrument, limit, workspace, signal);
         });
       }
       const timeframe = canonicalTimeframe(requiredText(args, 'timeframe', 24));
@@ -256,11 +256,11 @@ function seriesAction(kind: 'bars' | 'trades' | 'orderbook', deps: QuoteActionDe
         const feed = await deps.feed?.({ workspace, cwd: context?.cwd, sessionId: context?.sessionId });
         if (!feed) throw codedError('not-implemented', 'K 线服务未启用');
         signal.throwIfAborted();
-        const result = await feed.bars({ ...symbol, timeframe, from, to, limit });
+        const result = await feed.bars({ ...instrument, timeframe, from, to, limit });
         const bars = result.bars.slice(-limit);
         if (!bars.length) throw codedError('data-unavailable', '未取得 K 线');
         return {
-          symbol, timeframe, limit, bars, asOf: result.asOf, stale: result.stale === true,
+          instrument, timeframe, limit, bars, asOf: result.asOf, stale: result.stale === true,
           truncated: result.bars.length > limit || ('truncated' in result && result.truncated === true),
         };
       });

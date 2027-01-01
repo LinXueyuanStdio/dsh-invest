@@ -21,8 +21,8 @@ function register() {
   });
   function sections(symbol: { venue: string; market: string; ticker: string }) {
     const result: Record<string, unknown> = {};
-    for (const { id, symbolSections } of scenes.values()) {
-      for (const [section, map] of Object.entries(symbolSections ?? {})) {
+    for (const { id, instrumentSections } of scenes.values()) {
+      for (const [section, map] of Object.entries(instrumentSections ?? {})) {
         const params = map(symbol, 7);
         if (params) result[section] = { id, params };
       }

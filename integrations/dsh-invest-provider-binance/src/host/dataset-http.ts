@@ -38,7 +38,7 @@ export function createDatasetGate(
         const starts = windows.get(key) ?? [];
         while (starts.length && starts[0]! <= at - 5_000) starts.shift();
         // 批量档案的历史结算在本地滑窗满时至多等一轮。上游冷却始终立即拒绝，不重发。
-        if (starts.length >= limit && group === 'funding' && provider.id === 'binance:symbol-context') {
+        if (starts.length >= limit && group === 'funding' && provider.id === 'binance:instrument-context') {
           await wait(starts[0]! + 5_000 - at, ctx.signal);
           ctx.signal.throwIfAborted();
           at = now();

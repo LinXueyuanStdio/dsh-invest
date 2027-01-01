@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { FeedError } from '../feed/index.ts';
-import { accountSymbol } from './executor-actions.ts';
+import { accountInstrument } from './executor-actions.ts';
 import { marketSubscriptionId } from './executor-strategy-market.ts';
 import type { ExecutorKeyStore } from './executor-keys.ts';
 import {
@@ -179,7 +179,7 @@ async function dispatchStrategyCall(access: ExecutorAccess, strategySessionId: s
     if (actionName === 'executor.list_actions' || actionName === 'executor.read_snapshot') {
       const visible = (entry: unknown) => {
         const action = fields(entry);
-        return fields(action['target'])['kind'] !== 'compose' || composeActions.has(String(action['name']));
+        return fields(action['target'])['kind'] !== 'compose' || composeActions.has(String(action['actionName']));
       };
       if (Array.isArray(result)) return result.filter(visible);
       const value = fields(result);
@@ -246,12 +246,12 @@ function strategyReadArgs(name: string, input: Fields, view: ExecutorSessionView
     throw new ExecutorAccessError(400, 'invalid-query');
   }
   if (typeof input.ticker === 'string') {
-    return { executorSessionId, accountId, symbol: accountSymbol(view, accountId, input.ticker) };
+    return { executorSessionId, accountId, instrument: accountInstrument(view, accountId, input.ticker) };
   }
   const query = executorMarketQuery(input.query);
   if (!('ticker' in query)) return { executorSessionId, accountId, kind: query.kind };
   const { ticker, ...range } = query;
-  return { executorSessionId, accountId, ...range, symbol: accountSymbol(view, accountId, ticker) };
+  return { executorSessionId, accountId, ...range, instrument: accountInstrument(view, accountId, ticker) };
 }
 
 export async function executorHttp(access: ExecutorAccess, method: string, relative: string,
@@ -264,14 +264,14 @@ export async function executorHttp(access: ExecutorAccess, method: string, relat
   if (!operation) throw new ExecutorAccessError(403, 'not-permitted');
   const input: Fields = method === 'POST' ? fields(body) : Object.create(null);
   for (const [key, value] of url.searchParams) {
-    const field = key === 'instrument' ? 'symbol' : key;
-    if (method !== 'GET' || !/^(actionId|accountId|query|instrument|symbol|kind|timeframe|clientOrderId|orderId|scope|openOnly|from|to|cursor|limit|fromSeq|toSeq|waitMs|includeData|include|types|detail|status|name|ticker)$/.test(key)
+    const field = key;
+    if (method !== 'GET' || !/^(actionId|accountId|query|instrument|kind|timeframe|clientOrderId|orderId|scope|openOnly|from|to|cursor|limit|fromSeq|toSeq|waitMs|includeData|include|types|detail|status|actionName|ticker)$/.test(key)
       || Object.hasOwn(input, field)) throw new ExecutorAccessError(400, 'invalid-query');
     if (key === 'query' && operation !== 'read_market') throw new ExecutorAccessError(400, 'invalid-query');
     if (key === 'waitMs' && (operation !== 'list_events' || !/^(0|[1-9]\d{0,2}|1000)$/.test(value))) {
       throw new ExecutorAccessError(400, 'invalid-query');
     }
-    input[field] = /^(query|symbol|openOnly|from|to|limit|fromSeq|toSeq|waitMs|includeData|types|include)$/.test(field)
+    input[field] = /^(query|instrument|openOnly|from|to|limit|fromSeq|toSeq|waitMs|includeData|types|include)$/.test(field)
       ? JSON.parse(value) : value;
   }
   if (Object.hasOwn(input, 'executorSessionId') && input['executorSessionId'] !== access.executorSessionId) {

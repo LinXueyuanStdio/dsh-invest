@@ -49,8 +49,8 @@ const JOB_MAX = 64;
 /** 异步完成后的投递内容。 */
 export interface BacktestPrompt {
   readonly jobId: string;
-  readonly chart: string;
-  readonly run?: string;
+  readonly chartSlug: string;
+  readonly runName?: string;
   readonly text: string;
   readonly result?: Record<string, unknown>;
 }
@@ -157,8 +157,8 @@ function summaryOf(input: {
 }): Record<string, unknown> {
   return {
     status: 'done',
-    chart: input.chart,
-    run: typeof input.body.name === 'string' ? input.body.name : '',
+    chartSlug: input.chart,
+    runName: typeof input.body.name === 'string' ? input.body.name : '',
     studyId: input.studyId,
     mode: typeof input.body.mode === 'string' ? input.body.mode : 'strategy',
     staged: input.body.staged === true || input.staged,
@@ -177,9 +177,9 @@ function jobView(job: BacktestJob): Record<string, unknown> {
   return {
     jobId: job.id,
     status: job.status,
-    chart: job.chart,
+    chartSlug: job.chart,
     studyId: job.studyId,
-    ...(job.run === undefined ? {} : { run: job.run }),
+    ...(job.run === undefined ? {} : { runName: job.run }),
     ...(job.result === undefined ? {} : { result: job.result }),
     ...(job.error === undefined ? {} : { error: job.error }),
   };
@@ -205,7 +205,7 @@ function promptOf(job: BacktestJob): string {
     );
   }
   if (job.run !== undefined) {
-    lines.push(`完整结果：invest_action {"name":"chart.backtest.result","args":{"chart":"${job.chart}","run":"${job.run}"}}`);
+    lines.push(`完整结果：invest_action {"name":"chart.backtest.result","args":{"chartSlug":"${job.chart}","runName":"${job.run}"}}`);
   }
   lines.push('下一步：根据这次结果修改策略源码，再调用 chart.backtest.run；满意后用 chart.apply_script 应用到图上。');
   return lines.join('\n');
@@ -222,8 +222,8 @@ function detailOf(
   const equity = Array.isArray(body.equity) ? body.equity : [];
   const step = equity.length <= equityLimit ? 1 : Math.ceil(equity.length / equityLimit);
   return {
-    name: typeof body.name === 'string' ? body.name : '',
-    chart,
+    runName: typeof body.name === 'string' ? body.name : '',
+    chartSlug: chart,
     mode: typeof body.mode === 'string' ? body.mode : 'strategy',
     initialCash: typeof body.initialCash === 'number' ? body.initialCash : undefined,
     metrics: metricsOf(body.metrics),
@@ -361,8 +361,8 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
           try {
             await deps.prompt(job.sessionId, {
               jobId: job.id,
-              chart: job.chart,
-              ...(job.run === undefined ? {} : { run: job.run }),
+              chartSlug: job.chart,
+              ...(job.run === undefined ? {} : { runName: job.run }),
               text: promptOf(job),
               ...(job.result === undefined ? {} : { result: job.result }),
             });
@@ -387,12 +387,17 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
       args: {
         type: 'object',
         properties: {
-          chart: { type: 'string', description: '图 slug；省略 = 当前图' },
-          source: { type: 'string', description: '策略源码；给出时走暂存运行，不修改图' },
-          study: { type: 'string', description: '图上已应用的策略指标 id；省略且没有 source 时取最后一条策略' },
-          props: { type: 'object', description: '策略声明属性覆盖' },
-          margin: { type: 'object', description: '单向全仓，leverage、makerBps、takerBps 和 tiers 数组，每档含 cap（结算币）、maintenanceBps、maxLeverage' },
-          inputs: { type: 'object', description: '输入参数覆盖；省略时用指标的当前输入' },
+          chartSlug: { type: 'string', description: '图 slug；省略 = 当前图' },
+          scriptSource: { type: 'string', description: '策略源码；给出时走暂存运行，不修改图' },
+          studyId: { type: 'string', description: '图上已应用的策略指标 id；省略且没有 scriptSource 时取最后一条策略' },
+          props: { type: 'object', additionalProperties: true, description: '策略声明属性覆盖' },
+          margin: { type: 'object', properties: {
+            leverage: { type: 'number' }, makerBps: { type: 'number' }, takerBps: { type: 'number' },
+            tiers: { type: 'array', items: { type: 'object', properties: {
+              cap: { type: 'number' }, maintenanceBps: { type: 'number' }, maxLeverage: { type: 'number' },
+            } } },
+          }, description: '单向全仓，leverage、makerBps、takerBps 和 tiers 数组，每档含 cap（结算币）、maintenanceBps、maxLeverage' },
+          inputs: { type: 'object', additionalProperties: true, description: '输入参数覆盖；省略时用指标的当前输入' },
           from: { type: ['number', 'string'], description: '开始时间，epoch 毫秒或 ISO 8601' },
           to: { type: ['number', 'string'], description: '结束时间，epoch 毫秒或 ISO 8601' },
           wait: { type: 'boolean', description: '是否同步等待（默认 true）；false 立即返回 jobId' },
@@ -402,9 +407,9 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
       idempotency: 'mutable',
       timeoutMs: MAX_WAIT_MS + 10_000,
       async run(args, context = {}) {
-        const requestedChart = optionalText(args, 'chart');
-        const source = optionalText(args, 'source', 200_000);
-        const requestedStudy = optionalText(args, 'study');
+        const requestedChart = optionalText(args, 'chartSlug');
+        const source = optionalText(args, 'scriptSource', 200_000);
+        const requestedStudy = optionalText(args, 'studyId');
         const inputs = objectOf(args, 'inputs');
         const from = timeOf(args, 'from');
         const to = timeOf(args, 'to');
@@ -413,7 +418,7 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
         const target = await targetOf(context, requestedChart);
         const applied = source === undefined ? await strategyOf(deps.backtest(await deps.workspace(context)), target.doc, requestedStudy) : undefined;
         if (source === undefined && applied === undefined) {
-          throw codedError('bad-args', '图上没有带 strategy() 声明的策略指标；给出 source 或先在图上应用策略。');
+          throw codedError('bad-args', '图上没有带 strategy() 声明的策略指标；给出 scriptSource 或先在图上应用策略。');
         }
         const studyId = requestedStudy ?? applied?.id ?? `probe_${now().toString(36)}`;
         const effectiveInputs = inputs ?? applied?.inputs;
@@ -434,7 +439,7 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
           if (job.status === 'done') return job.result;
           if (job.status === 'failed') throw codedError(job.error?.code ?? 'script-error', job.error?.message ?? '回测失败');
           job.notify = true;
-          return { jobId: job.id, status: 'running', chart: job.chart, studyId: job.studyId, message: '回测在后台运行，完成后会向本会话提交结果。' };
+          return { jobId: job.id, status: 'running', chartSlug: job.chart, studyId: job.studyId, message: '回测在后台运行，完成后会向本会话提交结果。' };
         }
         await waitFor(job, waitMs);
         if (job.status === 'done') return job.result;
@@ -443,7 +448,7 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
         return {
           jobId: job.id,
           status: 'running',
-          chart: job.chart,
+          chartSlug: job.chart,
           studyId: job.studyId,
           message: '回测仍在运行；完成后会向本会话提交结果，也可以稍后用 chart.backtest.status 查询。',
         };
@@ -458,8 +463,8 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
         type: 'object',
         properties: {
           jobId: { type: 'string' },
-          chart: { type: 'string' },
-          run: { type: 'string' },
+          chartSlug: { type: 'string' },
+          runName: { type: 'string' },
         },
       },
       idempotency: 'pure',
@@ -471,15 +476,15 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
           if (job === undefined) return { jobId, status: 'unknown' };
           return jobView(job);
         }
-        const run = optionalText(args, 'run');
-        if (run === undefined) throw codedError('bad-args', '需要 jobId 或 run。');
-        const chart = optionalText(args, 'chart') ?? (await currentSlug(context));
+        const run = optionalText(args, 'runName');
+        if (run === undefined) throw codedError('bad-args', '需要 jobId 或 runName。');
+        const chart = optionalText(args, 'chartSlug') ?? (await currentSlug(context));
         const reply = await readChartBacktest(routeDepsOf(context), chart, run);
         if (reply.status !== 200) routeError(reply);
         return {
           status: 'done',
-          chart,
-          run,
+          chartSlug: chart,
+          runName: run,
           metrics: metricsOf(reply.body.metrics),
           mode: reply.body.mode,
         };
@@ -492,10 +497,10 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
       title: '读一次回测的指标、成交与净值采样；用于比较策略迭代结果',
       args: {
         type: 'object',
-        required: ['run'],
+        required: ['runName'],
         properties: {
-          chart: { type: 'string' },
-          run: { type: 'string' },
+          chartSlug: { type: 'string' },
+          runName: { type: 'string' },
           trades: { type: 'integer', minimum: 1, maximum: RESULT_TRADES_MAX },
           equity: { type: 'integer', minimum: 1, maximum: RESULT_TRADES_MAX },
         },
@@ -503,12 +508,12 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
       idempotency: 'pure',
       timeoutMs: 30_000,
       async run(args, context = {}) {
-        const run = optionalText(args, 'run');
-        if (run === undefined) throw codedError('bad-args', 'run 必须是非空字符串');
+        const run = optionalText(args, 'runName');
+        if (run === undefined) throw codedError('bad-args', 'runName 必须是非空字符串');
         const trades = optionalInteger(args, 'trades', 1, RESULT_TRADES_MAX) ?? RESULT_TRADES;
         const equity = optionalInteger(args, 'equity', 1, RESULT_TRADES_MAX) ?? RESULT_EQUITY;
         const job = [...jobs.values()].find((one) => one.run === run);
-        const chart = optionalText(args, 'chart') ?? job?.chart ?? (await currentSlug(context));
+        const chart = optionalText(args, 'chartSlug') ?? job?.chart ?? (await currentSlug(context));
         const reply = await readChartBacktest(routeDepsOf(context), chart, run);
         if (reply.status !== 200) routeError(reply);
         return detailOf(chart, reply.body, trades, equity);
@@ -522,16 +527,16 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
       args: {
         type: 'object',
         properties: {
-          chart: { type: 'string' },
-          study: { type: 'string' },
+          chartSlug: { type: 'string' },
+          studyId: { type: 'string' },
           limit: { type: 'integer', minimum: 1, maximum: 50 },
         },
       },
       idempotency: 'pure',
       timeoutMs: 30_000,
       async run(args, context = {}) {
-        const requestedChart = optionalText(args, 'chart');
-        const study = optionalText(args, 'study');
+        const requestedChart = optionalText(args, 'chartSlug');
+        const study = optionalText(args, 'studyId');
         const limit = optionalInteger(args, 'limit', 1, 50) ?? 20;
         let chart: string | undefined = requestedChart;
         let reports: readonly Record<string, unknown>[] = [];
@@ -544,7 +549,7 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
             .reverse()
             .slice(0, limit)
             .map((report) => ({
-              run: report.name,
+              runName: report.name,
               studyId: report.studyId,
               mode: report.mode,
               metrics: report.metrics,
@@ -562,8 +567,8 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
           .map((job) => ({
             jobId: job.id,
             status: job.status,
-            chart: job.chart,
-            ...(job.run === undefined ? {} : { run: job.run }),
+            chartSlug: job.chart,
+            ...(job.run === undefined ? {} : { runName: job.run }),
             ...(job.result === undefined ? {} : { metrics: job.result.metrics }),
           }));
         let runs: readonly unknown[] = [];
@@ -572,11 +577,11 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
           runs = deps.backtest(root).list({
             ...(chart === undefined ? {} : { chart }),
             limit,
-          });
+          }).map(({ name, chart, ...run }) => ({ runName: name, chartSlug: chart, ...run }));
         } catch {
           // 存储根不可用时仍返回图报告与后台任务。
         }
-        return { ...(chart === undefined ? {} : { chart }), reports, jobs: live, runs };
+        return { ...(chart === undefined ? {} : { chartSlug: chart }), reports, jobs: live, runs };
       },
     },
   ];

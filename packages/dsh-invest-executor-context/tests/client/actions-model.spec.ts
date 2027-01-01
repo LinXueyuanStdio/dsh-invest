@@ -18,7 +18,7 @@ import { sessionView } from './helpers.tsx';
 const entries = [
   { name: 'chart.run_script', side: 'host', title: 'run', args: {}, idempotency: 'mutable' },
   { name: 'quote.get', side: 'host', title: 'quote', args: {}, idempotency: 'pure' },
-  { name: 'chart.set_symbol', side: 'host', title: 'set', args: {}, idempotency: 'pure' },
+  { name: 'chart.set_instrument', side: 'host', title: 'set', args: {}, idempotency: 'pure' },
   { name: 'list_actions', side: 'host', title: 'list', args: {}, idempotency: 'pure' },
 ] as const;
 
@@ -32,7 +32,7 @@ describe('actions model', () => {
 
   test('catalog groups use the first name segment in first-appearance order', () => {
     expect(catalogGroups(entries).map((group) => group.id)).toEqual(['chart', 'quote', '']);
-    expect(filterCatalog(entries, 'CHAR', 'all').map((entry) => entry.name)).toEqual(['chart.run_script', 'chart.set_symbol']);
+    expect(filterCatalog(entries, 'CHAR', 'all').map((entry) => entry.name)).toEqual(['chart.run_script', 'chart.set_instrument']);
     expect(filterCatalog(entries, '', 'client')).toEqual([]);
     expect(filterCatalog(entries, '', 'host')).toHaveLength(4);
   });

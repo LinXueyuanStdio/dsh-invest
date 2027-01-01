@@ -182,7 +182,7 @@ export const DICT_ZH = {
   'executor.strategy.configure': '如何通过 Agent 管理密钥？',
   'executor.strategy.keyActions': '复制下面的提示词，发给已绑定的 Agent。完整密钥只返回一次，可能保留在对话记录中。',
   'executor.strategy.keyPromptTitle': '密钥管理提示词',
-  'executor.strategy.keyPrompt': '请用 invest_action 管理执行会话 {executorSessionId} 的 API Key。先调用 executor.api_key.list，列出密钥名称、keyId、尾号和创建时间，再问我是否需要创建或删除密钥。如果我要求创建，按我指定的名称调用 executor.api_key.create，只创建一把，并一次性返回 keyId 和完整的 apiKey。如果我要求删除，等我确认具体的 keyId 后再调用 executor.api_key.delete，并核实删除结果。',
+  'executor.strategy.keyPrompt': '请用 invest_action 管理执行会话 {executorSessionId} 的 API Key。先调用 executor.api_key.list，列出密钥名称、apiKeyId、尾号和创建时间，再问我是否需要创建或删除密钥。如果我要求创建，按我指定的名称调用 executor.api_key.create，只创建一把，并一次性返回 apiKeyId 和完整的 apiKey。如果我要求删除，等我确认具体的 apiKeyId 后再调用 executor.api_key.delete，并核实删除结果。',
   'executor.strategy.encryption': '请求使用 Authorization: Bearer <API Key>。本机回环可用 HTTP，远程使用宿主直接提供的 HTTPS / WSS。密钥不要写入代码、URL 或日志。',
   'executor.strategy.guide': '接入指南',
   'executor.strategy.empty': '还没有绑定策略',

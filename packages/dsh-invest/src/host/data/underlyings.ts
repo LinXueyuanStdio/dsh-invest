@@ -2,7 +2,7 @@ import { codedError, type ActionRunContext } from '../../shared/actions.ts';
 import { recordOf } from '../actions/inputs.ts';
 import type { CatalogUnderlying } from '../catalog/actions.ts';
 import { assertResourceAccess, type ResourceDeps } from './resources.ts';
-import { symbolOf } from './symbol-ref.ts';
+import { instrumentOf } from './instrument-ref.ts';
 
 /** 合约目录只由声明该能力的 venue 提供，不能根据代码相似度猜底层资产。 */
 export async function readUnderlyings(
@@ -21,6 +21,6 @@ export async function readUnderlyings(
     const row = recordOf(item);
     if (!row || typeof row.underlyingType !== 'string')
       throw codedError('data-unavailable', '底层资产缺少分类');
-    return { ...row, underlyingType: row.underlyingType, symbol: symbolOf(row.symbol) };
+    return { ...row, underlyingType: row.underlyingType, instrument: instrumentOf(row.instrument) };
   });
 }

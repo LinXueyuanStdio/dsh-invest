@@ -198,7 +198,7 @@ export const RESEARCH_SCENES: readonly SceneDeclaration[] = [
   entry('instrument:auction', 'a-share', '个股集合竞价', 'Stock opening auction'),
   {
     ...entry('instrument:stock-events', 'a-share', '近期异动解读', 'Recent stock events'),
-    symbolSections: {
+    instrumentSections: {
       events(symbol) {
         const company = companyParamsOf(symbol);
         return company?.market === 'cn' ? company : undefined;
