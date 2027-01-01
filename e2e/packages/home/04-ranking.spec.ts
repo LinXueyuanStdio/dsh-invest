@@ -61,7 +61,7 @@ async function loadAll(
   const retry = alert.getByRole('button', { name: /重试|Retry/ });
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
-    if (done.test((await foot.textContent()) ?? '')) return false;
+    if (await foot.filter({ hasText: done }).isVisible()) return false;
     if (await alert.isVisible().catch(() => false)) {
       await retry.click().catch(() => undefined);
       await page.waitForTimeout(300);

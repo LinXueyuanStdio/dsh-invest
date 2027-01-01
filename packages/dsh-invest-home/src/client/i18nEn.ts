@@ -222,7 +222,6 @@ export const DICT_EN = {
   'ranking.noData': 'No data',
   'ranking.loading': 'Loading…',
   'ranking.allLoaded': 'All {count} loaded',
-  'ranking.updatedAt': 'Updated {time}',
   'ranking.cachedAt': 'Last updated {time}',
   'ranking.stale': 'Stale',
   'ranking.unavailable': 'Data unavailable',

@@ -183,8 +183,9 @@ function Feed(props: FeedProps) {
     <header>
       <h3>{title}</h3>
       {state.status === 'ready' && <>
-        <small>{state.cached || state.stale ? t('news.stale') + ' ' : ''}
-          {new Date(state.asOf).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false })}</small>
+        {(state.cached || state.stale) && <small role="status">
+          {t('news.stale')} {new Date(state.asOf).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false })}
+        </small>}
         <button type="button" disabled={!!request} onClick={refresh}>{t('news.refresh')}</button>
       </>}
       {primary.badge}
@@ -195,7 +196,7 @@ function Feed(props: FeedProps) {
     {partner.setup}
     {updates && <TabSceneSource scene={updates.target.id} params={updates.target.params ?? {}}
       source={updates.source} title={t('news.updates')} locale={locale} />}
-    {noUpdates && <small role="status">{t('news.none')}</small>}
+    {noUpdates && <small role="status" className="dsh-invest-home-sr">{t('news.none')}</small>}
     {missing && <small role="status">{t('news.sourceUnavailable', { source: missing })}</small>}
     {state.status !== 'ready' ? (primary.setup || partner.setup ? null : <Status keyed={!crypto && (section === 'topics' || section === 'headlines')} state={state} locale={locale} />) : <>
       {!rows.length && <p role="status">{t(query ? 'news.noMatch' : 'news.empty')}</p>}

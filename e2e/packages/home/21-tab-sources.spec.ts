@@ -43,11 +43,13 @@ test('首页标签选源按子榜、资讯分栏和日历事件独立切换', as
   };
   await ranking.getByRole('button', { name: /^(跌幅|Losers)$/ }).click();
   await expect(badge(rankingScene)).toHaveText(/东方财富|Eastmoney/i);
+  await expect(ranking.locator('.dsh-invest-home-ranking-foot:visible')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('ranking-sources.png') });
   await change(rankingScene, /新浪财经|Sina Finance/, 'sina:a-share-losers', { limit: 100 });
   await root.getByRole('tab', { name: /^(资讯|News)$/ }).click();
   await expect(badge('market:flash')).toHaveText(/东方财富|Eastmoney/i);
   await expect(badge('market:headlines')).toHaveText(/新浪财经|Sina Finance/);
+  await expect(root.locator('[data-news-feed] header small:visible')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('news-sources.png') });
   await change('market:flash', /新浪财经|Sina Finance/, 'sina:news-roll', { limit: 50 },
     root.locator('[data-news-feed="wire"] h3'));
@@ -55,6 +57,7 @@ test('首页标签选源按子榜、资讯分栏和日历事件独立切换', as
   await expect(badge('calendar:macro')).toHaveText(/华尔街见闻|Wallstreetcn/i);
   await expect(badge('calendar:lockup')).toHaveText(/新浪财经|Sina Finance/);
   const calendar = root.locator('.dsh-invest-calendar');
+  await expect(calendar.locator('.dsh-invest-cal-note').filter({ hasText: /财经|Macro/ })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('calendar-sources.png') });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => calendar.evaluate(el => {

@@ -223,7 +223,6 @@ export const DICT_ZH = {
   'ranking.noData': '暂无数据',
   'ranking.loading': '正在加载…',
   'ranking.allLoaded': '已加载全部 {count} 条',
-  'ranking.updatedAt': '更新于 {time}',
   'ranking.cachedAt': '上次更新 {time}',
   'ranking.stale': '旧数据',
   'ranking.unavailable': '数据暂不可用',

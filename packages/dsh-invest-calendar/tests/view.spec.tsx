@@ -132,7 +132,7 @@ it('冷开先订阅，镜像就绪后补上旧值，实时帧覆盖旧值', asyn
   expect(host.textContent).toContain('显示上次数据');
   act(() => h.emit('lockup', [{ ...stock, name: '实时' }]));
   expect(host.textContent).toContain('实时');
-  expect(host.textContent).not.toContain('显示上次数据');
+  expect(host.querySelector('.dsh-invest-cal-note')).toBeNull();
 });
 
 it('镜像晚到不覆盖实时帧，不再回读已切走的周', async () => {

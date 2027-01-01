@@ -98,6 +98,8 @@ it('warms the adjacent panel from cache without starting a feed, then releases a
   view = mount(page(false));
   settle();
   expect(view.text()).toContain('Market');
+  const wire = '[data-news-feed="wire"]';
+  expect(view.query(wire + ' header small')?.textContent).toContain('Last saved');
   expect(view.query('.dsh-invest-home-news-summary')?.textContent).toBe(item.summary);
   expect(view.query('details')).toBeNull();
   expect(subs).toHaveLength(0);
@@ -105,6 +107,9 @@ it('warms the adjacent panel from cache without starting a feed, then releases a
   settle();
   last(NEWS.wire).emit({ items: [{ ...item, title: 'Updated', summary: '【Updated】 【Source】Result', url: 'javascript:alert(1)' }] });
   expect(view.text()).toContain('Updated');
+  expect(view.query(wire + ' header small')).toBeNull();
+  expect(view.query(wire + ' header button')?.textContent).toBe('Refresh');
+  expect(view.query(wire + ' li time')?.textContent).toContain('14:31');
   expect(view.query('.dsh-invest-home-news-summary')?.textContent).toBe('【Source】Result');
   expect(view.query('a')).toBeNull();
   view.rerender(page(false));

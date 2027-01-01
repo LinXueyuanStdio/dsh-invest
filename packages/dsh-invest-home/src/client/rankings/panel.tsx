@@ -222,12 +222,9 @@ export function RankingPanel(props: RankingPanelHostProps): ReactElement {
 
   const footer = (): ReactElement | null => {
     const parts: ReactElement[] = [];
-    if (feed.state.status === 'ready' && feed.state.cached === true) {
+    if (feed.state.status === 'ready' && (feed.state.cached || feed.state.stale)) {
       parts.push(createElement('span', { key: 'cached', className: 'dsh-invest-home-ranking-status' },
         t('ranking.cachedAt', { time: clockOf(feed.state.asOf) })));
-    } else if (feed.state.status === 'ready') {
-      parts.push(createElement('span', { key: 'updated', className: 'dsh-invest-home-ranking-status' },
-        t('ranking.updatedAt', { time: clockOf(feed.state.asOf) })));
     }
     if (feed.state.status === 'ready' && feed.state.stale === true) {
       parts.push(createElement('span', {
@@ -251,7 +248,8 @@ export function RankingPanel(props: RankingPanelHostProps): ReactElement {
         onClick: feed.retry,
       }, t('card.retry')));
     }
-    if (feed.rows.length > 0 && revealed >= feed.rows.length) {
+    // 只有分段加载过的长榜才需要提示已到底。
+    if (feed.rows.length > step && revealed >= feed.rows.length) {
       parts.push(createElement('span', {
         key: 'done',
         className: 'dsh-invest-home-ranking-status',
