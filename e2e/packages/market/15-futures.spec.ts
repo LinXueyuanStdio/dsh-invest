@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { routeDataset } from '../../support/dataset-fixture.ts';
 import { openSettings, restorePreferences, useChinese } from '../../support/watchlist.ts';
 import { openMarket, openMarketTab, skipUnavailableBoards, waitForRows } from '../../support/market.ts';
 
@@ -7,6 +8,28 @@ test.use({ hasTouch: true });
 test.afterEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 960 });
   await restorePreferences(page);
+});
+
+test('主力合约排行点价格或按回车打开对应主连', async ({ page }, info) => {
+  await routeDataset(page, id => id === 'market:derivatives-daily' ? {
+    date: '2026-12-31', coverage: ['gfex', 'shfe'], rows: [
+      { symbol: 'si2702', product: 'si', close: 9800, change: -200, pct: -2, volume: 6 },
+      { symbol: 'cu2702', product: 'cu', close: 98950, change: 20, pct: 0.02, volume: 8 },
+    ],
+  } : undefined);
+  await openMarket(page);
+  await useChinese(page);
+  const panel = await openMarketTab(page, 'futures');
+  const rank = panel.getByRole('table', { name: '主力合约排行' });
+  await rank.evaluate(table => table.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await rank.screenshot({ path: info.outputPath('futures-rank.png') });
+  await rank.getByText('9800', { exact: true }).tap();
+  const identity = page.getByTestId('instrument-detail-identity').last();
+  await expect(identity).toContainText('工业硅主连');
+  await page.getByTestId('instrument-detail-back').last().click();
+  await rank.getByRole('button', { name: '打开 沪铜 2702' }).press('Enter');
+  await expect(identity).toContainText('沪铜主连');
+  await page.getByTestId('instrument-detail-back').last().click();
 });
 
 test('期货按交易所和板块展开，切换宽度后仍能查看合约', async ({ page }, info) => {

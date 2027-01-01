@@ -11,6 +11,7 @@
 | US-17h | 打开全球页：侧栏 → 全屏 → 1920 → 900 → 390 | 「全球指数」三区域铺满，侧栏每行三格且右边缘到报价板边缘；按卡片实测宽度判断何时三块区域并排成三栏、栏内横排；超宽仍是三栏；中宽回到上下叠；手机上仍是一行三格且价格不被省略号截断；每种宽度都无横向溢出 | `global-indices-sidebar.png`、`global-indices-wide.png`、`global-wide.png`、`global-ultra-wide.png`、`global-medium.png`、`global-phone.png` |
 | US-17b | 点港股 / 美股 / 期货 / 黄金 | 每页自己的分组报价板（指数 + 蓝筹 / 科技龙头 / 国内商品 + 外盘 / 现货 + 期货）；至少一格有真实报价；页脚写明覆盖范围 | `market-hk.png`、`market-us.png`、`market-futures.png`、`market-gold.png` |
 | US-17b | 期货 → 国内行情、国外行情 → 交易所、板块 | 核对新浪真实帧、分组展开与收起、中文深色下的触控区域与价格宽度 | `domestic-390.png`、`overseas-390.png`、`sectors-390.png` |
+| US-17b | 期货 → 主力合约排行 → 点收盘价、返回、在合约名上按回车 | 使用固定日报，依次打开工业硅主连和沪铜主连详情 | `futures-rank.png` |
 | US-17b | 点 ETF / 可转债 / 加密货币 | ETF 页是一张行情板（读数带 + 成交额/涨幅/跌幅切换，宽栏三列并排），可转债/币页仍是三张榜与总览条；都有真实行，页脚点名数据源与刷新节奏 | `market-etf.png`、`market-convertible.png`、`market-crypto.png` |
 | US-17b | 点加密货币的一行 | 打开 Binance 标的详情（stock 模板），K 线 `data-status=ready`；返回后页面栈关掉 | `market-crypto-detail.png` |
 | US-17b | 点 ETF 榜单的一行 | ETF 详情用 `market:etf` 模板：基金报价带、持仓 tab 默认选中、K 线 ready；返回后页面栈关掉 | `market-etf-detail.png` |

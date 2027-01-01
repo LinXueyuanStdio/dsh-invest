@@ -3,6 +3,7 @@ import { DAILY, type Contract, type DailyBoard, type DailyKind } from '../../sha
 import { FUTURES_GROUPS, NIGHT } from '../futures-groups.ts';
 import { formatPct, toneOf } from '../format.ts';
 import type { Translate } from '../i18n.ts';
+import { futuresInstrumentOf } from '../instrument-link.ts';
 import type { MarketTabProps } from '../types.ts';
 import { hiddenByConfiguration, useDataset } from '../use-dataset.ts';
 import { ScenePanel } from './module-slot.tsx';
@@ -63,7 +64,9 @@ function ActiveOptions({ rows, t }: { rows: Contract[]; t: Translate }) {
 }
 
 type Metric = 'close' | 'pct' | 'change' | 'volume';
-function Ranking({ value, kind, t }: { value: DailyBoard; kind: DailyKind; t: Translate }) {
+function Ranking({ value, kind, t, onOpen }: {
+  value: DailyBoard; kind: DailyKind; t: Translate; onOpen: MarketTabProps['onOpenInstrument'];
+}) {
   const [metric, sort] = useState<Metric>(kind === 'commodity' ? 'close' : 'pct');
   const [asc, reverse] = useState(false);
   const [filter, choose] = useState('');
@@ -98,12 +101,22 @@ function Ranking({ value, kind, t }: { value: DailyBoard; kind: DailyKind; t: Tr
           </button>
         </th>)}
       </tr></thead>
-      <tbody>{rows.slice(0, limit).map(r => <tr key={r.symbol} data-contract={r.symbol}>
-        <td>{contractName(t, r)}<small>{r.symbol}</small></td>
-        {columns.map(col => <td key={col} data-direction={col === 'volume' ? undefined : toneOf(r.pct)}>
-          {col === 'pct' ? formatPct(r.pct) : col === 'change' ? signed(r.change) : r[col]}
-        </td>)}
-      </tr>)}</tbody>
+      <tbody>{rows.slice(0, limit).map(r => {
+        // 日报展示交割月，详情与上方报价共用品种主连。
+        const id = productId(r.product);
+        const open = !options && onOpen && ids.has(id) ? () => onOpen({
+          ...futuresInstrumentOf(id), template: 'market:index', name: t('futures.name.' + id),
+          price: r.close, changePct: r.pct,
+        }) : undefined;
+        const name = contractName(t, r);
+        const label = <>{name}<small>{r.symbol}</small></>;
+        return <tr key={r.symbol} data-contract={r.symbol} data-open={!!open} onClick={open}>
+          <td>{open ? <button type="button" aria-label={t('instrument.open', { name })}>{label}</button> : label}</td>
+          {columns.map(col => <td key={col} data-direction={col === 'volume' ? undefined : toneOf(r.pct)}>
+            {col === 'pct' ? formatPct(r.pct) : col === 'change' ? signed(r.change) : r[col]}
+          </td>)}
+        </tr>;
+      })}</tbody>
     </table>
     {rows.length > 10 && <button type="button" className="dsh-invest-market-text-button"
       onClick={() => show(limit < rows.length ? limit + 20 : 10)}>
@@ -120,7 +133,7 @@ export function DailyRank({ ctx, kind, controls }: { ctx: MarketTabProps; kind: 
       chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
       {hiddenByConfiguration(state) && <div className="dsh-invest-market-notice" role="status">{t('error.not-covered')}</div>}
       <SectionBody state={state} t={t} closed={false}>
-        {value => <Ranking t={t} kind={kind} value={value} />}
+        {value => <Ranking t={t} kind={kind} value={value} onOpen={ctx.onOpenInstrument} />}
       </SectionBody>
     </Section>
   </ScenePanel>;

@@ -100,6 +100,24 @@ it('综合显示六格，排行可切换排序及夜盘，切到板块退订日�
   expect(fake.liveOf('market:derivatives-daily')).toBe(0);
 });
 
+it('主力排行整行和合约按钮打开对应主连，工业硅不跳到外盘白银', async () => {
+  const { onOpenInstrument } = await open([], {
+    date: '2026-12-31', coverage: ['gfex', 'shfe'], rows: [
+      { symbol: 'si2702', product: 'si', close: 9800, pct: -2, change: -200, volume: 6 },
+      { symbol: 'cu2702', product: 'cu', close: 98950, pct: 2, change: 20, volume: 8 },
+    ],
+  });
+  await click('[data-sort="pct"]');
+  await click('tbody tr:first-child td:nth-child(2)');
+  expect(onOpenInstrument).toHaveBeenCalledWith({
+    venue: 'sina.futures', ticker: 'gsi', template: 'market:index', name: 'Silicon', price: 9800, changePct: -2,
+  });
+  await click('[data-sector="night"]');
+  await click('[data-contract="cu2702"] button');
+  expect(onOpenInstrument).toHaveBeenLastCalledWith(expect.objectContaining({ ticker: 'cu', price: 98950 }));
+  expect(onOpenInstrument).toHaveBeenCalledTimes(2);
+});
+
 it('期权按品种取最活跃合约，商品优先按收盘价排，支持加载更多', async () => {
   const { fake } = await open([], {
     date: '2026-12-31', coverage: ['sn'], rows: Array.from({ length: 12 }, (_, i) => ({
@@ -113,6 +131,7 @@ it('期权按品种取最活跃合约，商品优先按收盘价排，支持加�
   expect(fake.liveOf('market:derivatives-daily')).toBe(1);
   expect(view.query('.dsh-invest-market-active-options')?.textContent).toContain('350011');
   expect(view.query('tbody tr')?.getAttribute('data-contract')).toBe('sn2702P350000');
+  expect(view.query('[data-contract] button')).toBeNull();
   expect(view.queryAll('tbody tr')).toHaveLength(10);
   await click('.dsh-invest-market-daily > button');
   expect(view.queryAll('tbody tr')).toHaveLength(12);

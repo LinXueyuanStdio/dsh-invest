@@ -191,7 +191,7 @@ export const FUTURES_CSS = `
 .dsh-invest-market-daily th:first-child { width: 36%; }
 .dsh-invest-market-daily th:first-child, .dsh-invest-market-daily td:first-child { text-align: left; }
 .dsh-invest-market-daily th { font-size: 12px; font-weight: 400; color: var(--market-text-soft); }
-.dsh-invest-market-daily th button {
+.dsh-invest-market-daily table button {
   min-height: 30px;
   width: 100%;
   text-align: right;
@@ -205,6 +205,11 @@ export const FUTURES_CSS = `
 .dsh-invest-market-daily th:not([aria-sort='none']) button { color: var(--market-accent); }
 .dsh-invest-market-daily td { border-top: 1px solid var(--market-border); padding-block: 8px; }
 .dsh-invest-market-daily td small { display: block; font-size: 11px; color: var(--market-muted); }
+.dsh-invest-market-daily td button { text-align: left; }
+.dsh-invest-market-daily tr[data-open=true] { cursor: pointer; }
+@media (hover: hover) {
+  .dsh-invest-market-daily tr[data-open=true]:hover { background: var(--market-hover); }
+}
 @container (max-width: 480px) {
   .dsh-invest-market-active-options > div:last-child:nth-child(3) {
     grid-column: 1 / -1;
