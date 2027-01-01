@@ -218,10 +218,13 @@ function PositionCardFrameComponent({
   const priceUnit = inverse ? 'USD' : quoteOfMarket ?? currency;
   const valueUnit = inverse ? 'USD' : priceUnit;
   const settleUnit = currency;
-  const { leverage, marginMode, margin, availableMargin, estimatedAvailable } = positionMarginFacts({ position, account, executor });
+  // 策略反向合约只有宿主知道报价币面值是否可用，不能用张数 × 标记价估算保证金。
+  const facts = positionMarginFacts({ position, account, executor });
+  const { leverage, marginMode, availableMargin, estimatedAvailable } = facts;
+  const margin = strategy && inverse && position.margin === undefined ? undefined : facts.margin;
   const liquidation = numberOf(position.liquidationPrice);
   const isPerp = executor.kind === 'perp';
-  const showMargin = isPerp && !strategy;
+  const showAvailable = isPerp && !strategy;
   const cashEquity = !isPerp && sellable !== undefined;
   const marginHint = position.margin !== undefined ? undefined : inverse ? copy.marginHintInverse : copy.marginHint;
   /*
@@ -364,7 +367,7 @@ function PositionCardFrameComponent({
           <small className="dsh-invest-executor-pos-label">{withUnit(isPerp ? copy.notional : copy.value, valueUnit)}</small>
         </span>
       </div>
-      <div className="dsh-invest-executor-pos-facts" data-cols={showMargin || cashEquity ? '3' : '2'}>
+      <div className="dsh-invest-executor-pos-facts" data-cols={isPerp || cashEquity ? '3' : '2'}>
         <div className="dsh-invest-executor-pos-cell">
           <span className="dsh-invest-executor-pos-label">{copy.qty}</span>
           <b>
@@ -390,25 +393,25 @@ function PositionCardFrameComponent({
             </b>
           </div>
         ) : null}
-        {showMargin ? (
+        {isPerp ? (
           <div className="dsh-invest-executor-pos-cell">
             <span className="dsh-invest-executor-pos-label">{withUnit(copy.margin, marginUnit)}</span>
             <b title={marginHint}>{marginText(margin)}</b>
           </div>
         ) : null}
         <div className={cashEquity ? 'dsh-invest-executor-pos-cell' : 'dsh-invest-executor-pos-cell dsh-invest-executor-pos-end'}>
-          <span className="dsh-invest-executor-pos-label">{showMargin ? withUnit(copy.availableMargin, settleUnit) : copy.share}</span>
-          <b>{showMargin ? availableText : ratio === undefined ? copy.dash : `${ratio.toFixed(1)}%`}</b>
+          <span className="dsh-invest-executor-pos-label">{showAvailable ? withUnit(copy.availableMargin, settleUnit) : copy.share}</span>
+          <b>{showAvailable ? availableText : ratio === undefined ? copy.dash : `${ratio.toFixed(1)}%`}</b>
         </div>
         <div className="dsh-invest-executor-pos-cell">
           <span className="dsh-invest-executor-pos-label">{withUnit(copy.avg, priceUnit)}</span>
           <b title={position.avg}>{avg === undefined ? position.avg || copy.dash : formatNumberText(avg, locale)}</b>
         </div>
-        <div className={showMargin ? 'dsh-invest-executor-pos-cell' : 'dsh-invest-executor-pos-cell dsh-invest-executor-pos-end'}>
+        <div className={isPerp ? 'dsh-invest-executor-pos-cell' : 'dsh-invest-executor-pos-cell dsh-invest-executor-pos-end'}>
           <span className="dsh-invest-executor-pos-label">{withUnit(copy.mark, priceUnit)}</span>
           <b>{mark === undefined ? copy.dash : formatNumberText(mark, locale)}</b>
         </div>
-        {showMargin ? (
+        {isPerp ? (
           <div className="dsh-invest-executor-pos-cell dsh-invest-executor-pos-end">
             <span className="dsh-invest-executor-pos-label">{withUnit(copy.liquidation, priceUnit)}</span>
             <b>{liquidation === undefined ? copy.dash : formatNumberText(liquidation, locale)}</b>
@@ -421,7 +424,7 @@ function PositionCardFrameComponent({
             <span className="dsh-invest-executor-pos-account" title={copy.cost}>
               {copy.cost} {cost === undefined ? copy.dash : amountText(cost, locale)}
               {cost === undefined || currency === undefined ? null : ` ${currency}`}
-              {showMargin && ratio !== undefined ? ` · ${copy.share} ${ratio.toFixed(1)}%` : null}
+              {showAvailable && ratio !== undefined ? ` · ${copy.share} ${ratio.toFixed(1)}%` : null}
             </span>
           ) : null}
           {actions}

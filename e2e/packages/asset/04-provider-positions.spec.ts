@@ -44,7 +44,7 @@ const BODY = {
       label: 'Perp basis',
       asOf: 1_763_800_698_000,
       positions: [
-        { instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'SOL/USDT:USDT' }, qty: 20, avgPrice: 130, markPrice: 138.4, notional: 2_768, unrealizedPnl: 168, weight: 1 },
+        { instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'SOL/USDT:USDT' }, qty: 20, avgPrice: 130, markPrice: 138.4, notional: 2_768, unrealizedPnl: 168, weight: 1, leverage: 10, marginMode: 'isolated', margin: 285, liquidationPrice: 119.3 },
       ],
       exposure: { net: 2_768, gross: 2_768 },
       realizedPnl: 12,
@@ -96,6 +96,10 @@ test.describe('US-4 provider 持仓卡', () => {
     await expect(cards.first()).toHaveAttribute('data-executor-ui', 'binance');
     await expect(cards.first()).toContainText('SOL/USDT:USDT');
     await expect(cards.first()).toContainText('100.0%');
+    await expect(cards.first()).toContainText(/Isolated 10x|逐仓 10x/);
+    await expect(cards.first()).toContainText('285.00');
+    await expect(cards.first()).toContainText('119.3');
+    await expect(cards.first()).not.toContainText(/Available margin|可开保证金/);
     await expect(surface.locator('[data-pos-action], .dsh-invest-asset-table')).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('asset-strategy-cards.png'), fullPage: true });
 

@@ -166,6 +166,31 @@ it('falls back to the account leverage and margin mode', () => {
   expect(html).toContain('保证金 (USDT)');
 });
 
+it('shows strategy leverage and estimated margin beside share, without account buying power', () => {
+  const html = render({
+    readOnly: true, strategyWeight: -0.25,
+    position: { ...position, qty: '-2', notional: '-900', leverage: 10, marginMode: 'cross' },
+    account: { ...account, availableCash: '98765' },
+  });
+  expect(html).toContain('全仓 10x');
+  expect(html).toContain('>90.00<');
+  expect(html).toContain('按名义价值 ÷ 杠杆估算');
+  expect(html).toContain('25.0%');
+  expect(html).not.toContain('可开保证金');
+  expect(html).not.toContain('98,765');
+});
+
+it('never infers inverse strategy margin from contract count without a face amount', () => {
+  const html = render({
+    readOnly: true, strategyWeight: 1,
+    executor: { ...executor, marketType: 'inverse-btc' }, account: { ...account, currency: 'BTC' },
+    position: { ...position, qty: '2', notional: '100000', mark: '50000', leverage: 4 },
+  });
+  expect(html).toContain('4x');
+  expect(html).toMatch(/保证金 \(BTC\)<\/span><b[^>]*>—<\/b>/);
+  expect(html).toContain('100.0%');
+});
+
 it('uses the inverse market units instead of the settle currency for prices', () => {
   const inverse = render({
     executor: { ...executor, marketType: 'inverse-btc' },

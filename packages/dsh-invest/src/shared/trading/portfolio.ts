@@ -159,16 +159,28 @@ export function bookFromFills(fills: readonly PortfolioFill[]): { readonly book:
   return { book, realizedPnl };
 }
 
+/** 只补充能归属于策略持仓的合约信息。反向合约的报价币面值不能用张数乘价格得到。 */
+export type StrategyPositionFacts = Pick<PortfolioPosition, 'leverage' | 'marginMode' | 'margin' | 'liquidationPrice'> & {
+  readonly inverseFace?: number;
+};
+
 /** 把账本按给定的 mark 价格标成组合行。 */
 export function valueBook(
   book: ReadonlyMap<string, BookPosition>,
   marks: ReadonlyMap<string, number>,
+  facts?: ReadonlyMap<string, StrategyPositionFacts>,
 ): { readonly positions: readonly PortfolioPosition[]; readonly unrealizedPnl: number } {
   const positions: PortfolioPosition[] = [];
   let unrealizedPnl = 0;
   for (const [key, position] of book) {
     const markPrice = marks.get(key) ?? position.avgPrice;
-    const unrealized = (markPrice - position.avgPrice) * position.qty;
+    const { inverseFace, ...risk } = facts?.get(key) ?? {};
+    const notional = inverseFace === undefined ? position.qty * markPrice : Math.sign(position.qty) * inverseFace;
+    const inverse = inverseFace === undefined ? undefined : positionValuationOf({
+      instrument: position.instrument, qty: position.qty, avg: position.avgPrice, mark: markPrice, notional,
+      leverage: risk.leverage, margin: risk.margin,
+    });
+    const unrealized = inverse?.unrealizedPnl ?? (markPrice - position.avgPrice) * position.qty;
     unrealizedPnl += unrealized;
     positions.push({
       instrument: position.instrument,
@@ -176,7 +188,9 @@ export function valueBook(
       avgPrice: position.avgPrice,
       markPrice,
       markSource: marks.has(key) ? 'snapshot' : 'cost',
-      notional: position.qty * markPrice,
+      ...risk,
+      ...(inverse?.margin !== undefined && { margin: inverse.margin }),
+      notional,
       unrealizedPnl: unrealized,
       // 具体分母由调用方给（account 用 equity，strategy 用 gross）;这里只给 0 占位。
       weight: 0,
@@ -309,11 +323,12 @@ export function buildStrategyPortfolio(input: {
   readonly asOf: number;
   readonly fills: readonly PortfolioFill[];
   readonly marks: ReadonlyMap<string, number>;
+  readonly positionFacts?: ReadonlyMap<string, StrategyPositionFacts>;
   /** 标的 → 场所；策略的成交可能来自多个场所，逐标的给。 */
   readonly venues?: ReadonlyMap<string, string>;
 }): PortfolioView {
   const { book, realizedPnl } = bookFromFills(input.fills);
-  const { positions, unrealizedPnl } = valueBook(book, input.marks);
+  const { positions, unrealizedPnl } = valueBook(book, input.marks, input.positionFacts);
   const exposure = exposureOf(positions);
   const weighted = positions.map((position) => ({
     ...position,

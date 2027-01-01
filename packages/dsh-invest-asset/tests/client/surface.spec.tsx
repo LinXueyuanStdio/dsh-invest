@@ -522,7 +522,8 @@ describe('账户 / 策略切换', () => {
         ...STRATEGY_WIRE,
         positions: [
           { ...STRATEGY_WIRE.positions[0], weight: 0.25, unrealizedPnl: 100 },
-          { instrument, qty: -1, avgPrice: 3200, markPrice: 3300, notional: -3300, unrealizedPnl: -100, weight: -0.75 },
+          { instrument, qty: -1, avgPrice: 3200, markPrice: 3300, notional: -3300, unrealizedPnl: -100,
+            weight: -0.75, leverage: 10, marginMode: 'isolated' as const, margin: 350, liquidationPrice: 3520 },
         ],
         exposure: { net: -2200, gross: 4400 }, unrealizedPnl: 0,
       };
@@ -539,6 +540,9 @@ describe('账户 / 策略切换', () => {
       expect(cards()[0]?.getAttribute('data-pos-side')).toBe('short');
       expect(cards()[0]?.textContent).toContain('75.0%');
       expect(cards()[0]?.textContent).toContain('USDT');
+      expect(cards()[0]?.textContent).toContain('Isolated 10x');
+      expect(cards()[0]?.textContent).toContain('Margin (USDT)350.00');
+      expect(cards()[0]?.textContent).toContain('Liquidation price (USDT)3,520');
       expect(cards()[0]?.textContent).not.toContain('Available margin');
       expect(cards()[1]?.textContent).toContain('SOL/USDT');
       expect(view.query('[data-pos-action], [data-mode], .dsh-invest-asset-table')).toBeNull();

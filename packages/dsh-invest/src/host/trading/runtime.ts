@@ -5,6 +5,7 @@
  */
 
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
+import { marketOfKey } from '../../shared/invest/identity.ts';
 import { LIVE_EXECUTOR_SESSION_ID } from '../../shared/session.ts';
 import { accountAssetView, amount } from './executor-assets.ts';
 import { resolve } from 'node:path';
@@ -15,6 +16,7 @@ import {
   type OrderIntent,
   type Strategy,
   type PortfolioFill,
+  type StrategyPositionFacts,
   type PortfolioView,
   buildStrategyPortfolio,
   bookFromFills,
@@ -245,6 +247,75 @@ function projectionSymbol(view: ExecutorProjection, row: { accountId: string; in
   const venue = instrument.venue || account?.venue || '';
   const market = instrument.market || view.executors?.find(e => e.accountId === row.accountId && e.venue === venue)?.marketType;
   return { ...instrument, venue, ...(market && { market }) };
+}
+
+type StrategyFill = PortfolioFill & { view: ExecutorProjection; accountId: string };
+type StrategyLeg = { inverse: boolean; account: ExecutorProjection['accounts'][number] | undefined; qty: number };
+type SnapshotRows = Map<string, ExecutorProjection['positions'][number] | null>;
+
+function holdingKey(view: ExecutorProjection, accountId: string, key: string): string {
+  return JSON.stringify([view.executorSessionId, accountId, key]);
+}
+
+/**
+ * 成交决定策略持仓，快照只补合约字段。先在各会话、账户内净额，再按标的合并，
+ * 避免把同名标的的外部仓位、其他策略或已平仓的历史快照算进来。
+ */
+function strategyPositionFacts(fills: readonly StrategyFill[], rows: SnapshotRows): Map<string, StrategyPositionFacts> {
+  const sources = new Map<string, Map<string, StrategyLeg>>();
+  for (const { view, accountId, instrument, qty, side } of fills) {
+    const key = instrumentKeyOf(instrument);
+    const id = holdingKey(view, accountId, key);
+    const legs = sources.get(key) ?? new Map<string, StrategyLeg>();
+    let leg = legs.get(id);
+    if (!leg) {
+      const market = instrument.market;
+      if (!market || (market !== 'perp' && marketOfKey(market)?.family !== 'perp')) continue;
+      leg = { inverse: market.startsWith('inverse-'), account: view.accounts.find(item => item.accountId === accountId), qty: 0 };
+      legs.set(id, leg);
+      sources.set(key, legs);
+    }
+    leg.qty += side === 'buy' ? qty : -qty;
+  }
+
+  const result = new Map<string, StrategyPositionFacts>();
+  for (const [key, sourcesForSymbol] of sources) {
+    const legs = [...sourcesForSymbol].filter(([, leg]) => leg.qty !== 0);
+    if (!legs.length || legs.some(([, leg]) => Math.sign(leg.qty) !== Math.sign(legs[0]![1].qty))) continue;
+    const facts = legs.map(([id, { account, qty, inverse }]): StrategyPositionFacts => {
+      const row = rows.get(id);
+      if (row === null) return {}; // 同一账户同一标的有多个仓位，无法唯一归属。
+      const leverage = row?.leverage ?? account?.leverage;
+      const marginMode = row?.marginMode ?? account?.marginMode;
+      if (!row) return { leverage, marginMode };
+      const held = amount(row.qty);
+      if (!held || Math.sign(held) !== Math.sign(qty)) return {};
+      // 账户还持有其他份额时，不能把整仓保证金或强平价归给这条策略。
+      const exact = Math.abs(held - qty) <= Math.abs(qty) * 1e-10;
+      const face = inverse ? amount(row.notional) : undefined;
+      return {
+        leverage, marginMode,
+        margin: exact ? amount(row.margin) : undefined,
+        liquidationPrice: exact ? amount(row.liquidationPrice) : undefined,
+        inverseFace: face ? Math.abs(face * qty / held) : undefined,
+      };
+    });
+    const first = facts[0]!;
+    const total = (field: 'margin' | 'inverseFace') => facts.every(item => (item[field] ?? 0) > 0)
+      ? facts.reduce((sum, item) => sum + item[field]!, 0) : undefined;
+    const leverage = facts.every(item => item.leverage === first.leverage) ? first.leverage : undefined;
+    const marginMode = facts.every(item => item.marginMode === first.marginMode) ? first.marginMode : undefined;
+    const margin = total('margin');
+    const inverseFace = total('inverseFace');
+    result.set(key, {
+      ...(leverage !== undefined && leverage > 0 && Number.isFinite(leverage) && { leverage }),
+      ...(marginMode && { marginMode }),
+      ...(margin !== undefined && { margin }),
+      ...(inverseFace !== undefined && { inverseFace }),
+      ...(facts.length === 1 && first.liquidationPrice && first.liquidationPrice > 0 && { liquidationPrice: first.liquidationPrice }),
+    });
+  }
+  return result;
 }
 
 /**
@@ -751,12 +822,18 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
 
       const prices = new Map<string, { at: number; price: number }>();
+      const snapshotRows: SnapshotRows = new Map();
       for (const view of projections) {
         for (const row of view.positions) {
           const instrument = projectionSymbol(view, row);
-          const price = amount(row.mark);
-          if (!instrument || price === undefined || price <= 0) continue;
+          if (!instrument) continue;
           const key = instrumentKeyOf(instrument);
+          if (view.strategyId !== undefined) {
+            const id = holdingKey(view, row.accountId, key);
+            snapshotRows.set(id, snapshotRows.has(id) ? null : row);
+          }
+          const price = amount(row.mark);
+          if (price === undefined || price <= 0) continue;
           const time = view.accounts.find(a => a.accountId === row.accountId)?.observedAt ?? view.createdAt;
           if ((prices.get(key)?.at ?? -Infinity) < time) prices.set(key, { at: time, price });
         }
@@ -771,9 +848,12 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         }
         const fills = sessions.flatMap(view => view.fills.flatMap(raw => {
           const fill = projectionFillOf(view, raw);
-          return fill ? [{ ...fill, at: raw.time ?? view.createdAt }] : [];
+          return fill ? [{ ...fill, view, accountId: raw.accountId, at: raw.time ?? view.createdAt }] : [];
         })).sort((a, b) => a.at - b.at);
-        return [buildStrategyPortfolio({ strategyId: strategy.id, label: strategy.name, asOf: at, fills, marks: priceMap })];
+        return [buildStrategyPortfolio({
+          strategyId: strategy.id, label: strategy.name, asOf: at, fills, marks: priceMap,
+          positionFacts: strategyPositionFacts(fills, snapshotRows),
+        })];
       });
       const portfolios = [...accountViews, ...strategyViews].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
       const { instrumentName } = options;

@@ -130,6 +130,86 @@ describe('组合视图', () => {
     expect((await runtime.strategyNav('pf1')).points.at(-1)).toMatchObject({ realizedPnl: 2 });
   });
 
+  function perpSession(id: string, leverage = 5): ExecutorProjection {
+    const ref = { venue: 'test', ticker: 'BTC/USDT', market: 'linear-usdt' };
+    return {
+      executorSessionId: id, strategyId: 'pf1', createdAt: 1000,
+      accounts: [{ accountId: id, executorId: 'paper:perp', venue: 'test', mode: 'paper', leverage, marginMode: 'cross' }],
+      positions: [{ accountId: id, instrument: ref, qty: '-2', avg: '90', mark: '100', margin: '42', liquidationPrice: '124' }],
+      fills: [{ accountId: id, instrument: ref, side: 'sell', qty: '2', price: '90', source: 'session' }],
+    };
+  }
+
+  it('策略仓位只取本会话、本账户、同市场的风险字段，持仓设置优先', async () => {
+    const own = perpSession('a');
+    const row = own.positions[0]!;
+    const other = { ...row, leverage: 99, margin: '888' };
+    await setup([{
+      ...own, positions: [
+        { ...other, accountId: 'another' },
+        { ...other, instrument: { ...row.instrument, market: 'linear-usdc' } },
+        { ...row, leverage: 10, marginMode: 'isolated', margin: '23' },
+      ],
+    }, { ...perpSession('a'), executorSessionId: 'other', strategyId: 'pf2' }]);
+    expect(await runtime.portfolioViews('pf1')).toMatchObject({ portfolios: [{ positions: [{
+      qty: -2, leverage: 10, marginMode: 'isolated', margin: 23, liquidationPrice: 124,
+    }] }] });
+  });
+
+  it('同向策略持仓累加保证金，杠杆和模式只保留一致值，强平价不能跨仓借用', async () => {
+    const views = [perpSession('a'), perpSession('b')];
+    await setup(views);
+    const read = async () => (await runtime.portfolioViews('pf1')).portfolios[0]!.positions[0]!;
+    const combined = await read();
+    expect(combined).toMatchObject({ qty: -4, leverage: 5, marginMode: 'cross', margin: 84 });
+    expect(combined.liquidationPrice).toBeUndefined();
+    views[1] = perpSession('b', 10);
+    const mixed = await read();
+    expect(mixed.leverage).toBeUndefined();
+    expect(mixed.margin).toBe(84);
+  });
+
+  it('账户仓位含外部成交时只用自身杠杆估算，不能套用整个持仓的保证金或强平价', async () => {
+    const own = perpSession('a');
+    await setup([{ ...own, positions: [{ ...own.positions[0]!, qty: '-5', margin: '120' }] }]);
+    const row = (await runtime.portfolioViews('pf1')).portfolios[0]!.positions[0]!;
+    expect(row).toMatchObject({ qty: -2, leverage: 5, marginMode: 'cross' });
+    expect(row.margin).toBeUndefined();
+    expect(row.liquidationPrice).toBeUndefined();
+  });
+
+  it('币本位策略按合约面值和标记价估算保证金，缺面值时不编造', async () => {
+    const own = perpSession('a', 4);
+    const ref = { venue: 'test', ticker: 'BTC/USD', market: 'inverse-btc' };
+    const row = { accountId: 'a', instrument: ref, qty: '-2', avg: '40000', mark: '50000' };
+    const views: ExecutorProjection[] = [{
+      ...own, positions: [{ ...row, notional: '200' }],
+      fills: [{ ...own.fills[0]!, instrument: ref, price: '40000' }],
+    }];
+    await setup(views);
+    const read = async () => (await runtime.portfolioViews('pf1')).portfolios[0]!.positions[0]!;
+    const held = await read();
+    expect(held).toMatchObject({ qty: -2, leverage: 4, notional: -200, margin: 0.001 });
+    expect(held.unrealizedPnl).toBeCloseTo(-0.001, 9);
+    views[0] = { ...views[0]!, positions: [row] };
+    expect((await read()).margin).toBeUndefined();
+  });
+
+  it('无快照时保留永续账户明确设置的杠杆，双向对冲不拼出一份保证金', async () => {
+    const own = perpSession('a');
+    const views: ExecutorProjection[] = [{ ...own, positions: [] }];
+    await setup(views);
+    const read = async () => (await runtime.portfolioViews('pf1')).portfolios[0]!.positions[0]!;
+    expect(await read()).toMatchObject({ leverage: 5, marginMode: 'cross' });
+    const opposite = perpSession('b');
+    views.push({ ...opposite, fills: [{ ...opposite.fills[0]!, side: 'buy', qty: '1' }],
+      positions: [{ ...opposite.positions[0]!, qty: '1' }] });
+    const net = await read();
+    expect(net.qty).toBe(-1);
+    expect(net.margin).toBeUndefined();
+    expect(net.leverage).toBeUndefined();
+  });
+
   it('策略会话读取失败不返回虚假的零敞口', async () => {
     await setup([live, { ...live, executorSessionId: 'missing', strategyId: 'pf1', failed: true }]);
     expect(await runtime.portfolioViews('pf1')).toMatchObject({ failures: [{ id: 'strat:pf1' }], portfolios: [] });
