@@ -75,7 +75,7 @@ it('42.space 只显示代币价格，展开后可打开第四个结果。单源�
   expect(open).toHaveBeenCalledWith(expect.objectContaining({ ticker: 'token.4', venue: 'fortytwo', price: 2 }));
 });
 
-it('模块隐藏后不再订阅，剩余平台缺席时指明数据源', async () => {
+it('手动隐藏和缺少覆盖的平台不显示，缺凭据的平台保留设置入口', async () => {
   const fake = framesData({}, { errors: { [poly]: { code: 'not-covered' }, [tokens]: { code: 'unconfigured' } } });
   await render(fake);
   expect(fake.liveOf(kalshi)).toBe(1);
@@ -86,7 +86,8 @@ it('模块隐藏后不再订阅，剩余平台缺席时指明数据源', async (
   });
   await flush(() => syncFromStorage());
   expect(fake.liveOf(kalshi)).toBe(0);
-  expect(view.text()).toContain('Enable Polymarket');
+  expect(view.query('[data-section="prediction-polymarket"]')).toBeNull();
+  expect(view.query('[data-section="prediction-fortytwo"] .dsh-invest-market-source-setup')).not.toBeNull();
 });
 
 it('按首结果概率和剩余时间交互筛选，切换维度清除旧筛选，不重新订阅', async () => {

@@ -32,8 +32,8 @@ test('无 Token 时显示官方兜底卡片；配 TuShare 后换成富字段', a
   await expect.poll(() => Object.keys(headers).length).toBeGreaterThan(0);
   const aShare = await openMarketTab(page, 'a-share');
   await expect(aShare.locator('section[data-section="indices"]')).toBeVisible({ timeout: 20_000 });
-  await expect(aShare.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
   const valuation = aShare.locator('section[data-section="valuation"]');
+  await valuation.scrollIntoViewIfNeeded({ timeout: 60_000 });
   const official = valuation.locator('.dsh-invest-market-valuation dd').first();
   await expect(official).toContainText(/\d/, { timeout: 90_000 });
   const pin = async (source: string | null) => {
@@ -46,23 +46,30 @@ test('无 Token 时显示官方兜底卡片；配 TuShare 后换成富字段', a
   // 全部排除时仲裁器会保留最后的可用源。显式指定未配置的源才会得到 unconfigured。
   await pin('tushare:index-valuation');
   try {
-    await expect(valuation).toHaveCount(0, { timeout: 20_000 });
+    const setup = valuation.locator('.dsh-invest-market-source-setup');
+    await expect(setup).toHaveCount(1, { timeout: 20_000 });
+    await expect(official).toHaveCount(0);
+    const configure = setup.getByRole('button', { name: /TuShare/i });
+    await expect(configure).toBeVisible();
+    await valuation.evaluate(node => node.scrollIntoView({ block: 'center' }));
+    await page.screenshot({ path: testInfo.outputPath('valuation-needs-key.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await valuation.evaluate(node => node.scrollIntoView({ block: 'center' }));
+    await configure.scrollIntoViewIfNeeded();
+    await configure.click({ trial: true });
+    await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('valuation-needs-key-mobile.png') });
+    await configure.click();
+    await expect(page.getByTestId('provider-config-picker-trigger')).toContainText(/TuShare/i);
+    await page.getByTestId('provider-config-form-token').fill('e2e');
+    await page.getByTestId('provider-config-form-save').click();
+    await expect(page.getByTestId('provider-config-form-token-configured')).toBeVisible();
+    await page.keyboard.press('Escape');
+    // 保持页面、scene 和固定项不变，保存后正在订阅的卡片自行恢复。
+    await expect(setup).toHaveCount(0, { timeout: 20_000 });
+    await expect(valuation).toContainText('12.30', { timeout: 20_000 });
+    await expect(valuation.locator('[data-source="tushare:index-valuation"]')).toBeVisible();
   } finally {
     await pin(null);
   }
-  await expect(official).toContainText(/\d/, { timeout: 90_000 });
-
-  const saved = await page.evaluate(async () => {
-    const response = await fetch('/dsh-invest/provider-config/tushare', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ token: 'e2e' }),
-    });
-    return { ok: response.ok, status: response.status, body: await response.text() };
-  });
-  expect(saved.ok, saved.body).toBe(true);
-
-  // 配置写成功会立刻刷新活着的场景 topic；不刷新页面也应该换成 TuShare 的富字段。
-  await expect(valuation).toContainText('12.30', { timeout: 90_000 });
   await page.screenshot({ path: testInfo.outputPath('market-valuation-tushare.png'), fullPage: true });
 });

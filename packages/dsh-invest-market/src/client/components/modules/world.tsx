@@ -7,7 +7,7 @@ import { fxTargetOf, futuresInstrumentOf, usStockInstrumentOf } from '../../inst
 import type { MarketTabProps } from '../../types.ts';
 import type { Translate } from '../../i18n.ts';
 import type { OverseasPayload } from '../../market-data.ts';
-import { hiddenByConfiguration, type DatasetState } from '../../use-dataset.ts';
+import { isNotCovered, type DatasetState } from '../../use-dataset.ts';
 import { Chip, SectionBody, SkeletonRows, dataChip, toneClass } from './shared.tsx';
 
 interface Copy { t: Translate; locale: string }
@@ -17,7 +17,7 @@ export function Part<T>({ state, t, locale, children, label }: Copy & {
   label?: string; state: DatasetState<T>; children: (data: T) => ReactNode;
 }) {
   const chip = dataChip(t, state, locale);
-  const missing = hiddenByConfiguration(state);
+  const missing = isNotCovered(state);
   return <>
     {label && state.status !== 'ready' && <small>{label}</small>}
     {missing && <span role="status">{t('error.not-covered')}</span>}

@@ -9,7 +9,7 @@
 
 import { ScenePanel } from '../components/module-slot.tsx';
 import type { ReactNode } from 'react';
-import { hiddenByConfiguration, useDataset } from '../use-dataset.ts';
+import { isNotCovered, useDataset } from '../use-dataset.ts';
 import { SCENE_HK_QUOTES, SCENE_US_QUOTES } from '../../shared/board-scenes.ts';
 import { SCENE_FUTURES, SCENE_METALS } from '../../shared/surface-scenes.ts';
 import type { DictKey } from '../i18n.ts';
@@ -147,7 +147,7 @@ export function QuoteSection(props: QuoteProps): ReactNode {
       chips={maybeChip(dataChip(t, state, locale))}
       retry={retryActionOf(t, state)}
     >
-      {config.sceneId === SCENE_FUTURES && hiddenByConfiguration(state) && <div className="dsh-invest-market-notice" role="status">
+      {config.sceneId === SCENE_FUTURES && isNotCovered(state) && <div className="dsh-invest-market-notice" role="status">
         {t('error.not-covered')}
         <button type="button" className="dsh-invest-market-text-button" onClick={state.retry}>{t('state.retry')}</button>
       </div>}

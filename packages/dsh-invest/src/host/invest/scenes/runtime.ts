@@ -221,24 +221,34 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
   ): Promise<{ usable: readonly SceneCandidate[]; error?: DataError }> => {
     // 每个请求独立保存结果，不能从可能已被并发请求改写的诊断缓存反查。
     const verdicts = await Promise.all(candidates.map(async (candidate) => {
-      if (!await configuredFor(sceneId, candidate, workspace)) return 'unconfigured';
-      return coverage(sceneId, candidate, params, workspace);
+      // 没有配置的候选也要检查参数覆盖，否则可能把不支持的市场误报为缺 Key。
+      const [configured, supported] = await Promise.all([
+        configuredFor(sceneId, candidate, workspace),
+        coverage(sceneId, candidate, params, workspace),
+      ]);
+      if (supported === 'not-covered') return supported;
+      if (configured === undefined) return 'unavailable';
+      return configured ? 'usable' : 'unconfigured';
     }));
     const usable = candidates.filter((_, index) => verdicts[index] === 'usable');
     const pinned = mode === 'declared' ? undefined : options.pinnedOf?.(workspace, sceneId);
     const index = candidates.findIndex(candidate => candidate.source === pinned);
     if (index >= 0 && verdicts[index] !== 'usable') {
       const name = `场景 '${sceneId}' 手动指定的源 '${pinned}'`;
+      if (verdicts[index] === 'unavailable') return { usable, error: dataError('upstream-error', name + ' 暂时无法检查配置') };
       const error = verdicts[index] === 'not-covered'
         ? dataError('not-covered', `${name} 不覆盖这组参数`)
         : dataError('unconfigured', `${name} 还没有完成配置（Token / API Key 缺失）`);
       return { usable, error };
     }
     if (usable.length > 0) return { usable };
-    const error = verdicts.includes('not-covered')
-      ? dataError('not-covered', `场景 '${sceneId}' 的已配置候选均不覆盖这组参数`)
-      : dataError('unconfigured', `场景 '${sceneId}' 的候选都没有完成配置（Token / API Key 缺失）`);
-    return { usable, error };
+    if (verdicts.includes('unconfigured')) {
+      return { usable, error: dataError('unconfigured', `场景 '${sceneId}' 覆盖当前参数的候选尚未配置 Token 或 API Key`) };
+    }
+    if (verdicts.includes('unavailable')) {
+      return { usable, error: dataError('upstream-error', `场景 '${sceneId}' 暂时无法检查配置`) };
+    }
+    return { usable, error: dataError('not-covered', `场景 '${sceneId}' 没有候选覆盖这组参数`) };
   };
 
   /**
@@ -429,8 +439,7 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
       const candidates = registry.candidatesOf(sceneId);
       if (candidates.length === 0) return undefined;
       const { error } = await usableCandidates(sceneId, candidates, params, workspace);
-      if (error?.code === 'not-covered') return undefined;
-      return error === undefined;
+      return error === undefined ? true : error.code === 'unconfigured' ? false : undefined;
     },
 
     async read(sceneId, params, readOptions) {

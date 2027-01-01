@@ -14,7 +14,7 @@ import type { MarketSurfaceProps } from '../components/market-surface.tsx';
 import { Chip, Section, SectionBody, SkeletonRows, dataChip, maybeChip, retryActionOf, useLocale } from '../components/modules/shared.tsx';
 import { SectorHeatmap } from '../components/modules/sector-heat.tsx';
 import { CrossAssetStrip } from '../components/modules/cross-asset.tsx';
-import { hiddenByConfiguration, useDataset, type DatasetState } from '../use-dataset.ts';
+import { isNotCovered, useDataset, type DatasetState } from '../use-dataset.ts';
 
 type Props = MarketSurfaceProps & { nonce: number; industry?: string; full?: boolean };
 
@@ -50,7 +50,7 @@ function HeatSection({ kind, title, state, children, after, ...props }: Props & 
           })}
         </small>}
         {content}
-        {hiddenByConfiguration(state) && <p role="status">{t('error.not-covered')}</p>}
+        {isNotCovered(state) && <p role="status">{t('error.not-covered')}</p>}
       </section>
       {after}
     </div>

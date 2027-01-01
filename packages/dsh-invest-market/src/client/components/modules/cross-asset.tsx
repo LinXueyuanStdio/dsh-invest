@@ -7,6 +7,7 @@
  * @module dsh-invest-market/client/components/modules/cross-asset
  */
 
+import { SourceSetup } from '../source-setup.tsx';
 import { FrameSources } from '../card-sources.tsx';
 import type { ReactNode } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
@@ -56,6 +57,7 @@ function CrossAssetCell(props: {
   const state = useDataset<CrossAssetQuote>(data, scene.id, scene.params, nonce, {});
   const quote = state.status === 'ready' ? state.value : undefined;
   const label = t(`crossAsset.${id}`);
+  if (state.status === 'unconfigured') return <SourceSetup states={[state]} t={t} label={label} />;
   const retry = state.status === 'error' && state.code !== 'not-covered';
   const yieldRate = id === 'us10y';
   const price = (value: number) => formatPrice(value, locale) + (yieldRate ? '%' : '');

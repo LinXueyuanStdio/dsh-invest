@@ -96,6 +96,37 @@ ${FRAME}:focus-within {
   border-color: color-mix(in srgb, var(--market-accent) 38%, var(--market-border));
 }
 
+.dsh-invest-market-source-setup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px 2px;
+  color: var(--market-text-soft);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.dsh-invest-market-source-setup[data-compact] {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding-block: 6px;
+}
+.dsh-invest-market-source-setup > strong {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--market-text);
+  font-weight: 500;
+}
+.dsh-invest-market-source-setup > strong svg { color: var(--market-accent); }
+.dsh-invest-market-source-setup > div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+@media (pointer: coarse) {
+  .dsh-invest-market-source-setup button { min-height: 40px; }
+}
+
 .dsh-invest-market-signal-source {
   min-width: 0;
   max-width: 55%;

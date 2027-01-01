@@ -1,3 +1,4 @@
+import { SourceSetup } from '../components/source-setup.tsx';
 import { FrameSources } from '../components/card-sources.tsx';
 import { useState } from 'react';
 import { CROSS_BORDER as funds, GLOBAL, type Positions, type CrossBoard } from '../../shared/global-scenes.ts';
@@ -56,6 +57,7 @@ function ValueRow({ page, t, id, market, index }: Context & { id: string; market
     (row?.peTtm != null && history.length >= 2 ? history.filter(n => n <= row.peTtm!).length / history.length * 100 : undefined);
   const span = row?.peTtmPercentile10y != null ? '10Y' : row?.peTtmPercentile5y != null ? '5Y' : 'n=' + history.length;
   const name = t('quote.' + id);
+  if (state.status === 'unconfigured') return <SourceSetup states={[state]} t={t} label={name} />;
   return <>
     <FrameSources t={t} states={[state]} />
     <button type="button" className="dsh-invest-market-matrix is-valuation" data-index={index}
@@ -65,7 +67,7 @@ function ValueRow({ page, t, id, market, index }: Context & { id: string; market
       <strong>{pe?.toFixed(2) ?? '—'}</strong><span>{row?.pb?.toFixed(2) ?? '—'}</span>
       <span>{pct == null ? '—' : pct.toFixed(1) + '%'}{pct != null && <small>{span}</small>}</span>
     </button>
-    {(state.status === 'error' || state.status === 'unconfigured' || state.status === 'ready' && state.stale) &&
+    {(state.status === 'error' || state.status === 'ready' && state.stale) &&
       <button className="dsh-invest-market-text-button" type="button" onClick={state.retry}>{t('state.retry')}</button>}
   </>;
 }

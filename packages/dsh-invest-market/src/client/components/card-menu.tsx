@@ -186,7 +186,7 @@ export function useCardMenu(frames: Frame[], shared: boolean) {
   };
   return {
     events, onClick: selectable ? onClick : undefined, expanded: !!trigger,
-    prompt: frames.some(frame => frame.unconfigured) ? context.t('source.settings') : undefined,
+    prompt: frames.some(frame => frame.unconfigured) ? context.t('source.unconfigured') : undefined,
     menu: trigger && <CardMenu context={context} frames={frames} trigger={trigger}
       customize={handle?.customize} close={() => open(undefined)} />,
   };

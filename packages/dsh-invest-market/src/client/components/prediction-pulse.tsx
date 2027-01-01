@@ -2,7 +2,7 @@ import { TAKER_FLOW_SCENE, type PredictionMarket, type TakerFlow } from '../../s
 import { formatAmount, formatClock } from '../format.ts';
 import type { MarketTabProps } from '../types.ts';
 import { FrameSources } from './card-sources.tsx';
-import { hiddenByConfiguration, useDataset, type DatasetState } from '../use-dataset.ts';
+import { isNotCovered, useDataset, type DatasetState } from '../use-dataset.ts';
 import { dataChip, maybeChip, retryActionOf, Section, SectionBody, useLocale } from './modules/shared.tsx';
 import { PreviewRows } from './prediction-board.tsx';
 import { topicOf, type Topic } from './prediction-topics.ts';
@@ -53,7 +53,7 @@ export function PredictionPulse({ state, rows, t, locale, onOpen, browse }: Samp
 export function TakerPanel({ data, localeSource, nonce }: Pick<MarketTabProps, 'data' | 'localeSource' | 'nonce'>) {
   const { t, locale } = useLocale(localeSource);
   const state = useDataset<TakerFlow>(data, TAKER_FLOW_SCENE.id, undefined, nonce);
-  if (hiddenByConfiguration(state)) return null;
+  if (isNotCovered(state)) return null;
   return <Section kind="prediction-flow" title={t('prediction.flow')}
     chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
     <SectionBody state={state} t={t} closed={false}>

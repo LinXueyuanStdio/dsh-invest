@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from '
 import { CURVES, TENORS, type Tenor, type YieldPayload } from '../../shared/yields.ts';
 import { toneOf } from '../format.ts';
 import type { Translate } from '../i18n.ts';
-import { hiddenByConfiguration, type DatasetState } from '../use-dataset.ts';
+import { isNotCovered, type DatasetState } from '../use-dataset.ts';
 import { Section, SectionBody, SkeletonRows, dataChip, maybeChip, retryActionOf } from './modules/shared.tsx';
 import { basisPoints, METRICS, plotSeries, yieldBook, yieldScale, type Curve, type Metric } from './yield-model.ts';
 
@@ -221,7 +221,7 @@ export function YieldChart({ rows, t }: YieldPayload & { t: Translate }) {
 
 export function BondCurves({ state, t, locale }: { state: DatasetState<YieldPayload>; t: Translate; locale: string }) {
   return <Section kind="yield-curves" title={t('depth.source')} chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
-    {hiddenByConfiguration(state) && <p className="dsh-invest-market-research-hint">{t('depth.curveMissing')}</p>}
+    {isNotCovered(state) && <p className="dsh-invest-market-research-hint">{t('depth.curveMissing')}</p>}
     <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={6} />}>
       {value => <YieldChart rows={value.rows} t={t} />}
     </SectionBody>

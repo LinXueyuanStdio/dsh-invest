@@ -530,7 +530,7 @@ describe('SceneRuntime 候选可用性', () => {
       availabilityTimeoutMs: 20,
     });
     const result = await harness.runtime.read('market:global', {}, { topic: 't-hang' });
-    expect(result).toMatchObject({ ok: false, error: { code: 'unconfigured' } });
+    expect(result).toMatchObject({ ok: false, error: { code: 'upstream-error' } });
     expect(readA).not.toHaveBeenCalled();
     harness.reader.dispose();
     harness.stats.dispose();
@@ -600,13 +600,13 @@ describe('SceneRuntime 可用性诊断', () => {
     harness.stats.dispose();
   });
 
-  it.each(['auto', 'declared', 'pinned'] as const)('%s 已配置但不覆盖时，不误报缺凭据', async mode => {
+  it.each(['auto', 'declared', 'pinned'] as const)('%s 所有候选或手动源不覆盖时，不误报缺凭据', async mode => {
     const read = vi.fn(async () => ({ ok: true }));
     const harness = makeRuntime({
       providers: [provider('a:one', read), provider('b:two', read)],
       bindings: [
         { ...binding('a:one'), supports: () => false },
-        { ...binding('b:two'), available: () => mode === 'pinned' },
+        { ...binding('b:two'), available: () => mode === 'pinned', supports: () => mode === 'pinned' },
       ],
       ...(mode === 'pinned' ? { pinned: 'a:one' } : { mode }),
     });
@@ -617,6 +617,25 @@ describe('SceneRuntime 可用性诊断', () => {
     expect(harness.stats.window('market:global', 1, 'a:one', 10, 0)).toEqual([]);
     harness.reader.dispose();
     harness.stats.dispose();
+  });
+
+  it('免费源不覆盖，但另一个覆盖的源只缺 Key 时可引导配置，保存后可直接读取', async () => {
+    let configured = false;
+    const read = vi.fn(async () => ({ ok: true }));
+    const { runtime, reader, stats } = makeRuntime({
+      providers: [provider('a:one', read), provider('b:two', read)],
+      bindings: [
+        { ...binding('a:one'), supports: () => false },
+        { ...binding('b:two'), available: () => configured },
+      ],
+    });
+    try {
+      expect(await runtime.configured?.('market:global', {})).toBe(false);
+      expect(await runtime.read('market:global', {}, { topic: 't' })).toMatchObject({ ok: false, error: { code: 'unconfigured' } });
+      expect(read).not.toHaveBeenCalled();
+      configured = true;
+      expect(await runtime.read('market:global', {}, { topic: 't' })).toMatchObject({ ok: true, source: 'b:two' });
+    } finally { reader.dispose(); stats.dispose(); }
   });
 
   it('全未配置：report 标 configured=false、next=null、reason=unconfigured', async () => {

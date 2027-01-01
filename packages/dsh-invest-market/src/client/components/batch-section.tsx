@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import type { Translate } from '../i18n.ts';
-import { hiddenByConfiguration, useDataset } from '../use-dataset.ts';
+import { isNotCovered, useDataset } from '../use-dataset.ts';
 import { SectionBody, SkeletonRows } from './modules/shared.tsx';
 
 interface Props<T> {
@@ -30,7 +30,7 @@ export function BatchSection<T>({ data, scene, tickers, active = true, nonce, ti
     </div>
     {open && state.status === 'ready' && (state.stale || state.cached) &&
       <small role="status">{t(state.stale ? 'state.stale' : 'state.cached')}</small>}
-    {open && hiddenByConfiguration(state) && <small role="status">{t('state.unconfiguredHint')}</small>}
+    {open && isNotCovered(state) && <small role="status">{t('error.not-covered')}</small>}
     {open && <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={2} />}>{children}</SectionBody>}
   </div>;
 }

@@ -11,7 +11,7 @@ import { TURNOVER_PARAMS } from '../dataset-params.ts';
 import { intradayMomentum, momentum, relativePrices } from '../signal-model.ts';
 import { MarketVisibilityContext } from '../visibility.ts';
 import { formatPct } from '../format.ts';
-import { hiddenByConfiguration, useDataset } from '../use-dataset.ts';
+import { isNotCovered, useDataset } from '../use-dataset.ts';
 import { Section, SectionBody, SkeletonRows, useLocale } from './modules/shared.tsx';
 import { ValuationBody } from './modules/valuation.tsx';
 import { SignalChart } from './signal-chart.tsx';
@@ -36,7 +36,7 @@ function Read<T>({ page, t, scene, params, children }: Context & {
     enabled: page.active, firstFrameTimeoutMs: scene === FLOW_SCENE ? 45000 : 18000,
   });
   return <>
-    {hiddenByConfiguration(state) && <small role="status">{t('state.unconfiguredHint')}</small>}
+    {isNotCovered(state) && <small role="status">{t('error.not-covered')}</small>}
     {state.status === 'ready' && (state.stale || state.cached) && <small className="dsh-invest-market-signal-readout" role="status">
       {t(state.stale ? 'state.stale' : 'state.cached')}
       <button type="button" className="dsh-invest-market-text-button" onClick={state.retry}>{t('state.retry')}</button>

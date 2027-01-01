@@ -14,7 +14,7 @@ import {
 } from '../components/modules/shared.tsx';
 import { useModulePrefs, type ModulePrefsView } from '../module-prefs.ts';
 import type { MarketTabProps } from '../types.ts';
-import { hiddenByConfiguration, useDataset } from '../use-dataset.ts';
+import { isNotCovered, useDataset } from '../use-dataset.ts';
 
 function useBoard(page: MarketTabProps, prefs: ModulePrefsView, venue: PredictionVenue) {
   return useDataset<PredictionPayload>(page.data, predictionScene(venue), undefined, page.nonce, {
@@ -32,7 +32,7 @@ export function PredictionTab(page: MarketTabProps): ReactNode {
   };
   useReportDataTime(Object.values(boards), page.onDataTime);
   const enabled = PREDICTION_VENUES.filter((venue) => prefs.enabled(`prediction.${venue}`));
-  const visible = enabled.filter((venue) => !hiddenByConfiguration(boards[venue]));
+  const visible = enabled.filter((venue) => !isNotCovered(boards[venue]));
   const now = page.now?.() ?? Date.now();
   const [selected, choose] = useState<TopicFilter>('all');
   const samples = new Map<PredictionVenue, readonly PredictionMarket[]>();

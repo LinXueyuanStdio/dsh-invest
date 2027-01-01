@@ -24,7 +24,8 @@ export function mergedBoard(...states: DatasetState<OverseasPayload>[]): Dataset
   const ready = states.filter(s => s.status === 'ready');
   const first = ready[0];
   const requests = states.flatMap(state => state.requests ?? []);
-  if (!first) return { ...(states.find(s => s.status === 'loading') ?? states.find(s => s.status === 'error') ?? states[0]!), requests };
+  if (!first) return { ...(states.find(s => s.status === 'loading') ?? states.find(s => s.status === 'unconfigured')
+    ?? states.find(s => s.status === 'error') ?? states[0]!), requests };
   const quotes = new Map(ready.flatMap(s => s.value.quotes.map(q => [q.id, q] as const)));
   const missing = new Set(ready.flatMap(s => s.value.unavailable ?? []));
   return {

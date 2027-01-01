@@ -119,8 +119,8 @@ export interface SceneBinding {
   /**
    * 候选自报「现在能不能读」——典型是 Token/API Key 是否已配置。
    *
-   * 返回 false 的候选**不进选择、不记样本、不触发熔断**；全部候选都 false 时
-   * 场景返回 `unconfigured`，卡片据此默认隐藏。缺省 = 总是可读。
+   * 返回 false 的候选**不进选择、不记样本、不触发熔断**；覆盖当前请求的候选都返回 false 时
+   * 场景返回 `unconfigured`，卡片可据此提供配置入口。缺省 = 总是可读。
    * 允许异步（凭据域解析跨异步边界）；每次读前现问一次。
    * 按工作区解析凭据时，必须与对应的 dataset.read 使用相同的 workspace。
    */
@@ -130,7 +130,7 @@ export interface SceneBinding {
    *
    * 与 `available` 分开：`available` 只回答「凭据配没配」，供诊断与全缺省判断；
    * 覆盖范围是请求相关的（例如 TuShare 的指数估值只覆盖 A 股），所以 params 进来。
-   * 返回 false 的候选不进选择、不记样本。已配置候选全不覆盖或手动源不覆盖时返回 `not-covered`。
+   * 返回 false 的候选不进选择、不记样本。所有候选都不覆盖或手动源不覆盖时返回 `not-covered`。
    */
   readonly supports?: (query: {
     readonly params: unknown;

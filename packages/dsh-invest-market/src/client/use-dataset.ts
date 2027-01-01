@@ -304,7 +304,7 @@ export function useDataset<T>(
     if (seeded !== undefined) {
       // 已经在画的帧（或刚 hydrate 的帧）不比这一份旧，别用同一帧把它重置回去。
       if (stateRef.current.status !== 'ready' && stateRef.current.status !== 'empty') settle(seeded);
-    } else if (stateRef.current.status !== 'ready') {
+    } else if (stateRef.current.status !== 'ready' && stateRef.current.status !== 'unconfigured') {
       // 已经有画面（从不可见恢复、或点了重试）时不退回骨架：等下一帧覆盖。
       stateRef.current = { status: 'loading' };
       setState({ status: 'loading' });
@@ -376,8 +376,7 @@ export function useDataset<T>(
           });
           return;
         }
-        // 配置缺失是「这张卡现在不该出现」，不是「上游暂时坏了」：即使有旧数据也
-        // 直接切到 unconfigured，由卡片默认隐藏；补完 Key 后下一帧会恢复。
+        // 用户移除凭据时也要撤下旧帧，配置引导会保留到下一帧到达。
         if (failure.status === 'unconfigured') {
           settle(failure);
           scheduleUnconfiguredRetry();
@@ -437,12 +436,7 @@ export function useDataset<T>(
   }), [state, retry, enabled, id, key]);
 }
 
-/**
- * 这张卡是否只因为「所有候选都没配置」而该默认隐藏。
- * @param state - 场景状态。
- * @returns unconfigured 时为 true。
- */
-export function hiddenByConfiguration(state: DatasetState<unknown>): boolean {
-  return state.status === 'unconfigured'
-    || (state.status === 'error' && state.code === 'not-covered');
+/** 没有来源覆盖这组参数。缺少凭据的来源仍可配置，保留卡片。 */
+export function isNotCovered(state: DatasetState<unknown>): boolean {
+  return state.status === 'error' && state.code === 'not-covered';
 }

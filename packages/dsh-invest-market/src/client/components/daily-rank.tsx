@@ -5,7 +5,7 @@ import { formatPct, toneOf } from '../format.ts';
 import type { Translate } from '../i18n.ts';
 import { futuresInstrumentOf } from '../instrument-link.ts';
 import type { MarketTabProps } from '../types.ts';
-import { hiddenByConfiguration, useDataset } from '../use-dataset.ts';
+import { isNotCovered, useDataset } from '../use-dataset.ts';
 import { ScenePanel } from './module-slot.tsx';
 import { Section, SectionBody, dataChip, maybeChip, retryActionOf, useLocale } from './modules/shared.tsx';
 
@@ -131,7 +131,7 @@ export function DailyRank({ ctx, kind, controls }: { ctx: MarketTabProps; kind: 
   return <ScenePanel scene={DAILY}>
     <Section kind="derivatives" title={t(kind === 'futures' ? 'futures.daily' : 'futures.active')} more={controls}
       chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
-      {hiddenByConfiguration(state) && <div className="dsh-invest-market-notice" role="status">{t('error.not-covered')}</div>}
+      {isNotCovered(state) && <div className="dsh-invest-market-notice" role="status">{t('error.not-covered')}</div>}
       <SectionBody state={state} t={t} closed={false}>
         {value => <Ranking t={t} kind={kind} value={value} onOpen={ctx.onOpenInstrument} />}
       </SectionBody>

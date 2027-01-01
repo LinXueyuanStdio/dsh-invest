@@ -13,8 +13,9 @@ import { formatAmount, formatCount, formatPct } from '../../format.ts';
 import type { DictKey, Translate } from '../../i18n.ts';
 import type { IndexFundamentalPayload } from '../../market-data.ts';
 import type { MarketTabProps } from '../../types.ts';
-import { hiddenByConfiguration, useDataset, type DatasetState } from '../../use-dataset.ts';
+import { isNotCovered, useDataset, type DatasetState } from '../../use-dataset.ts';
 import { SCENE_INDEX_VALUATION } from '../../../shared/scenes.ts';
+import { SourceSetup } from '../source-setup.tsx';
 import { Card, Section, SectionBody, SkeletonRows, dataChip, maybeChip, retryActionOf, useLocale } from './shared.tsx';
 
 /** 一个要展示的指数。 */
@@ -147,6 +148,11 @@ export function ValuationSection(props: {
   readonly locale: string;
 }): ReactNode {
   const { title, cards, t, locale } = props;
+  const states = cards.map(card => card.state);
+  const missing = states.find(state => state.status === 'unconfigured');
+  if (missing && states.every(state => state.status === 'unconfigured' || isNotCovered(state))) {
+    return <SourceSetup states={states} t={t} />;
+  }
   return (
     <div className="dsh-invest-market-valuations" aria-label={title}>
       {cards.map(({ spec, state }) => (
@@ -168,13 +174,13 @@ export function ValuationSection(props: {
 }
 
 
-/** 可选估值没有配置时不占位，临时错误仍可在对应指数上重试。 */
+/** 可选估值没有覆盖时不占位，临时错误仍可在对应指数上重试。 */
 export function IndexValuationCard({ spec, page }: { spec: ValuationSpec; page: MarketTabProps }) {
   const { t, locale } = useLocale(page.localeSource);
   const state = useDataset<IndexFundamentalPayload>(
     page.data, SCENE_INDEX_VALUATION, { market: spec.market, index: spec.index }, page.nonce,
   );
-  if (hiddenByConfiguration(state) || state.status === 'loading' || state.status === 'empty') return null;
+  if (isNotCovered(state) || state.status === 'loading' || state.status === 'empty') return null;
   return (
     <Section kind="valuation" title={t(spec.labelKey)} chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
       <SectionBody state={state} t={t} closed={false}>

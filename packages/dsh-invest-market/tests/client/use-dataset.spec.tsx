@@ -278,12 +278,12 @@ describe('useDataset 可见性', () => {
 });
 
 describe('useDataset unconfigured', () => {
-  it('unconfigured → 独立状态；已有数据也切过去（卡片隐藏）', async () => {
+  it('即使有缓存也切换到待配置状态', async () => {
     const fake = fakeData({ data: { n: 1 }, asOf: 1, stale: true });
     mounted = mount(createElement(Probe, { data: fake.api }));
     await settle();
     expect(mounted.query('[data-testid="status"]')?.textContent).toBe('ready');
-    fake.fail({ code: 'unconfigured', message: 'missing token' });
+    await flush(() => fake.fail({ code: 'unconfigured', message: 'missing token' }));
     await settle();
     expect(mounted.query('[data-testid="status"]')?.textContent).toBe('unconfigured');
   });
@@ -294,15 +294,15 @@ describe('useDataset unconfigured', () => {
       const fake = fakeData();
       mounted = mount(createElement(Probe, { data: fake.api }));
       expect(fake.subscribeScene).toHaveBeenCalledTimes(1);
-      fake.fail({ code: 'unconfigured', message: 'missing token' });
+      await flush(() => fake.fail({ code: 'unconfigured', message: 'missing token' }));
       await settle();
       expect(mounted.query('[data-testid="status"]')?.textContent).toBe('unconfigured');
 
-      await vi.advanceTimersByTimeAsync(5_000);
-      await settle();
+      await flush(async () => { await vi.advanceTimersByTimeAsync(5_000); });
       expect(fake.subscribeScene).toHaveBeenCalledTimes(2);
+      expect(mounted.query('[data-testid="status"]')?.textContent).toBe('unconfigured');
 
-      fake.emit({ data: { n: 9 }, asOf: 2 });
+      await flush(() => fake.emit({ data: { n: 9 }, asOf: 2 }));
       await settle();
       expect(mounted.query('[data-testid="status"]')?.textContent).toBe('ready');
       expect(mounted.query('[data-testid="value"]')?.textContent).toBe('9');

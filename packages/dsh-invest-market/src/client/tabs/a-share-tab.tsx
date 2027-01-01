@@ -18,7 +18,7 @@ import {
   MOVERS_PARAMS,
   TURNOVER_PARAMS,
 } from '../dataset-params.ts';
-import { hiddenByConfiguration, useDataset, type DatasetState } from '../use-dataset.ts';
+import { isNotCovered, useDataset, type DatasetState } from '../use-dataset.ts';
 import { A_SHARE_PAGE_KEYS, useModulePrefs } from '../module-prefs.ts';
 import { LayoutFooter } from '../components/layout-footer.tsx';
 import { ModuleGrid, ModuleTile, ScenePanel } from '../components/module-slot.tsx';
@@ -202,10 +202,10 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const quiet = isQuietPhase(phase);
   const quietChip = phaseChip(t, phase);
   const allEmpty = (overview || stocks) && states.every(one => one.status === 'empty');
-  // 仅缺源或未配置时隐藏；临时失败保留切换指数和重试入口。
+  // 缺凭据时保留估值卡和配置入口，缺源时仍然隐藏。
   const valuationStates = [valuation300, valuation50, valuation500];
   const showValuation = valuationStates.some(state =>
-    state.status === 'ready' || (state.status === 'error' && !hiddenByConfiguration(state)));
+    state.status === 'ready' || state.status === 'unconfigured' || (state.status === 'error' && !isNotCovered(state)));
 
   /** 一个分区的数据态条。 */
   const chipsFor = <T,>(state: DatasetState<T>): readonly ChipSpec[] => {
@@ -239,10 +239,10 @@ export function AShareTab(props: MarketTabProps): ReactNode {
     timeline.status === 'ready' ? timeline.value : undefined), [sentiment, timeline]);
   // 同日参与合并的旧帧也要标旧，只有汇总时不能掩盖另一条明细的加载或错误。
   const matching = [timeline, sentiment].filter(s => s.status === 'ready' && s.value.date === activity.date);
-  const pending = [timeline, sentiment].find(s => s.status === 'loading' || (s.status === 'error' && !hiddenByConfiguration(s)));
+  const pending = [timeline, sentiment].find(s => s.status === 'loading' || (s.status === 'error' && !isNotCovered(s)));
   const activityState = (!activity.events.length && pending)
     || matching.find(s => s.status === 'ready' && (s.cached || s.stale))
-    || matching[0] || (hiddenByConfiguration(timeline) ? sentiment : timeline);
+    || matching[0] || (isNotCovered(timeline) ? sentiment : timeline);
   const activityProps = { t, locale, closed: quiet, ...openStock, ...activity, matching, state: activityState };
 
   const signalTile = (kind: typeof signals[number]) => (
@@ -361,7 +361,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
             </Section>
           </ModuleTile>
 
-          {hiddenByConfiguration(distribution) ? null : (
+          {isNotCovered(distribution) ? null : (
           <ModuleTile prefs={marketPrefs} id="a-share.distribution">
           <Section
             kind="distribution"
@@ -378,7 +378,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </ModuleTile>
           )}
 
-          {hiddenByConfiguration(sizeStyle) ? null : (
+          {isNotCovered(sizeStyle) ? null : (
           <ModuleTile prefs={marketPrefs} id="a-share.size-style">
           <Section
             kind="size-style"
@@ -408,7 +408,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
             <StockActivity {...activityProps} page={props} />
           </ModuleTile>
 
-          {hiddenByConfiguration(sentiment) ? null : (
+          {isNotCovered(sentiment) ? null : (
           <ModuleTile prefs={marketPrefs} id="a-share.sentiment">
           <Section
             kind="sentiment"
@@ -425,7 +425,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </ModuleTile>
           )}
 
-          {hiddenByConfiguration(limitReview) ? null : (
+          {isNotCovered(limitReview) ? null : (
           <ModuleTile prefs={marketPrefs} id="a-share.limit-review">
           <Section
             kind="limit-review"
@@ -521,7 +521,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
       {segment === 'sectors' ? (
         <>
           <ModuleGrid localeSource={localeSource}>
-          {hiddenByConfiguration(boardFlow) ? null : (
+          {isNotCovered(boardFlow) ? null : (
           <ModuleTile prefs={sectorPrefs} id="a-share.sector-heat" wide={boardFlow.status === 'ready'}>
           <Section
             kind="sector-heat"

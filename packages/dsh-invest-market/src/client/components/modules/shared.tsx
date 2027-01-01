@@ -28,8 +28,9 @@ import {
   type Translate,
 } from '../../i18n.ts';
 import { isQuietPhase } from '../../market-phase.ts';
-import { hiddenByConfiguration, type DatasetState } from '../../use-dataset.ts';
+import { isNotCovered, type DatasetState } from '../../use-dataset.ts';
 import type { MarketStatus } from '../../market-data.ts';
+import { SourceSetup } from '../source-setup.tsx';
 import { CardSources, FrameSources, useSourceHeader } from '../card-sources.tsx';
 import { ModuleHandle, ModuleHandleContext } from '../module-handle.tsx';
 
@@ -210,16 +211,19 @@ interface SectionBodyProps<T> {
 }
 
 export function SectionBody<T>(props: SectionBodyProps<T>): ReactNode {
+  const states = [props.state, ...(props.related ?? [])];
+  if (props.state.status === 'unconfigured') return <SourceSetup states={states} t={props.t} />;
   return <>
-    <FrameSources states={[props.state, ...(props.related ?? [])]} t={props.t} />
-    <BodyContents {...props} />
+    <FrameSources states={states} t={props.t} />
+    <BodyContents {...props} state={props.state} />
   </>;
 }
 
-function BodyContents<T>(props: SectionBodyProps<T>): ReactNode {
+function BodyContents<T>(props: SectionBodyProps<T> & {
+  state: Exclude<DatasetState<T>, { status: 'unconfigured' }>;
+}): ReactNode {
   const { state, t, closed, skeleton, children } = props;
-  // 全未配置 / 一个可用 provider 都没装：不给一张永远点不好的错误卡。
-  if (hiddenByConfiguration(state)) return null;
+  if (isNotCovered(state)) return null;
   if (state.status === 'loading') {
     return (
       <div className="dsh-invest-market-loading" aria-busy="true" aria-label={t('state.loading')}>
@@ -242,7 +246,6 @@ function BodyContents<T>(props: SectionBodyProps<T>): ReactNode {
   if (state.status === 'empty') {
     return <EmptyState t={t} closed={closed} />;
   }
-  if (state.status !== 'ready') return null;
   return children(state.value);
 }
 

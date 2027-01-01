@@ -330,14 +330,15 @@ describe('AShareTab', () => {
     expect(section?.textContent).toContain('新易盛');
   });
 
-  it('估值三个候选都没配置时默认隐藏，其他段照常', async () => {
+  it('三个指数缺少凭据时保留估值卡，合并成一个配置入口', async () => {
     const fake = framesData(frames(), {
       errors: { 'market:index-valuation': { code: 'unconfigured', message: 'missing token' } },
     });
     mounted = mountAShare({ fake });
     await flush();
     const sections = mounted.queryAll('section[data-section]').map((one) => one.getAttribute('data-section'));
-    expect(sections).not.toContain('valuation');
+    expect(sections).toContain('valuation');
+    expect(mounted.queryAll('[data-section="valuation"] .dsh-invest-market-source-setup')).toHaveLength(1);
     expect(sections).toEqual(expect.arrayContaining(['indices', 'breadth', 'turnover', 'capital-flow']));
   });
 

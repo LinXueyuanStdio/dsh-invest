@@ -115,14 +115,15 @@ it('缺凭据时长按可打开菜单，滑动不触发，长按松手不会误�
     row.dispatchEvent(Object.assign(event, { pointerType: 'touch', isPrimary: true }));
   };
   try {
-    expect(view.query('[aria-haspopup="menu"]')?.textContent).toBe('数据源设置');
+    expect(view.query('[aria-haspopup="menu"]')?.textContent).toBe('未配置');
     await flush(() => {
       touch('pointerdown', 4);
       touch('pointermove', 30);
       vi.advanceTimersByTime(600);
       touch('pointerup', 30);
     });
-    expect(choices).not.toHaveBeenCalled();
+    expect(document.querySelector('[role=menu]')).toBeNull();
+    choices.mockClear();
     await flush(() => {
       touch('pointerdown', 4);
       vi.advanceTimersByTime(600);
@@ -136,4 +137,40 @@ it('缺凭据时长按可打开菜单，滑动不触发，长按松手不会误�
     view.unmount();
     vi.useRealTimers();
   }
+});
+
+it('缺凭据时合并同源配置入口，仅列出覆盖当前参数的来源，收到新帧后恢复', async () => {
+  const choices = vi.fn(async () => ({
+    mode: 'auto' as const, pinned: null,
+    candidates: [
+      { source: 'tushare:index', status: 'unconfigured' as const, providerId: 'tushare' },
+      { source: 'tushare:other', status: 'unconfigured' as const, providerId: 'tushare' },
+      { source: 'lixinger:index', status: 'unconfigured' as const, providerId: 'lixinger' },
+      { source: 'yahoo:index', status: 'unsupported' as const },
+    ],
+  }));
+  const open = vi.fn();
+  const context = {
+    t: fallbackTranslate, locale: 'en', seat: 'main' as const, sceneSelection: { choices, setPinned: vi.fn() },
+    preferences: { open, close: vi.fn(), getSnapshot: vi.fn(), subscribe: vi.fn() },
+  };
+  const render = (state: DatasetState<number>) => <CardMenuContext.Provider value={context}>
+    <Section kind="test" title="Test">
+      <SectionBody t={fallbackTranslate} closed={false} state={state}>{value => 'Value ' + value}</SectionBody>
+    </Section>
+  </CardMenuContext.Provider>;
+  const request = { scene: 'market:index-valuation', key: '{"index":"000300"}' };
+  const view = mount(render({ status: 'unconfigured', requests: [request, request], retry }));
+  try {
+    await flush();
+    const buttons = view.queryAll('.dsh-invest-market-source-setup button');
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]?.textContent).toContain('TuShare');
+    expect(choices).toHaveBeenCalledExactlyOnceWith(request.scene, [{ index: '000300' }]);
+    await flush(() => (buttons[1] as HTMLButtonElement).click());
+    expect(open).toHaveBeenCalledExactlyOnceWith('providers', 'main', 'lixinger');
+    view.rerender(render(cached));
+    expect(view.query('.dsh-invest-market-source-setup')).toBeNull();
+    expect(view.text()).toContain('Value 2');
+  } finally { view.unmount(); }
 });

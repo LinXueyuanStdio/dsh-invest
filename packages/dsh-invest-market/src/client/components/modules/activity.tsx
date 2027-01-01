@@ -6,7 +6,7 @@ import type { Translate } from '../../i18n.ts';
 import type { BatchQuotesPayload, HotspotsPayload, MoversPayload, TrendsPayload } from '../../market-data.ts';
 import type { ResearchPage } from '../../../shared/research-scenes.ts';
 import type { MarketTabProps, OpenInstrumentTarget } from '../../types.ts';
-import { hiddenByConfiguration, useDataset, type DatasetState } from '../../use-dataset.ts';
+import { isNotCovered, useDataset, type DatasetState } from '../../use-dataset.ts';
 import { ActivityChart } from './activity-chart.tsx';
 import { CARD_SCENES } from '../../card-scenes.ts';
 import { MOVERS_PARAMS } from '../../dataset-params.ts';
@@ -69,12 +69,12 @@ export function LimitTimeline(props: Limits & { trends: DatasetState<TrendsPaylo
   return <Section kind="timeline" title={t('activity.timeline')}
     chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}
     more={date && <small>{date}</small>}>
-    {hiddenByConfiguration(state) && <small>{t('activity.none')}</small>}
+    {isNotCovered(state) && <small>{t('activity.none')}</small>}
     <SectionBody state={state} related={props.matching} t={t} closed={closed}>
       {() => events.length ? <>
         {current ? <EventLine {...props} event={current} snapshot={!!pinned} /> :
           <div className="dsh-invest-market-event"><span>{t('activity.noEarlier')}</span></div>}
-        {hiddenByConfiguration(trends) && <small>{t('trends.unavailable')}</small>}
+        {isNotCovered(trends) && <small>{t('trends.unavailable')}</small>}
         <SectionBody state={trends} t={t} closed={closed}>
           {() => plot ? <ActivityChart key={date} plot={plot} t={t} locale={locale}
             pinned={pinned} pin={time => setPin(time ? { day: date, time } : undefined)}
@@ -131,7 +131,7 @@ export function StockActivity(props: Limits & { page: MarketTabProps }) {
         onClick={() => { choose(key); expand(false); }}>{t(`activity.${key}`)}</button>)}
     </div>
     {approach && <small>{nearby[0]?.day} {t('activity.approachHint')}</small>}
-    {hiddenByConfiguration(state) && <small>{t(view === 'signals' ? 'activity.key' : 'state.empty')}</small>}
+    {isNotCovered(state) && <small>{t('error.not-covered')}</small>}
       <SectionBody state={state} t={t} closed={closed}
         related={view === 'limits' ? props.matching : approach ? [movers] : []}>{() => rows.length ? <>
         {view === 'flow' && movers.status === 'ready' && <small>
@@ -148,7 +148,7 @@ export function SectorLeaders(props: Common & { state: DatasetState<HotspotsPayl
   const [industry, select] = useState<boolean>();
   return <Section kind="leaders" title={t('activity.sectors')} chips={maybeChip(dataChip(t, state, locale))}
     retry={retryActionOf(t, state)} more={<button type="button" className="dsh-invest-market-text-button" onClick={props.more}>{t('activity.more')}</button>}>
-    {hiddenByConfiguration(state) && <EmptyState t={t} closed={closed} />}
+    {isNotCovered(state) && <EmptyState t={t} closed={closed} />}
     <SectionBody state={state} t={t} closed={closed}>{value => {
       const group = (industry ?? (!value.concept.length && value.industry.length > 0)) ? 'industry' : 'concept';
       const rows = [...value[group]].sort((a, b) => b.changePct - a.changePct).slice(0, 6);

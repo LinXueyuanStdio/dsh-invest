@@ -12,7 +12,7 @@ import { Section, SectionBody, useLocale, dataChip, maybeChip, retryActionOf } f
 import { formatAmount, formatPct, formatPrice, toneOf } from '../format.ts';
 import type { DictKey, Translate } from '../i18n.ts';
 import type { MarketTabProps } from '../types.ts';
-import { hiddenByConfiguration, useDataset } from '../use-dataset.ts';
+import { isNotCovered, useDataset } from '../use-dataset.ts';
 import { HkTab } from './market-pages.tsx';
 import { EtfTab } from './etf-tab.tsx';
 import { DailyRank } from '../components/daily-rank.tsx';
@@ -353,13 +353,13 @@ export function ResearchPanel({ ctx, view, params, managers = false, pagination,
     <strong>{picked.name}</strong>
     <Related view={view} picked={picked} ctx={ctx} params={params ?? {}} />
   </>;
-  const missing = hiddenByConfiguration(state);
+  const missing = isNotCovered(state);
   const titleKey: DictKey = managers && view === 'profile' ? 'research.managers' : `research.${view}`;
   return <ScenePanel scene={sources[view]}><Section kind={view} title={t(titleKey)} chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
     {onPositionDate && <label className="dsh-invest-market-research-search">{t('research.date')}
       <input type="date" max={day()} onChange={e => onPositionDate(e.target.value)}
         value={typeof params?.date === 'string' ? params.date : (state.status === 'ready' && state.value.rows[0]?.date) || ''} /></label>}
-    {missing && <p className="dsh-invest-market-research-hint">{t('research.configure')}</p>}
+    {missing && <p className="dsh-invest-market-research-hint">{t('error.not-covered')}</p>}
       <SectionBody state={state} t={t} closed={false}>{page => {
         const needle = query.trim().toLowerCase();
         const searchable = view !== 'strength' && layout !== 'article' && (page.rows.length > 12 || !!query || !!pagination || distribution);
@@ -525,7 +525,7 @@ function AuctionFilters({ ctx }: { ctx: Context }) {
   return <>
     <ScenePanel scene={auctionDates}><Section kind="auctionDates" title={t('research.date')}
       chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
-      {hiddenByConfiguration(state) && <p className="dsh-invest-market-research-hint">{t('research.configure')}</p>}
+      {isNotCovered(state) && <p className="dsh-invest-market-research-hint">{t('error.not-covered')}</p>}
         <SectionBody state={state} t={t} closed={false}>{() => !dates.length
           ? <p className="dsh-invest-market-research-hint">{t('research.empty')}</p> :
           <>

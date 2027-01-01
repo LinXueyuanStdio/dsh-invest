@@ -1,3 +1,4 @@
+import { SourceSetup } from '../components/source-setup.tsx';
 import { FrameSources } from '../components/card-sources.tsx';
 import { useState } from 'react';
 import type { MarketTabProps } from '../types.ts';
@@ -52,6 +53,11 @@ export function EtfDashboard({ page, amount }: { page: MarketTabProps; amount: D
   const unit = t(metric === 'delta' ? 'etf.flow.shares' : 'etf.flow.yuan');
   const signed = metric !== 'amount';
   const since = panel?.since[periods.indexOf(period)];
+  if (!funds.length && (flow.status === 'unconfigured' || amount.status === 'unconfigured')) {
+    return <Section kind="etf-flow" title={t('etf.flow.title')}>
+      <SourceSetup t={t} states={[flow, amount]} />
+    </Section>;
+  }
   return (
     <Section kind="etf-flow" title={t('etf.flow.title')}>
       <FrameSources t={t} states={[flow, amount]} />

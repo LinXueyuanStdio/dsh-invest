@@ -8,7 +8,7 @@ import { Turnover } from '../components/prediction-pulse.tsx';
 import { groupTopics } from '../components/prediction-topics.ts';
 import { TopicShelf } from '../components/topic-shelf.tsx';
 import { Chip, dataChip, SectionBody, useLocale } from '../components/modules/shared.tsx';
-import { useDataset, hiddenByConfiguration } from '../use-dataset.ts';
+import { useDataset, isNotCovered } from '../use-dataset.ts';
 import { useDocumentVisible, useElementVisible } from '../visibility.ts';
 
 type Props = MarketSurfaceProps & NonNullable<MarketSurfaceProps['predictionPage']>;
@@ -45,7 +45,7 @@ export function PredictionPage(props: Props) {
     <PageHeader title={t(valid ? 'prediction.' + venue : 'category.prediction')} back={back} t={coreT}
       actions={chip && <Chip spec={chip} />} />
     <div className="dsh-invest-market-page dsh-invest-market-venue">
-      {!valid || hiddenByConfiguration(state)
+      {!valid || isNotCovered(state)
         ? <div role="status">{t('prediction.missing')}</div>
         : <SectionBody state={state} t={t} closed={false}>
           {() => {

@@ -66,7 +66,7 @@ it('offers a configuration hint only after opening an unavailable scene', async 
     expect(view.query('[role="status"]')).toBeNull();
     await flush(() => (view.query('button[aria-expanded]') as HTMLElement).click());
     expect(view.query('[role="status"]')?.textContent).toBe(fallbackTranslate('state.unconfiguredHint'));
-    expect(view.queryAll('svg')).toHaveLength(0);
+    expect(view.queryAll('svg[role=img]')).toHaveLength(0);
   } finally {
     view.unmount();
   }
