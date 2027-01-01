@@ -54,17 +54,31 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 | `chart.set_timeframe` | host | display | mutable | 切换周期并保存(后台可执行;用户打开图表页即可看到) |
 | `chart.update_drawing` | host | display | mutable | 改一条画线的锚点/标注/颜色(后台可执行;用户打开图表页即可看到) |
 
+## 设置与服务
+
+| 动作 | 执行侧 | 类别 | 幂等性 | 说明 |
+| --- | --- | --- | --- | --- |
+| `data.catalog.alternatives` | host | headless | pure | 查同一个标的在其它 venue 的等价代码（换源、跨源对照时用） |
+| `data.catalog.event` | host | headless | pure | 读同一事件（或同一问句）的其它 outcome；预测市场画 Yes/No 时用 |
+| `data.catalog.refresh` | host | headless | mutable | 显式刷新一个目录 slot（venue + 可选市场/品种；force 忽略冷却） |
+| `data.catalog.screen` | host | headless | pure | 对当前目录快照跑一条只读 SQL（筛选/排序/取前 N；表只有 screen_instrument） |
+| `data.catalog.slots` | host | headless | pure | 列出目录 slot 的覆盖与状态（行数 / active / stale / 最近错误 / 下次刷新），回答「哪个市场有标的」 |
+| `data.search_symbol` | host | headless | pure | 按名称、代码或事件搜索标的，支持按来源、市场、品种和合约标的类型筛选 |
+| `network.egress_ip` | host | headless | pure | 探测宿主出口 IP（填交易所白名单用） |
+| `profile.get` | host | headless | pure | 读取用户初步投资画像（首次引导问卷的产物） |
+| `profile.set` | host | headless | mutable | 写入用户初步投资画像（整份替换；未回答的字段缺席，不填默认值） |
+| `provider.configure` | host | headless | mutable | 写一个 provider 的配置（含 API Key） |
+| `provider.list` | host | headless | pure | 列出 provider 配置(默认只给 id/label/是否已配置;字段与值用 id 或 detail:"full";query 也匹配字段的 env 名) |
+| `settings.get` | host | headless | pure | 读当前工作区的设置（数据源/代理） |
+| `settings.set` | host | headless | mutable | 写设置（整份规整后落盘） |
+| `source.configure` | host | headless | mutable | 启用/停用一个数据源 |
+| `source.list` | host | headless | pure | 列出可选的数据源(分页;默认 20 条 + 总数,用 query/marketType 收窄) |
+| `update.check` | host | headless | pure | 检查投资插件（提供首页的 bundle）是否有新版本 |
+
 ## 目录、行情与研究
 
 | 动作 | 执行侧 | 类别 | 幂等性 | 说明 |
 | --- | --- | --- | --- | --- |
-| `catalog.alternatives` | host | headless | pure | 查同一个标的在其它 venue 的等价代码（换源、跨源对照时用） |
-| `catalog.event` | host | headless | pure | 读同一事件（或同一问句）的其它 outcome；预测市场画 Yes/No 时用 |
-| `catalog.instrument` | host | headless | pure | 读一个标的的目录行（名称 / 品种 / 状态 / 价格字段 + asOf / stale） |
-| `catalog.refresh` | host | headless | mutable | 显式刷新一个目录 slot（venue + 可选市场/品种；force 忽略冷却） |
-| `catalog.screen` | host | headless | pure | 对当前目录快照跑一条只读 SQL（筛选/排序/取前 N；表只有 screen_instrument） |
-| `catalog.search` | host | headless | pure | 跨源搜索标的目录（名称/代码/事件；可按 venue / 品种 / 市场过滤，keyset 翻页） |
-| `catalog.slots` | host | headless | pure | 列出目录 slot 的覆盖与状态（行数 / active / stale / 最近错误 / 下次刷新），回答「哪个市场有标的」 |
 | `detail.chart.get_state` | client | render | pure | 读详情页当前图表的 VelaWorkspace 状态(指标/画线/图表设置/可视窗口) |
 | `detail.chart.screenshot` | client | render | pure | 截取详情页当前 K 线(PNG,供 agent 查看) |
 | `detail.chart.set_symbol` | client | render | mutable | 切换详情页的标的;详情页/自选跟随选中 |
@@ -144,21 +158,6 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 | `strategy.signal.set` | host | display | mutable | 写策略模板的 Pine 信号脚本（只影响新建执行会话） |
 | `strategy.status` | host | headless | pure | 读一个策略 |
 | `strategy.update` | host | display | mutable | 改一个策略的元数据 |
-
-## 设置与服务
-
-| 动作 | 执行侧 | 类别 | 幂等性 | 说明 |
-| --- | --- | --- | --- | --- |
-| `network.egress_ip` | host | headless | pure | 探测宿主出口 IP（填交易所白名单用） |
-| `profile.get` | host | headless | pure | 读取用户初步投资画像（首次引导问卷的产物） |
-| `profile.set` | host | headless | mutable | 写入用户初步投资画像（整份替换；未回答的字段缺席，不填默认值） |
-| `provider.configure` | host | headless | mutable | 写一个 provider 的配置（含 API Key） |
-| `provider.list` | host | headless | pure | 列出 provider 配置(默认只给 id/label/是否已配置;字段与值用 id 或 detail:"full";query 也匹配字段的 env 名) |
-| `settings.get` | host | headless | pure | 读当前工作区的设置（数据源/代理） |
-| `settings.set` | host | headless | mutable | 写设置（整份规整后落盘） |
-| `source.configure` | host | headless | mutable | 启用/停用一个数据源 |
-| `source.list` | host | headless | pure | 列出可选的数据源(分页;默认 20 条 + 总数,用 query/marketType 收窄) |
-| `update.check` | host | headless | pure | 检查投资插件（提供首页的 bundle）是否有新版本 |
 
 ## 核对执行结果
 

@@ -1,11 +1,12 @@
 /**
- * `catalog.*` 宿主动作：让 agent 通过唯一的 `invest_action` 查标的目录。
+ * `data.catalog.*` 宿主动作：让 agent 通过唯一的 `invest_action` 查标的目录。
  *
- * 动作**不复制路由校验**：搜索、单标的、事件、状态、刷新与换源都经内存 req/res
+ * 本地目录搜索、单标的、事件、状态、刷新与换源都经内存 req/res
  * 适配器调用 `handleCatalogRoute`，与页面/HTTP 共用同一条命令路径 —— 400/404/503
  * 的语义、keyset 游标与刷新目标解析只有一份实现。
  *
- * `catalog.screen` 没有 HTTP 路由（只给自选动态分组内部用），直接走
+ * 合约标的类型由来源直接提供，本地目录尚未同步时也能查。
+ * `data.catalog.screen` 没有 HTTP 路由，直接走
  * `CatalogService.screen`；只读 SQL 的护栏在 store 的 AST 双层校验 + SQLite
  * authorizer 里，动作本身不另造一套。
  *
@@ -17,6 +18,7 @@
 
 import { codedError, type ActionRunContext, type InvestAction } from '../../shared/actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
+import { venueId } from '../../shared/invest/identity.ts';
 import { ASSET_CLASSES, isAssetClass } from '../../shared/market/ids.ts';
 import { callInMemoryRoute, type InMemoryReply } from '../actions/in-memory-route.ts';
 import {
@@ -27,6 +29,7 @@ import {
   requiredText,
   stringsOf,
 } from '../actions/inputs.ts';
+import { SYMBOL_SCHEMA, symbolOf, type SymbolRef } from '../data/symbol-ref.ts';
 import { handleCatalogRoute, type CatalogRouteDeps } from './routes.ts';
 import { CatalogScreenError } from './screen.ts';
 import { SCREEN_MAX_ROWS } from './sqlsafe.ts';
@@ -46,8 +49,21 @@ const SCREEN_LIMIT_DEFAULT = 100;
 const SQL_MAX_LENGTH = 4_000;
 /** 一次搜索最多几个 venue 过滤。 */
 const VENUES_MAX = 64;
-/** ticker 上限；与 HTTP 路由同值。 */
-const TICKER_MAX = 128;
+// 目录游标包含多列排序键，带价格和成交额时常超过普通字段长度。
+const CURSOR_MAX = 4096;
+
+export interface CatalogUnderlying {
+  readonly symbol: SymbolRef;
+  readonly underlyingType: string;
+  readonly underlyingSubType?: readonly string[];
+  readonly baseAsset?: string;
+  readonly contractType?: string;
+}
+
+export type ReadUnderlyings = (
+  venue: string,
+  context?: ActionRunContext,
+) => Promise<readonly CatalogUnderlying[]>;
 
 type Reply = InMemoryReply;
 
@@ -78,23 +94,11 @@ function ok(reply: Reply): Record<string, unknown> {
   return reply.body;
 }
 
-function depsOf(depsFor: CatalogDepsFor, context: ActionRunContext | undefined): CatalogRouteDeps {
-  return depsFor(context);
-}
-
-/** 业务拒绝：工具调用成功、目录里没有这个答案。 */
-interface BusinessFailure {
-  readonly ok: false;
-  readonly code: string;
-  readonly message: string;
-}
-
-/** 「目录里没有这只标的」：这是确定答案；同时指路搜索。 */
-function missingInCatalog(venue: string, ticker: string, market: string | undefined): BusinessFailure {
+function missingInCatalog({ venue, market, ticker }: SymbolRef) {
   return {
     ok: false,
     code: 'not-found',
-    message: `目录里没有 ${venue}:${ticker}${market === undefined ? '' : ` (${market})`}；先用 catalog.search 找代码。`,
+    message: `目录里没有 ${venue}:${ticker} (${market})，先用 data.search_symbol 找代码。`,
   };
 }
 
@@ -116,9 +120,29 @@ function searchOf(pairs: readonly (readonly [string, string | undefined])[]): st
   return text === '' ? '' : `?${text}`;
 }
 
-/** 一个标的的查询串。 */
-function instrumentQuery(venue: string, ticker: string, market: string | undefined): string {
+function instrumentQuery({ venue, market, ticker }: SymbolRef): string {
   return searchOf([['venue', venue], ['ticker', ticker], ['market', market]]);
+}
+
+function symbolRow({ venue, market, ticker, ...fields }: Record<string, unknown>) {
+  return { ...fields, symbol: { venue, market, ticker } };
+}
+
+function symbolRows(rows: unknown, eventVenue?: string) {
+  // 同一事件下的 outcome 都在发起查询的 venue，HTTP 仅返回各行的 market 和 ticker。
+  if (!Array.isArray(rows)) throw codedError('data-unavailable', '目录未返回标的列表');
+  return rows.map((row) => symbolRow({ venue: eventVenue, ...recordOf(row) }));
+}
+
+/** data.view_symbol 可以单独保留目录未命中的信息，继续读取其它分区。 */
+export async function readCatalogInstrument(
+  deps: CatalogRouteDeps,
+  symbol: SymbolRef,
+): Promise<Record<string, unknown>> {
+  const reply = await call(deps, 'GET', `/catalog/instrument${instrumentQuery(symbol)}`);
+  if (reply.status === 404) return missingInCatalog(symbol);
+  const { ok: _ok, asOf, stale, generation, ...row } = ok(reply);
+  return { row: symbolRow(row), asOf, stale, generation };
 }
 
 /** slot 摘要里只保留 agent 决策要用的字段。 */
@@ -150,8 +174,8 @@ function compactSlot(slot: Record<string, unknown>): Record<string, unknown> {
 /** 一页搜索结果投影成动作回执；缺字段不写键。 */
 function searchResultOf(body: Record<string, unknown>): Record<string, unknown> {
   return {
-    q: body['q'],
-    rows: body['rows'],
+    query: body['q'],
+    rows: symbolRows(body['rows']),
     total: body['total'],
     limit: body['limit'],
     revision: body['revision'],
@@ -161,26 +185,66 @@ function searchResultOf(body: Record<string, unknown>): Record<string, unknown> 
   };
 }
 
-const VENUE = {
-  type: 'string',
-  description: '数据源 / 交易所的 venue id（如 tencent / eastmoney.sh.stock / binance / ccxt.okx）',
+function searchVenues(args: unknown): string[] | undefined {
+  const venue = recordOf(args)?.venue === undefined ? undefined : requiredText(args, 'venue', VENUE.maxLength);
+  const venues = stringsOf(args, 'venues', VENUES_MAX);
+  if (venue && venues) throw codedError('bad-args', 'venue 与 venues 只能指定一个');
+  // HTTP 以逗号分隔多个来源，先逐项校验，避免单个 id 在路由层被拆成多个。
+  try {
+    return venue ? [venueId(venue)] : venues?.map(venueId);
+  } catch {
+    throw codedError('bad-args', 'venue 不合法，请用 data.catalog.slots 核对来源');
+  }
+}
+
+async function searchUnderlyings(
+  read: ReadUnderlyings,
+  { venue, underlyingType, query, market, limit, cursor = '0' }: {
+    venue: string; underlyingType: string; query: string; market?: string; limit: number; cursor?: string;
+  },
+  context?: ActionRunContext,
+) {
+  const start = Number(cursor);
+  if (!/^(0|[1-9]\d*)$/.test(cursor) || !Number.isSafeInteger(start)) {
+    throw codedError('bad-args', 'cursor 应为上次返回的 nextCursor');
+  }
+  if (context?.signal?.aborted) throw codedError('superseded', '数据请求已取消');
+  const items = await read(venue, context);
+  if (context?.signal?.aborted) throw codedError('superseded', '数据请求已取消');
+  const term = query.toUpperCase();
+  const type = underlyingType.toUpperCase();
+  const hits = items.filter((item) =>
+    item.symbol.venue === venue
+    && (market === undefined || item.symbol.market === market)
+    && item.underlyingType.toUpperCase() === type
+    && (item.symbol.ticker.toUpperCase().includes(term) || item.baseAsset?.toUpperCase().includes(term)));
+  return {
+    query,
+    rows: hits.slice(start, start + limit),
+    total: hits.length,
+    limit,
+    ...(start + limit < hits.length ? { nextCursor: String(start + limit) } : {}),
+  };
+}
+
+const { venue: VENUE, market: MARKET } = SYMBOL_SCHEMA.properties;
+const SYMBOL_ARGS = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['symbol'],
+  properties: { symbol: SYMBOL_SCHEMA },
 } as const;
-const TICKER = {
-  type: 'string',
-  maxLength: TICKER_MAX,
-  description: '源侧代码原文（如 600519 / BTCUSDT / 700.HK）',
-} as const;
-const MARKET = {
-  type: 'string',
-  description: '规范市场键（如 stock / etf / spot / linear-usdt）；省略时按 ticker 选主市场',
+const SYMBOL_ROWS = {
+  type: 'array',
+  items: { type: 'object', required: ['symbol'], properties: { symbol: SYMBOL_SCHEMA } },
 } as const;
 
 const SEARCH_RETURNS = {
   type: 'object',
-  description: '一页目录命中；`nextCursor` 翻下一页，`staleSlots` 是这次结果里过期的 slot',
+  description: '将 rows[].symbol 传给 data.view_symbol，用 nextCursor 翻页。合约清单可包含 underlyingType、baseAsset 和 contractType。',
   properties: {
-    q: { type: 'string' },
-    rows: { type: 'array', items: { type: 'object' } },
+    query: { type: 'string' },
+    rows: SYMBOL_ROWS,
     total: { type: 'integer' },
     limit: { type: 'integer' },
     revision: { type: 'integer' },
@@ -192,33 +256,44 @@ const SEARCH_RETURNS = {
 
 const SCREEN_RETURNS = {
   type: 'object',
-  description: '只读 SQL 的结果行（含 venue + 目录列）',
+  description: '只读 SQL 的结果行（含 symbol 和目录列）',
   properties: {
-    rows: { type: 'array', items: { type: 'object' } },
+    rows: SYMBOL_ROWS,
     truncated: { type: 'boolean', description: '结果超过本次 limit 时为 true' },
   },
 } as const;
 
 /**
- * 造七条目录动作。
+ * 创建目录动作。
  * @param depsFor - 本次调用的目录依赖（工作区用于刷新时的出站面）。
+ * @param readUnderlyings - 来源提供的合约标的清单，可独立于本地目录。
  * @returns 动作定义。
  */
-export function createCatalogActions(depsFor: CatalogDepsFor): InvestAction[] {
+export function createCatalogActions(
+  depsFor: CatalogDepsFor,
+  readUnderlyings?: ReadUnderlyings,
+): InvestAction[] {
   const search: InvestAction = {
-    name: 'catalog.search',
+    name: 'data.search_symbol',
     side: 'host',
-    title: '跨源搜索标的目录（名称/代码/事件；可按 venue / 品种 / 市场过滤，keyset 翻页）',
+    title: '按名称、代码或事件搜索标的，支持按来源、市场、品种和合约标的类型筛选',
     args: {
       type: 'object',
+      additionalProperties: false,
       properties: {
-        q: {
+        query: {
           type: 'string',
+          maxLength: 200,
           description: '关键词（代码 / 名称 / 事件标题）；留空 = 按市值→成交额→价格浏览，用来列一个市场的标的',
         },
+        venue: VENUE,
         venues: {
-          type: 'array', items: { type: 'string' }, maxItems: VENUES_MAX,
-          description: '只搜这些 venue；省略 = 全部已注册目录',
+          type: 'array', items: VENUE, minItems: 1, maxItems: VENUES_MAX,
+          description: '只搜这些 venue，与 venue 二选一，省略时搜索全部已注册目录',
+        },
+        underlyingType: {
+          type: 'string',
+          description: '按来源提供的合约标的类型筛选，如 EQUITY（股票永续）。须指定单个 venue，不与 classes 合用。',
         },
         classes: {
           type: 'array', items: { type: 'string', enum: [...ASSET_CLASSES] }, maxItems: ASSET_CLASSES.length,
@@ -229,115 +304,84 @@ export function createCatalogActions(depsFor: CatalogDepsFor): InvestAction[] {
           type: 'integer', minimum: 1, maximum: SEARCH_LIMIT_MAX,
           description: `本次最多几行，缺省 ${SEARCH_LIMIT_DEFAULT}`,
         },
-        cursor: { type: 'string', description: '翻页游标：上一次返回的 nextCursor' },
+        cursor: { type: 'string', maxLength: CURSOR_MAX, description: '翻页游标：上一次返回的 nextCursor' },
       },
     },
     returns: SEARCH_RETURNS,
     idempotency: 'pure',
     timeoutMs: 10_000,
     examples: [
-      { q: '茅台', limit: 10 },
-      { q: 'BTC', venues: ['binance'], classes: ['crypto'], limit: 20 },
-      { q: '', venues: ['tencent'], classes: ['etf'], market: 'etf', limit: 20 },
+      { query: '茅台', limit: 10 },
+      { venue: 'binance', underlyingType: 'EQUITY', limit: 20 },
+      { query: 'BTC', venues: ['binance'], classes: ['crypto'], limit: 20 },
+      { query: '', venues: ['tencent'], classes: ['etf'], market: 'etf', limit: 20 },
     ],
-    errors: ['bad-args', 'not-implemented'],
-    links: ['catalog.instrument', 'catalog.alternatives', 'watchlist.add'],
+    errors: ['bad-args', 'not-implemented', 'data-unavailable', 'superseded'],
+    links: ['data.view_symbol', 'data.catalog.alternatives', 'watchlist.add'],
     async run(args, context) {
-      const venues = stringsOf(args, 'venues', VENUES_MAX);
+      const query = optionalText(args, 'query', 200) ?? '';
+      const venues = searchVenues(args);
       const classes = stringsOf(args, 'classes', ASSET_CLASSES.length);
+      const market = optionalText(args, 'market', MARKET.maxLength);
       const limit = optionalInteger(args, 'limit', 1, SEARCH_LIMIT_MAX) ?? SEARCH_LIMIT_DEFAULT;
+      const cursor = optionalText(args, 'cursor', CURSOR_MAX);
+      const underlyingType = recordOf(args)?.underlyingType === undefined ? undefined : requiredText(args, 'underlyingType');
+      if (underlyingType) {
+        if (venues?.length !== 1 || classes) {
+          throw codedError('bad-args', 'underlyingType 需要单个 venue，不可与 classes 合用');
+        }
+        if (!readUnderlyings) throw codedError('not-implemented', '当前没有合约标的清单');
+        return searchUnderlyings(readUnderlyings, {
+          venue: venues[0]!, underlyingType, query, market, limit, cursor,
+        }, context);
+      }
       const path = `/catalog/search${searchOf([
-        ['q', optionalText(args, 'q', 200) ?? ''],
+        ['q', query],
         ['venues', venues?.join(',')],
         ['classes', classes?.join(',')],
-        ['market', optionalText(args, 'market')],
+        ['market', market],
         ['limit', String(limit)],
-        ['cursor', optionalText(args, 'cursor')],
+        ['cursor', cursor],
       ])}`;
-      const body = ok(await call(depsOf(depsFor, context), 'GET', path));
+      const body = ok(await call(depsFor(context), 'GET', path));
       return searchResultOf(body);
     },
   };
 
-  const instrument: InvestAction = {
-    name: 'catalog.instrument',
-    side: 'host',
-    title: '读一个标的的目录行（名称 / 品种 / 状态 / 价格字段 + asOf / stale）',
-    args: {
-      type: 'object',
-      required: ['venue', 'ticker'],
-      properties: { venue: VENUE, ticker: TICKER, market: MARKET },
-    },
-    returns: {
-      type: 'object',
-      description: '命中时回 row（含 venue）与这次读取的时间语义',
-      properties: {
-        row: { type: 'object' },
-        asOf: { type: 'integer', description: '上游数据的时刻（epoch ms）' },
-        stale: { type: 'boolean', description: '超过硬过期时间；仍可用但要说明' },
-        generation: { type: 'integer' },
-      },
-    },
-    idempotency: 'pure',
-    timeoutMs: 5_000,
-    examples: [{ venue: 'tencent', ticker: '600519' }, { venue: 'binance', ticker: 'BTCUSDT', market: 'spot' }],
-    errors: ['bad-args', 'not-implemented'],
-    links: ['catalog.event', 'catalog.alternatives', 'detail.read'],
-    async run(args, context) {
-      const venue = requiredText(args, 'venue', 32);
-      const ticker = requiredText(args, 'ticker', TICKER_MAX);
-      const market = optionalText(args, 'market');
-      const reply = await call(
-        depsOf(depsFor, context),
-        'GET',
-        `/catalog/instrument${instrumentQuery(venue, ticker, market)}`,
-      );
-      if (reply.status === 404) return missingInCatalog(venue, ticker, market);
-      const body = ok(reply);
-      const { ok: _ok, asOf, stale, generation, ...row } = body;
-      return { row, asOf, stale, generation };
-    },
-  };
-
   const event: InvestAction = {
-    name: 'catalog.event',
+    name: 'data.catalog.event',
     side: 'host',
     title: '读同一事件（或同一问句）的其它 outcome；预测市场画 Yes/No 时用',
-    args: {
-      type: 'object',
-      required: ['venue', 'ticker'],
-      properties: { venue: VENUE, ticker: TICKER, market: MARKET },
-    },
+    args: SYMBOL_ARGS,
     returns: {
       type: 'object',
       description: '同事件的目录行；找不到事件时只回这一行',
-      properties: { rows: { type: 'array', items: { type: 'object' } } },
+      properties: { rows: SYMBOL_ROWS },
     },
     idempotency: 'pure',
     timeoutMs: 5_000,
-    examples: [{ venue: 'polymarket', ticker: 'will-it-rain-2026', market: 'prediction' }],
+    examples: [{ symbol: { venue: 'polymarket', ticker: 'will-it-rain-2026', market: 'prediction' } }],
     errors: ['bad-args', 'not-implemented'],
-    links: ['catalog.instrument', 'chart.set_symbol'],
+    links: ['data.view_symbol', 'chart.set_symbol'],
     async run(args, context) {
-      const venue = requiredText(args, 'venue', 32);
-      const ticker = requiredText(args, 'ticker', TICKER_MAX);
-      const market = optionalText(args, 'market');
+      const symbol = symbolOf(recordOf(args)?.['symbol']);
       const reply = await call(
-        depsOf(depsFor, context),
+        depsFor(context),
         'GET',
-        `/catalog/event${instrumentQuery(venue, ticker, market)}`,
+        `/catalog/event${instrumentQuery(symbol)}`,
       );
-      if (reply.status === 404) return missingInCatalog(venue, ticker, market);
-      return { rows: ok(reply)['rows'] };
+      if (reply.status === 404) return missingInCatalog(symbol);
+      return { rows: symbolRows(ok(reply)['rows'], symbol.venue) };
     },
   };
 
   const slots: InvestAction = {
-    name: 'catalog.slots',
+    name: 'data.catalog.slots',
     side: 'host',
     title: '列出目录 slot 的覆盖与状态（行数 / active / stale / 最近错误 / 下次刷新），回答「哪个市场有标的」',
     args: {
       type: 'object',
+      additionalProperties: false,
       properties: {
         venue: VENUE,
         market: MARKET,
@@ -364,13 +408,13 @@ export function createCatalogActions(depsFor: CatalogDepsFor): InvestAction[] {
     timeoutMs: 5_000,
     examples: [{ venue: 'tencent' }, { assetClass: 'etf', limit: 20 }],
     errors: ['bad-args', 'not-implemented'],
-    links: ['catalog.refresh', 'catalog.search'],
+    links: ['data.catalog.refresh', 'data.search_symbol'],
     async run(args, context) {
-      const venue = optionalText(args, 'venue', 32);
-      const market = optionalText(args, 'market');
+      const venue = optionalText(args, 'venue', VENUE.maxLength);
+      const market = optionalText(args, 'market', MARKET.maxLength);
       const assetClass = optionalAssetClass(args);
       const limit = optionalInteger(args, 'limit', 1, SLOT_LIMIT_MAX) ?? SLOT_LIMIT_DEFAULT;
-      const body = ok(await call(depsOf(depsFor, context), 'GET', '/catalog/slots'));
+      const body = ok(await call(depsFor(context), 'GET', '/catalog/slots'));
       const index = recordOf(body['index']);
       const all = Array.isArray(body['slots']) ? body['slots'] as Record<string, unknown>[] : [];
       const matching = all.filter((slot) =>
@@ -389,11 +433,12 @@ export function createCatalogActions(depsFor: CatalogDepsFor): InvestAction[] {
   };
 
   const refresh: InvestAction = {
-    name: 'catalog.refresh',
+    name: 'data.catalog.refresh',
     side: 'host',
     title: '显式刷新一个目录 slot（venue + 可选市场/品种；force 忽略冷却）',
     args: {
       type: 'object',
+      additionalProperties: false,
       required: ['venue'],
       properties: {
         venue: VENUE,
@@ -404,9 +449,9 @@ export function createCatalogActions(depsFor: CatalogDepsFor): InvestAction[] {
     },
     returns: {
       type: 'object',
-      description: '受理与被跳过的 slot；刷新在后台跑，进度用 catalog.slots 看',
+      description: '受理与被跳过的 slot；刷新在后台跑，进度用 data.catalog.slots 看',
       properties: {
-        accepted: { type: 'array', items: { type: 'object' }, description: '每项含 slot / venue / marketType' },
+        accepted: { type: 'array', items: { type: 'object' }, description: '每项含 slot / venue / market' },
         skipped: { type: 'array', items: { type: 'object' }, description: '每项含 reason（unknown-slot / cooling-down …）' },
       },
     },
@@ -414,13 +459,13 @@ export function createCatalogActions(depsFor: CatalogDepsFor): InvestAction[] {
     timeoutMs: 15_000,
     examples: [{ venue: 'tencent', market: 'etf' }, { venue: 'binance', market: 'spot', force: true }],
     errors: ['bad-args', 'not-implemented'],
-    links: ['catalog.slots', 'catalog.search'],
+    links: ['data.catalog.slots', 'data.search_symbol'],
     async run(args, context) {
-      const venue = requiredText(args, 'venue', 32);
-      const market = optionalText(args, 'market');
+      const venue = requiredText(args, 'venue', VENUE.maxLength);
+      const market = optionalText(args, 'market', MARKET.maxLength);
       const assetClass = optionalAssetClass(args);
       const force = optionalBoolean(args, 'force') ?? false;
-      const body = ok(await call(depsOf(depsFor, context), 'POST', '/catalog/refresh', {
+      const body = ok(await call(depsFor(context), 'POST', '/catalog/refresh', {
         targets: [{
           venue,
           ...(market === undefined ? {} : { market }),
@@ -437,57 +482,55 @@ export function createCatalogActions(depsFor: CatalogDepsFor): InvestAction[] {
         throw codedError(
           'bad-args',
           `没有可刷新的目录 slot（${reasons.length === 0 ? '没有匹配' : [...new Set(reasons)].join(' / ')}）；`
-          + '用 catalog.slots 看这个 venue 有哪些 market。',
+          + '用 data.catalog.slots 看这个 venue 有哪些 market。',
         );
       }
-      return { accepted, skipped };
+      return {
+        accepted: accepted.map(({ marketType, ...slot }) => ({ ...slot, market: marketType })),
+        skipped,
+      };
     },
   };
 
   const alternatives: InvestAction = {
-    name: 'catalog.alternatives',
+    name: 'data.catalog.alternatives',
     side: 'host',
     title: '查同一个标的在其它 venue 的等价代码（换源、跨源对照时用）',
-    args: {
-      type: 'object',
-      required: ['venue', 'ticker'],
-      properties: { venue: VENUE, ticker: TICKER, market: MARKET },
-    },
+    args: SYMBOL_ARGS,
     returns: {
       type: 'object',
       description: '按名称完全匹配、类型一致挑出的其它 venue 候选；最多 8 个',
       properties: {
         name: { type: 'string', description: '目录里的展示名；查不到时缺席' },
-        candidates: { type: 'array', items: { type: 'object' } },
+        candidates: SYMBOL_ROWS,
       },
     },
     idempotency: 'pure',
     timeoutMs: 10_000,
-    examples: [{ venue: 'tencent', ticker: '600519' }],
+    examples: [{ symbol: { venue: 'tencent', market: 'stock', ticker: '600519' } }],
     errors: ['bad-args', 'not-implemented'],
-    links: ['catalog.search', 'catalog.instrument', 'source.configure'],
+    links: ['data.search_symbol', 'data.view_symbol', 'source.configure'],
     async run(args, context) {
-      const venue = requiredText(args, 'venue', 32);
-      const ticker = requiredText(args, 'ticker', TICKER_MAX);
-      const market = optionalText(args, 'market');
+      const symbol = symbolOf(recordOf(args)?.['symbol']);
       const body = ok(await call(
-        depsOf(depsFor, context),
+        depsFor(context),
         'GET',
-        `/catalog/alternatives${instrumentQuery(venue, ticker, market)}`,
+        `/catalog/alternatives${instrumentQuery(symbol)}`,
       ));
       return {
         ...(body['name'] === undefined ? {} : { name: body['name'] }),
-        candidates: body['candidates'],
+        candidates: symbolRows(body['candidates']),
       };
     },
   };
 
   const screen: InvestAction = {
-    name: 'catalog.screen',
+    name: 'data.catalog.screen',
     side: 'host',
     title: '对当前目录快照跑一条只读 SQL（筛选/排序/取前 N；表只有 screen_instrument）',
     args: {
       type: 'object',
+      additionalProperties: false,
       required: ['sql'],
       properties: {
         sql: {
@@ -495,7 +538,7 @@ export function createCatalogActions(depsFor: CatalogDepsFor): InvestAction[] {
           maxLength: SQL_MAX_LENGTH,
           description: '单条 SELECT，只能引用 screen_instrument。列：venue, market, ticker, name, base, quote, '
             + 'asset_class, type, status, price, change_pct(百分数), turnover, volume, market_cap, '
-            + 'float_market_cap, as_of(epoch ms)。结果必须含 venue 与 ticker；宿主强制 LIMIT。',
+            + 'float_market_cap, as_of(epoch ms)。结果必须含 venue、market 与 ticker；宿主强制 LIMIT。',
         },
         limit: {
           type: 'integer', minimum: 1, maximum: SCREEN_MAX_ROWS,
@@ -511,16 +554,20 @@ export function createCatalogActions(depsFor: CatalogDepsFor): InvestAction[] {
       { sql: "SELECT * FROM screen_instrument WHERE asset_class = 'etf' AND market_cap > 0 ORDER BY market_cap DESC", limit: 50 },
     ],
     errors: ['bad-args', 'not-implemented'],
-    links: ['catalog.slots', 'watchlist.dynamic.create', 'catalog.instrument'],
+    links: ['data.catalog.slots', 'watchlist.dynamic.create', 'data.view_symbol'],
     async run(args, context) {
       const sql = requiredText(args, 'sql', SQL_MAX_LENGTH);
       const limit = optionalInteger(args, 'limit', 1, SCREEN_MAX_ROWS) ?? SCREEN_LIMIT_DEFAULT;
-      const deps = depsOf(depsFor, context);
+      const deps = depsFor(context);
       if (!deps.service.available()) {
-        throw codedError('not-implemented', '标的目录还没就绪（SQLite 索引未打开），catalog.screen 现在跑不了。');
+        throw codedError('not-implemented', '标的目录还没就绪（SQLite 索引未打开），data.catalog.screen 现在跑不了。');
       }
       try {
-        return deps.service.screen(sql, limit);
+        const { rows, truncated } = deps.service.screen(sql, limit);
+        if (rows.some((row) => !row.market.trim())) {
+          throw codedError('bad-args', 'SQL 结果必须包含 venue、market 与 ticker 列');
+        }
+        return { rows: symbolRows(rows), truncated };
       } catch (error) {
         if (error instanceof CatalogScreenError) throw codedError('bad-args', error.message);
         throw error;
@@ -528,22 +575,28 @@ export function createCatalogActions(depsFor: CatalogDepsFor): InvestAction[] {
     },
   };
 
-  return [search, instrument, event, slots, refresh, alternatives, screen];
+  return [search, event, slots, refresh, alternatives, screen];
 }
 
 /**
- * 把 `catalog.*` 注册进宿主动作注册表。
+ * 把 `data.catalog.*` 注册进宿主动作注册表。
  * @param registry - 宿主动作注册表。
  * @param depsFor - 本次调用的目录依赖（工作区用于刷新时的出站面）。
+ * @param readUnderlyings - 来源提供的合约标的清单，可独立于本地目录。
  * @returns 幂等 disposer。
  */
-export function registerCatalogActions(registry: ActionRegistry, depsFor: CatalogDepsFor): () => void {
+export function registerCatalogActions(
+  registry: ActionRegistry,
+  depsFor: CatalogDepsFor,
+  readUnderlyings?: ReadUnderlyings,
+): () => void {
   const disposers = [
     registry.describe(
-      'catalog',
-      '标的目录:catalog.*;先 catalog.slots 看 venue/market 覆盖,再 search / instrument / screen;refresh 是写操作。',
+      'data.catalog',
+      '用 data.search_symbol 查标的，将 rows[].symbol 传给 data.view_symbol。'
+      + 'data.catalog.slots 列出目录覆盖，data.catalog.screen 用只读 SQL 筛选，data.catalog.refresh 会发起刷新。',
     ),
-    ...createCatalogActions(depsFor).map((action) => registry.register(action)),
+    ...createCatalogActions(depsFor, readUnderlyings).map((action) => registry.register(action)),
   ];
   return () => {
     for (const dispose of disposers.reverse()) {
