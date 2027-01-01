@@ -159,6 +159,35 @@ describe('dataset store', () => {
     store.dispose();
   });
 
+  it('切回同一场景时补发缺凭据状态，新帧、其他错误或重连后不再补发', () => {
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream, persistence: null });
+    const missing: DataError = { code: 'unconfigured', message: 'key', retryable: false };
+    const subscribe = (error = vi.fn()) => store.subscribeScene('calendar:fund', {}, () => {}, error);
+    const off = subscribe();
+    stream.emitError(0, missing);
+    off();
+    const onError = vi.fn();
+    subscribe(onError);
+    expect(onError).toHaveBeenCalledWith(missing);
+    expect(stream.subscribeDataset).toHaveBeenCalledTimes(1);
+    stream.emit(0, { data: { rows: [] }, asOf: 2 });
+    const next = vi.fn();
+    subscribe(next);
+    expect(next).not.toHaveBeenCalled();
+    stream.emitError(0, missing);
+    stream.emitError(0, { code: 'upstream-error', message: 'down', retryable: true });
+    const later = vi.fn();
+    subscribe(later);
+    expect(later).not.toHaveBeenCalled();
+    stream.emitError(0, missing);
+    store.reconnect();
+    const fresh = vi.fn();
+    subscribe(fresh);
+    expect(fresh).not.toHaveBeenCalled();
+    store.dispose();
+  });
+
   it('宽限内重新订阅复用同一句柄，不重开也不停', async () => {
     vi.useFakeTimers();
     const stream = fakeStream();

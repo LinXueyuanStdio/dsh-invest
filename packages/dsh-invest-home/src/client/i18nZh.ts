@@ -9,6 +9,8 @@
 
 export const DICT_ZH = {
   'tab.news': '资讯',
+  'news.article': '资讯正文',
+  'news.updates': '后续快讯',
   'news.wire': '7×24快讯',
   'news.lead': '要闻',
   'news.topics': '热门专题',
@@ -120,6 +122,13 @@ export const DICT_ZH = {
   'card.loading': '正在读取',
   'card.empty': '暂无数据',
   'source.wallstreetcn': '华尔街见闻',
+  'source.coingecko': 'CoinGecko',
+  'source.coindesk': 'CoinDesk',
+  'source.theblock': 'The Block',
+  'source.fmp': 'FMP',
+  'source.finnhub': 'Finnhub',
+  'source.infoway': 'Infoway',
+  'source.binance': '币安',
   'source.sina': '新浪财经',
   'source.tencent': '腾讯财经',
   'source.eastmoney': '东方财富',

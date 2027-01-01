@@ -1,4 +1,5 @@
 const zh = {
+  setup: '选择上方数据源添加 API Key，保存后日历会自动刷新。',
   title: '投资日历', tab: '日历', all: '全部', ipo: '新股', lockup: '解禁', macro: '财经',
   hk: '港股新股', hkClose: '港股认购截止', hkListing: '港股上市', fee: '入场费', subscription: '申购代码',
   fund: '基金', fundOpen: '基金开募', fundClose: '基金募集截止',
@@ -15,6 +16,7 @@ const zh = {
 export type Copy = typeof zh;
 
 const en: Copy = {
+  setup: 'Choose a source above to add an API key. The calendar refreshes when you save.',
   title: 'Investment calendar', tab: 'Calendar', all: 'All', ipo: 'IPOs', lockup: 'Lock-ups', macro: 'Macro',
   hk: 'HK IPOs', hkClose: 'HK offer closes', hkListing: 'HK listing', fee: 'Entry fee', subscription: 'Offer code',
   fund: 'Funds', fundOpen: 'Fund opens', fundClose: 'Fund closes',

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import type { InvestDataApi, InvestPagesApi } from 'dsh-invest/client/service';
 import { categories, feedKeys, feeds as definitions, validDate, type CalendarParams, type Category } from '../scenes.ts';
 import { DateNavigator, type Period } from './date-navigator.tsx';
@@ -8,6 +8,11 @@ import { useFeed } from './use-feed.ts';
 import { css } from './styles.ts';
 
 export interface CalendarViewProps {
+  /** 首页 tab 提供；独立压栈也能在未安装首页时工作。 */
+  SceneSource?: ComponentType<{
+    scene: string; title: string; params: Readonly<Record<string, unknown>>;
+    source?: string; locale?: string; unconfigured?: boolean; compact?: boolean;
+  }>;
   data?: InvestDataApi;
   pages?: InvestPagesApi;
   locale?: string;
@@ -75,7 +80,7 @@ function DayRows({ rows, t, pages }: { rows: Entry[]; t: Copy; pages?: InvestPag
   </ul>;
 }
 
-export function CalendarView({ data, pages, locale, active = true, initial }: CalendarViewProps) {
+export function CalendarView({ data, pages, SceneSource, locale, active = true, initial }: CalendarViewProps) {
   const t = copy(locale);
   const lang = locale?.startsWith('en') ? 'en-US' : 'zh-CN';
   const today = useToday(active);
@@ -107,9 +112,11 @@ export function CalendarView({ data, pages, locale, active = true, initial }: Ca
     [ipo.payload, lockup.payload, macro.payload, hk.payload, fund.payload, t, lang]);
   const groups = byDate(entries, days, category, query);
   const visible = Array.from(groups).filter(([day, rows]) => (!chosen || chosen === day) && rows.length);
+  const absent = (kind: keyof typeof feeds) => feeds[kind].status === 'missing'
+    || (!SceneSource && feeds[kind].status === 'unconfigured');
   const relevant = feedKeys.filter(kind => {
-    if (kind === 'hk') return hk.status !== 'missing' && (category === 'all' || category === 'ipo');
-    if (kind === 'fund' && fund.status === 'missing') return category === 'fund';
+    if (kind === 'hk') return !absent('hk') && (category === 'all' || category === 'ipo');
+    if (kind === 'fund' && absent('fund')) return category === 'fund';
     return category === 'all' || category === kind;
   });
   const filtered = !!chosen || category !== 'all' || query.trim() !== '';
@@ -122,19 +129,26 @@ export function CalendarView({ data, pages, locale, active = true, initial }: Ca
     <div className="dsh-invest-cal-tools">
       <div role="group" aria-label={t.category}>
         {(['all', ...categories] as const)
-          .filter(key => key !== 'fund' || category === 'fund' || fund.status !== 'missing')
+          .filter(key => key !== 'fund' || category === 'fund' || !absent('fund'))
           .map(key => <button key={key} data-category={key} type="button" aria-pressed={key === category}
             onClick={() => { if (long && key !== category) change({}); select(key); }}>{t[key]}</button>)}
       </div>
       <input type="search" aria-label={t.search} placeholder={t.search}
         value={query} onChange={event => search(event.currentTarget.value)} />
     </div>
+    {SceneSource && <div className="dsh-invest-cal-sources">
+      {relevant.map(kind => <SceneSource key={kind} scene={definitions[kind].id}
+        title={t[kind]} compact={relevant.length > 1} params={feeds[kind].query} source={feeds[kind].source}
+        unconfigured={feeds[kind].status === 'unconfigured'} locale={locale} />)}
+    </div>}
     <div role="status">
+      {SceneSource && relevant.length > 1 && relevant.every(kind => feeds[kind].status === 'unconfigured') &&
+        <div className="dsh-invest-cal-note">{t.setup}</div>}
       {relevant.map(kind => {
         const { status, limited, retry, payload } = feeds[kind];
-        if (status === 'ready' && !limited) return null;
+        if ((status === 'ready' && !limited) || (SceneSource && status === 'unconfigured')) return null;
         return <div key={kind} className="dsh-invest-cal-note">
-          {t[kind]} · {status === 'ready' ? t.limited : t[status]}
+          {t[kind]} · {status === 'ready' ? t.limited : t[status === 'unconfigured' ? 'missing' : status]}
           {status !== 'loading' && (status !== 'ready' || payload?.partial) &&
             <button type="button" onClick={retry} aria-label={t.retry + ' ' + t[kind]}>{t.retry}</button>}
         </div>;

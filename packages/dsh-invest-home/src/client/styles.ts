@@ -1678,6 +1678,44 @@ ${STORY_CSS}
 }
 
 /* ── 卡片来源(卡片的数据来自 provider 的 dataset) ────────────── */
+.dsh-invest-home-tab-source {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--home-text-soft);
+  font-size: 12px;
+}
+.dsh-invest-home-tab-source > .dsh-invest-home-card-source {
+  margin-inline: 0;
+  max-width: 100%;
+  color: var(--home-muted);
+  font-size: 12px;
+}
+.dsh-invest-home-tab-source > svg { color: var(--home-accent); }
+.dsh-invest-home-tab-source > svg + .dsh-invest-home-card-source { color: var(--home-accent); }
+.dsh-invest-home-tab-source > .dsh-invest-home-source-setup { flex-basis: 100%; padding-block: 4px; }
+.dsh-invest-home-ranking-sources {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+.dsh-invest-home-ranking-sources .dsh-invest-home-ranking-chips { min-width: 0; flex: 1; }
+.dsh-invest-home-ranking-sources .dsh-invest-home-card-source {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+  border-inline-start: 1px solid var(--home-border);
+  padding-inline: 10px 4px;
+  font-size: 12px;
+  color: var(--home-text-soft);
+}
+@media (pointer: coarse) {
+  .dsh-invest-home-tab-source > .dsh-invest-home-card-source,
+  .dsh-invest-home-ranking-sources .dsh-invest-home-card-source { margin-block: 0; }
+}
 .dsh-invest-home-card-source {
   flex: 0 1 auto;
   max-width: 44%;

@@ -6,7 +6,8 @@ interface Snapshot<K extends Feed> {
   params?: object;
   payload?: Payload<K>;
   asOf?: number;
-  status: 'loading' | 'failed' | 'missing' | 'stale' | 'ready';
+  source?: string;
+  status: 'loading' | 'failed' | 'unconfigured' | 'missing' | 'stale' | 'ready';
 }
 
 export function useFeed<K extends Feed>(data: InvestDataApi | undefined, kind: K, active: boolean, from?: string, days?: number) {
@@ -31,11 +32,19 @@ export function useFeed<K extends Feed>(data: InvestDataApi | undefined, kind: K
     let received = false;
     let failed = false;
     let stop: (() => void) | undefined;
-    function fail(missing = false) {
+    function fail(code?: string) {
       if (!live) return;
       failed = true;
       clearTimeout(timeout);
-      set(prev => ({ ...prev, status: prev.payload ? 'stale' : missing ? 'missing' : 'failed' }));
+      if (code === 'unconfigured') {
+        // 缺凭据时不能用旧缓存或后续的断线通知覆盖配置入口。
+        received = true;
+        set({ params, status: 'unconfigured' });
+        return;
+      }
+      const missing = code === 'no-provider' || code === 'not-covered';
+      set(prev => prev.params === params && prev.status === 'unconfigured' && !code ? prev
+        : { ...prev, status: prev.payload ? 'stale' : missing ? 'missing' : 'failed' });
     }
     const timeout = setTimeout(fail, 12_000);
     function receive(frame: DatasetEvent, cached = false) {
@@ -52,7 +61,7 @@ export function useFeed<K extends Feed>(data: InvestDataApi | undefined, kind: K
         if (prev.params === params && prev.asOf !== undefined && (cached || stale) && frame.asOf < prev.asOf) {
           return prev;
         }
-        return { params, payload, status: stale ? 'stale' : 'ready', asOf: frame.asOf };
+        return { params, payload, source: frame.source, status: stale ? 'stale' : 'ready', asOf: frame.asOf };
       });
     }
     set(prev => prev.params === params && prev.payload ? { ...prev, status: 'stale' } : { params, status: 'loading' });
@@ -69,7 +78,7 @@ export function useFeed<K extends Feed>(data: InvestDataApi | undefined, kind: K
     }
     try {
       stop = data.scene.subscribe(id, params, receive,
-        error => fail(error.code === 'no-provider' || error.code === 'not-covered' || error.code === 'unconfigured'),
+        error => fail(error.code),
         status => { if (status === 'down' || (received && status === 'retrying')) fail(); });
       if (retry) data.scene.refresh(id, params);
     } catch { fail(); }
@@ -81,5 +90,5 @@ export function useFeed<K extends Feed>(data: InvestDataApi | undefined, kind: K
   }, [active, attempt, data, id, kind, params]);
   const count = state.payload?.rows.length ?? 0;
   const limited = state.payload?.partial || (state.payload?.count ?? 0) > count || (kind === 'macro' && count === feeds.macro.params.limit);
-  return { ...state, limited, retry: () => setAttempt(n => n + 1) };
+  return { ...state, query: params, limited, retry: () => setAttempt(n => n + 1) };
 }

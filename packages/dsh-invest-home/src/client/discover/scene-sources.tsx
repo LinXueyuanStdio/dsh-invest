@@ -1,5 +1,7 @@
 import { createContext, useContext } from 'react';
+import { KeyRound } from 'lucide-react';
 import { SceneSourceSetup, useSceneCardMenu, type SceneCardContext } from 'dsh-invest/client';
+import type { TabSceneSourceProps } from '../tab.ts';
 import type { HomeCardResolved } from '../../shared/cards.ts';
 import { interpolate } from '../i18n.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
@@ -33,7 +35,7 @@ export function useHomeSources(scene: HomeCardResolved | undefined, source: stri
   const label = actions.prompt ?? (name || dict['source.select']);
   const badge = actions.onClick
     ? <button type="button" data-source={source} className="dsh-invest-home-card-source" aria-haspopup="menu"
-        aria-expanded={actions.expanded} title={source ?? dict['source.select']} onClick={actions.onClick}>
+        aria-expanded={actions.expanded} data-scene={scene?.id} title={source ?? dict['source.select']} onClick={actions.onClick}>
         {label}
       </button>
     : name && <span className="dsh-invest-home-card-source">{name}</span>;
@@ -42,4 +44,18 @@ export function useHomeSources(scene: HomeCardResolved | undefined, source: stri
         requests={[{ scene: scene.id, key: paramsKey }]} />
     : null;
   return { events: actions.events, menu: actions.menu, badge, setup };
+}
+
+/** 供首页扩展 tab 与资讯子场景使用。入口和配置提示都沿用当前首页的席位。 */
+export function TabSceneSource({ scene, params, title, source, unconfigured, locale, compact }: TabSceneSourceProps) {
+  const { events, badge, menu, setup } = useHomeSources({ via: 'scene', id: scene, params },
+    source, !!unconfigured, locale, title);
+  if (!badge && !setup) return null;
+  return <div {...events} className="dsh-invest-home-tab-source" data-source-scene={scene}>
+    <span>{title}</span>
+    {compact && setup && <KeyRound size={13} aria-hidden="true" />}
+    {badge}
+    {menu}
+    {(!compact || !badge) && setup}
+  </div>;
 }

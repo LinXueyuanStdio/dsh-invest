@@ -2,7 +2,7 @@ import type { ClientCtx, InvestWorkbenchServiceLike, LocaleFace } from 'dsh-inve
 import { PageHeader } from 'dsh-invest/client';
 import type { CalendarParams } from '../scenes.ts';
 import { copy } from './copy.ts';
-import { CalendarView } from './view.tsx';
+import { CalendarView, type CalendarViewProps } from './view.tsx';
 
 export { CalendarView };
 export type { CalendarViewProps } from './view.tsx';
@@ -41,9 +41,9 @@ export function apply(ctx: ClientCtx): void {
       return slots.register({
         name: TABS, id: CALENDAR_PAGE, order: 45,
         label: () => copy((ctx.get?.('locale') as LocaleFace | undefined)?.getSnapshot?.().active).tab,
-      }, function CalendarTab(props: { active: boolean; locale?: string; search: string }) {
+      }, function CalendarTab(props: { active: boolean; locale?: string; search: string; SceneSource?: CalendarViewProps['SceneSource'] }) {
         return <CalendarView data={invest.features?.includes('datasets') ? invest.data : undefined}
-          pages={invest.pages} active={props.active}
+          pages={invest.pages} active={props.active} SceneSource={props.SceneSource}
           locale={props.locale} initial={{ search: props.search }} />;
       });
     });

@@ -8,6 +8,8 @@ import type { DictKey } from './i18nZh.ts';
 
 export const DICT_EN = {
   'tab.news': 'News',
+  'news.article': 'Full story',
+  'news.updates': 'Updates',
   'news.wire': '7×24 wire',
   'news.lead': 'Headlines',
   'news.topics': 'Trending stories',
@@ -119,6 +121,13 @@ export const DICT_EN = {
   'card.loading': 'Loading…',
   'card.empty': 'No data',
   'source.wallstreetcn': 'Wallstreetcn',
+  'source.coingecko': 'CoinGecko',
+  'source.coindesk': 'CoinDesk',
+  'source.theblock': 'The Block',
+  'source.fmp': 'FMP',
+  'source.finnhub': 'Finnhub',
+  'source.infoway': 'Infoway',
+  'source.binance': 'Binance',
   'source.sina': 'Sina Finance',
   'source.tencent': 'Tencent Finance',
   'source.eastmoney': 'Eastmoney',

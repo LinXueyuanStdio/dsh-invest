@@ -16,6 +16,7 @@ import type { InvestDataApi } from 'dsh-invest/client/service';
 import type { HomeRankingView } from '../../shared/rankings.ts';
 import { DICT_EN } from '../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
+import { useHomeSources } from '../discover/scene-sources.tsx';
 import { SurfaceBoundary } from '../surface-boundary.tsx';
 import { RankingDistribution } from './distribution.tsx';
 import { useRankingFeed } from './feed.ts';
@@ -30,6 +31,7 @@ import type {
 
 /** 面板入参。 */
 export interface RankingPanelHostProps {
+  readonly chips?: ReactElement | null;
   readonly entry: RankingEntry;
   readonly component: RankingPanelComponent;
   readonly pageActive: boolean;
@@ -193,6 +195,9 @@ export function RankingPanel(props: RankingPanelHostProps): ReactElement {
     ...(view === undefined ? {} : { view }),
     ...(locale === undefined ? {} : { locale }),
   });
+  const { events, badge, menu, setup } = useHomeSources(feed.target,
+    'source' in feed.state ? feed.state.source : undefined,
+    feed.state.status === 'error' && feed.state.code === 'unconfigured', locale, localizedText(locale, entry.label));
   const [revealed, setRevealed] = useState(step);
   const sentinel = useRef<HTMLDivElement | null>(null);
 
@@ -327,7 +332,12 @@ export function RankingPanel(props: RankingPanelHostProps): ReactElement {
     renderDefault,
   };
 
-  return createElement(SurfaceBoundary, {
-    label: t('ranking.panelError'),
-  }, createElement(component, panelProps));
+  return <section {...events} className="dsh-invest-home-ranking-category" data-ranking-scene={feed.target?.id}>
+    {(props.chips || badge) && <div className="dsh-invest-home-ranking-sources">
+      {props.chips}
+      {badge}
+    </div>}
+    {menu}
+    {setup ?? <SurfaceBoundary key={entry.id} label={t('ranking.panelError')}>{createElement(component, panelProps)}</SurfaceBoundary>}
+  </section>;
 }

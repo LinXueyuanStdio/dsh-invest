@@ -157,6 +157,8 @@ interface Entry {
   releaseTimer: ReturnType<typeof setTimeout> | undefined;
   /** 首帧计时器；跟着句柄走，句柄停掉时必须撤掉。 */
   firstFrameTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 只在同一条活动 scene 订阅内保留。后加入的视图也需要展示配置入口。 */
+  unconfigured?: DataError | undefined;
   last: DatasetEvent | undefined;
   lastAt: number | undefined;
 }
@@ -340,6 +342,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
    */
   const stopHandle = (entry: Entry): void => {
     entry.generation += 1;
+    entry.unconfigured = undefined;
     clearFirstFrame(entry);
     for (const consumer of entry.consumers) {
       consumer.statusOff?.();
@@ -441,6 +444,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
       (event) => {
         if (disposed || generation !== entry.generation) return;
         clearFirstFrame(entry);
+        entry.unconfigured = undefined;
         remember(key, entry, event);
         for (const consumer of [...entry.consumers]) {
           // 某个 listener 在回调里 dispose 了 store：剩下的不该再收到这一帧。
@@ -459,6 +463,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
       (error: DataError) => {
         if (disposed || generation !== entry.generation) return;
         clearFirstFrame(entry);
+        entry.unconfigured = entry.via === 'scene' && error.code === 'unconfigured' ? error : undefined;
         for (const consumer of [...entry.consumers]) {
           if (disposed) break;
           try {
@@ -551,8 +556,11 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     cancelRelease(entry);
     if (entry.handle === undefined) {
       openHandle(key, entry);
-    } else if (onStatus !== undefined) {
-      consumer.statusOff = entry.handle.onStatus(onStatus);
+    } else {
+      if (onStatus !== undefined) consumer.statusOff = entry.handle.onStatus(onStatus);
+      if (entry.unconfigured) {
+        try { onError?.(entry.unconfigured); } catch { /* 与实时通知一样隔离 listener。 */ }
+      }
     }
 
     let active = true;

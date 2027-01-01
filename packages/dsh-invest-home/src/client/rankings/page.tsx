@@ -79,19 +79,17 @@ function CategoryPanel(props: {
       onClick: () => { setSelected(one.entry.id); },
     }, localizedText(locale, one.entry.label))))
     : null;
-  return createElement('div', { className: 'dsh-invest-home-ranking-category' },
+  return createElement(RankingPanel, {
     chips,
-    createElement(RankingPanel, {
-      key: ranking.entry.id,
-      entry: ranking.entry,
-      component: ranking.component,
-      pageActive,
-      categoryActive: active,
-      ...(ranking.view === undefined ? {} : { view: ranking.view }),
-      ...(locale === undefined ? {} : { locale }),
-      ...(data === undefined ? {} : { data }),
-      openInstrument,
-    }));
+    entry: ranking.entry,
+    component: ranking.component,
+    pageActive,
+    categoryActive: active,
+    ...(ranking.view === undefined ? {} : { view: ranking.view }),
+    ...(locale === undefined ? {} : { locale }),
+    ...(data === undefined ? {} : { data }),
+    openInstrument,
+  });
 }
 
 /** 设置按钮的齿轮图标；按钮本身只靠 aria-label / title 说明用途。 */

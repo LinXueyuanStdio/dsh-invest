@@ -10,7 +10,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
-import type { HomeRankingView } from '../../shared/rankings.ts';
+import type { HomeRankingResolved, HomeRankingView } from '../../shared/rankings.ts';
 import { rankingSceneOf } from '../../shared/rankings.ts';
 import { canonicalSceneKey, staleAfterMs } from '../discover/use-card-data.ts';
 import { asRecord } from '../services.ts';
@@ -32,6 +32,7 @@ export interface RankingFeedInput {
 
 /** hook 返回值。 */
 export interface RankingFeed {
+  readonly target: HomeRankingResolved | undefined;
   readonly state: RankingFeedState;
   readonly rows: readonly RankingRow[];
   retry(): void;
@@ -95,7 +96,7 @@ function stateOf(
     if (Array.isArray(unavailable) && unavailable.includes(entry.section)) {
       return {
         state: {
-          status: 'unavailable',
+          status: 'unavailable', ...(source ? { source } : {}),
           code: 'unavailable',
           message: english(locale) ? 'Data unavailable' : '数据暂不可用',
         },
@@ -106,7 +107,7 @@ function stateOf(
   const rows = rowsOf(value, entry);
   return {
     state: rows.length === 0
-      ? { status: 'empty' }
+      ? { status: 'empty', ...(source ? { source } : {}) }
       : { status: 'ready', asOf, ...(source ? { source } : {}), ...(stale ? { stale: true as const } : {}) },
     rows,
   };
@@ -148,8 +149,8 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
   entryRef.current = entry;
   const entryKey = `${entry.id}\u0000${entry.itemsPath}\u0000${entry.unavailablePath ?? ''}\u0000${entry.section ?? ''}`;
   // 目录首帧到达后只认宿主解析的场景，包含不可用状态。
-  const target = view === undefined
-    ? rankingSceneOf(entry.id) ?? (entry.scene ? { id: entry.scene, params: entry.params } : undefined)
+  const target: HomeRankingResolved | undefined = view === undefined
+    ? rankingSceneOf(entry.id) ?? (entry.scene ? { id: entry.scene, via: 'scene', ...(entry.params && { params: entry.params }) } : undefined)
     : view.resolved?.via === 'scene' ? view.resolved : undefined;
   const targetKey = target === undefined ? '' : canonicalSceneKey(target);
   const renderKey = JSON.stringify([targetKey, entryKey]);
@@ -252,6 +253,7 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
 
     const restore = () => {
       if (stopped || received || stateRef.current.status === 'ready' || stateRef.current.status === 'empty') return;
+      if (stateRef.current.status === 'error' && stateRef.current.code === 'unconfigured') return;
       const hit = peekState(data, target, entryRef.current, locale);
       if (!hit) return;
       finish();
@@ -285,11 +287,12 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
         (failure: unknown) => {
           if (stopped) return;
           finish();
-          if (stateRef.current.status === 'ready') {
+          const code = codeOf(failure);
+          if (code !== 'unconfigured' && stateRef.current.status === 'ready') {
             markStale();
             return;
           }
-          publish({ status: 'error', code: codeOf(failure), message: messageOf(failure, locale) });
+          publish({ status: 'error', code, message: messageOf(failure, locale) });
         },
         (status: 'live' | 'retrying' | 'down') => {
           if (stopped) return;
@@ -319,6 +322,7 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
   }, [data, entryKey, targetKey, active, docVisible, locale, attempt]);
 
   return {
+    target,
     state,
     rows,
     retry: () => {

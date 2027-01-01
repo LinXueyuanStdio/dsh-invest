@@ -17,6 +17,7 @@
  * @module dsh-invest-home/client/components/home-page
  */
 
+import { TabSceneSource } from '../discover/scene-sources.tsx';
 import type { HomeOpenTarget } from '../../shared/cards.ts';
 import {
   createElement,
@@ -342,6 +343,7 @@ export function HomePage(props: HomePageProps): ReactElement {
     }, isMounted(index, tab.id)
       ? (() => {
         const owner = {
+          SceneSource: TabSceneSource,
           ...(props.locale === undefined ? {} : { locale: props.locale }),
           active: tab.id === activeTab?.id && pageVisible,
           openTab: selectTab,

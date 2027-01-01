@@ -14,12 +14,12 @@ afterEach(() => {
 });
 
 function fixture() {
-  const subs: { id: string; params: unknown; emit: (data: unknown) => void; fail: () => void; off: ReturnType<typeof vi.fn> }[] = [];
+  const subs: { id: string; params: unknown; emit: (data: unknown, source?: string) => void; fail: (code?: string) => void; off: ReturnType<typeof vi.fn> }[] = [];
   const peek = vi.fn((_id: string, _params: unknown): unknown => undefined);
   const subscribe = vi.fn((id: string, params: unknown, push: (event: unknown) => void, error: (event: unknown) => void) => {
     const off = vi.fn();
-    subs.push({ id, params, off, emit: data => act(() => push({ data, asOf: Date.now() })),
-      fail: () => act(() => error({ code: 'no-source' })) });
+    subs.push({ id, params, off, emit: (data, source) => act(() => push({ data, source, asOf: Date.now() })),
+      fail: (code = 'no-source') => act(() => error({ code })) });
     return off;
   });
   const data = { scene: { subscribe, peek, refresh: vi.fn() } } as unknown as InvestDataApi;
@@ -109,6 +109,28 @@ it('warms the adjacent panel from cache without starting a feed, then releases a
   expect(view.query('a')).toBeNull();
   view.rerender(page(false));
   expect(subs.every(s => s.off.mock.calls.length === 1)).toBe(true);
+});
+
+it('switches news sources without reusing old cursors or stories', () => {
+  const { page, last } = fixture();
+  view = mount(page(true));
+  click('[data-news-section="headlines"]');
+  settle();
+  const live = last(NEWS.headlines);
+  live.emit({ rows: [{ name: 'First', cursor: '1' }] }, 'sina:list');
+  click('[data-news-feed="headlines"] .dsh-invest-home-news-more');
+  settle();
+  last(NEWS.headlines).emit({ rows: [{ name: 'Earlier', cursor: '2' }] }, 'sina:list');
+  expect(view.text()).toContain('Earlier');
+  live.emit({ rows: [{ name: 'Fresh' }] }, 'eastmoney:list');
+  expect(view.text()).not.toContain('Earlier');
+  expect(view.text()).toContain('Eastmoney');
+  expect(view.query('[data-news-feed="headlines"] .dsh-invest-home-news-more')).toBeNull();
+  live.fail('unconfigured');
+  expect(view.text()).toContain('Data source needs setup');
+  live.emit({ rows: [{ name: 'Recovered' }] }, 'ths:list');
+  expect(view.text()).toContain('Recovered');
+  expect(view.text()).not.toContain('Data source needs setup');
 });
 
 it('loads more on demand, ignores duplicate cursors, opens articles as text and cancels on channel change', () => {

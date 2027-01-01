@@ -88,6 +88,23 @@ function Probe(props: { data: InvestDataApi; entry?: RankingEntry; active: boole
 }
 
 describe('榜单数据 hook', () => {
+  it('保留空榜的真实来源，缺凭据时清空旧行，补好后原订阅恢复', async () => {
+    const fake = makeData();
+    mounted = mount(createElement(Probe, { data: fake.api, active: true }));
+    expect(latest?.target?.id).toBe(fake.sceneSubscribe.mock.calls[0]?.[0]);
+    expect(latest?.target?.params).toEqual(fake.sceneSubscribe.mock.calls[0]?.[1]);
+    await flush(() => fake.emit({ items: [] }, 'sina:empty'));
+    expect(latest?.state).toMatchObject({ status: 'empty', source: 'sina:empty' });
+    const data = { items: [{ id: 'a', name: 'A', changePct: 1 }] };
+    await flush(() => fake.emit(data, 'sina:list'));
+    await flush(() => fake.fail({ code: 'unconfigured' }));
+    expect(latest?.state).toMatchObject({ status: 'error', code: 'unconfigured' });
+    expect(latest?.rows).toHaveLength(0);
+    await flush(() => fake.emit(data, 'ths:list'));
+    expect(latest?.state).toMatchObject({ status: 'ready', source: 'ths:list' });
+    expect(fake.sceneSubscribe).toHaveBeenCalledTimes(1);
+  });
+
   it('读缓存补行后没有首帧也不丢数据，实时空榜不会被迟到的快照填入旧行', async () => {
     vi.useFakeTimers();
     const fake = makeData();

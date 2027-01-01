@@ -25,10 +25,17 @@ export const NEWS_CSS = `
 .dsh-invest-home-news-columns { margin-top: 12px; display: grid; grid-template-columns: minmax(0, 1fr); }
 .dsh-invest-home-news-feed { min-width: 0; overflow-wrap: anywhere; }
 .dsh-invest-home-news-feed + .dsh-invest-home-news-feed { display: none; }
-.dsh-invest-home-news-feed header { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--home-border); padding-block: 4px; }
+.dsh-invest-home-news-feed header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border-bottom: 1px solid var(--home-border); padding-block: 4px; }
 .dsh-invest-home-news-feed h3 { margin: 0 auto 0 0; font-size: 15px; font-weight: 600; }
 .dsh-invest-home-news-feed header button, .dsh-invest-home-news-feed a, .dsh-invest-home-news button.dsh-invest-home-news-more {
   color: var(--home-accent); text-decoration: none;
+}
+.dsh-invest-home-news-byline { display: flex; align-items: center; justify-content: space-between; }
+.dsh-invest-home-news button.dsh-invest-home-card-source {
+  color: var(--home-muted);
+  font-size: 12px;
+  margin-inline: 0;
+  max-width: 100%;
 }
 .dsh-invest-home-news-feed ul { margin: 0; padding: 0; list-style: none; }
 .dsh-invest-home-news-feed small, .dsh-invest-home-news-feed time {

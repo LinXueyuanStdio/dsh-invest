@@ -223,6 +223,27 @@ it('新股分类包含港股，基金和发行编号都不作为 A 股代码打�
   expect(host.querySelector('li button')).toBeNull();
 });
 
+it('首页来源入口跟随查询参数，未配置仍可筛选，原订阅恢复后显示实际来源', () => {
+  const h = harness();
+  act(() => root.render(<CalendarView data={h.data} SceneSource={props =>
+    <span data-scene={props.scene} data-params={JSON.stringify(props.params)}>
+      {props.unconfigured ? '需要 Key' : props.source}
+    </span>} />));
+  const node = (id: string) => host.querySelector('[data-scene="calendar:' + id + '"]');
+  expect(JSON.parse(node('lockup')!.getAttribute('data-params')!)).toEqual(h.handlers.get('calendar:lockup')![1]);
+  const fund = h.handlers.get('calendar:fund')!;
+  act(() => {
+    fund[3]?.({ code: 'unconfigured', message: '', retryable: false });
+    fund[4]?.('down');
+  });
+  expect(node('fund')?.textContent).toContain('需要 Key');
+  act(() => host.querySelector<HTMLButtonElement>('[data-category=fund]')!.click());
+  expect(node('lockup')).toBeNull();
+  expect(h.handlers.get('calendar:fund')).toBe(fund);
+  act(() => fund[2]({ data: { rows: [] }, asOf: Date.now(), source: 'ths:api-fund-calendar' }));
+  expect(node('fund')?.textContent).toBe('ths:api-fund-calendar');
+});
+
 it('可选源未配置时不打扰已有分类，部分响应保留可用记录并提示', () => {
   const h = harness();
   act(() => root.render(<CalendarView data={h.data} />));
