@@ -11,16 +11,38 @@
  * @module dsh-invest/host/actions/args
  */
 
-import type { ActionArgsSchema } from '../../shared/actions.ts';
+import type { ActionArgsSchema, InvestActionInfo } from '../../shared/actions.ts';
 
 /**
  * 校验一次动作参数。
  * @param schema - 动作声明的 `args`(JSON Schema 子集)。
  * @param args - 实参。
+ * @param name - 动作名。数据动作默认只允许声明过的顶层参数。
  * @returns 第一条不合规的说明;`undefined` 表示通过。
  */
-export function validateArgs(schema: ActionArgsSchema, args: unknown): string | undefined {
-  return validate(schema, args, 'args');
+export function validateArgs(schema: ActionArgsSchema, args: unknown, name?: string): string | undefined {
+  const invalid = validate(schema, args, 'args', name?.startsWith('data.'));
+  if (invalid && (name === 'data.subscribe' || name === 'data.unsubscribe')) {
+    return `${invalid}。账户和执行会话的订阅请改用 executor.${name.slice(5)}`;
+  }
+  return invalid;
+}
+
+/** 目录和 view_action 共用的动作定义。 */
+export interface ActionCatalogEntry extends InvestActionInfo {
+  readonly example?: { readonly name: string; readonly args: Readonly<Record<string, unknown>> };
+}
+
+/** 只展示作者提供且通过预校验的参数，不为必填项猜测占位值。 */
+export function actionDetailOf(action: InvestActionInfo): ActionCatalogEntry {
+  const examples = action.examples?.filter((args): args is Record<string, unknown> =>
+    isRecord(args) && validateArgs(action.args, args, action.name) === undefined);
+  const args = examples?.[0];
+  return {
+    ...action,
+    ...(examples === undefined ? {} : { examples }),
+    ...(args === undefined ? {} : { example: { name: action.name, args } }),
+  };
 }
 
 /** 普通对象(不是数组、不是 null)。 */
@@ -55,9 +77,10 @@ function matchesType(type: string, value: unknown): boolean {
  * @param schema - 该层的 schema;不是对象就视为没有约束。
  * @param value - 该层的值。
  * @param path - 给人看的位置(`args.source`、`args.tags[0]`)。
+ * @param strict - 只约束当前层。嵌套对象按自己的 additionalProperties 判定。
  * @returns 第一条不合规的说明;`undefined` 表示通过。
  */
-function validate(schema: unknown, value: unknown, path: string): string | undefined {
+function validate(schema: unknown, value: unknown, path: string, strict = false): string | undefined {
   if (!isRecord(schema)) return undefined;
   if (typeof schema.type === 'string' && !matchesType(schema.type, value)) {
     return `${path} 应为 ${schema.type}`;
@@ -90,6 +113,15 @@ function validate(schema: unknown, value: unknown, path: string): string | undef
     return undefined;
   }
   if (isRecord(value)) {
+    const properties = schema.properties;
+    if (schema.additionalProperties === false || (strict && schema.additionalProperties === undefined)) {
+      for (const key of Object.keys(value)) {
+        if (isRecord(properties) && Object.hasOwn(properties, key)) continue;
+        const hint = key === 'q' && isRecord(properties) && Object.hasOwn(properties, 'query')
+          ? `，请改用 ${path}.query` : '';
+        return `${path}.${key} 是未知参数${hint}`;
+      }
+    }
     if (Array.isArray(schema.required)) {
       for (const key of schema.required) {
         // 只认字符串键;0/'' 之类的 JSON Schema 非规范值不参与校验。
@@ -98,7 +130,6 @@ function validate(schema: unknown, value: unknown, path: string): string | undef
         }
       }
     }
-    const properties = schema.properties;
     if (isRecord(properties)) {
       for (const [key, child] of Object.entries(properties)) {
         if (!Object.hasOwn(value, key)) continue;

@@ -26,6 +26,7 @@ function hostAction(name: string): InvestAction {
   return {
     name, side: 'host', title: name, idempotency: 'pure',
     args: { type: 'object', required: ['q'], properties: { q: { type: 'string' } } },
+    examples: [{ q: 'test' }],
     run: async () => ({}),
   };
 }
@@ -58,28 +59,18 @@ describe('action catalog module', () => {
     ]));
   });
 
-  test('canonical detail matches tool.actionDetailOf when that export exists', async () => {
-    const fixtures: InvestActionInfo[] = [
-      { name: 'a.default', side: 'host', title: 'a', idempotency: 'pure', args: { type: 'object', required: ['x'], properties: { x: { default: 7 } } } },
-      { name: 'a.enum', side: 'host', title: 'a', idempotency: 'pure', args: { type: 'object', required: ['x'], properties: { x: { enum: ['buy', 'sell'] } } } },
-      { name: 'a.none', side: 'host', title: 'a', idempotency: 'pure', args: { type: 'object' } },
-      { name: 'a.array', side: 'host', title: 'a', idempotency: 'pure', timeoutMs: 1000, args: { type: 'object', required: ['items'], properties: { items: { type: 'array' } } } },
-    ];
-    // 金样本先钉住 canonical 版本本身(committed 树里 tool 还没有这个导出)。
-    expect(actionDetailOf(fixtures[0]!)).toEqual({ ...fixtures[0], example: { name: 'a.default', args: { x: 7 } } });
-    expect(actionDetailOf(fixtures[1]!)).toEqual({ ...fixtures[1], example: { name: 'a.enum', args: { x: 'buy' } } });
-    expect(actionDetailOf(fixtures[2]!)).toEqual({ ...fixtures[2] });
-    expect(actionDetailOf(fixtures[3]!)).toEqual({ ...fixtures[3], example: { name: 'a.array', args: { items: [] } } });
-
-    const tool = await import('../../../src/host/actions/tool.ts') as unknown as {
-      readonly actionDetailOf?: (action: InvestActionInfo) => unknown;
+  test('only schema-valid explicit examples are offered as calls', () => {
+    const fixture: InvestActionInfo = {
+      name: 'data.quote.read', side: 'host', title: 'quote', idempotency: 'pure',
+      args: {
+        type: 'object', required: ['symbols'],
+        properties: { symbols: { type: 'array', minItems: 1 } },
+      },
     };
-    // tool.ts 里的 view_action 改动由另一位 agent 持有;导出出现时才做对照，
-    // 出现后两边必须一致，否则界面详情会和模型看到的定义分叉。
-    if (tool.actionDetailOf === undefined) return;
-    for (const fixture of fixtures) {
-      expect(actionDetailOf(fixture)).toEqual(tool.actionDetailOf(fixture));
-    }
+    const args = { symbols: [{ venue: 'demo', ticker: 'A' }] };
+    expect(actionDetailOf(fixture)).toEqual(fixture);
+    expect(actionDetailOf({ ...fixture, examples: [{ symbols: [] }, { ...args, extra: 1 }, args] }))
+      .toMatchObject({ examples: [args], example: { name: fixture.name, args } });
   });
 
   test('outcome reflects the business result, not just the tool result', () => {
@@ -116,6 +107,8 @@ describe('action catalog module', () => {
       name: 'executor.submit', args: { name: 'order.place', executorSessionId: 'es', args: { text: 'private' } },
     }, { agent: { session: { id: 's1' } } });
     expect(traces[3]).toMatchObject({ sessionId: 's1', executorSessionId: 'es', operation: 'order.place' });
+    await registered[0]!.execute({ name: 'read_result', args: { resultId: 'private', page: 2 } });
+    expect(traces[4]).toMatchObject({ meta: true, argKeys: ['page', 'resultId'] });
     expect(JSON.stringify(traces)).not.toContain('private');
   });
 
@@ -130,7 +123,7 @@ describe('action catalog module', () => {
     const payload = source.catalog();
     expect(payload.client.connected).toBe(false);
     expect(payload.actions.map((action) => action.name)).toEqual(['host.echo']);
-    expect(payload.actions[0]?.example).toEqual({ name: 'host.echo', args: { q: '<string>' } });
+    expect(payload.actions[0]?.example).toEqual({ name: 'host.echo', args: { q: 'test' } });
   });
 
   test('a session uses the bound manifest; a throw falls back host-only', () => {

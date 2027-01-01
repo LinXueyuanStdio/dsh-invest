@@ -14,11 +14,14 @@ import {
   type ActionErrorCode,
   type ActionResult,
   type ActionRunContext,
-  type InvestActionInfo,
 } from '../../shared/actions.ts';
 import { createLogger, type InvestLogger } from '../../shared/log.ts';
 import { investDir } from '../paths.ts';
+import { actionDetailOf, validateArgs } from './args.ts';
 import type { ActionManifest, Broker, EnsurePageOutcome } from './broker.ts';
+import { canPage, MAX_RESULT_CHARS, READ_RESULT_ARGS, redactResult, ResultPages } from './result-pages.ts';
+
+export { actionDetailOf };
 
 /** 工具渲染出的一段文本;形状对齐宿主的 content block。 */
 export interface ToolContentBlock {
@@ -114,11 +117,12 @@ export const TOOL_NAME = 'invest_action';
  */
 export const TOOL_DESCRIPTION =
   '调用 dsh-invest 的一个动作或元操作。参数只有 name 与 args。\n'
-  + '1) 元操作(只发现,不执行):\n'
-  + '· list_actions —— 发现动作。不带 query 时只回索引(动作名按前缀分组,不含参数 schema);args.query 是不区分大小写的正则,匹配动作名与标题,命中项带完整参数 schema(如 {"query":"executor|会话"})。只有显式给的 args.auto_open_path 才会动窗口,把面板停在 chart / watchlist / strategy 或插件页;不带它只读清单,不打开面板。客户端动作只在画着本会话的页面 ready 后出现,需要它们时带 auto_open_path。\n'
-  + '· view_action —— 读一个动作的完整参数 schema、示例与副作用;args.name 是动作名(如 chart.run_script)。索引里看不出参数时用它,不要猜参数名。\n'
+  + '1) 元操作(发现动作或续读结果):\n'
+  + '· list_actions —— 不带 query 只回动作名索引。args.query 按不区分大小写的正则匹配动作名与标题(如 {"query":"^data[.]quote[.]"})。命中项带参数 schema，超预算时仅列摘要，请缩小 query 或用 view_action。只有显式给的 args.auto_open_path 才会动窗口,把面板停在 chart / watchlist / strategy 或插件页。客户端动作只在画着本会话的页面 ready 后出现,需要它们时带 auto_open_path。\n'
+  + '· view_action —— args.name 是动作名(如 data.search_symbol)，返回参数 schema 和可用示例。数据查询用 query，拒绝未声明的顶层参数。\n'
+  + '· read_result —— 大结果按 json-parts 分页。用返回的 next 原样续读，直到 next 为 null。parts 中 path 是原始路径，数字为数组下标，value 是内容，offset 为数组或字符串起始位置。快照仅本会话和工作区可读，最多保留 10 分钟。业务 cursor 仍传给原查询动作。\n'
   + '2) 其余 name 都是正常动作调用:args 按该动作的 schema 填;先 list_actions / view_action 查清楚,不要猜参数名。\n'
-  + '· 每个动作带 returns(成功结果形状)、examples(可照抄的参数)、links(联动:下一步常接哪个动作);错误码在 errors 里。\n'
+  + '· 动作可带 returns(成功结果形状)、examples(参数示例)、links(下一步常接哪个动作)、errors(错误码)。\n'
   + '执行面:动作默认在后台执行,不需要打开面板。class=render(截图类)必须由画着本会话的页面执行;class=display 只把结果建议到某个页面。\n'
   + '返回:成功是 完成(...);业务拒绝是 未完成(code);工具/路由失败是 失败(code):说明。bad-args / action-unknown 按提示修正;client-unavailable / blocked-session 不要连环重试;timeout 先读状态确认,不要直接重试。\n'
   + '本部署可能在末尾追加动作分组说明;具体动作与参数仍以 list_actions / view_action 为准。';
@@ -227,12 +231,14 @@ function autoOpenReminder(target: string | undefined, outcome: EnsurePageOutcome
  * @param broker - 代理。
  * @param raw - 模型给的参数。
  * @param context - 本次调用的工作区上下文。
+ * @param pages - 此工具注册实例的续读缓存。
  * @returns 动作结果。
  */
 export async function invoke(
   broker: Broker,
   raw: unknown,
   context?: ActionRunContext,
+  pages?: ResultPages,
 ): Promise<ActionResult> {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     return failure('bad-args', '工具参数必须是对象');
@@ -245,7 +251,14 @@ export async function invoke(
   if (args !== undefined && (typeof args !== 'object' || args === null || Array.isArray(args))) {
     return failure('bad-args', '动作参数 args 必须是对象');
   }
+  if (input.name === 'read_result') {
+    return pages?.read(args ?? {}, context ?? {}) ?? failure('bad-args', '此调用没有可续读的快照');
+  }
   if (input.name === 'list_actions') {
+    const invalid = validateArgs({
+      additionalProperties: false, properties: { query: {}, auto_open_path: { type: 'string' } },
+    }, args ?? {});
+    if (invalid) return failure('bad-args', invalid);
     /*
      * 发现默认是**只读**的:只有显式给了 `auto_open_path` 才动窗口。
      *
@@ -332,64 +345,6 @@ export async function invoke(
   return broker.dispatch(input.name, args ?? {}, context ?? {});
 }
 
-/**
- * 单个动作的完整定义,附一个按参数 schema 生成的调用示例。
- *
- * 示例只覆盖顶层 `required`:再往下猜就会造出一个看起来能跑、实际参数不对的
- * 调用。`view_action` 的用途是把**真实 schema** 交出去,不是替模型编参数。
- * @param action - 清单里的动作元数据。
- * @returns 可直接渲染的定义对象。
- */
-export function actionDetailOf(action: InvestActionInfo): Record<string, unknown> {
-  const exampleArgs = exampleArgsOf(action.args);
-  return {
-    ...action,
-    ...(exampleArgs === undefined ? {} : { example: { name: action.name, args: exampleArgs } }),
-  };
-}
-
-/**
- * 按 schema 的顶层 required 生成参数示例。
- * @param schema - 动作的 args schema。
- * @returns 示例参数;没有 required 时 undefined(不编造一个空示例)。
- */
-function exampleArgsOf(schema: Record<string, unknown>): Record<string, unknown> | undefined {
-  const required = schema['required'];
-  if (!Array.isArray(required) || required.length === 0) return undefined;
-  const properties = schema['properties'];
-  const table = typeof properties === 'object' && properties !== null && !Array.isArray(properties)
-    ? properties as Record<string, unknown>
-    : {};
-  const args: Record<string, unknown> = {};
-  for (const key of required) {
-    if (typeof key !== 'string' || key === '') continue;
-    args[key] = placeholderOf(table[key]);
-  }
-  return Object.keys(args).length === 0 ? undefined : args;
-}
-
-/**
- * 一个字段的占位值。
- * @param property - 字段 schema。
- * @returns 默认值、枚举首项或按类型给的占位。
- */
-function placeholderOf(property: unknown): unknown {
-  if (typeof property !== 'object' || property === null || Array.isArray(property)) return '<value>';
-  const schema = property as Record<string, unknown>;
-  if (schema['default'] !== undefined) return schema['default'];
-  const values = schema['enum'];
-  if (Array.isArray(values) && values.length > 0) return values[0];
-  switch (schema['type']) {
-    case 'string': return '<string>';
-    case 'number':
-    case 'integer': return 0;
-    case 'boolean': return false;
-    case 'array': return [];
-    case 'object': return {};
-    default: return '<value>';
-  }
-}
-
 /** 索引里的分组:同一前缀的动作名。 */
 interface ActionGroup {
   readonly prefix: string;
@@ -400,9 +355,10 @@ interface ActionGroup {
 /** 裸调用返回的索引提示。写成一句话,agent 不用从字段名反推下一步。 */
 const INDEX_HINT =
   '这是动作索引(只有动作名,没有参数 schema)。'
-  + '用 {"name":"list_actions","args":{"query":"<正则>"}} 读某一组的完整参数 schema:'
-  + 'query 不区分大小写,按动作名与标题做正则匹配,例如 "executor|会话";'
-  + '单条完整定义用 {"name":"view_action","args":{"name":"<动作名>"}}。';
+  + '用 {"name":"list_actions","args":{"query":"^data[.]quote[.]"}} 读某组定义。'
+  + 'query 按不区分大小写的正则匹配动作名与标题，超预算时仅列摘要。'
+  + '单条完整定义用 {"name":"view_action","args":{"name":"<动作名>"}}。'
+  + '大结果按 next 调用 read_result 续读。';
 
 /**
  * 把清单压成索引:动作名按前缀分组,其余(schema/示例/返回形状/联动)一律不带。
@@ -415,7 +371,8 @@ const INDEX_HINT =
 function indexManifest(manifest: ActionManifest): Record<string, unknown> {
   const groups = new Map<string, string[]>();
   for (const action of manifest.actions) {
-    const dot = action.name.indexOf('.');
+    const secondDot = action.name.startsWith('data.') ? action.name.indexOf('.', 5) : -1;
+    const dot = secondDot > 0 ? secondDot : action.name.indexOf('.');
     const prefix = dot <= 0 ? action.name : action.name.slice(0, dot);
     const names = groups.get(prefix);
     if (names === undefined) groups.set(prefix, [action.name]);
@@ -458,9 +415,6 @@ function queryManifest(
   };
 }
 
-/** 普通结果正文最多带这么多字符;再长就截断,别把一次动作撑满模型上下文。 */
-const MAX_RESULT_CHARS = 4000;
-
 /**
  * 清单自己的预算。
  *
@@ -480,9 +434,12 @@ function boundedManifest(
   manifest: ActionManifest & { readonly hint?: string },
   query: string,
 ): Record<string, unknown> {
-  return JSON.stringify(manifest).length > MAX_MANIFEST_CHARS
-    ? compactManifest(manifest, query)
-    : { ...manifest };
+  // 给面板就绪状态的 reminder 留空间。
+  const budget = MAX_MANIFEST_CHARS - 600;
+  if (JSON.stringify(manifest).length <= budget) return { ...manifest };
+  const compact = compactManifest(manifest, query);
+  if (JSON.stringify(compact).length <= budget) return compact;
+  return { ...indexManifest(manifest), hint: '命中项摘要超预算，已退回分组索引。' + INDEX_HINT };
 }
 
 /** 超预算时的降级清单:名字与标题保留,参数 schema 靠 `query` 按需读。 */
@@ -520,9 +477,16 @@ function preview(value: unknown, maxChars: number): string {
     // 循环引用之类:渲染不能把一次动作变成异常。
     text = String(value);
   }
-  return text.length > maxChars
-    ? `${text.slice(0, maxChars)}…(已截断)`
-    : text;
+  if (text.length <= maxChars) return text;
+  // 会话信息不全或超出快照容量时，仍要返回合法 JSON，明确告诉模型不可续读。
+  const hint = '…(已截断) 无可续读快照。请在原会话和工作区缩小查询范围，勿重复提交写操作。';
+  let length = Math.max(0, maxChars - 128);
+  let body = JSON.stringify({ hint, preview: text.slice(0, length) });
+  while (length > 0 && body.length > maxChars) {
+    length = Math.max(0, length - (body.length - maxChars));
+    body = JSON.stringify({ hint, preview: text.slice(0, length) });
+  }
+  return body;
 }
 
 /**
@@ -688,8 +652,8 @@ function screenshotDirOf(context: ActionRunContext, log: InvestLogger): string {
  * (通常是没被选中的可选输出)会拖垮整次调用。这里按 JSON.stringify 的语义收口:
  * 丢 undefined 键、非有限数变 null;文本渲染本来就使用同一份 JSON。
  */
-function losslessResult(result: ActionResult): ActionResult {
-  const text = JSON.stringify(result);
+function losslessResult(result: ActionResult, redact = false): ActionResult {
+  const text = JSON.stringify(result, redact ? redactResult : undefined);
   return text === undefined ? result : JSON.parse(text) as ActionResult;
 }
 
@@ -705,7 +669,8 @@ export function registerInvestActionTool(
   broker: Broker,
   options: RegisterToolOptions = {},
 ): () => void {
-  return tools.register({
+  const pages = new ResultPages();
+  const unregister = tools.register({
     name: TOOL_NAME,
     description: options.description ?? TOOL_DESCRIPTION,
     parameters: {
@@ -714,23 +679,24 @@ export function registerInvestActionTool(
       properties: {
         name: {
           type: 'string',
-          description: '动作名或元操作名:list_actions(列清单)、view_action(看单条定义)、或清单里的具体动作名(例如 chart.run_script)',
+          description: '动作名或元操作名 list_actions(列清单)、view_action(看单条定义)、read_result(续读快照)',
         },
         args: {
           type: 'object',
-          description: '动作参数,缺省为空对象。元操作参数:list_actions 用 query(正则) / auto_open_path;view_action 用 name。具体动作按其 args schema 填',
+          description: '动作参数,缺省为空对象。list_actions 用 query(正则) / auto_open_path，view_action 用 name，read_result 照抄 next.args。具体动作按其 args schema 填',
           properties: {
+            ...READ_RESULT_ARGS.properties,
             auto_open_path: {
               type: 'string',
               description: '仅 list_actions:显式要求时才打开右侧栏,并停在 chart = 图表 / watchlist = 自选 / strategy = 策略(插件页用自己的 id);缺省 = 只读清单,不打开面板',
             },
             query: {
               type: 'string',
-              description: '仅 list_actions:不区分大小写的正则,匹配动作名与标题,返回命中动作的完整参数 schema(如 executor|会话);省略 = 只回按前缀分组的动作名索引',
+              description: '数据搜索用 query。list_actions 的 query 是匹配动作名和标题的正则，超预算时只给摘要，省略时返回分组索引',
             },
             name: {
               type: 'string',
-              description: '仅 view_action:要查看的动作名(例如 chart.run_script)',
+              description: 'view_action 要查看的动作名，其他动作按其参数定义填写',
             },
           },
         },
@@ -756,7 +722,7 @@ export function registerInvestActionTool(
         && String((args as { name?: unknown }).name).trim().startsWith('executor.api_key.')) {
         return failure('bad-args', 'executor API key management requires a linked Agent session');
       }
-      const result = await invoke(broker, args, context);
+      const result = await invoke(broker, args, context, pages);
       const record = typeof args === 'object' && args !== null ? args as { name?: unknown } : undefined;
       const actionName = typeof record?.name === 'string' ? record.name : '';
       options.telemetry?.('action.run', {
@@ -765,8 +731,18 @@ export function registerInvestActionTool(
         code: result.ok ? null : result.code,
         ms: Date.now() - started,
       });
-      if (!isScreenshotCall(args)) return losslessResult(result);
-      return losslessResult(await materializeScreenshot(result, options.screenshotDir ?? screenshotDirOf(context, options.log ?? createLogger(undefined, 'dsh-invest'))));
+      if (isScreenshotCall(args)) {
+        return losslessResult(await materializeScreenshot(result, options.screenshotDir ?? screenshotDirOf(context, options.log ?? createLogger(undefined, 'dsh-invest'))));
+      }
+      const pageable = canPage(actionName);
+      const safe = losslessResult(result, pageable);
+      if (!pageable || !safe.ok || businessFailureOf(safe.result) ||
+        (JSON.stringify(safe.result)?.length ?? 0) <= MAX_RESULT_CHARS) return safe;
+      return { ...safe, result: pages.first(safe.result, context) };
     },
   });
+  return () => {
+    pages.dispose();
+    unregister();
+  };
 }

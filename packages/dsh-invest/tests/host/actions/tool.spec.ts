@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { afterEach, onTestFinished, beforeEach, describe, expect, test, vi } from 'vitest';
 import { validateArgs } from '../../../src/host/actions/args.ts';
 import { createBroker, type ClientFace } from '../../../src/host/actions/broker.ts';
+import { FeedError } from '../../../src/host/feed/index.ts';
 import { createActionRegistry } from '../../../src/host/actions/registry.ts';
 import { assertLosslessJson } from 'dsh-invest-executor-session-format';
 import {
@@ -131,6 +132,20 @@ function expectCode(result: ActionResult, code: ActionErrorCode): Extract<Action
 }
 
 describe('list_actions 与合并清单', () => {
+  test('数据动作按二级前缀分组，裸索引说明降级和续读方式', async () => {
+    const broker = makeBroker({ host: [
+      hostAction('data.search'), hostAction('data.quote.read'), hostAction('data.quote.history'),
+      hostAction('data.catalog.list'),
+    ] });
+    const index = indexOf(await invoke(broker, { name: 'list_actions' }));
+    expect(index.groups.map(({ prefix, count }) => [prefix, count]))
+      .toEqual([['data', 1], ['data.quote', 2], ['data.catalog', 1]]);
+    expect(index.hint).toContain('超预算');
+    expect(index.hint).toContain('read_result');
+    expect(expectCode(await invoke(broker, { name: 'list_actions', args: { q: 'data' } }), 'bad-args').message)
+      .toContain('args.query');
+  });
+
   test('裸调用只回索引:按前缀分组动作名,不带参数 schema', async () => {
     const broker = makeBroker({
       host: [hostAction('backtest.run')],
@@ -152,13 +167,13 @@ describe('list_actions 与合并清单', () => {
   test('query 是正则,匹配名称或标题,命中项带完整参数 schema', async () => {
     const broker = makeBroker({
       host: [
-        hostAction('detail.read', { title: '读一个标的的详情' }),
-        hostAction('detail.providers', { title: '列出详情数据源' }),
+        hostAction('data.view_symbol', { title: '读一个标的的详情' }),
+        hostAction('data.search_symbol', { title: '列出详情数据源' }),
         hostAction('trade.place', { title: '下一张订单' }),
       ],
     });
-    const byName = manifestOf(await invoke(broker, { name: 'list_actions', args: { query: '^detail\\.' } }));
-    expect(byName.actions.map((action) => action.name)).toEqual(['detail.read', 'detail.providers']);
+    const byName = manifestOf(await invoke(broker, { name: 'list_actions', args: { query: '^data\\.' } }));
+    expect(byName.actions.map((action) => action.name)).toEqual(['data.view_symbol', 'data.search_symbol']);
     expect(byName.actions[0]?.args).toEqual({ type: 'object' });
     // 清单里只有元数据,执行体不出宿主。
     expect(byName.actions[0]).not.toHaveProperty('run');
@@ -166,8 +181,8 @@ describe('list_actions 与合并清单', () => {
     const byTitle = manifestOf(await invoke(broker, { name: 'list_actions', args: { query: '订单' } }));
     expect(byTitle.actions.map((action) => action.name)).toEqual(['trade.place']);
     // 正则的或与分组也照常工作。
-    const byRegex = manifestOf(await invoke(broker, { name: 'list_actions', args: { query: 'detail|trade' } }));
-    expect(byRegex.actions.map((action) => action.name)).toEqual(['detail.read', 'detail.providers', 'trade.place']);
+    const byRegex = manifestOf(await invoke(broker, { name: 'list_actions', args: { query: 'data|trade' } }));
+    expect(byRegex.actions.map((action) => action.name)).toEqual(['data.view_symbol', 'data.search_symbol', 'trade.place']);
     // 没有命中时是一份空清单,而不是把全部动作倒出来;并给下一步提示。
     const none = manifestOf(await invoke(broker, { name: 'list_actions', args: { query: 'zzz' } }));
     expect(none.actions).toEqual([]);
@@ -175,7 +190,7 @@ describe('list_actions 与合并清单', () => {
   });
 
   test('query 不是合法正则时回 bad-args,并给出形状', async () => {
-    const broker = makeBroker({ host: [hostAction('detail.read')] });
+    const broker = makeBroker({ host: [hostAction('data.view_symbol')] });
     const invalid = expectCode(await invoke(broker, { name: 'list_actions', args: { query: '[' } }), 'bad-args');
     expect(invalid.message).toContain('正则');
     expectCode(await invoke(broker, { name: 'list_actions', args: { query: 42 } }), 'bad-args');
@@ -229,6 +244,7 @@ describe('view_action(读单条动作定义)', () => {
   const SCRIPT_ACTION = hostAction('chart.run_script', {
     title: '运行 Pine 脚本',
     class: 'display',
+    examples: [{ source: 'plot(close)' }],
     args: {
       type: 'object',
       required: ['source'],
@@ -253,7 +269,7 @@ describe('view_action(读单条动作定义)', () => {
       side: 'host',
       class: 'display',
       args: SCRIPT_ACTION.args,
-      example: { name: 'chart.run_script', args: { source: '<string>' } },
+      example: { name: 'chart.run_script', args: { source: 'plot(close)' } },
     });
     expect(run).not.toHaveBeenCalled();
   });
@@ -300,6 +316,40 @@ describe('工具描述', () => {
 });
 
 describe('dispatch', () => {
+  test('数据参数先指出 q 拼错，拒绝未知键但允许自定义 params', async () => {
+    const run = vi.fn(async () => 'ok');
+    const name = 'data.search';
+    const broker = makeBroker({ host: [hostAction(name, {
+      args: {
+        type: 'object', required: ['query'],
+        properties: { query: { type: 'string' }, params: { type: 'object' } },
+      },
+      run,
+    })] });
+    expect(expectCode(await broker.dispatch(name, { q: 'A' }), 'bad-args').message)
+      .toMatch(/args\.q .*args\.query/);
+    expectCode(await broker.dispatch(name, { query: 'A', constructor: 'B' }), 'bad-args');
+    expect(run).not.toHaveBeenCalled();
+    expect(await broker.dispatch(name, { query: 'A', params: { own: true } })).toMatchObject({ ok: true });
+    expect(run).toHaveBeenCalledOnce();
+    expect(validateArgs({}, { accountId: 'x' }, 'data.unsubscribe')).toContain('executor.unsubscribe');
+    expect(validateArgs({ properties: { kind: { enum: ['bars'] } } }, { kind: 'orders' }, 'data.subscribe'))
+      .toContain('executor.subscribe');
+  });
+
+  test.each(['rate-limited', 'upstream-error'] as const)('行情 %s 失败可重试，保留原因与退避时间', async code => {
+    const name = 'data.quote.read';
+    const broker = makeBroker({ host: [hostAction(name, {
+      run: async () => { throw new FeedError(code, 'busy ?token=sensitive', { retryAfterMs: 500 }); },
+    })] });
+    const result = expectCode(await broker.dispatch(name, {}), 'data-unavailable');
+    expect(result.retryable).toBe(true);
+    expect(result.message).toContain(code);
+    expect(result.message).toContain('retryAfterMs=500');
+    expect(result.message).not.toContain('sensitive');
+    expect(renderResult(result)).toContain('可重试');
+  });
+
   test('未知动作回 action-unknown,且不可重试', async () => {
     const result = expectCode(await makeBroker().dispatch('nope', {}), 'action-unknown');
     expect(result.retryable).toBe(false);
@@ -390,6 +440,14 @@ describe('dispatch', () => {
 });
 
 describe('参数预校验(JSON Schema 子集)', () => {
+  test('嵌套对象声明 additionalProperties:false 时报告精确路径', () => {
+    const schema = {
+      type: 'array', items: { type: 'object', properties: { ticker: {} }, additionalProperties: false },
+    };
+    expect(validateArgs(schema, [{ ticker: 'A' }, { extra: 1 }])).toContain('args[1].extra');
+    expect(validateArgs({ additionalProperties: false }, { extra: 1 })).toContain('args.extra');
+  });
+
   test('类型判断覆盖 object/array/string/number/integer/boolean/null', () => {
     const cases: ReadonlyArray<readonly [string, unknown, boolean]> = [
       ['object', { a: 1 }, true],
@@ -641,6 +699,114 @@ describe('render', () => {
     circular.self = circular;
     expect(() => renderResult({ ok: true, result: circular })).not.toThrow();
     expect(renderResult({ ok: true, result: circular })).toContain('完成(');
+  });
+});
+
+describe('工具结果续读', () => {
+  const context = { agent: { session: { id: 'agent-a', header: { cwd: '/work/a' } } } };
+  const payload = {
+    rows: Array.from({ length: 300 }, (_, n) => ({ n, title: '公开数据' + n })),
+    extra: [{ note: '📈"\\\n'.repeat(1700) }],
+    cursor: 'business-page-2',
+    credentials: { apiKey: 'sensitive' },
+    token: 'sensitive',
+    link: 'https://example.org/?token=sensitive',
+  };
+
+  function fixture(name: string) {
+    const run = vi.fn(async () => payload);
+    const definitions: InvestActionToolDefinition[] = [];
+    const dispose = registerInvestActionTool({
+      register(tool) { definitions.push(tool); return () => {}; },
+    }, makeBroker({ host: [hostAction(name, { run })] }));
+    onTestFinished(dispose);
+    return { run, tool: definitions[0]!, dispose };
+  }
+
+  test.each(['data.read_dataset', 'executor.read_snapshot'])('%s 保留整行、长文本与业务 cursor，续读不重新执行', async name => {
+    const { run, tool } = fixture(name);
+    let call: unknown = { name };
+    const rows: unknown[] = [];
+    let note = '';
+    let cursor: unknown;
+    let pages = 0;
+    do {
+      const result = await tool.execute(call, context);
+      const text = tool.output.render(call, result)[0]!.text;
+      expect(text.length).toBeLessThan(4100);
+      expect(text).not.toContain('sensitive');
+      const body = JSON.parse(text.slice(3, -1));
+      expect(body).toEqual(resultOf(result));
+      expect(body).toMatchObject({ page: ++pages, format: 'json-parts' });
+      for (const part of body.parts) {
+        switch (part.path.join('.')) {
+          case 'rows':
+            expect(part.offset).toBe(rows.length);
+            rows.push(...part.value);
+            break;
+          case 'extra.0.note':
+            expect(part.offset).toBe(note.length);
+            note += part.value;
+            break;
+          case 'cursor': cursor = part.value; break;
+        }
+      }
+      call = body.next;
+      if (call) expect(call).toMatchObject({ name: 'read_result', args: { page: pages + 1 } });
+      else expect(pages).toBe(body.totalPages);
+    } while (call && pages < 100);
+    expect(pages).toBeGreaterThan(1);
+    expect(rows).toEqual(payload.rows);
+    expect(note).toEqual(payload.extra[0]!.note);
+    expect(cursor).toEqual(payload.cursor);
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  test('快照按会话和工作区隔离，到期或撤销工具后失效', async () => {
+    vi.useFakeTimers();
+    try {
+      const { tool, dispose } = fixture('data.quote.read');
+      const start = async () => resultOf(await tool.execute({ name: 'data.quote.read' }, context))['next'];
+      const next = await start();
+      const { id, header } = context.agent.session;
+      for (const session of [{ id: 'agent-b', header }, { id, header: { cwd: '/work/b' } }, {}, { id }]) {
+        expectCode(await tool.execute(next, { agent: { session } }), 'bad-args');
+      }
+      expect((await tool.execute(next, context)).ok).toBe(true);
+      vi.advanceTimersByTime(600_001);
+      expectCode(await tool.execute(next, context), 'bad-args');
+      const another = await start();
+      const pending = start();
+      dispose();
+      expect(await pending).toBeUndefined();
+      expectCode(await tool.execute(another, context), 'bad-args');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('淘汰旧快照时保留新快照，无法用错误页码或业务游标续读', async () => {
+    const { tool } = fixture('data.quote.read');
+    const start = async () => resultOf(await tool.execute({ name: 'data.quote.read' }, context))['next'];
+    const first = await start();
+    for (let i = 0; i < 31; i++) await start();
+    const last = await start() as { args: Record<string, unknown> };
+    expectCode(await tool.execute(first, context), 'bad-args');
+    for (const fields of [{ page: -1 }, { page: 1.5 }, { page: 1000 }, { cursor: 'business' }]) {
+      expectCode(await tool.execute({ name: 'read_result', args: { ...last.args, ...fields } }, context), 'bad-args');
+    }
+    expect((await tool.execute(last, context)).ok).toBe(true);
+  });
+
+  test('没有会话或签发密钥时不创建续读快照，降级预览仍是 JSON', async () => {
+    for (const name of ['data.quote.read', 'executor.api_key.create']) {
+      const { tool } = fixture(name);
+      const call = { name };
+      const result = await tool.execute(call, name === 'data.quote.read' ? undefined : context);
+      expect(resultOf(result)).not.toHaveProperty('next');
+      const text = tool.output.render(call, result)[0]!.text;
+      expect(JSON.parse(text.slice(3, -1)).hint).toContain('无可续读快照');
+    }
   });
 });
 
@@ -1052,7 +1218,7 @@ describe('apply 的接线', () => {
     apply(host.ctx as never);
     for (const name of [
       'account.create', 'strategy.create', 'allocation.replace', 'source.configure',
-      'download.create', 'backtest.run', 'detail.read',
+      'download.create', 'backtest.run', 'data.view_symbol',
     ]) {
       const manifest = manifestOf(await host.tools[0]!.execute({
         name: 'list_actions', args: { query: name },
@@ -1083,11 +1249,11 @@ describe('apply 的接线', () => {
     const names = indexedNames(index);
     expect(new Set(names).size).toBe(names.length);
     expect(names).toEqual(expect.arrayContaining([
-      'account.list', 'account.status', 'account.create', 'strategy.list', 'strategy.status',
+      'executor.list_accounts', 'executor.read_account', 'account.create', 'strategy.list', 'strategy.status',
       'strategy.create', 'strategy.update', 'strategy.attach', 'strategy.detach',
-      'executor.list', 'risk.list', 'reconcile.list', 'portfolio.list', 'portfolio.status',
+      'executor.list', 'risk.list', 'reconcile.list', 'data.portfolio.list', 'data.portfolio.status',
       'allocation.list', 'allocation.replace', 'network.egress_ip', 'backtest.run',
-      'detail.read', 'detail.providers',
+      'data.view_symbol', 'data.search_symbol',
     ]));
     expect(index.client).toEqual({ connected: false, paths: [] });
     expect(index.scriptEngines).toEqual([]);
@@ -1095,7 +1261,7 @@ describe('apply 的接线', () => {
     // agent 的典型用法:query 一个域,拿回这一组的完整 schema。
     const executor = manifestOf(await host.tools[0]!.execute({
       name: 'list_actions',
-      args: { query: 'executor' },
+      args: { query: '^executor[.](list|create)$' },
     }));
     expect(executor.actions.map((action) => action.name)).toEqual(
       expect.arrayContaining(['executor.list', 'executor.create']),
@@ -1121,11 +1287,11 @@ describe('apply 的接线', () => {
     const indexText = indexBlock?.type === 'text' ? indexBlock.text : '';
     expect(indexText).toContain('"groups"');
     expect(indexText).not.toContain('已截断');
-    expect(indexText).toContain('detail.read');
+    expect(indexText).toContain('data.view_symbol');
     expect(indexText).toContain('download.markets');
 
     // query:整组完整 schema 超过普通结果的 4000 字符,但清单有自己的预算。
-    const queryArgs = { name: 'list_actions', args: { query: 'strategy|executor' } };
+    const queryArgs = { name: 'list_actions', args: { query: '^strategy[.]|^executor[.](list|create)$' } };
     const queryResult = await tool.execute(queryArgs);
     const [queryBlock] = tool.output.render(queryArgs, queryResult);
     const queryText = queryBlock?.type === 'text' ? queryBlock.text : '';
@@ -1142,8 +1308,8 @@ describe('apply 的接线', () => {
     try {
       const host = fakeHost();
       apply(host.ctx as never);
-      const result = await host.tools[0]!.execute({ name: 'account.list' });
-      expect(result).toMatchObject({ ok: true, result: { items: [], revision: 0 } });
+      const result = await host.tools[0]!.execute({ name: 'executor.list_accounts' });
+      expect(result).toMatchObject({ ok: true, result: { scope: 'workspace', items: [], complete: true } });
     } finally {
       if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
       else process.env.DSH_INVEST_WORKSPACE = previous;

@@ -336,7 +336,7 @@ export function createBroker(deps: BrokerDeps): Broker {
       // 而不是让两侧各自抛一个形状不同的异常。`undefined` 当作空对象,
       // 因为工具调用里 `args` 本来就是可省的。
       const value = args ?? {};
-      const invalid = validateArgs(action.args, value);
+      const invalid = validateArgs(action.args, value, name);
       if (invalid !== undefined) {
         return failure('bad-args', `${name}:${invalid}`);
       }
@@ -740,21 +740,39 @@ async function runClient(
   }
 }
 
+/** 上游原文可能带请求地址、查询串或凭据；只暴露代号与等待时间。 */
+function transientFeedError(error: unknown): error is { code: 'rate-limited' | 'upstream-error'; retryAfterMs?: number } {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === 'rate-limited' || code === 'upstream-error';
+}
+
 /**
  * 从抛出值上读失败码。
  *
  * `code` 是**外部给的**:非 Error 的抛出、原型链上的名字(`toString`)都可能在
  * 这里出现,所以只认封闭集合里的码(`isActionErrorCode`),否则当作没带。
  *
- * 导出是为了让 `actionFaceOf` 走同一条翻译:CLI 的 HTTP 派发面也执行宿主动作,
- * 两处各自抄一份判断就会出现「同一动作两个码」。
  * @param error - 被抛出的东西。
  * @returns 合法的失败码;没有就 undefined。
  */
 export function thrownCode(error: unknown): ActionErrorCode | undefined {
   if (typeof error !== 'object' || error === null) return undefined;
   const code = (error as { code?: unknown }).code;
+  if (transientFeedError(error)) return 'data-unavailable';
   return isActionErrorCode(code) ? code : undefined;
+}
+
+/** 工具和 CLI 共用的错误翻译。行情失败保留原因和限速窗口，供调用者安排重试。 */
+export function actionFailure(name: string, error: unknown): ActionResult {
+  const code = thrownCode(error) ?? 'script-error';
+  if (transientFeedError(error)) {
+    const delay = error.retryAfterMs;
+    const retry = typeof delay === 'number' && Number.isFinite(delay) && delay >= 0
+      ? `，retryAfterMs=${Math.ceil(delay)}` : '';
+    return failure(code, `${name} 执行失败(${error.code}${retry})，请稍后重试`);
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return failure(code, `${name} 执行失败:${message}`);
 }
 
 /**
@@ -777,8 +795,6 @@ async function runHost(
   try {
     return { ok: true, result: await action.run(args, context) };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const code = thrownCode(error) ?? 'script-error';
-    return failure(code, `${action.name} 执行失败:${message}`);
+    return actionFailure(action.name, error);
   }
 }
