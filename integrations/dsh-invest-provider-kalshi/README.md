@@ -10,9 +10,17 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-kalshi/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-把 **Kalshi 预测市场（事件合约）** 注册进核心 `dsh-invest`。
+[Kalshi](https://kalshi.com/) 提供以事件结果结算的合约。本包可查看概率 K 线、盘口和成交记录。公开行情和本地模拟盘无需密钥。
 
-装上它，宿主多出一个行情源：
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-kalshi
+```
+
+连接账户时，先登录 [Demo](https://demo.kalshi.co/) 或[生产环境](https://kalshi.com/)，按[官方密钥创建指南](https://docs.kalshi.com/getting_started/quick_start_authenticated_requests)进入 **Account & security → API Keys → Create Key**。保存 Key ID 并下载 PEM 私钥，在对应环境的连接中填写这两项。关闭页面后无法再次下载私钥。
+
+## 行情与执行模式
 
 ```text
 venue:  kalshi   （catalog + history + quote + detail + stream + execution；图表里写 kalshi:KXBTCD-26NOV2817-T58999.99）

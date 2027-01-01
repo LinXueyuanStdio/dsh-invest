@@ -12,6 +12,16 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-tradier/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
+[Tradier](https://tradier.com/) 提供美股行情及经纪账户 API。本包支持日线、现金账户查询和美股整股交易。个人账户使用 Access Token。
+
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-tradier
+```
+
+登录 [API Settings](https://web.tradier.com/user/api)，根据[官方认证说明](https://docs.tradier.com/brokerage-api/overview/authentication)分别复制 Live 或 Sandbox 令牌。交易连接按环境填写。行情设置单独使用生产令牌 `TRADIER_MARKET_TOKEN`。
+
 在券商连接中选择 Tradier，填写同一环境的 Account ID 和 Access token。仅接入已授权的本人美元现金账户，限普通美股、字母代码和整股。账户含期权、空头或不支持的代码时拒绝快照。代其他用户接入前须按 [授权说明](https://docs.tradier.com/brokerage-api/overview/faq) 确认 Partner 资格。
 
 ## 选择执行方式

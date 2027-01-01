@@ -10,9 +10,17 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-infoway/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-把 [Infoway](https://docs.infoway.io/en-docs/getting-started/quickstart) 的全球多市场行情接进 dsh-invest。
+[Infoway](https://infoway.io/) 提供股票、加密货币、外汇和贵金属行情。本包接入九个市场，可在图表中搜索标的、查看 K 线与盘口，交易仅支持本地模拟。
 
-一个 API Key 覆盖九个市场,每个市场是一个独立 venue(图表里选它、搜它的目录、看它的 K 线):
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-infoway
+```
+
+[注册 Infoway](https://infoway.io/en/create-account) 后，在控制台复制所需套餐对应的 API Key。打开「设置 → 插件 → Infoway」，粘贴密钥并保存，或配置 `INFOWAY_API_KEY`。根据[官方密钥说明](https://docs.infoway.io/en-docs/getting-started/get-your-api-key)，同一账号的不同套餐各有独立密钥。能读取哪些市场取决于当前密钥的权限。
+
+## 市场与代码
 
 | venue | 市场 | ticker 示例 | 上游业务段 | 周期 |
 |---|---|---|---|---|
@@ -89,26 +97,12 @@ paper」的切面不带 adapter。
 2. 官方凭据域(`ctx.invest.credentials`,它自己会退到项目 `.env`、主目录 `.env` 与启动环境);
 3. 启动环境(`process.env.INFOWAY_API_KEY`)。
 
-下面两种写法都行,且**改完下一次请求就生效**(不用重启):
-
-```bash
-# 1) .env(仓库根或主目录)
-INFOWAY_API_KEY=你的key
-
-# 2) 导出环境变量
-export INFOWAY_API_KEY=你的key
-```
-
-```
-3) 「投资设置 → 数据源 → Infoway」里填 —— 写进 DSH 官方凭据域
-```
+通过设置页保存的新值在下一次请求时生效。更改进程环境变量后，请重启宿主。
 
 Key 只进请求头 `apiKey`:**不进 URL、不进日志、不进错误消息、不进界面**
 (设置页只显示「已配置」与掩码)。
 
-> ⚠️ 目录与详情的契约里没有 `q.credentials` 参数,所以它们只能走第 2/3 条来源。
-> 「只在某个工作区的连接记录里填了 Key」这种部署,目录与盘口会显示未配置 —— 这是宿主
-> 契约的限制,不是本包的选择。
+目录不读取交易所连接中的密钥。如果能查看 K 线和详情，但搜索目录提示未配置，请在提供商设置或启动环境中配置密钥。
 
 ## 请求频率与退避
 

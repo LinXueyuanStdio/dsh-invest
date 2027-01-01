@@ -10,17 +10,22 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-tiingo/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-Tiingo 的美股与外汇分钟 / 日线 K 线。
+[Tiingo](https://www.tiingo.com/) 提供证券和外汇等市场的历史与实时数据。本包接入美股和外汇目录，以及两个市场的分钟线和日线。
+
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-tiingo
+```
+
+登录后在 [API Token 页面](https://api.tiingo.com/account/api/token)复制个人令牌，保存到工作区凭据或宿主启动环境的 `TIINGO_API_KEY`。只填令牌本身，插件会添加 `Authorization: Token` 请求头。本包没有单独的配置表单。
+
+## 市场与周期
 
 | venue | 市场 | 标的写法 | 周期 |
 |---|---|---|---|
 | `tiingo` | 美股 | `AAPL` / `BRK.B` | `1m / 5m / 15m / 30m / 1h / 1d` |
 | `tiingo.fx` | 外汇 | `EURUSD` / `EUR/USD` | `5m / 1h / 1d` |
-
-## 配置
-
-只要一个 Key：`TIINGO_API_KEY`（工作区凭据 → 启动环境），请求头 `Authorization: Token <key>`。
-没有插件配置表单。
 
 ## 目录
 

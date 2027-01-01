@@ -10,17 +10,19 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-longbridge/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-DSH 应用插件:把 **长桥(Longbridge)** 的港股/美股行情、账户与交易接入
-[`dsh-invest`](../../packages/dsh-invest) 的微内核。
+[长桥（Longbridge）](https://longbridge.com/) 通过 OpenAPI 提供证券行情、账户查询与交易服务。本包支持在图表、自选和详情中查看港美股行情，也可以连接模拟盘或实盘。
 
-它和 `dsh-invest-provider-binance` 是同一类东西:核心只保留契约与空注册表,
-交易所协议全部落在本包。区别是长桥不止有行情 —— 一个 OpenAPI 凭据同时能读
-账户、下单、撤单,所以这里注册的是**五个面**。
+## 安装与配置
 
-## 注册的五个面
+```bash
+pnpm add dsh-invest-provider-longbridge
+```
 
-注册面只有 `ctx.invest.provideVenues`：host 半注册**一份 manifest**，下面四个切面都挂在
-它上面；浏览器半另外登记周期表：
+登录[长桥开发者中心](https://open.longbridge.com/dashboard)，选择对应账户。使用应用密钥时，将 App Key、App Secret 和 Access Token 填到「设置 → 交易所连接」。使用 OAuth 2.0 时，请按[官方授权指南](https://open.longbridge.com/docs/getting-started)获取 Client ID 和访问令牌。两种方式的字段填法见下文。
+
+模拟盘需先在开发者中心开通，使用[模拟账户对应的凭据](https://open.longbridge.com/docs/qa/general)。
+
+## 行情与交易功能
 
 | manifest 切面 | 内容 |
 | --- | --- |
@@ -155,20 +157,6 @@ K 线取的是**不复权、连续交易时段**(`adjust_type=0`、`trade_sessio
   连接里的 secret(见上),派生出来的源在运行时无法签名 —— 那会是一张永远取不到
   数的卡。行情请用工作区连接凭据(或环境变量兜底)+ 公开 venue。
 - **不做浏览器直连**。签名需要 App Secret,不能放进浏览器。
-
-## 安装
-
-```bash
-pnpm add dsh-invest-provider-longbridge
-```
-
-宿主 loader 读 `dsh.bundle.patch`,把 `cordis.patch.yml` 里的
-`dsh-invest-provider-longbridge` 插进 profile:
-
-```yaml
-- id: dsh-invest-provider-longbridge
-  name: dsh-invest-provider-longbridge
-```
 
 ## 边界
 

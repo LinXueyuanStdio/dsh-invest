@@ -10,9 +10,17 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-fmp/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-把 **Financial Modeling Prep(FMP)** 的美股与外汇行情注册进核心 `dsh-invest` 的微内核。
+[Financial Modeling Prep（FMP）](https://site.financialmodelingprep.com/) 提供金融市场行情、公司资料和财务数据。本包在图表中接入美股与外汇，在美股详情中提供简况和资讯，还可查询 ETF 持仓、指数成分及活跃榜。
 
-装上它,核心就多出四样东西:
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-fmp
+```
+
+[注册 FMP](https://site.financialmodelingprep.com/register) 后，从[开发者控制台](https://site.financialmodelingprep.com/developer/docs/dashboard)复制 API Key，粘贴到提供商设置并保存，或配置 `FMP_API_KEY`。所有上游查询都需要密钥，套餐决定可用接口。
+
+## 使用示例
 
 ```text
 图表:  FMP:AAPL          (设置页显示为「FMP 美股」)
@@ -33,24 +41,7 @@ K 线走同一套 `stable/historical-price-eod/full` 日线端点,周 / 月由�
 卸掉它,图表里就没有 `FMP`,`fmp:AAPL` 只会得到一条明确的失败说明,湖里
 也没有 `fmp/stock` 这一格 —— 不会留下一个永远空白的价。
 
-## 安装
-
-```bash
-pnpm add dsh-invest-provider-fmp
-```
-
-然后把下面的 patch 插进 profile(包内 `cordis.patch.yml` 就是它,`dsh.bundle.patch`
-已声明):
-
-```yaml
-- insert:
-    - id: dsh-invest-provider-fmp
-      name: dsh-invest-provider-fmp
-```
-
-本包只有 **host** 半:不带浏览器界面,不注册 tab,也不需要 React。
-
-## API Key(本包与其它 provider 的唯一差别)
+## 密钥读取顺序
 
 FMP 的每个端点都要 Key。manifest 声明了 `requiresApiKey: true`,所以宿主会按
 **工作区**把交易所连接凭据放进 `history.fetch` 的 `q.credentials`;这是第一优先级:

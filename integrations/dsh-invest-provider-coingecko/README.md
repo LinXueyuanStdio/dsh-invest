@@ -10,7 +10,17 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-coingecko/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-把 **CoinGecko** 的币种资料与市值榜注册进核心 `dsh-invest`。
+[CoinGecko](https://www.coingecko.com/) 汇集加密资产的价格、市值、成交量和项目资料。本包在标的详情中展示币种简况，并向行情页提供市值榜和市场总览。
+
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-coingecko
+```
+
+**密钥可选。** 插件支持匿名请求，能否成功取决于上游的匿名访问限制。如需 Demo 密钥，先[选择 Demo 方案](https://www.coingecko.com/en/api/pricing)，再到[开发者控制台](https://www.coingecko.com/en/developers/dashboard)创建密钥，配置为 `COINGECKO_API_KEY`。本包使用 [Demo API](https://docs.coingecko.com/demo/reference/authentication) 的域名和请求头，请勿填入 Pro 密钥。
+
+## 币种资料与榜单
 
 装上它,加密标的（`BINANCE:BTCUSDT` / `BINANCE:BTC/USDT` / `OKX:ETHUSDT` …）的
 **简况** tab 会多出:
@@ -28,22 +38,7 @@
 provider 的 id 是 **`coingecko:detail`**(核心按 `<manifest.id>:detail` 投影),
 `priority` 40,只实现 `profile`。
 
-## 安装
-
-```bash
-pnpm add dsh-invest-provider-coingecko
-```
-
-然后把下面的 patch 插进 profile(包内 `cordis.patch.yml` 就是它,`dsh.bundle.patch`
-已声明):
-
-```yaml
-- insert:
-    - id: dsh-invest-provider-coingecko
-      name: dsh-invest-provider-coingecko
-```
-
-本包只有 **host** 半:不带浏览器界面,不注册 tab,也不需要 React。
+本包只在宿主端提供数据，页面由消费这些数据的插件显示。
 
 ## 不提供什么(先说清楚)
 
@@ -91,21 +86,13 @@ ticker **显式写成交易对**(`BTC/USDT`、`BINANCE:BTCUSDT`、`1000SHIB`)时
 不会把股票代码当成币。连字符(`BRK-B`)不算显式交易对标记 —— 它同样是股票代码的
 分隔符;已知加密 venue 上的 `BTC-USDT` 仍然认。
 
-## API Key(可选)
-
-CoinGecko 的公共端点**不要求 Key**,但免费额度很低(按 IP 限速,容易 429)。
-如果申请了 demo Key,可以三种方式给,优先级从高到低:
+## Demo 密钥读取顺序
 
 | 方式 | 怎么配 | 适合 |
 |---|---|---|
 | 明文 `apiKey` | 插件配置里的 `apiKey`(`role('secret')`,设置页是密码框) | 没有凭据服务的部署、临时调试 |
 | 凭据引用 `apiKeyEnv` | 默认 `COINGECKO_API_KEY`。市值榜和市场总览把请求工作区传给 `ctx.invest.credentials.resolve`，依次查工作区 `.env`、启动环境和全局凭据域 | 正常用法 |
 | 启动环境回退 | 宿主解析不可用时读取进程里的同名环境变量 | CI / e2e / 容器 |
-
-```bash
-# 启动环境
-COINGECKO_API_KEY=你的demo key dsh web
-```
 
 ```yaml
 # profile 的 cordis.patch.yml:改引用名(不写值)

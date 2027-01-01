@@ -10,25 +10,31 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-tickdb/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-把 **TickDB A 股** 注册进 `dsh-invest` 的行情面。
+[TickDB](https://tickdb.ai/zh-cn/) 提供股票、外汇和期货等市场的行情接口。配置 API Key 后，可在图表和自选中查看 A 股行情。
 
-## 数据
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-tickdb
+```
+
+[登录 TickDB](https://tickdb.ai/login)，在控制台获取有 A 股权限的 API Key。在「提供商配置 → TickDB」粘贴密钥并保存，或设置 `TICKDB_API_KEY`。
+
+## 行情范围
 
 - 标的目录：需要 API Key。
 - K 线：A 股股票；周期见 manifest。
 - 实时报价：`quote` 切面。
 - 推送：A 股 Tick WebSocket。
 
-## API Key
+## 密钥读取顺序
 
-manifest 声明 `requiresApiKey`。Key 的解析顺序：
-
-1. `cordis.yml` 的 `config.apiKey`（明文逃生口）；
+1. `cordis.yml` 中显式设置的 `config.apiKey`（明文，优先级最高）；
 2. `config.apiKeyEnv` 指向的凭据域引用（默认 `TICKDB_API_KEY`）；
 3. 启动环境里的同名变量。
 
-也可以在插件页的「提供商配置」里保存。工作区 `.env` 同样参与解析。
+工作区 `.env` 也参与凭据解析。若已配置明文 `apiKey`，请先移除该值，再通过设置页保存密钥。
 
 ## 数据来源
 
-TickDB A 股 的公开 HTTP / WebSocket API。本包与供应方没有隶属或合作关系。
+TickDB 的 HTTP 和 WebSocket 接口。本包与供应方没有隶属或合作关系。

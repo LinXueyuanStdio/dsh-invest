@@ -12,6 +12,18 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-shioaji/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
+[永丰金证券](https://www.sinotrade.com.tw/) 的 Shioaji 是面向程序化交易的 API。本包通过本机 Python 网关连接台股现股账户，登录需要 API Key 和 Secret Key。
+
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-shioaji
+```
+
+登录理财网，在 [API 管理页面](https://www.sinotrade.com.tw/newweb/PythonAPIKey/)申请密钥。根据[密钥与凭证指南](https://sinotrade.github.io/zh/tutor/prepare/token/)设置权限，交易还需下载签名凭证。券商密钥由网关读取，工作台填写本机网关密钥。
+
+## 账户与网关
+
 只接入台股证券实盘账户，四位非零开头的上市、上柜股票，新台币整张交易。按股输入，1,000 股一张，网关提交普通现股 ROD 限价单。按[官方要求](https://sinotrade.github.io/zh/tutor/prepare/terms/)完成签署和模拟测试报告，另行安装支持 `sj.StockOrder`、`api.contracts.get` 的 Shioaji Python SDK（1.7.6 起的接口）。[模拟环境](https://sinotrade.github.io/zh/tutor/simulation/)未列出银行余额接口，插件不展示模拟交易账户。
 
 - 按[授权说明](https://sinotrade.github.io/zh/tutor/prepare/token/)在独立本机进程设置 `SJ_API_KEY` 和 `SJ_SEC_KEY`。写入还需要 `SJ_CA_PATH`、`SJ_CA_PASSWD` 和 `BROKER_TRADING=1`，并在插件填写 LIVE。默认只读。

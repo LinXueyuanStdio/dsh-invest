@@ -10,9 +10,17 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-coinglass/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-把 **CoinGlass** 的加密衍生品指标注册进核心 `dsh-invest` 的数据面。
+[CoinGlass](https://www.coinglass.com/) 汇总多家交易所的加密衍生品数据。本包提供 19 个只读数据集，可查询清算、未平仓合约、资金费率和加密 ETF 资金流。
 
-装上它，宿主多出一组可订阅的 dataset（全部只读）。最常用的四张：
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-coinglass
+```
+
+登录 [CoinGlass 用户中心](https://www.coinglass.com/user)，按[官方入门指南](https://docs.coinglass.com/reference/quickstart)获取 API Key。在插件页的 CoinGlass 设置中粘贴并保存，或配置 `COINGLASS_API_KEY`。所需指标、时间粒度和历史范围须包含在你的 [API 套餐](https://docs.coinglass.com/reference/plans-and-permissions)中。
+
+## 常用数据集
 
 ```text
 dataset:  coinglass:liquidation-history   按币种聚合的清算金额（USD）
@@ -27,19 +35,12 @@ dataset:  coinglass:etf-flows              加密 ETF 的每日净流入与逐�
 > 数据来源：**Data Source: CoinGlass**。CoinGlass 聚合自多家交易所，聚合值与自算
 > 指标按其口径发布；使用或展示数据时必须保留这条署名，见「条款」。
 
-## 配置
-
-在插件页的 CoinGlass 一行填 **CoinGlass API Key**，或在环境里提供 `COINGLASS_API_KEY`：
+## 密钥读取与保存
 
 - 读取顺序：工作区 `.env` → 启动环境 → 官方凭据域（由宿主的凭据接缝完成）；
 - 请求头：`CG-API-KEY`，不进 URL；
 - 保存空值不会清掉已有的 Key；
 - 写入只落官方凭据域，本包不落自己的文件。
-
-**没有免费层。** 最低档 Hobbyist 是 35 美元/月（年付折算 29 美元/月），30 次/分，
-`interval` 最短 4 小时；1 分钟粒度要 Standard（379 美元/月）。个人档只允许个人使用，
-商业用途需 CoinGlass Enterprise 授权。价格与权限以
-<https://docs.coinglass.com/reference/plans-and-permissions> 为准。
 
 ## 基础 dataset（4 个）
 

@@ -12,6 +12,16 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-etrade/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
+[E*TRADE](https://us.etrade.com/) 的开发者 API 提供账户、持仓和订单服务。本包接入美元现金账户，支持普通美股限价委托。
+
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-etrade
+```
+
+登录后可[申请 Sandbox Consumer Key](https://us.etrade.com/etx/ris/apikey)。生产环境请按[开发者中心的 Production Key 流程](https://developer.etrade.com/getting-started/)提交用途调查和协议。取得应用密钥后，还要完成账户的 OAuth 1.0 授权。
+
 配置账户的普通 Account ID，以及对应环境的 Consumer key、Consumer secret、[OAuth 1.0 access token 和 token secret](https://apisb.etrade.com/docs/api/authorization/get_access_token.html)。令牌由获准应用自行取得并更新。testnet 使用 apisb，live 使用 api，密钥分开。Individual Key 仅限本人，向多个用户提供应用前需按 [E*TRADE 要求](https://developer.etrade.com/getting-started) 取得 Vendor Key。
 
 连接[活跃现金经纪账户](https://apisb.etrade.com/docs/api/account/api-account-v1.html)，按 [余额](https://apisb.etrade.com/docs/api/account/api-balance-v1.html) 和 [持仓](https://apisb.etrade.com/docs/api/account/api-portfolio-v1.html) 读取美元资金和美股多头。多页持仓、非股票、空头会阻止下单。沙箱样本若不符合上述条件，驱动同样拒绝执行。

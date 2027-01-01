@@ -10,7 +10,17 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-tushare/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-把 [TuShare Pro](https://tushare.pro/document/2) 的 A 股行情与基本面接进 dsh-invest。
+[TuShare Pro](https://tushare.pro/) 提供金融市场数据接口。本包用同一枚 Token 读取沪深京 A 股行情、财报、资金流和交易日历，具体接口权限取决于账户积分和单独授权。
+
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-tushare
+```
+
+登录后到[个人中心 → 账号与 TOKEN](https://tushare.pro/user/token)，按[官方说明](https://tushare.pro/document/1?doc_id=39)复制 Token，在「投资设置 → 数据源 → TuShare」保存。需要读取标的目录时，请使用全局凭据或启动环境中的 `TUSHARE_TOKEN`。
+
+## 行情与数据集
 
 | 面 | 内容 |
 |---|---|
@@ -50,25 +60,13 @@ ticker 后缀 → `exchange` 参数（`sh`/`sz`/`bj`）→ 号段推断。参数
 
 日期参数一律收 `YYYY-MM-DD` 与 `YYYYMMDD` 两种写法，发给上游时折成后者。
 
-## 凭据
+## Token 的读取范围
 
-只需要一个 Token，引用名 **`TUSHARE_TOKEN`**。dataset 读取通过 `ctx.invest.credentials.resolve`
+本包用 `TUSHARE_TOKEN` 作为凭据引用名。数据集通过 `ctx.invest.credentials.resolve`
 按工作区查找，依次使用工作区 `.env`、启动环境和全局凭据域。目录、场景可用性判断等没有工作区参数的入口
 需要启动环境或全局凭据域里也配有 Token。
 
-所以下面三种写法都行，且**改完下一次请求就生效**（不用重启）：
-
-```bash
-# 1) .env（仓库根或主目录；与 BINANCE_API_KEY 这些放在一起）
-TUSHARE_TOKEN=你的token
-
-# 2) 导出环境变量
-export TUSHARE_TOKEN=你的token
-```
-
-```
-3) 「投资设置 → 数据源 → TuShare」里填 —— 写进 DSH 官方凭据域
-```
+工作区 `.env` 中的 Token 只用于带工作区的查询。修改宿主进程的环境变量后，请重新启动宿主。
 
 Token 不进 manifest、不进日志、不进错误消息、不进界面（设置页只显示「已配置」与掩码），
 也不进 URL（TuShare 要求 POST body 带 token）。

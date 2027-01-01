@@ -10,7 +10,7 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-ths/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-在 `dsh-invest` 的首页、行情、标的详情和数据集里使用同花顺数据。原有五项公开数据免 Key。
+[同花顺金融数据](https://fuyao.aicubes.cn/) 提供行情、公司财务和市场事件等数据。在 `dsh-invest` 的首页、行情和标的详情中，五项公开数据无需密钥。
 配置同花顺官方 API Key 后，可使用 6 个行情源、113 个官方数据集和 3 个聚合日历数据集。具体权限及额度取决于账号。
 
 ## 安装与配置

@@ -10,7 +10,17 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-massive/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-Massive（原 Polygon）的六类市场行情与 58 个数据集。接口范围见[官方索引](https://massive.com/docs/llms.txt)。
+[Massive](https://massive.com/)（[原 Polygon.io](https://massive.com/blog/polygon-is-now-massive)）提供股票、指数、外汇、加密货币、期货和期权数据。本包接入这六类行情和 58 个数据集。
+
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-massive
+```
+
+登录 [API Keys 控制台](https://massive.com/dashboard/keys)，复制密钥并在提供商设置中保存，或配置 `MASSIVE_API_KEY`。使用多个市场前，请按[官方接口目录](https://massive.com/docs/llms.txt)核对账户订阅。`polygon` 插件单独读取 `POLYGON_API_KEY`。
+
+## 市场与标的
 
 | venue | 示例代码 | 历史、批量报价和行情湖以外的能力 |
 |---|---|---|
@@ -23,10 +33,9 @@ Massive（原 Polygon）的六类市场行情与 58 个数据集。接口范围�
 
 期货和期权使用 `stock` 市场槽，合约身份包含在 ticker 中。美股执行仅支持模拟盘。
 
-## 配置
+## 请求与推送设置
 
-在设置页、工作区 `.env` 或启动环境配置 `MASSIVE_API_KEY`。REST 用 Bearer 请求头，
-WebSocket 在握手后的认证帧里发送 Key。Key 不放进 URL。
+密钥可来自工作区 `.env` 或启动环境。REST 使用 Bearer 请求头，WebSocket 在握手后的认证帧里发送密钥。密钥不进入 URL。
 
 下面是插件行配置示例。按实际套餐选择推送入口，更改后重载插件。
 

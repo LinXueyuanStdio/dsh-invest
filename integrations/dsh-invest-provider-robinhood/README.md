@@ -12,6 +12,16 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-robinhood/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
+[Robinhood](https://robinhood.com/) 为获授权的外部智能体提供 Trading MCP。本包只读账户和股票持仓，使用 OAuth 访问令牌，无需填写 API Key。
+
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-robinhood
+```
+
+按[外部智能体接入指南](https://robinhood.com/us/en/support/articles/agentic-trading-overview/)确认账户资格和授权流程。授权成功后，在券商连接中填入对应账户的访问令牌。
+
 仅供获授权的外部智能体账户使用。提供[专用 OAuth 客户端](https://robinhood.com/us/en/careers/tech-blog/the-day-we-let-agents-trade/)颁发、用于 [Trading MCP](https://robinhood.com/us/en/support/articles/agentic-trading-overview/) 的令牌。授权、续期在插件外完成。不要填写密码、浏览器 Cookie 或其他客户端的令牌。
 
 按 [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 建立会话，发现[官方账户工具](https://robinhood.com/us/en/support/articles/trading-with-your-agent/)，仅调用 get_portfolio 和 get_equity_positions。两者必须能显式指定同一账户，返回带账户标识的 JSON。要求美元账户、明确的现金余额和完整持仓总数。

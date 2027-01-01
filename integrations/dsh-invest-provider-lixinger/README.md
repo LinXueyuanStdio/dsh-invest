@@ -10,7 +10,17 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-lixinger/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-本包注册 15 个数据集，覆盖指数、个股和基金。
+[理杏仁](https://www.lixinger.com/) 提供公司财报、估值和指数研究数据。本包接入 15 个数据集，可查询个股基本面、指数成分与跟踪基金，也可查看基金净值和分红。所有查询都需要账号 Token。
+
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-lixinger
+```
+
+登录理杏仁开放平台，在[我的 Token](https://www.lixinger.com/open/api/token) 复制个人 Token，粘贴到「投资设置 → 理杏仁」并保存。也可以配置 `LIXINGER_TOKEN`。
+
+## 数据集
 
 | dataset | 内容 | 参数 |
 |---|---|---|
@@ -50,12 +60,7 @@
 `code === 1` 的成功约定）是**理杏仁的**知识。核心的判据是「某个上游的协议知识出现在
 别的包里就是缺陷」，所以它不留在 `dsh-invest-provider-eastmoney` 里 —— 那个包只该认识东财。
 
-## Token
-
-理杏仁的接口需要账号 Token（开放 API 按调用量计费）。两条来源，先到先得：
-
-1. **投资设置 → 理杏仁**（或插件页的行页）：写进 DSH 官方凭据域，引用名 `LIXINGER_TOKEN`；
-2. **启动环境** `LIXINGER_TOKEN`（项目 `.env` 或宿主进程环境）。
+## Token 的保存与读取
 
 界面上只显示「已配置 / 掩码」，值不会回显、不进日志、不进 URL（接口要求 `POST` body）。
 留空保存表示「不改」——打开卡片什么都不动就保存，不会清掉已有 Token。

@@ -10,12 +10,15 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-polymarket/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-把 **Polymarket 预测市场**接进 [dsh-invest](../../packages/dsh-invest) 的微内核：
-活跃市场的标的目录、outcome 的 0–1 概率 K 线、自选快照、「简况」详情，
-以及 **本地 paper 模拟盘 + 原生 CLOB 实盘执行器**。
+[Polymarket](https://polymarket.com/) 是交易事件结果的预测市场。本包提供活跃市场目录、各结果的概率 K 线、自选快照和详情，并支持本地模拟盘和原生订单簿（CLOB）实盘交易。
 
-包含 host 半（数据切面、执行器、交易所适配器）与轻量浏览器半（执行器 UI 注册、
-自选 24h 成交额列）。
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-polymarket
+```
+
+查看公开行情和使用本地模拟盘无需密钥。实盘请按 [CLOB 认证指南](https://docs.polymarket.com/trading/quickstart)用钱包签名创建或派生 API Key、Secret 和 Passphrase。连接中可填写整组三项，也可由执行器用钱包签名获取。实盘仍需要钱包签名和相应的交易授权，详见下方凭据表。
 
 ## 为什么是独立包（而不是 ccxt）
 
@@ -52,8 +55,7 @@ CCXT 4.5.90 **确实**支持 Polymarket，而且是两条线：
 
 ## 活跃市场数据集
 
-在已启用 `dsh-invest` 的环境中运行 `dsh plugin --profile web add dsh-invest-provider-polymarket`，
-重启宿主。只读访问活跃市场无需交易凭据。在本机用
+重启宿主后，在本机用
 `GET /dsh-invest/datasets/polymarket:predictions` 检查数据，或在行情页查看
 `market:prediction-polymarket` 场景的实际来源是否为 `polymarket:predictions`。
 

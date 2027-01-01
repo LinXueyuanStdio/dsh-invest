@@ -12,6 +12,16 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-saxo/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
+[Saxo](https://www.home.saxo/) 通过 OpenAPI 提供多资产账户和交易服务。本包接入美元非保证金账户，使用 OAuth 访问令牌和账户标识 `AccountKey`。
+
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-saxo
+```
+
+模拟环境可登录[开发者门户获取 SIM 令牌](https://www.developer.saxo/openapi/token)。生产应用按[官方流程申请访问](https://www.developer.saxo/openapi/learn/request-app-access)并完成 OAuth 授权。`AccountKey` 用于选择账户，不能代替访问令牌。
+
 选择 [SIM 或 LIVE](https://www.developer.saxo/openapi/learn/environments)，提供此环境的 OAuth access token 和 [AccountKey](https://www.developer.saxo/openapi/referencedocs/port/v1/accounts/get__port__me)。需要账户、持仓、标的和委托活动读取权限，交易需额外授权。LIVE 和[第三方应用](https://www.developer.saxo/openapi/learn/request-app-access) 需分别确认资格。令牌过期需自行更新。
 
 限已启用的美元非保证金账户。代码栏填写 [Stock 的数字 UIC](https://www.developer.saxo/openapi/referencedocs/ref/v1/instruments/get__ref__details_uic_assettype)。下单前核对 UIC、可交易标志和币种。只发整股 [DayOrder 或 GoodTillCancel 限价单](https://www.developer.saxo/openapi/referencedocs/trade/v2/orders/post__trade)，标记为自动委托。净持仓跨页时停止，不提交部分结果。

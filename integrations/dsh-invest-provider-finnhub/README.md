@@ -10,7 +10,17 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-finnhub/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-Finnhub 的美股、外汇与加密数据面：3 个 venue、107 个 dataset、1 个下载动作与 `trades` 推送。
+[Finnhub](https://finnhub.io/) 提供股票、外汇和加密货币行情，以及公司基本面、盈利预期和另类数据。本包接入三个市场、107 个数据集、公告下载和逐笔成交推送。
+
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-finnhub
+```
+
+[注册 Finnhub](https://finnhub.io/register) 后，在[控制台](https://finnhub.io/dashboard)复制 API Key，粘贴到提供商设置并保存，或在工作区 `.env` 中设置 `FINNHUB_API_KEY`。可用接口以[账户权限](https://finnhub.io/docs/api)为准，调整插件的 `plan` 只能改变本地限流。
+
+## 市场与标的
 
 | venue | 市场 | 标的写法 | 切面 |
 |---|---|---|---|
@@ -18,7 +28,7 @@ Finnhub 的美股、外汇与加密数据面：3 个 venue、107 个 dataset、1
 | `finnhub.forex` | 外汇 | `OANDA:EUR_USD` / `EUR_USD` | 目录 / K 线 / trades |
 | `finnhub.crypto` | 加密 | `BINANCE:BTCUSDT` / `BTCUSDT` | 目录 / K 线 / 简况 / trades |
 
-## 配置
+## 请求设置
 
 | 字段 | 说明 |
 |---|---|
