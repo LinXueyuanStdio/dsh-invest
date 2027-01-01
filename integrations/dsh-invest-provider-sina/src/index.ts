@@ -11,6 +11,7 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
+import { boardQuoteDataset } from './host/board-quote.ts';
 import { signalPrices } from './host/signal-prices.ts';
 import { sinaDatasets, worldSnapshots } from './host/datasets.ts';
 import {
@@ -27,6 +28,9 @@ import {
   SINA_A_SHARE_OUTFLOW_DATASET,
   SINA_CONCEPT_BOARDS_DATASET,
   SINA_HOTSPOTS_DATASET,
+  SINA_BOARD_MEMBERS_DATASET,
+  SINA_BOARD_QUOTE_DATASET,
+  isSinaBoard,
   SINA_CROSS_ASSET_DATASET,
   SINA_ETF_QUOTES_DATASET,
   SINA_FUTURES_MOVERS_DATASET,
@@ -65,7 +69,7 @@ export const inject = ['invest'];
  */
 export function apply(ctx: InvestHostCtx): void {
   ctx.effect(() => ctx.invest.provideDatasets(
-    [...sinaDatasets(), ...homeSourceDatasets(), ...worldSnapshots(), ...signalPrices()].map((provider) => ({ ...provider, plugin: name })),
+    [...sinaDatasets(), ...homeSourceDatasets(), ...worldSnapshots(), ...signalPrices(), boardQuoteDataset()].map((provider) => ({ ...provider, plugin: name })),
   ), 'sina:datasets');
   // 旧核心没有 venue 注册面时只少期货 K 线，快照照常。
   if (typeof ctx.invest.provideVenues === 'function') {
@@ -94,12 +98,15 @@ export function apply(ctx: InvestHostCtx): void {
     },
   });
   if (typeof ctx.invest.provideSceneBinding === 'function') {
+    const supportsBoard = ({ params }: { params: unknown }) => isSinaBoard((params as { board?: unknown } | null)?.board);
     const bindings: ReadonlyArray<{
       scene: string;
       source: string;
       adapt?: (data: unknown) => unknown;
       supports?: (query: { readonly params: unknown }) => boolean;
     }> = [
+      { scene: 'instrument:board-members', source: SINA_BOARD_MEMBERS_DATASET, supports: supportsBoard },
+      { scene: 'instrument:board-quote', source: SINA_BOARD_QUOTE_DATASET, supports: supportsBoard },
       { scene: 'market:global', source: 'sina:global' },
       // 跨资产条：四格共用一份数据集，靠 `asset` 参数各取各的。
       { scene: 'market:cross-asset:dxy', source: SINA_CROSS_ASSET_DATASET, supports: crossAssetSupports('dxy') },

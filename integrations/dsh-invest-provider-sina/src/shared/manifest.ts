@@ -16,6 +16,8 @@
 import { withDailyLake } from 'dsh-invest-history-lake';
 import { ashareExchangeOf, cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
+import { isSinaBoard } from './datasets.ts';
+import { boardQuoteFacet } from '../host/board-quote.ts';
 import { sinaFuturesCatalogFacet } from '../host/futures-catalog.ts';
 import { sinaFuturesHistoryFacet } from '../host/futures-history.ts';
 import { createSinaStream } from '../host/stream.ts';
@@ -128,6 +130,21 @@ export function sinaManifests(): readonly VenueManifest[] {
       quote: sinaStockQuoteFacet(),
       stream: createSinaStockStream({ venue: SINA_INDEX_VENUE }),
     },
+  }, {
+    id: 'sina.board',
+    display: { zh: '新浪板块', en: 'Sina boards' },
+    description: { zh: '新浪行业与概念板块均价和涨跌幅', en: 'Average prices and changes for Sina industries and themes' },
+    assetClass: 'index',
+    marketType: 'stock',
+    order: 38,
+    defaultInstrument: { ticker: 'new_dzxx', market: 'stock', region: 'cn' },
+    markets: [{
+      family: 'stock',
+      display: { zh: '行业与概念', en: 'Industries and themes' },
+      symbols: { matches: isSinaBoard },
+      clock: SINA_STOCK_CLOCK,
+    }],
+    facets: { quote: boardQuoteFacet() },
   }, {
     id: SINA_FUTURES_VENUE,
     display: { zh: '新浪期货', en: 'Sina futures' },

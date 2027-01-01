@@ -1,9 +1,5 @@
 /**
- * 详情页「成分股」tab：走 `instrument:index-constituents` 场景 + 板块成员 dataset。
- *
- * **选源在后端**：指数的 5 家同义源由核心的场景运行时挑（打分、粘滞、熔断、回退），
- * 客户端只订阅一个场景 id；板块成员只有东财一家，仍按 dataset 直连。
- * 这里不再维护任何来源顺序 —— 那件事以前写在 `use-detail-sources.ts` 里，已删除。
+ * 指数与板块的成分股各走一个场景，板块代码由所属来源处理。
  *
  * @module dsh-invest-market/client/detail-tabs/index-constituents
  */
@@ -28,12 +24,6 @@ import type {
 /** 两个载荷的并集。 */
 type ConstituentsValue = IndexConstituentsPayload | BoardMembersPayload;
 
-/**
- * 这一页订阅谁：指数走场景（同义源由核心挑），板块走 dataset（单源）。
- * @param index - 6 位指数代码。
- * @param board - 板块代码（`BK…`）。
- * @returns 一条订阅目标。
- */
 function sourceOf(index: string | undefined, board: string | undefined): DetailSource {
   if (board !== undefined) {
     return { id: SCENE_BOARD_MEMBERS, params: { board } };

@@ -4,7 +4,7 @@ import { formatAmount, formatPct } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
 import type { BoardFlowPayload, BoardFlowRow } from '../../market-data.ts';
 import type { OpenInstrumentTarget } from '../../types.ts';
-import { useBoardDetail } from './board-detail.tsx';
+import { boardAction } from '../../instrument-target.ts';
 import { EmptyState, listOf } from './shared.tsx';
 
 export function SectorHeatmap(props: {
@@ -17,7 +17,6 @@ export function SectorHeatmap(props: {
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 }) {
   const { t, locale, closed, flow, preview, onOpenInstrument } = props;
-  const { action, detail } = useBoardDetail(t, locale, onOpenInstrument);
   const rows = listOf(props.value.rows)
     .map(row => flow ? { ...row, changePct: row?.mainPct } : row)
     .filter((row): row is BoardFlowRow & { changePct: number } => Number.isFinite(row?.changePct))
@@ -32,14 +31,13 @@ export function SectorHeatmap(props: {
       id: row.code, board: row.code, name: row.name, value: formatPct(row.changePct),
       change: row.changePct, peak, net: weight,
       detail: weight === undefined ? undefined : formatAmount(weight, locale),
-      onClick: action(row, rows, t(flow ? 'heat.flow' : 'heat.change'), !flow && props.value.period === 'today'),
+      onClick: boardAction(!flow && props.value.period === 'today' ? row : { code: row.code, name: row.name }, onOpenInstrument),
     };
   });
   return <>
     <small>{t(turnover ? 'heat.turnover' : 'heat.sample', { n: props.value.rows.length })}</small>
     <FlowHeat cells={cells} preview={preview} label={t('sectorHeat.aria', { count: cells.length })} />
     <HeatLegend peak={peak} />
-    {detail}
     {!flow && !preview && plot}
   </>;
 }

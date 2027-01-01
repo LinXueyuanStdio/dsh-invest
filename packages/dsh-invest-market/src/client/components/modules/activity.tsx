@@ -1,8 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { activityPlot, candidates, nearLimits, type LimitEvent } from '../../activity.ts';
 import { formatAmount, formatPct, formatPrice, toneOf } from '../../format.ts';
-import { useBoardDetail } from './board-detail.tsx';
-import { aShareStockTargetOf, type AShareTargetRow } from '../../instrument-target.ts';
+import { aShareStockTargetOf, boardTargetOf, type AShareTargetRow } from '../../instrument-target.ts';
 import type { Translate } from '../../i18n.ts';
 import type { BatchQuotesPayload, HotspotsPayload, MoversPayload, TrendsPayload } from '../../market-data.ts';
 import type { ResearchPage } from '../../../shared/research-scenes.ts';
@@ -20,12 +19,12 @@ type Common = {
 };
 type Limits = Common & { events: LimitEvent[]; state: DatasetState<unknown>; date: string | undefined };
 
-function Link({ target, onOpenInstrument, children, className }: Pick<Common, 'onOpenInstrument'> & {
-  target: OpenInstrumentTarget | undefined; children: ReactNode; className: string;
+function Link({ tone, target, onOpenInstrument, children, className }: Pick<Common, 'onOpenInstrument'> & {
+  tone?: string; target: OpenInstrumentTarget | undefined; children: ReactNode; className: string;
 }) {
   return target && onOpenInstrument
-    ? <button type="button" className={className} onClick={() => onOpenInstrument(target)}>{children}</button>
-    : <div className={className}>{children}</div>;
+    ? <button type="button" className={className} data-tone={tone} onClick={() => onOpenInstrument(target)}>{children}</button>
+    : <div className={className} data-tone={tone}>{children}</div>;
 }
 
 function StockLine({ stock, time, label, direction, ...props }: Common & {
@@ -159,11 +158,9 @@ export function StockActivity(props: Limits & { page: MarketTabProps }) {
 
 export function SectorLeaders(props: Common & { state: DatasetState<HotspotsPayload>; more: () => void }) {
   const { t, state, locale, closed } = props;
-  const { action, detail } = useBoardDetail(t, locale, props.onOpenInstrument);
   const [industry, select] = useState<boolean>();
   return <Section kind="leaders" title={t('activity.sectors')} chips={maybeChip(dataChip(t, state, locale))}
     retry={retryActionOf(t, state)} more={<button type="button" className="dsh-invest-market-text-button" onClick={props.more}>{t('activity.more')}</button>}>
-    {detail}
     {hiddenByConfiguration(state) && <EmptyState t={t} closed={closed} />}
     <SectionBody state={state} t={t} closed={closed}>{value => {
       const group = (industry ?? (!value.concept.length && value.industry.length > 0)) ? 'industry' : 'concept';
@@ -176,8 +173,8 @@ export function SectorLeaders(props: Common & { state: DatasetState<HotspotsPayl
         </div>
         {value.unavailable.includes(group) ? <RetryNotice t={t} retry={state.retry} />
           : rows.length === 0 ? <EmptyState t={t} closed={closed} /> : <div className="dsh-invest-market-leader-grid">
-            {rows.map((r, i) => <button type="button" key={r.code} onClick={action(r, value[group])}
-              data-tone={toneOf(r.changePct)} className="dsh-invest-market-leader">
+            {rows.map((r, i) => <Link key={r.code} target={boardTargetOf(r)} onOpenInstrument={props.onOpenInstrument}
+              tone={toneOf(r.changePct)} className="dsh-invest-market-leader">
               <span><i>{i + 1}</i>{r.name}</span>
               <b data-tone={toneOf(r.changePct)}>{formatPct(r.changePct)}</b>
               <span className="dsh-invest-market-leader-bar" aria-hidden="true">
@@ -185,7 +182,7 @@ export function SectorLeaders(props: Common & { state: DatasetState<HotspotsPayl
               </span>
               {r.leader ? <small>{r.leader} {r.leaderPct != null && <span data-tone={toneOf(r.leaderPct)}>{formatPct(r.leaderPct)}</span>}</small>
                 : r.amount != null && <small>{formatAmount(r.amount, locale)}</small>}
-            </button>)}
+            </Link>)}
           </div>}
       </>;
     }}</SectionBody>

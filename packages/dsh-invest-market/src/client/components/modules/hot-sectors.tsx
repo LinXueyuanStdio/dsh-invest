@@ -13,7 +13,7 @@ import { formatAmount, formatPct, toneOf } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
 import type { HotSectorsPayload } from '../../market-data.ts';
 import type { OpenInstrumentTarget } from '../../types.ts';
-import { useBoardDetail } from './board-detail.tsx';
+import { boardAction } from '../../instrument-target.ts';
 import { EmptyState, Row, listOf } from './shared.tsx';
 
 /** 热门板块榜。 */
@@ -25,10 +25,9 @@ export function HotSectorList(props: {
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 }): ReactNode {
   const rows = listOf(props.value.rows);
-  const { action, detail } = useBoardDetail(props.t, props.locale, props.onOpenInstrument);
   if (rows.length === 0) return <EmptyState t={props.t} closed={props.closed} />;
   return (
-    <>{detail}<ul className="dsh-invest-market-rows">
+    <ul className="dsh-invest-market-rows">
       {rows.map((row, index) => (
         <Row
           key={row.code}
@@ -40,9 +39,9 @@ export function HotSectorList(props: {
           secondary={[row.leader, row.amount == null ? '' : formatAmount(row.amount, props.locale),
             row.leader || row.inflow == null ? '' : formatAmount(row.inflow, props.locale)].filter(Boolean).join(' ') || undefined}
           openLabel={props.t('instrument.open', { name: row.name })}
-          onOpen={action(row, rows)}
+          onOpen={boardAction(row, props.onOpenInstrument)}
         />
       ))}
-    </ul></>
+    </ul>
   );
 }

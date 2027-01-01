@@ -404,6 +404,7 @@ describe('dataset', () => {
       SINA_ETF_QUOTES_DATASET,
       SINA_A_SHARE_MOVERS_DATASET,
       'sina:index-constituents',
+      'sina:board-members',
       'sina:option-chain',
       'sina:adjust-factor',
       'sina:lockup',

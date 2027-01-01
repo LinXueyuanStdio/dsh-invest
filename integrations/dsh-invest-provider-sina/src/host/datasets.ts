@@ -44,6 +44,8 @@ import {
   SINA_HK_ASSETS,
   SINA_HK_DATASET,
   SINA_INDEX_CONSTITUENTS_DATASET,
+  SINA_BOARD_MEMBERS_DATASET,
+  isSinaBoard,
   SINA_LIST_URL,
   SINA_LOCKUP_DAYS_DEFAULT,
   SINA_LOCKUP_DAYS_MAX,
@@ -759,6 +761,7 @@ export function sinaDatasets(options: DatasetOptions = {}): readonly DatasetProv
     etfQuotes(options),
     aShareMovers(options),
     indexConstituents(),
+    boardMembers(),
     optionChain(),
     adjustFactor(options),
     sinaLockup(options),
@@ -808,14 +811,14 @@ export function parseComponentPage(html: string): {
 /** 新版 JSON 成分接口：`getHQNodeDataSimple`（比 HTML 分页稳）。 */
 async function fetchJsonConstituents(
   port: EgressPort,
-  index: string,
+  node: string,
 ): Promise<SinaConstituentRow[] | undefined> {
   const params = new URLSearchParams({
     page: '1',
     num: '5000',
     sort: 'symbol',
     asc: '1',
-    node: `zhishu_${index}`,
+    node,
     _s_r_a: 'setlen',
   });
   let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
@@ -827,7 +830,7 @@ async function fetchJsonConstituents(
   } catch {
     return undefined;
   }
-  if (response.status === 429) throw new DatasetError('rate-limited', '新浪指数成分被限速（HTTP 429）。');
+  if (response.status === 429) throw new DatasetError('rate-limited', '新浪成分股被限速（HTTP 429）。');
   if (response.status < 200 || response.status >= 300 || !Array.isArray(response.body)) {
     return undefined;
   }
@@ -836,9 +839,11 @@ async function fetchJsonConstituents(
   for (const raw of response.body) {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
     const row = raw as Record<string, unknown>;
-    const code = typeof row['code'] === 'string' ? row['code'].trim() : '';
     const name = typeof row['name'] === 'string' ? row['name'].trim() : '';
     const symbol = typeof row['symbol'] === 'string' ? row['symbol'].toLowerCase() : '';
+    const listed = /^(?:sh|sz|bj)(\d{6})$/.exec(symbol)?.[1];
+    const code = typeof row['code'] === 'string' ? row['code'].trim() : listed ?? '';
+    if (isSinaBoard(node) && (!listed || code !== listed)) continue;
     if (!/^\d{6}$/.test(code) || name === '' || seen.has(code)) continue;
     seen.add(code);
     rows.push({
@@ -847,7 +852,28 @@ async function fetchJsonConstituents(
       ...(symbol.startsWith('sh') ? { market: 1 } : symbol.startsWith('sz') ? { market: 0 } : {}),
     });
   }
+  if (isSinaBoard(node) && response.body.length && !rows.length) return undefined;
   return rows;
+}
+
+function boardMembers(): DatasetProvider {
+  return {
+    id: SINA_BOARD_MEMBERS_DATASET,
+    title: { zh: '新浪板块成分股', en: 'Sina board constituents' },
+    description: { zh: '新浪行业和概念板块成分名单', en: 'Constituents of Sina industries and themes' },
+    minIntervalMs: 60_000,
+    cacheTtlMs: 600_000,
+    classifyError: classifyDatasetError,
+    params: { board: { type: 'string', description: '新浪行业或概念代码，区分大小写' } },
+    async read(ctx) {
+      const board = ctx.params['board'];
+      if (!isSinaBoard(board)) throw new DatasetError('bad-args', '无效的新浪板块代码');
+      const rows = await fetchJsonConstituents(ctx.port, board);
+      if (!rows) throw new DatasetError('upstream-error', '新浪板块成分股读取失败');
+      if (!rows.length) throw new DatasetError('not-covered', '新浪没有返回该板块的成分股');
+      return { board, rows };
+    },
+  };
 }
 
 /** 一页的成分 URL。 */
@@ -926,7 +952,7 @@ function indexConstituents(): DatasetProvider {
         throw new DatasetError('bad-args', 'index 必须是 6 位指数代码。');
       }
       // 先用 JSON 接口：它一次给全量（上证 2221 行），且没有 12 页上限。
-      const jsonRows = await fetchJsonConstituents(ctx.port, index);
+      const jsonRows = await fetchJsonConstituents(ctx.port, 'zhishu_' + index);
       if (jsonRows !== undefined && jsonRows.length > 0) {
         return { index, rows: jsonRows } satisfies SinaIndexConstituentsPayload;
       }

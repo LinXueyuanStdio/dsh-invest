@@ -95,13 +95,14 @@ describe('SectorHeatmap', () => {
     }));
   });
 
-  it('非 BK 代码的热力格打开本地对比，使用当前展示的指标', async () => {
+  it('新浪热力格直接打开对应行业的详情页', async () => {
     const open = vi.fn();
-    mounted = mountHeat({ value: { ...VALUE, rows: [{ name: '银行', code: 'hy_bank', changePct: 1.25,
-      amount: 5e8, leader: '某银行' }] }, onOpen: open });
-    await flush(() => (mounted!.query('[data-board="hy_bank"]') as HTMLButtonElement).click());
-    expect(open).not.toHaveBeenCalled();
-    expect(document.querySelector('.dsh-invest-market-board-detail')?.textContent).toContain('500.00M');
+    mounted = mountHeat({ value: { ...VALUE, rows: [{ name: '电子信息', code: 'new_dzxx', changePct: 1.25,
+      amount: 5e8 }] }, onOpen: open });
+    await flush(() => (mounted!.query('[data-board="new_dzxx"]') as HTMLButtonElement).click());
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({
+      venue: 'sina.board', ticker: 'new_dzxx', template: 'market:board', changePct: 1.25,
+    }));
   });
 
   it('全是缺涨跌幅的行时给空态', () => {

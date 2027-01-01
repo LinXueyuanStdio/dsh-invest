@@ -77,7 +77,7 @@ export function createMarketInstrumentPage(
         // 非模态：页面栈本身就是外壳，再套一层模态层会把它缩成居中的浮层。
         // 视图 header 的返回接页面栈的 back；不接的话那颗箭头只是「上一只标的」。
         onBack: back,
-        chrome: { back: true, search: false, pager: false },
+        chrome: { back: true, search: false, pager: false, ...(params.venue === 'sina.board' ? { chart: false } : {}) },
         ...(params.template === undefined ? {} : { template: params.template }),
         ...(params.price === undefined && params.changePct === undefined
           ? {}

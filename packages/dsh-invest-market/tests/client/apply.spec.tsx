@@ -262,7 +262,7 @@ describe('apply', () => {
     apply(host.ctx as never);
     host.runAll();
 
-    expect(host.registerTab).toHaveBeenCalledTimes(15);
+    expect(host.registerTab).toHaveBeenCalledTimes(16);
     type Tab = {
       id: string;
       templates: readonly string[];
@@ -277,6 +277,10 @@ describe('apply', () => {
     expect(tab.when({ target: { venue: 'tencent', ticker: 'sh000001' } })).toBe(true);
     expect(tab.when({ target: { venue: 'eastmoney.index', ticker: '000300' } })).toBe(true);
     expect(tab.when({ target: { venue: 'eastmoney.board', ticker: 'BK0475' } })).toBe(true);
+    expect(tab.when({ target: { venue: 'sina.board', ticker: 'new_dzxx' } })).toBe(true);
+    expect(tab.when({ target: { venue: 'sina.board', ticker: 'gn_TOPCon' } })).toBe(true);
+    expect(tab.when({ target: { venue: 'sina.board', ticker: 'BK0475' } })).toBe(false);
+    expect(tab.when({ target: { venue: 'eastmoney.board', ticker: 'new_dzxx' } })).toBe(false);
     expect(tab.when({ target: { venue: 'tencent', ticker: '600519' } })).toBe(false);
     expect(typeof tab.title === 'function' ? tab.title() : tab.title).toBe('Constituents');
 

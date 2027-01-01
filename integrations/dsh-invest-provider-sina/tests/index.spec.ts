@@ -34,6 +34,7 @@ describe('apply', () => {
       'sina:etf-quotes',
       'sina:a-share-movers',
       'sina:index-constituents',
+      'sina:board-members',
       'sina:option-chain',
       'sina:adjust-factor',
       'sina:lockup',
@@ -54,6 +55,7 @@ describe('apply', () => {
       'sina:futures-closes',
       'sina:signal-minutes',
       'sina:reverse-repo-closes',
+      'sina:board-quote',
     ]);
     for (const dispose of disposers) dispose();
     expect(datasets).toEqual([]);
@@ -123,7 +125,12 @@ describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑
     ]));
     expect(bindings).toContainEqual(expect.objectContaining({ scene: 'market:hk-movers', source: 'sina:hk-movers' }));
     expect(bindings).toContainEqual(expect.objectContaining({ scene: 'market:hotspots', source: 'sina:hotspots' }));
-    expect(bindings).toHaveLength(54);
+    expect(bindings).toHaveLength(56);
+    for (const scene of ['instrument:board-members', 'instrument:board-quote']) {
+      const binding = (bindings as import('dsh-invest').SceneBinding[]).find(one => one.scene === scene)!;
+      expect(binding.supports!({ params: { board: 'gn_TOPCon' } })).toBe(true);
+      expect(binding.supports!({ params: { board: 'BK0475' } })).toBe(false);
+    }
     for (const id of ['signal-minutes', 'reverse-repo-closes']) {
       expect(bindings).toContainEqual(expect.objectContaining({ scene: 'market:' + id, source: 'sina:' + id, sceneVersion: 1 }));
     }
@@ -170,7 +177,7 @@ describe('apply venue 注册', () => {
       },
     } as unknown as InvestHostCtx;
     apply(ctx);
-    expect(manifests.map((one) => one.id)).toEqual(['sina.cn', 'sina.cn.etf', 'sina.cn.index', 'sina.futures']);
+    expect(manifests.map((one) => one.id)).toEqual(['sina.cn', 'sina.cn.etf', 'sina.cn.index', 'sina.board', 'sina.futures']);
     expect(manifests[0]?.plugin).toBe(name);
     expect(manifests.find((one) => one.id === 'sina.cn.etf')?.assetClass).toBe('etf');
     expect(manifests.find((one) => one.id === 'sina.cn.index')?.assetClass).toBe('index');

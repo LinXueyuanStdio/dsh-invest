@@ -74,7 +74,7 @@ Polymarket 的市场脉搏与概率异动跟随所选类别。每个未截止市
 | 市场估值 | 保留宽基概览，可切到上证指数和深证成指。选中 TuShare 时可看近五年 PE-TTM、PB，色带按可用样本的 20% 和 80% 分位划分。只有当前值时显示对应来源的估值口径 | `market:index-valuation` 理杏仁、TuShare、中证 |
 | 债市风向 | 10 年和 2 年国债期货主连。分时和 20 日图从首个共同分钟或交易日起计算与上证指数的涨跌幅，长窗口显示期货价格。主连换月可能跳空 | `market:futures-closes` 新浪，`market:index-closes` 沿用指数场景 |
 
-板块热力当日视图优先使用东方财富，备选的新浪板块按成交额分配面积。多日和地区查询跳过新浪。板块领涨按涨跌幅排序，条形长度按本组显示的最大绝对涨跌幅缩放。板块领涨、热力、热点和热门板块均可点击。东财 BK 代码进入板块详情，其他代码显示当前样本内的排名、均值和可用的成交或资金数据。有沪深领涨股代码时可继续打开个股详情。
+板块热力当日视图优先使用东方财富，备选的新浪板块按成交额分配面积。多日和地区查询跳过新浪。板块领涨按涨跌幅排序，条形长度按本组显示的最大绝对涨跌幅缩放。板块领涨、热力、热点和热门板块统一打开板块标的详情。东方财富的 BK 代码使用东财行情和成分股。新浪行业和概念保留原始代码，显示板块均价、涨跌幅、成交额、领涨股和可搜索的成分股。从领涨股或成分股进入个股详情后，可返回原板块。
 
 ## A 股盘中异动
 
@@ -170,6 +170,8 @@ Esc 取消固定。表头切换排序，CSV 导出当前筛选的所有页。分
 | 昨日涨停表现（均值 / 中位数 / 晋级率） | `eastmoney:limit-pools`（昨日段） | `dsh-invest-provider-eastmoney` |
 | 跨资产条（VIX / 美元指数 / 美债 10Y / WTI / 布伦特 / 黄金） | `cboe:vix` / `sina:cross-asset` / `fed:h15` | Cboe / 新浪 / 美联储 |
 | A 股市场热力图 | `eastmoney:a-share-heat` | `dsh-invest-provider-eastmoney` |
+| 新浪板块报价 | `instrument:board-quote` → `sina:board-quote` | `dsh-invest-provider-sina` |
+| 板块成分股 | `instrument:board-members` → `eastmoney:board-members` 或 `sina:board-members` | 按板块代码选源 |
 | 板块热力（行业 × 涨跌幅 × 主力净额） | `eastmoney:board-flow` | `dsh-invest-provider-eastmoney` |
 | 两融（沪市官方，多源契约） | `market:a-share-margin` 场景：`sse:margin-trading` | `dsh-invest-provider-sse` |
 | 龙虎榜（多源） | `market:a-share-lhb` 场景：`eastmoney:lhb` / `sse:dragon-tiger` / `tushare:top-list` | 东财 / 上交所 / TuShare |
@@ -297,7 +299,7 @@ Esc 取消固定。表头切换排序，CSV 导出当前筛选的所有页。分
 - **ETF 持仓** → A 股持仓用 `tencent:` 打开并叠同一份可见块行情，美股持仓用
   `fmp:` 打开（FMP 暂无批量报价，只画权重）；与成分股共用同一份名单。
 - **个股榜的行** → `template: 'stock'`，`tencent:<ticker>`。
-- **板块热点** → `template: 'market:board'`（K 线 + 成员），`eastmoney.board:<BKxxxx>`。
+- **板块领涨、热力、热点和热门板块** → `market:board`，按代码使用 `eastmoney.board`（K 线和成分股）或 `sina.board`（板块报价和成分股）。
 - **全球指数** → 腾讯有 K 线的六个走 `tencent.index.world:<CODE>`，日经/富时/DAX/CAC 走
   `eastmoney.index.world:<CODE>`；两者都是 `market:index` 模板（报价 + 图）。
 - **港美股** → 指数是 `tencent.index.world`（`hkHSI` / `usINX` 等），个股与涨跌榜的行走

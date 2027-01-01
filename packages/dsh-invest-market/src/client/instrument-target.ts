@@ -7,6 +7,7 @@
  * @module dsh-invest-market/client/instrument-target
  */
 
+import { boardIdentity } from './instrument-link.ts';
 import type { OpenInstrumentTarget } from './types.ts';
 
 /** 一行 A 股/指数所需的字段。 */
@@ -42,22 +43,22 @@ export function aShareStockTargetOf(row: AShareTargetRow): OpenInstrumentTarget 
   };
 }
 
-/**
- * 东财板块代码 → 板块模板。
- * @param row - 行的代码/名称/可选报价。
- * @returns 结构化目标；不是 `BKxxxx` 时 undefined。
- */
 export function boardTargetOf(row: BoardTargetRow): OpenInstrumentTarget | undefined {
-  if (!/^BK\d{4}$/i.test(row.code)) return undefined;
+  const identity = boardIdentity(row.code);
+  if (!identity) return undefined;
   return {
-    venue: 'eastmoney.board',
-    ticker: row.code.toUpperCase(),
+    ...identity,
     template: 'market:board',
     assetClass: 'index',
     name: row.name,
     ...(row.price === undefined ? {} : { price: row.price }),
     ...(row.changePct === undefined ? {} : { changePct: row.changePct }),
   };
+}
+
+export function boardAction(row: BoardTargetRow, open?: (target: OpenInstrumentTarget) => void) {
+  const target = boardTargetOf(row);
+  return target && open ? () => open(target) : undefined;
 }
 
 /**

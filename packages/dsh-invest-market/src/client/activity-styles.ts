@@ -168,6 +168,20 @@ export const ACTIVITY_CSS = `
 .dsh-invest-market-leader-bar { background: var(--market-border); height: 3px; border-radius: 3px; }
 .dsh-invest-market-leader-bar i { display: block; height: 100%; border-radius: inherit; background: var(--direction); }
 .dsh-invest-market-leader small { display: flex; flex-wrap: wrap; gap: 2px 4px; justify-content: space-between; }
+.dsh-invest-market-board-quote {
+  padding: 12px 16px;
+  color: var(--market-text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.65;
+}
+.dsh-invest-market-board-quote > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 12px; }
+.dsh-invest-market-board-quote small { color: var(--market-text-soft); font-size: 12px; }
+.dsh-invest-market-board-quote strong { font-size: 24px; }
+.dsh-invest-market-board-quote > div > small:last-child { margin-inline-start: auto; }
+.dsh-invest-market-board-quote [data-tone=up] { color: var(--market-up); }
+.dsh-invest-market-board-quote [data-tone=down] { color: var(--market-down); }
+.dsh-invest-market-board-quote .dsh-invest-market-board-pick { color: var(--market-accent); }
 .dsh-invest-market-board-pick {
   padding: 0;
   color: inherit;
@@ -178,24 +192,6 @@ export const ACTIVITY_CSS = `
   text-align: left;
   min-height: 36px;
 }
-.dsh-invest-market-board-modal.dsh-invest-market-board-modal { width: min(380px, 100%); }
-.dsh-invest-market-board-detail { font-variant-numeric: tabular-nums; color: var(--market-text); }
-.dsh-invest-market-board-summary, .dsh-invest-market-board-detail dl > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  align-items: center;
-  padding-block: 10px;
-}
-.dsh-invest-market-board-summary strong { display: block; font-size: 26px; }
-.dsh-invest-market-board-detail .dsh-invest-market-board-pick { color: var(--market-accent); }
-.dsh-invest-market-board-summary small { font-size: 12px; color: var(--market-text-soft); }
-.dsh-invest-market-board-detail dl { margin: 0; }
-.dsh-invest-market-board-detail dl > div { border-top: 1px solid var(--market-border); }
-.dsh-invest-market-board-detail dd { margin: 0; text-align: right; }
-.dsh-invest-market-board-summary > span, .dsh-invest-market-board-detail dt { font-size: 12px; color: var(--market-text-soft); }
-.dsh-invest-market-board-detail [data-tone=up] { color: var(--market-up); }
-.dsh-invest-market-board-detail [data-tone=down] { color: var(--market-down); }
 .dsh-invest-market-section button:is(.dsh-invest-market-leader, .dsh-invest-market-event, .dsh-invest-market-activity-note),
 .dsh-invest-market-activity-controls button, .dsh-invest-market-activity-plot button { cursor: pointer; }
 @media (hover: hover) {

@@ -358,6 +358,13 @@ export interface SinaEtfQuotesPayload {
 /** 指数成分（GBK HTML 回退源）。 */
 export const SINA_INDEX_CONSTITUENTS_DATASET = 'sina:index-constituents';
 
+export const SINA_BOARD_MEMBERS_DATASET = 'sina:board-members';
+export const SINA_BOARD_QUOTE_DATASET = 'sina:board-quote';
+
+export function isSinaBoard(code: unknown): code is string {
+  return typeof code === 'string' && /^(?:new|gn)_[A-Za-z0-9]{1,48}$/.test(code);
+}
+
 /** 成分页的基础 URL；`indexid=` 后面接 6 位指数代码。 */
 export const SINA_COMPONENT_URL =
   'https://vip.stock.finance.sina.com.cn/corp/view/vII_NewestComponent.php';
@@ -548,7 +555,9 @@ export const SINA_CONCEPT_BOARDS_URL = 'https://vip.stock.finance.sina.com.cn/q/
 
 /** 一个行业板块。 */
 export interface SinaSectorRow {
-  /** 新浪的行业代码（如 `new_blhy`）；不是 `BKxxxx`，不能打开东财板块详情。 */
+  /** 成分股均价，非指数点位。 */
+  readonly price?: number;
+  /** 新浪行业或概念节点，保留原始大小写。 */
   readonly code: string;
   readonly name: string;
   readonly changePct: number;

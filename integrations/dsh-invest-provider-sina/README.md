@@ -68,6 +68,15 @@ history 切面用，不进 dataset。
 **覆盖差异**　新浪可覆盖全部七个资产，腾讯可覆盖其中五个。每帧只使用同一个源，
 缺失项放在 `unavailable`，页面按资产 ID 显示相应的缺失状态。
 
+## 行业与概念板块
+
+`sina.board` 使用新浪原始节点代码，行业以 `new_` 开头，概念以 `gn_` 开头，保留大小写。两个场景都接收 `board` 参数。
+
+- `instrument:board-quote` 绑定 `sina:board-quote`，从新浪行业和概念榜读取板块均价、涨跌幅、成交额和领涨股。缓存 60 秒。均价按元展示。
+- `instrument:board-members` 绑定 `sina:board-members`，通过 `Market_Center.getHQNodeDataSimple` 按节点查询成分股，缓存 10 分钟。名单只代表本次查询时新浪返回的成员。
+
+在新浪 `CN_MarketDataService.getKLineData` 上测试 `new_dzxx` 和 `gn_hwqc`，日线和 1 分钟线均返回空值。当前仅注册报价能力，详情页不绘制板块分时或 K 线。
+
 ## 复权因子（`sina:adjust-factor`）
 
 参数：`ticker`（6 位，或带 `sh` / `sz` / `bj` 前缀）、`kind`（`qfq` 缺省 / `hfq`）。

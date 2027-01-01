@@ -306,6 +306,7 @@ export function apply(ctx: ClientCtx): void {
       try {
         detailDisposers.push(registerMarketTemplates(detail.templates, localeSource, {
           data: invest.data,
+          openInstrument,
         }));
       } catch (error) {
         log.warn?.(`行情模板注册被拒：${error instanceof Error ? error.message : String(error)}`);

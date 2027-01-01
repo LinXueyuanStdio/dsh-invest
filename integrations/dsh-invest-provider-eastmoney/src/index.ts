@@ -418,7 +418,11 @@ export function apply(ctx: HostCtx): void {
             { scene: 'instrument:stock-research', source: 'eastmoney:stock-research' },
             { scene: 'instrument:stock-ownership', source: 'eastmoney:stock-ownership' },
             { scene: 'instrument:stock-fund-flow', source: 'eastmoney:stock-fund-flow' },
-            { scene: 'instrument:board-members', source: 'eastmoney:board-members' },
+            { scene: 'instrument:board-members', source: 'eastmoney:board-members',
+              supports: ({ params }: { params: unknown }) => {
+                const board = (params as { board?: unknown } | null)?.board;
+                return typeof board === 'string' && /^BK\d{4}$/i.test(board);
+              } },
           ].map((binding) => invest.provideSceneBinding!({
             ...binding,
             sceneVersion: 1,

@@ -173,17 +173,17 @@ export function indexCodeOfInstrument(target: InstrumentTargetLike): string | un
   return undefined;
 }
 
-/**
- * 板块详情 target → `BK` 代码。
- * @param target - 结构化目标。
- * @returns `BK` 开头 4 位数字；不是板块时 undefined。
- */
+/** 新浪的节点代码区分大小写，例如 gn_TOPCon。 */
+export function boardIdentity(code: string) {
+  if (/^BK\d{4}$/i.test(code)) return { venue: 'eastmoney.board', ticker: code.toUpperCase() };
+  if (/^(?:new|gn)_[A-Za-z0-9]{1,48}$/.test(code)) return { venue: 'sina.board', ticker: code };
+  return undefined;
+}
+
 export function boardCodeOfInstrument(target: InstrumentTargetLike): string | undefined {
   const parts = venueTickerOf(target);
-  if (parts === undefined) return undefined;
-  const ticker = parts.ticker.toUpperCase();
-  if (parts.venue === 'eastmoney.board' && /^BK\d{4}$/.test(ticker)) return ticker;
-  return undefined;
+  const board = parts && boardIdentity(parts.ticker);
+  return board && board.venue === parts?.venue ? board.ticker : undefined;
 }
 
 /** 市场号 0 同时覆盖深京，只有明确的股票号段才能区分二者。 */

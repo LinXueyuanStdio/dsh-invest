@@ -1,7 +1,7 @@
 /**
  * 行情页自定义详情模板：板块 / 指数 / 转债（有 K 线）与全球资产 quote-only 页（无 K 线）。
  *
- * 模板只拼核心插槽，不自己取数；tab 与图表仍由核心/各 provider 贡献。
+ * 报价区通过 scene 取数，tab 与图表使用核心插槽。
  *
  * @module dsh-invest-market/client/instrument-templates
  */
@@ -12,9 +12,14 @@ import type {
   InstrumentDetailTemplateRegistry,
 } from 'dsh-invest/client/service';
 import type { LocaleSource } from './i18n.ts';
-import type { MarketTabProps } from './types.ts';
+import type { DetailTabDeps } from './detail-tabs/types.ts';
+import { openConstituent } from './detail-tabs/constituent-list.tsx';
 import { EtfDetailHero } from './components/etf-detail-hero.tsx';
-import { fxIdOf } from './instrument-link.ts';
+import { useDetailLocale } from './detail-tabs/locale.ts';
+import { SCENE_BOARD_QUOTE } from '../shared/instrument-scenes.ts';
+import { formatAmount, formatPct, toneOf } from './format.ts';
+import type { MarketHotspotRow } from '../shared/live-scenes.ts';
+import { boardCodeOfInstrument, fxIdOf, tickerOfConstituent } from './instrument-link.ts';
 import { GLOBAL } from '../shared/global-scenes.ts';
 import { useDataset } from './use-dataset.ts';
 import type { OverseasPayload } from './market-data.ts';
@@ -35,7 +40,7 @@ function pctText(value: number | undefined): string {
 /** 行情页模板共用的骨架。 */
 function MarketLayout(
   props: InstrumentDetailTemplateProps,
-  options: { readonly chart: boolean; readonly fx?: { price: number; changePct: number } | undefined },
+  options: { readonly chart: boolean; readonly hero?: ReactNode; readonly fx?: { price: number; changePct: number } | undefined },
 ): ReactNode {
   const { ctx, slots } = props;
   const price = options.fx?.price ?? ctx.quoteHint?.price;
@@ -54,7 +59,7 @@ function MarketLayout(
     className: 'dsh-invest-instrument-scroll',
     'data-testid': 'instrument-detail-scroll',
   },
-    createElement('div', { className: 'dsh-invest-instrument-quote' },
+    options.hero ?? createElement('div', { className: 'dsh-invest-instrument-quote' },
       createElement('div', {
         className: `dsh-invest-instrument-price ${tone}`,
         'data-testid': 'instrument-detail-price',
@@ -77,10 +82,7 @@ function MarketLayout(
     }, slots.tabBody())));
 }
 
-/** ETF 模板用到的那几个面（与页面共用同一份数据面与缓存）。 */
-export interface MarketTemplateDeps {
-  readonly data: MarketTabProps['data'];
-}
+export type MarketTemplateDeps = Pick<DetailTabDeps, 'data' | 'openInstrument'>;
 
 /**
  * ETF 模板：header + 基金报价带 + chart + tabs。
@@ -125,6 +127,40 @@ function EtfTemplate(
     }, slots.tabBody())));
 }
 
+// Sina publishes a cross-sectional average, not a board index with OHLC bars.
+function SinaBoardQuote({ props, board, deps, source }: {
+  props: InstrumentDetailTemplateProps; board: string; deps: MarketTemplateDeps; source: LocaleSource;
+}) {
+  const { ctx } = props;
+  const { t, locale } = useDetailLocale(source);
+  const state = useDataset<MarketHotspotRow>(deps.data, SCENE_BOARD_QUOTE, { board }, 0, { visible: ctx.visible });
+  const row = state.status === 'ready' && state.value.code === board ? state.value : undefined;
+  const change = row?.changePct ?? ctx.quoteHint?.changePct;
+  const leader = row?.leader;
+  const ticker = row?.leaderTicker;
+  return <div className="dsh-invest-market-board-quote" data-testid="market-board-quote">
+    <div><small>{t('board.meanPrice')}</small>
+      <strong>{priceText(row?.price ?? ctx.quoteHint?.price, locale)}</strong>
+      <b data-tone={toneOf(change)}>{pctText(change)}</b>
+      <small>{t('source.sina')}</small>
+    </div>
+    <div>
+      {row?.amount != null && <span>{t('board.turnover')} {formatAmount(row.amount, locale)}</span>}
+      {leader && <span>{t('lens.leader')} {ticker && /^\d{6}$/.test(ticker)
+        ? <button type="button" className="dsh-invest-market-board-pick"
+          data-ticker={ticker}
+          onClick={() => openConstituent(ctx, { ...deps, localeSource: source }, {
+            venue: 'tencent', code: ticker, ticker: tickerOfConstituent({ code: ticker }), name: leader,
+          })}>{leader} ›</button> : leader}
+        {row.leaderPct != null && <b data-tone={toneOf(row.leaderPct)}> {formatPct(row.leaderPct)}</b>}
+      </span>}
+      {state.status === 'error' && <button type="button" className="dsh-invest-market-board-pick"
+        onClick={state.retry}>{t('state.retry')}</button>}
+    </div>
+    <small>{t('board.noSeries')}</small>
+  </div>;
+}
+
 /** 板块模板：header + quote + chart + tabs。 */
 function BoardTemplate(props: InstrumentDetailTemplateProps): ReactNode {
   return MarketLayout(props, { chart: true });
@@ -159,7 +195,11 @@ export function registerMarketTemplates(
       title: 'Board',
       order: 210,
       defaults: { tabs: [] },
-      render: BoardTemplate,
+      render(props) {
+        const board = boardCodeOfInstrument(props.ctx.target);
+        if (!board || props.ctx.target.venue !== 'sina.board') return BoardTemplate(props);
+        return MarketLayout(props, { chart: false, hero: createElement(SinaBoardQuote, { props, board, deps, source: localeSource }) });
+      },
     }),
     templates.register({
       id: 'market:quote',

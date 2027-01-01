@@ -69,19 +69,20 @@ describe('HotspotsGrid', () => {
     }));
   });
 
-  it('无对应详情目标的板块可查看同组排名、均值和领涨股', async () => {
+  it('新浪的热点行和最高成交额入口使用原始节点打开板块详情', async () => {
     const open = vi.fn();
-    mounted = mountHotspots({ onOpenInstrument: open, value: { ...PAYLOAD, industry: [
-      { code: 'hy_bank', name: '银行', changePct: 1, leader: '某银行', leaderTicker: '600000', leaderPct: -2 },
-      { code: 'hy_metal', name: '金属', changePct: 3 },
+    mounted = mountHotspots({ onOpenInstrument: open, value: { ...PAYLOAD, concept: [
+      { code: 'gn_TOPCon', name: 'TOPCon', changePct: 1, leader: '某公司', amount: 800 },
+      { code: 'gn_hwqc', name: '华为汽车', changePct: 3, amount: 500 },
     ] } });
-    await flush(() => (mounted!.query('.dsh-invest-market-row') as HTMLElement).click());
-    expect(open).not.toHaveBeenCalled();
-    const detail = document.querySelector('.dsh-invest-market-board-detail');
-    expect(detail?.textContent).toContain('+2.00%');
-    expect(detail?.querySelector('[data-tone="down"]')?.textContent).toContain('-2.00%');
-    await flush(() => detail!.querySelector('button')!.click());
-    expect(open).toHaveBeenCalledWith(expect.objectContaining({ ticker: '600000', template: 'stock', name: '某银行' }));
+    const group = mounted.query('[data-module="concept"]')!;
+    for (const selector of ['.dsh-invest-market-row', '.dsh-invest-market-board-pick']) {
+      await flush(() => group.querySelector<HTMLElement>(selector)!.click());
+      expect(open).toHaveBeenCalledWith(expect.objectContaining({
+        venue: 'sina.board', ticker: 'gn_TOPCon', template: 'market:board', name: 'TOPCon', changePct: 1,
+      }));
+      open.mockClear();
+    }
   });
 
   it('一组声明不可用时只坏那一组，另外一组照常', () => {

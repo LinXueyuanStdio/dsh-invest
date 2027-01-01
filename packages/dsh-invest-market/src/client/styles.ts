@@ -172,12 +172,12 @@ ${ETF_FLOW_CSS}
  * （empty / notice / quote）也得拿到同一套变量，否则颜色声明会整条失效。
  */
 .dsh-invest-market-root,
+.dsh-invest-market-board-quote,
 .dsh-invest-market-detail-tab,
 .dsh-invest-market-empty,
 .dsh-invest-market-notice,
 .dsh-invest-market-quote,
 .dsh-invest-market-settings,
-.dsh-invest-market-board-detail,
 .dsh-invest-market-etf-detail {
   --market-up: color-mix(in srgb, var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d)) 72%, var(--market-text));
   --market-down: color-mix(in srgb, var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #0ecb81)) 60%, var(--market-text));

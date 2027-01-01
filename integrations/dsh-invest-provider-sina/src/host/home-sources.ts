@@ -246,8 +246,8 @@ export function parseMoneyFlow(body: unknown, requestNum: number): SinaFlowPaylo
 /**
  * 行业/概念板块汇总 → 行。
  *
- * 上游是 GBK 的 `var S_Finance_bankuai_* = {"new_blhy":"code,name,家数,均价,均涨跌,涨跌幅,成交量,成交额,领涨代码,领涨价,领涨涨跌幅,领涨涨跌额,领涨名",…}`；行业与概念同一套字段。
- * 只取名称/涨跌幅/领涨股/成交额；没有东财的 BK 代码。
+ * 上游是 GBK 的 `var S_Finance_bankuai_* = {"new_blhy":"code,name,家数,均价,均涨跌,涨跌幅,成交量,成交额,领涨代码,领涨涨跌幅,领涨价,领涨涨跌额,领涨名",…}`；行业与概念同一套字段。
+ * 保留原始节点和板块均价，供新浪板块标的详情使用。
  * @param text - GBK 解码后的文本。
  * @param limit - 最多保留几行（按涨跌幅降序）。
  * @returns 行；结构不对时抛错。
@@ -275,6 +275,7 @@ export function parseSectorBoards(text: string, limit: number): SinaSectorPayloa
     const name = textOf(fields[1]);
     const changePct = numberOf(fields[5]);
     if (name === undefined || changePct === undefined) continue;
+    const price = numberOf(fields[3]);
     const leader = textOf(fields[12]);
     const leaderTicker = /^(?:sh|sz)(\d{6})$/.exec(fields[8] ?? '')?.[1];
     const leaderPct = numberOf(fields[9]);
@@ -283,6 +284,7 @@ export function parseSectorBoards(text: string, limit: number): SinaSectorPayloa
       code,
       name,
       changePct,
+      ...(price !== undefined && price > 0 ? { price } : {}),
       ...(leader === undefined ? {} : { leader, ...(leaderTicker ? { leaderTicker } : {}),
         ...(leaderPct === undefined ? {} : { leaderPct }) }),
       ...(amount === undefined ? {} : { amount }),

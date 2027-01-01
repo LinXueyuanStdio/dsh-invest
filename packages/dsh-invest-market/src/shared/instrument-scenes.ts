@@ -40,6 +40,7 @@ export const SCENE_STOCK_OWNERSHIP = 'instrument:stock-ownership';
 export const SCENE_STOCK_FUND_FLOW = 'instrument:stock-fund-flow';
 /** 期权链。 */
 export const SCENE_OPTION_CHAIN = 'instrument:option-chain';
+export const SCENE_BOARD_QUOTE = 'instrument:board-quote';
 /** 板块成分。 */
 export const SCENE_BOARD_MEMBERS = 'instrument:board-members';
 /** 股本变动。 */
@@ -445,6 +446,23 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('index', { zh: '期权链', en: 'Option chain' }),
     validate: validateOptionChain,
+  },
+  {
+    id: SCENE_BOARD_QUOTE,
+    version: INSTRUMENT_SCENE_VERSION,
+    title: scenePath('index', { zh: '板块报价', en: 'Board quote' }),
+    validate(data) {
+      if (!isRecord(data) || !isText(data['code']) || !isText(data['name']) ||
+        !isNumber(data['changePct'])) return '缺少板块代码、名称或涨跌幅';
+      for (const key of ['price', 'amount', 'leaderPct']) {
+        const result = optionalNumber(data, key);
+        if (result !== true) return result;
+      }
+      if (data['leader'] !== undefined && !isText(data['leader'])) return '无效的领涨股名称';
+      const ticker = data['leaderTicker'];
+      if (ticker !== undefined && (typeof ticker !== 'string' || !/^\d{6}$/.test(ticker))) return '无效的领涨股代码';
+      return true;
+    },
   },
   {
     id: SCENE_BOARD_MEMBERS,

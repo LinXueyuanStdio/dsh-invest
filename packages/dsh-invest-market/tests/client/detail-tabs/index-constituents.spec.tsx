@@ -1,6 +1,6 @@
 /**
  * 成分股 tab：指数走 `instrument:index-constituents` 场景（选源在后端），
- * 板块走 dataset；权重、滚动加载、点行切标的都在客户端。
+ * 板块走 instrument:board-members；权重、滚动加载、点行切标的都在客户端。
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -135,6 +135,18 @@ describe('market:constituents', () => {
     mounted = mount(tab(fake.api, 'eastmoney.index:000300'));
     await settle();
     expect(mounted.text()).toContain(DICT_EN['state.unconfigured']);
+  });
+
+  it('新浪概念保留原始大小写并能继续点开成分股', async () => {
+    const fake = fakeData({
+      'instrument:board-members': { kind: 'ready', data: { ...BOARD, board: 'gn_TOPCon' }, source: 'sina:board-members' },
+    });
+    const open = vi.fn();
+    mounted = mount(tab(fake.api, 'sina.board:gn_TOPCon', open));
+    await settle();
+    expect(fake.paramsOf('instrument:board-members')).toEqual([{ board: 'gn_TOPCon' }]);
+    await flush(() => (mounted!.query('[data-testid="market-constituent"]') as HTMLElement).click());
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ ticker: 'sh601288' }));
   });
 
   it('板块 target 只订阅 board-members', async () => {

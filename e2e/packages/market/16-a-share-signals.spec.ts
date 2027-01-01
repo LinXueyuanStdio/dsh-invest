@@ -203,12 +203,21 @@ test.describe('手机实盘', () => {
     await useChinese(page);
     try {
       await page.locator('[data-sidebar-right-mode="fullscreen"]').first().click();
-      const panel = await openMarketTab(page, 'a-share');
       await page.setViewportSize({ width: 390, height: 880 });
+      // 切换语言和手机布局会重挂工作台，导航有可能回到首页。
+      const marketNav = page.locator('.dsh-invest-nav-item[data-nav-id="market"]:visible').last();
+      const surface = page.getByTestId('market-root').last();
+      await expect(async () => {
+        if (!await surface.isVisible()) await marketNav.click({ timeout: 3000 });
+        await expect(surface).toBeVisible({ timeout: 3000 });
+        const panel = await openMarketTab(page, 'a-share');
+        const leaders = panel.locator('[data-section="leaders"]');
+        await leaders.scrollIntoViewIfNeeded({ timeout: 3000 });
+        await expect(leaders).toBeInViewport({ timeout: 3000 });
+      }).toPass({ timeout: 30000 });
+      const panel = surface.locator('[role="tabpanel"][data-category="a-share"]');
       const card = (kind: string) => panel.locator('[data-section="' + kind + '"]');
       const leaders = card('leaders');
-      await expect(leaders).toBeAttached({ timeout: 15000 });
-      await leaders.scrollIntoViewIfNeeded();
       const retry = async (kind: string) => {
         const button = card(kind).getByRole('button', { name: '重试' }).first();
         if (await button.isVisible()) await button.click();
@@ -221,6 +230,37 @@ test.describe('手机实盘', () => {
         await retry('leaders');
         if (await tiles.count()) await capture(card('leaders'), id, info);
       }
+      const openBoard = async (entry: Locator, id: string) => {
+        await entry.evaluate(el => el.scrollIntoView({ block: 'center' }));
+        await entry.tap();
+        const detail = page.locator('[data-testid="instrument-detail-page"][data-template="market:board"]').last();
+        await expect(detail).toBeVisible();
+        await expect(detail.getByTestId('instrument-detail-back')).toBeVisible();
+        if (await detail.getAttribute('data-chart') === 'false') {
+          await expect(detail.getByTestId('market-board-quote')).toContainText('新浪财经');
+          await expect(detail.getByTestId('market-constituent').first()).toBeVisible({ timeout: 25000 });
+          await expect(detail.getByTestId('market-board-quote')).toContainText('成交额', { timeout: 15000 });
+        }
+        await page.screenshot({ path: info.outputPath('live-detail-' + id + '.png'), animations: 'disabled' });
+        if (id === 'heat' && await detail.getByTestId('market-board-quote').count()) {
+          const member = detail.getByTestId('market-constituent').first();
+          const leader = detail.getByTestId('market-board-quote').locator('button[data-ticker]');
+          for (const pick of [member, leader]) {
+            if (pick === leader && !await leader.count()) continue;
+            const ticker = (await pick.getAttribute('data-ticker'))?.replace(/^(?:sh|sz|bj)/, '');
+            expect(ticker).toMatch(/^\d{6}$/);
+            await pick.tap();
+            const stock = page.locator('[data-testid="instrument-detail-page"]:visible').last();
+            await expect(stock.getByTestId('instrument-detail-identity')).toContainText(ticker!);
+            await stock.getByTestId('instrument-detail-back').tap();
+            await expect(detail).toBeVisible();
+          }
+        }
+        await detail.getByTestId('instrument-detail-back').tap();
+        await expect(panel).toBeVisible();
+      };
+      if (!await tiles.count()) await leaders.getByRole('button', { name: '概念', exact: true }).click();
+      await openBoard(tiles.first(), 'leader');
       await leaders.getByRole('button', { name: '更多' }).tap();
       await expect(panel.locator('[data-segment=sectors]')).toHaveAttribute('aria-pressed', 'true');
       await card('sector-heat').scrollIntoViewIfNeeded();
@@ -235,20 +275,11 @@ test.describe('手机实盘', () => {
         const list = card('hotspots').locator('[data-module="' + group + '"]');
         if (await list.locator('.dsh-invest-market-row').count()) await capture(list, 'hotspots-' + group, info);
       }
-      const tile = card('sector-heat').locator('.dsh-invest-market-heat-cell').first();
-      await tile.evaluate(el => el.scrollIntoView({ block: 'center' }));
-      if (!/^BK\d{4}$/i.test(await tile.getAttribute('data-board') ?? '')) {
-        await tile.tap();
-        await expect(page.locator('.dsh-invest-market-board-detail')).toBeVisible();
-        await page.screenshot({ path: info.outputPath('live-detail.png') });
-        await page.keyboard.press('Escape');
-        await expect(page.locator('.dsh-invest-market-board-detail')).toHaveCount(0);
+      await openBoard(card('sector-heat').locator('.dsh-invest-market-heat-cell').first(), 'heat');
+      for (const group of ['industry', 'concept']) {
+        const pick = card('hotspots').locator('[data-module="' + group + '"] .dsh-invest-market-row.is-clickable').first();
+        if (await pick.count()) await openBoard(pick, group);
       }
-      const pick = card('hotspots').locator('.dsh-invest-market-row.is-clickable').first();
-      await pick.evaluate(el => el.scrollIntoView({ block: 'center' }));
-      await pick.tap();
-      await expect(page.locator('.dsh-invest-market-board-detail, [data-testid="instrument-detail-back"]').first()).toBeVisible();
-      await page.keyboard.press('Escape');
     } finally {
       await page.setViewportSize({ width: 1440, height: 940 });
       await restorePreferences(page, { languageOnly: true });

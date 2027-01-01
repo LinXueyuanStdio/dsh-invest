@@ -66,10 +66,9 @@ describe('HotSectorList', () => {
     }));
   });
 
-  it('没有打开动作时提供板块快照', async () => {
+  it('宿主没有打开动作时只展示行情', () => {
     mounted = mountSectors();
-    await flush(() => (mounted!.query('.dsh-invest-market-row') as HTMLElement).click());
-    expect(document.querySelector('.dsh-invest-market-board-detail')?.textContent).toContain('招商银行');
+    expect(mounted.query('.dsh-invest-market-row.is-clickable')).toBeNull();
   });
 
   it('空载荷给空态', () => {
