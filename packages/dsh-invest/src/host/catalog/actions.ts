@@ -212,12 +212,15 @@ async function searchUnderlyings(
   const items = await read(venue, context);
   if (context?.signal?.aborted) throw codedError('superseded', '数据请求已取消');
   const term = query.toUpperCase();
+  const compact = term.replace(/[/_:.-]/g, '');
   const type = underlyingType.toUpperCase();
   const hits = items.filter((item) =>
     item.symbol.venue === venue
     && (market === undefined || item.symbol.market === market)
     && item.underlyingType.toUpperCase() === type
-    && (item.symbol.ticker.toUpperCase().includes(term) || item.baseAsset?.toUpperCase().includes(term)));
+    && (item.symbol.ticker.toUpperCase().includes(term)
+      || (compact && item.symbol.ticker.toUpperCase().replace(/[/_:.-]/g, '').includes(compact))
+      || item.baseAsset?.toUpperCase().includes(term)));
   return {
     query,
     rows: hits.slice(start, start + limit),
