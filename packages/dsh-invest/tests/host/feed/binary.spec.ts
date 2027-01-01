@@ -21,6 +21,13 @@ function fakeFetch(body: {
 }
 
 describe('binary egress', () => {
+  it('直连下载按流式读取量限制大小，不依赖 Content-Length', async () => {
+    const fetchJson = createFetchJson(async () => new Response('abcd'));
+    await expect(fetchJson('https://example.test/file', { binary: true, maxBytes: 3 })).rejects.toThrow(/大小上限/);
+    const result = await fetchJson('https://example.test/file', { binary: true, maxBytes: 4 });
+    expect(new TextDecoder().decode(result.bytes)).toBe('abcd');
+  });
+
   it('binary: true 返回 bytes，body 不出现', async () => {
     const bytes = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]);
     const fetchJson = createFetchJson(fakeFetch({

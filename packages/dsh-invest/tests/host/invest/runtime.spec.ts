@@ -256,7 +256,7 @@ describe('provideVenue(s)', () => {
     handle();
   });
   it('features 是单调清单', () => {
-    expect(harness().features).toEqual(['manifest', 'provideVenue', 'provideVenues', 'catalog', 'history', 'snapshot', 'stream', 'detail', 'lake', 'execution', 'datasets', 'scenes', 'fetchBytes']);
+    expect(harness().features).toEqual(['manifest', 'provideVenue', 'provideVenues', 'catalog', 'history', 'snapshot', 'stream', 'detail', 'lake', 'execution', 'datasets', 'scenes', 'fetchBytes', 'fetchBytes.workspace']);
   });
 
   it('detailProviders 投影一份 provider；replace 后原子换掉', () => {

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
-import { bundledManifest } from '../../src/host/fetch.ts';
+import { bundledManifest, type SourceInput } from '../../src/host/fetch.ts';
 import { sha256Hex } from '../../src/host/schema.ts';
 import { createIndicatorStore, OFFICIAL_SOURCE_URL } from '../../src/host/store.ts';
 
@@ -23,14 +23,14 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
-async function storeOf() {
+async function storeOf(fetchBytes?: SourceInput['fetchBytes']) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-indicator-store-'));
   dirs.push(dir);
   const env = {
     DSH_E2E_ALLOW_LOOPBACK_SOURCES: '1',
   } as NodeJS.ProcessEnv;
   const file = join(dir, 'indicators.sqlite');
-  const store = createIndicatorStore({ file, env });
+  const store = createIndicatorStore({ file, env, fetchBytes });
   stores.push(store);
   return { store, file };
 }
@@ -61,7 +61,8 @@ describe('指标库存储', () => {
   });
 
   it('在原有 404 占位记录上安装内置库，断网检查和更新不影响本地状态', async () => {
-    const { store, file } = await storeOf();
+    const fetchBytes = vi.fn().mockRejectedValue(new Error('offline'));
+    const { store, file } = await storeOf(fetchBytes);
     const db = new DatabaseSync(file);
     try {
       db.exec(`
@@ -73,10 +74,8 @@ describe('指标库存储', () => {
     } finally {
       db.close();
     }
-    const fetch = vi.fn().mockRejectedValue(new Error('offline'));
-    vi.stubGlobal('fetch', fetch);
     await store.ensureOfficial();
-    expect(fetch).not.toHaveBeenCalled();
+    expect(fetchBytes).not.toHaveBeenCalled();
     const [source] = store.listSources();
     expect(source).toMatchObject({ id: 'previous', url: OFFICIAL_SOURCE_URL, transport: 'https', count: 143 });
     expect(source?.lastError).toBeUndefined();
@@ -87,7 +86,8 @@ describe('指标库存储', () => {
   });
 
   it('检查只取索引，确认后只取改变的源码，重启保留新版和收藏', async () => {
-    const { store, file } = await storeOf();
+    const fetchBytes = vi.fn<NonNullable<SourceInput['fetchBytes']>>();
+    const { store, file } = await storeOf(fetchBytes);
     await store.ensureOfficial();
     const original = store.listSources()[0]!;
     const manifest = bundledManifest();
@@ -106,11 +106,13 @@ describe('指标库存储', () => {
     const requests: string[] = [];
     const updatedUrl = new URL('./changed.pine', OFFICIAL_SOURCE_URL).href;
     let response = 'bad hash';
-    vi.stubGlobal('fetch', async (url: URL) => {
-      requests.push(url.href);
-      if (url.href === OFFICIAL_SOURCE_URL) return Response.json(next);
-      if (url.href === updatedUrl) return new Response(response);
-      throw new Error('意外的请求 ' + url.href);
+    fetchBytes.mockImplementation(async (url, init) => {
+      requests.push(url);
+      expect(init?.redirect).toBe('manual');
+      expect(init?.maxBytes).toBe(url === OFFICIAL_SOURCE_URL ? 8 * 1024 * 1024 : 200 * 1024);
+      if (url === OFFICIAL_SOURCE_URL) return { status: 200, bytes: new TextEncoder().encode(JSON.stringify(next)) };
+      if (url === updatedUrl) return { status: 200, bytes: new TextEncoder().encode(response) };
+      throw new Error('意外的请求 ' + url);
     });
     expect(await store.previewSource(original.id)).toMatchObject({ updated: 1, inserted: 0, removed: 0 });
     expect(requests).toEqual([OFFICIAL_SOURCE_URL]);

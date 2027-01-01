@@ -8,6 +8,7 @@
  * @module dsh-invest/host/indicator/fetch
  */
 
+import type { InvestSeam } from 'dsh-invest';
 import { execFile } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,6 +30,8 @@ const execFileAsync = promisify(execFile);
 
 /** 用户添加或官方同步时给来源的输入。 */
 export interface SourceInput {
+  /** 由宿主注入，HTTP 请求体不能指定。 */
+  readonly fetchBytes?: InvestSeam['fetchBytes'];
   /** JSON 地址或 `git+https://…` 仓库地址。 */
   readonly url: string;
   /** Git 索引路径；缺省 `index.json`。 */
@@ -133,52 +136,29 @@ async function assertAllowedUrl(url: URL, env: NodeJS.ProcessEnv): Promise<void>
   }
 }
 
-/** 把响应体读成有上限的字节。 */
-async function readCapped(response: Response, max: number, label: string): Promise<Uint8Array> {
-  const declared = Number(response.headers.get('content-length') ?? '0');
-  if (Number.isFinite(declared) && declared > max) throw new IndicatorIndexError(`${label}超过大小上限`);
-  if (response.body === null) return new Uint8Array();
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const next = await reader.read();
-    if (next.done) break;
-    const chunk = next.value;
-    total += chunk.byteLength;
-    if (total > max) {
-      await reader.cancel().catch(() => {});
-      throw new IndicatorIndexError(`${label}超过大小上限`);
-    }
-    chunks.push(chunk);
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
-}
-
 /** 抓一个 HTTPS 地址；手动跟随重定向，每一跳都过私网检查。 */
-async function fetchHttps(url: URL, env: NodeJS.ProcessEnv, max: number, label: string): Promise<Uint8Array> {
+async function fetchHttps(
+  url: URL, env: NodeJS.ProcessEnv, max: number, label: string, fetchBytes: SourceInput['fetchBytes'],
+): Promise<Uint8Array> {
+  if (!fetchBytes) throw new IndicatorIndexError('宿主未提供指标库下载服务');
   let current = url;
   for (let hop = 0; hop < 6; hop += 1) {
     await assertAllowedUrl(current, env);
-    const response = await fetch(current, {
+    const response = await fetchBytes(current.href, {
       redirect: 'manual',
-      signal: AbortSignal.timeout(15_000),
+      timeoutMs: 15_000,
+      maxBytes: max,
       headers: { accept: 'application/json, text/plain, */*' },
     });
     if (response.status >= 300 && response.status < 400) {
-      const location = response.headers.get('location');
-      if (location === null) throw new IndicatorIndexError(`${label}重定向没有 Location`);
+      const location = response.location;
+      if (!location) throw new IndicatorIndexError(`${label}重定向没有 Location`);
       current = new URL(location, current);
       continue;
     }
-    if (!response.ok) throw new IndicatorIndexError(`${label}读取失败(HTTP ${response.status})`);
-    return readCapped(response, max, label);
+    if (response.status < 200 || response.status >= 300 || !response.bytes) throw new IndicatorIndexError(`${label}读取失败(HTTP ${response.status})`);
+    if (response.bytes.byteLength > max) throw new IndicatorIndexError(`${label}超过大小上限`);
+    return response.bytes;
   }
   throw new IndicatorIndexError(`${label}重定向次数过多`);
 }
@@ -264,7 +244,7 @@ async function readIndex(input: SourceInput, env: NodeJS.ProcessEnv): Promise<In
   if (url.protocol === 'http:' && !(allowLocal(env) && (url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '::1'))) {
     throw new IndicatorIndexError('指标库只接受 HTTPS');
   }
-  const bytes = await fetchHttps(url, env, INDEX_LIMITS.indexBytes, '索引');
+  const bytes = await fetchHttps(url, env, INDEX_LIMITS.indexBytes, '索引', input.fetchBytes);
   return {
     text: new TextDecoder().decode(bytes),
     base: { kind: 'url', url: url.toString() },
@@ -304,11 +284,12 @@ async function readPine(
   raw: string,
   expected: string,
   env: NodeJS.ProcessEnv,
+  fetchBytes: SourceInput['fetchBytes'],
 ): Promise<{ pine: string; hash: string; sourceUrl: string }> {
   const target = resolveResource(base, raw, env);
   let bytes: Uint8Array;
   if (target.kind === 'url') {
-    bytes = await fetchHttps(target.url, env, INDEX_LIMITS.pineBytes, 'Pine 源码');
+    bytes = await fetchHttps(target.url, env, INDEX_LIMITS.pineBytes, 'Pine 源码', fetchBytes);
   } else {
     let file = target.path;
     if (base.kind === 'git') {
@@ -371,7 +352,7 @@ export async function loadIndex(
 ): Promise<LoadedIndex> {
   const read = await readIndex(input, env);
   try {
-    return await loadPines(parseIndex(read.text, input.official), read.base, read.origin, env, cached);
+    return await loadPines(parseIndex(read.text, input.official), read.base, read.origin, env, cached, input.fetchBytes);
   } finally {
     read.cleanup?.();
   }
@@ -379,7 +360,7 @@ export async function loadIndex(
 
 async function loadPines(
   parsed: ParsedIndex, base: ResourceBase, origin: string, env: NodeJS.ProcessEnv,
-  cached?: ReadonlyMap<string, string>,
+  cached?: ReadonlyMap<string, string>, fetchBytes?: SourceInput['fetchBytes'],
 ): Promise<LoadedIndex> {
   const indicators: LoadedIndicator[] = new Array(parsed.indicators.length);
   let cursor = 0;
@@ -403,7 +384,7 @@ async function loadPines(
         indicators[index] = { ...indicator, pine: local, sourceHash: sha256, sourceUrl: new URL(url, origin).href };
         continue;
       }
-      const pine = await readPine(base, url, sha256, env);
+      const pine = await readPine(base, url, sha256, env, fetchBytes);
       indicators[index] = {
         ...indicator,
         pine: pine.pine,

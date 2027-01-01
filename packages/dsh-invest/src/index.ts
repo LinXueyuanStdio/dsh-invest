@@ -3581,12 +3581,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      * 指向 dataset 端口：同一份代理/重试/退避，不另开一条。
      */
     fetchBytes: async (url, init) => {
-      const response = await datasetPort.fetchJson(url, {
-        ...(init?.headers === undefined ? {} : { headers: init.headers }),
-        binary: true,
-      });
+      const { workspace, headers, redirect, timeoutMs, maxBytes } = init ?? {};
+      const port = workspace === undefined ? datasetPort : datasetPortFor(workspace);
+      const response = await port.fetchJson(url, { headers, redirect, timeoutMs, maxBytes, binary: true });
       return {
         status: response.status,
+        ...(response.location === undefined ? {} : { location: response.location }),
         ...(response.bytes === undefined ? {} : { bytes: response.bytes }),
       };
     },

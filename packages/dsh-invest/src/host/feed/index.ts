@@ -223,6 +223,8 @@ export interface FetchJsonInit {
   body?: string;
   /** 只要原始字节；不解析 JSON/文本。 */
   binary?: true;
+  /** 二进制下载的响应上限，包含解压后的字节。 */
+  maxBytes?: number;
   /**
    * 本次请求的超时（毫秒）；缺省用宿主统一的 {@link DEFAULT_TIMEOUT_MS}。
    *
@@ -238,6 +240,7 @@ export type FetchImpl = (
   init?: FetchJsonInit,
 ) => Promise<{
   readonly status: number;
+  readonly body?: ReadableStream<Uint8Array> | null;
   readonly headers?: { get(name: string): string | null };
   json(): Promise<unknown>;
   /**
@@ -314,6 +317,23 @@ function transportDetailOf(error: unknown): string {
   const cause = typeof error === 'object' && error !== null ? (error as { cause?: unknown }).cause : undefined;
   const code = typeof cause === 'object' && cause !== null ? (cause as { code?: unknown }).code : undefined;
   return typeof code === 'string' && !base.includes(code) ? `${base}:${code}` : base;
+}
+
+/** 直连的 fetch 会自动解压，按实际读取量限流，不能只看 Content-Length。 */
+async function readLimitedBytes(stream: ReadableStream<Uint8Array>, max: number): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const next = await reader.read();
+    if (next.done) return Buffer.concat(chunks, size);
+    size += next.value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      throw new Error('下载超过大小上限');
+    }
+    chunks.push(next.value);
+  }
 }
 
 /**
@@ -457,11 +477,13 @@ export function createFetchJson(
          * 官方文件（xls/xlsx/GBK HTML）不是 JSON：`text()` 会按 UTF-8 解码，
          * 中文字节与二进制都会丢。这里只要原始字节，body 保持 undefined。
          */
-        if (typeof response.arrayBuffer === 'function') {
+        if (init.maxBytes !== undefined && response.body) {
+          bytes = await readLimitedBytes(response.body, init.maxBytes);
+        } else if (typeof response.arrayBuffer === 'function') {
           try {
             bytes = new Uint8Array(await response.arrayBuffer());
           } catch (error) {
-            if (isAbortError(error)) throw error;
+            if (isAbortError(error) || init.maxBytes !== undefined) throw error;
             bytes = undefined;
           }
         } else if (typeof response.text === 'function') {
@@ -471,6 +493,9 @@ export function createFetchJson(
             if (isAbortError(error)) throw error;
             bytes = undefined;
           }
+        }
+        if (init.maxBytes !== undefined && bytes !== undefined && bytes.byteLength > init.maxBytes) {
+          throw new Error('下载超过大小上限');
         }
       } else if (typeof response.text === 'function') {
         try {

@@ -6,8 +6,10 @@ import { Readable } from 'node:stream';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { createIndicatorStore } from '../../src/host/store.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { apply } from '../../src/index.ts';
+import { bundledManifest } from '../../src/host/fetch.ts';
+import { createIndicatorStore, OFFICIAL_SOURCE_URL } from '../../src/host/store.ts';
 import {
   createIndicatorHandler,
   type IndicatorRequest,
@@ -88,6 +90,46 @@ async function setup(): Promise<{ handler: ReturnType<typeof createIndicatorHand
 }
 
 describe('指标库路由', () => {
+  it('已打开的指标库跟随宿主服务，按请求工作区检查更新，服务卸载不绕过代理直连', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'indicator-host-'));
+    dirs.push(home);
+    vi.stubEnv('DSH_HOME', home);
+    vi.stubEnv('DSH_E2E_ALLOW_LOOPBACK_SOURCES', '1');
+    const direct = vi.fn().mockRejectedValue(new Error('unexpected direct request'));
+    vi.stubGlobal('fetch', direct);
+    let handler!: ReturnType<typeof createIndicatorHandler>;
+    let provide!: (injected: { get(name: string): unknown }) => (() => void) | void;
+    const cleanups: (() => void)[] = [];
+    const webServer = { register(route: { handler: typeof handler }) { handler = route.handler; return () => {}; } };
+    try {
+      apply({
+        effect(fn) { const dispose = fn(); if (dispose) cleanups.push(dispose); },
+        inject([name], cb) {
+          if (name === 'webServer') cb({ get: () => webServer });
+          if (name === 'invest') provide = cb;
+        },
+      });
+      const workspace = join(home, '示例工作区');
+      const headers = { 'x-dsh-invest-workspace': 'enc:' + encodeURIComponent(workspace) };
+      const response = await call(handler, '/sources', { headers });
+      const [source] = JSON.parse(response.body).sources;
+      expect(source.count).toBe(143);
+      const fetchBytes = vi.fn(async () => ({ status: 200, bytes: new TextEncoder().encode(bundledManifest().raw) }));
+      const detach = provide({ get: () => ({ features: ['fetchBytes.workspace'], fetchBytes }) });
+      const preview = () => call(handler, '/sources/preview', { method: 'POST', headers, body: JSON.stringify({ id: source.id }) });
+      expect((await preview()).status).toBe(200);
+      expect(fetchBytes).toHaveBeenCalledWith(OFFICIAL_SOURCE_URL, expect.objectContaining({ workspace, redirect: 'manual' }));
+      detach?.();
+      expect((await preview()).status).not.toBe(200);
+      expect(fetchBytes).toHaveBeenCalledTimes(1);
+      expect(direct).not.toHaveBeenCalled();
+    } finally {
+      for (const dispose of cleanups.reverse()) dispose();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('拒绝非本机请求', async () => {
     const { handler } = await setup();
     const sent = await call(handler, '/search', { remote: '10.0.0.2' });

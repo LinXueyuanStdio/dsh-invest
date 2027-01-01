@@ -217,7 +217,7 @@ function withAcceptEncoding(headers: Record<string, string>): Record<string, str
  * @param payload - 原始字节。
  * @returns 解压后的字节。
  */
-export function decodeBytes(encoding: string | undefined, payload: Buffer): Buffer {
+export function decodeBytes(encoding: string | undefined, payload: Buffer, maxOutputLength?: number): Buffer {
   /*
    * 空体不是错误:204/304 本来没有 body,中间层也可能把 gzip 头留在一条空响应上。
    * 在这里抛「解压失败」会把一次成功的读变成错误。
@@ -227,8 +227,8 @@ export function decodeBytes(encoding: string | undefined, payload: Buffer): Buff
   const value = ((encoding ?? '').trim().toLowerCase().split(',')[0] ?? '').trim();
   if (value === '' || value === 'identity') return payload;
   try {
-    if (value === 'gzip' || value === 'x-gzip') return gunzipSync(payload);
-    if (value === 'deflate') return inflateSync(payload);
+    if (value === 'gzip' || value === 'x-gzip') return gunzipSync(payload, { maxOutputLength });
+    if (value === 'deflate') return inflateSync(payload, { maxOutputLength });
   } catch {
     throw new Error(`上游响应解压失败(${value}),已丢弃这次读取,请稍后重试。`);
   }
@@ -281,7 +281,15 @@ function requestOver(
     }, (response) => {
       const chunks: Buffer[] = [];
       // 不设 encoding:gzip 是二进制,按 utf8 解码会在解压前就把字节毁掉。
-      response.on('data', (chunk: Buffer) => { chunks.push(chunk); });
+      let received = 0;
+      response.on('data', (chunk: Buffer) => {
+        received += chunk.byteLength;
+        if (init.maxBytes !== undefined && received > init.maxBytes) {
+          response.destroy(new Error('下载超过大小上限'));
+          return;
+        }
+        chunks.push(chunk);
+      });
       response.on('end', () => {
         agent.destroy();
         const status = response.statusCode ?? 0;
@@ -302,7 +310,7 @@ function requestOver(
            * 毁掉,provider 拿到的是能解析但内容全错的文件。
            */
           arrayBuffer: async () => {
-            const bytes = decodeBytes(encoding, payload);
+            const bytes = decodeBytes(encoding, payload, init.maxBytes);
             return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
           },
           // 解析失败由调用方(createFetchJson)折成「读不出 body」,与直连时的语义一致。

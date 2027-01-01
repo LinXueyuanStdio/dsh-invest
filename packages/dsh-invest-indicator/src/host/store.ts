@@ -367,10 +367,12 @@ export function createIndicatorStore(options: {
   readonly file?: string;
   readonly workspaceFile?: string;
   readonly workspaceKey?: string;
+  readonly fetchBytes?: SourceInput['fetchBytes'];
   readonly env?: NodeJS.ProcessEnv;
   readonly warn?: (message: string) => void;
 }): IndicatorStore {
   const env = options.env ?? process.env;
+  const download = options.fetchBytes;
   const warn = options.warn ?? (() => {});
   const db = openDatabase(options.file ?? defaultIndicatorDbFile(env));
   const workspaceDb = options.workspaceFile === undefined ? undefined : openDatabase(options.workspaceFile);
@@ -448,9 +450,10 @@ export function createIndicatorStore(options: {
   };
 
   const updateInput = (row: Row): SourceInput => {
-    if (row['kind'] === 'official') return OFFICIAL_INPUT;
+    if (row['kind'] === 'official') return { ...OFFICIAL_INPUT, fetchBytes: download };
     if (row['kind'] === 'my') throw new IndicatorIndexError('我的脚本没有来源索引');
     return {
+      fetchBytes: download,
       url: String(row['url']),
       ...(typeof row['git_path'] === 'string' ? { path: row['git_path'] } : {}),
       ...(typeof row['git_ref'] === 'string' ? { ref: row['git_ref'] } : {}),
@@ -785,7 +788,7 @@ export function createIndicatorStore(options: {
 
   return {
     async importSource(input, options) {
-      return saveIndex(input, await loadIndex(input, env), options);
+      return saveIndex(input, await loadIndex({ ...input, fetchBytes: download }, env), options);
     },
     listSources,
     search,

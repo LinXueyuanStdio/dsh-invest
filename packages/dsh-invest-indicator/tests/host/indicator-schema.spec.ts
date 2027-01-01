@@ -6,7 +6,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   IndicatorIndexError,
   parseIndicatorIndex,
@@ -112,6 +112,12 @@ describe('指标库读取', () => {
     await expect(loadIndex({
       url: pathToFileURL(join(dir, 'index.json')).toString(),
     }, E2E)).rejects.toThrow(/sha256 不匹配/);
+  });
+
+  it('宿主只取一跳，跳转到本地地址时不继续请求', async () => {
+    const fetchBytes = vi.fn(async () => ({ status: 302, location: 'https://127.0.0.1/index.json' }));
+    await expect(loadIndex({ url: 'https://203.0.113.1/index.json', fetchBytes }, {})).rejects.toThrow(/私网/);
+    expect(fetchBytes).toHaveBeenCalledTimes(1);
   });
 
   it('生产环境拒绝 file: 地址', async () => {
