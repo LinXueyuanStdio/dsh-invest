@@ -3,7 +3,7 @@ import { Button, Input, Menu, Modal, Switch } from '@deepseek-ai/dsh-client-ui-p
 import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, EyeOff, GripVertical, RotateCcw, Search, X } from 'lucide-react';
 import type { LocaleSource, Translate } from '../i18n.ts';
 import { defaultOrderOf, PAGE_MODULES, resetPages, useModulePrefs, type ModulePrefsView } from '../module-prefs.ts';
-import { useReorderHandle } from './module-handle.tsx';
+import { useReorderHandle } from 'dsh-invest-ui-primitives';
 import { useLocale } from './modules/shared.tsx';
 
 export interface SettingsTarget {

@@ -149,26 +149,22 @@ describe('CardFrame', () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it('starts a drag from the handle only', async () => {
-    const onDragStart = vi.fn();
+  it('opens layout settings from the handle without opening card details', async () => {
+    const onOpen = vi.fn();
+    const onHandleActivate = vi.fn();
     mounted = mount(createElement(CardFrame, {
       card: cardOf(),
       openable: true,
-      onOpen: () => undefined,
-      onDragStart,
-    }, createElement('div', { 'data-card-body': 'true' }, '正文')));
-
+      onOpen,
+      onReorder: vi.fn(),
+      onHandleActivate,
+    }));
     const handle = mounted.query('button.dsh-invest-home-card-handle');
-    expect(handle).not.toBeNull();
-    await flush(() => {
-      handle?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-    });
-    expect(onDragStart).toHaveBeenCalledTimes(1);
-
-    await flush(() => {
-      mounted?.query('[data-card-body]')?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-    });
-    expect(onDragStart).toHaveBeenCalledTimes(1);
+    expect(handle?.getAttribute('title')).toContain('热门股票');
+    expect(handle?.getAttribute('aria-haspopup')).toBe('dialog');
+    await click(handle);
+    expect(onHandleActivate).toHaveBeenCalledTimes(1);
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it('follows the locale for the title and marks unavailable cards', () => {

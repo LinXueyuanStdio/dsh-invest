@@ -36,7 +36,7 @@
 | `08-responsive` | 切分类、A 股分段和容器宽度 | 报价可读，加载及切换后卡片不重叠 | `<category>-<width>.png`、`a-share-<segment>.png` |
 | `09-bond-curves` | 同屏查看转债榜和中债曲线，选期限看历史 | 核对图表联动与切榜后保留的曲线选项 | — |
 | `18-global-insights` 全球布局 | 设 `DSH_E2E_MARKET_LIVE=1`，在 1440 桌面与 390 触屏打开全球页并滚到财经日历 | 31 张卡片阅读顺序符合方案 A，首屏与日历有行情，卡片不重叠且无横向溢出 | `overview-1440.png`、`agenda-1440.png`、`overview-390.png`、`agenda-390.png` |
-| `19-card-drag` | 拖动全球卡片，刷新后从把手打开布局，触屏横拖加密榜单、点按 ETF 榜单把手 | 松手保存、刷新保留、键盘恢复默认，横拖不翻页 | `drag.png`、`narrow.png`、`touch.png`、`funds.png` |
+| `19-card-drag` | 拖动全球卡片，刷新后从把手打开布局，触屏横拖加密榜单、点按 ETF 榜单把手 | 悬停和键盘聚焦高亮边框，松手保存、刷新保留、键盘恢复默认，横拖不翻页 | `hover.png`、`drag.png`、`narrow.png`、`touch.png`、`funds.png` |
 | `21-layout-settings` | 在行情设置中拖动、置顶、搜索和筛选，从卡片把手定位设置 | 隐藏状态随卡片移动，窄屏可操作，关闭全部 ETF 榜单后仍能恢复 | `layout-wide.png`、`layout-narrow.png`、`layout-move.png`、`layout-zh.png`、`layout-etf.png` |
 
 真实数据来自腾讯（A 股指数/成交额）、新浪（全球七资产、港股、美股、期货、黄金、

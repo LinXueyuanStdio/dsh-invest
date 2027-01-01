@@ -482,18 +482,23 @@ ${STORY_CSS}
   background: var(--home-card-bg);
   /* 一条内高光取代投影:十张卡不叠十层阴影,层次仍在。 */
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--home-text) 6%, transparent);
-  transition: border-color 160ms ease, background-color 160ms ease;
 }
 
-.dsh-invest-home-card:focus-within {
-  border-color: color-mix(in srgb, var(--home-accent) 38%, var(--home-border));
+@media (prefers-reduced-motion: no-preference) {
+  .dsh-invest-home-card { transition: border-color 160ms ease, background-color 160ms ease; }
+  .dsh-invest-home-card-handle,
+  .dsh-invest-home-card-variant { transition: opacity 120ms ease, background-color 120ms ease; }
 }
 
 @media (hover: hover) {
   .dsh-invest-home-card:hover {
     border-color: color-mix(in srgb, var(--home-accent) 30%, var(--home-border));
-    background: var(--home-card-bg-hover);
+    background-color: var(--home-card-bg-hover);
   }
+}
+
+.dsh-invest-home-card:focus-within {
+  border-color: color-mix(in srgb, var(--home-accent) 38%, var(--home-border));
 }
 
 .dsh-invest-home-card-head {
@@ -533,8 +538,10 @@ ${STORY_CSS}
   cursor: pointer;
 }
 
-.dsh-invest-home-card-title[type='button']:hover {
-  color: color-mix(in srgb, var(--home-accent) 72%, var(--home-text));
+@media (hover: hover) {
+  .dsh-invest-home-card-title[type='button']:hover {
+    color: color-mix(in srgb, var(--home-accent) 72%, var(--home-text));
+  }
 }
 
 .dsh-invest-home-card-title[type='button']:focus-visible {
@@ -641,12 +648,6 @@ ${STORY_CSS}
   color: var(--home-muted);
   background: transparent;
   cursor: pointer;
-  opacity: 0.62;
-}
-
-.dsh-invest-home-card:hover .dsh-invest-home-card-variant,
-.dsh-invest-home-card-variant:focus-visible {
-  opacity: 1;
 }
 
 .dsh-invest-home-card-variant:focus-visible {
@@ -676,13 +677,12 @@ ${STORY_CSS}
   color: var(--home-muted);
   cursor: grab;
   touch-action: none;
-  opacity: 0.45;
-  transition: opacity 120ms ease, background-color 120ms ease;
+  user-select: none;
 }
 
-.dsh-invest-home-card:hover .dsh-invest-home-card-handle,
-.dsh-invest-home-card-handle:focus-visible {
-  opacity: 1;
+@media (pointer: coarse) {
+  .dsh-invest-home-card-handle,
+  .dsh-invest-home-card-variant { width: 40px; height: 40px; }
 }
 
 .dsh-invest-home-card-handle:focus-visible {
@@ -691,6 +691,8 @@ ${STORY_CSS}
 }
 
 @media (hover: hover) {
+  .dsh-invest-home-card:not(:hover):not(:focus-within) .dsh-invest-home-card-handle { opacity: .45; }
+  .dsh-invest-home-card:not(:hover):not(:focus-within) .dsh-invest-home-card-variant:not([aria-expanded='true']) { opacity: .62; }
   .dsh-invest-home-card-handle:hover {
     background: var(--home-hover);
     color: var(--home-text-soft);
@@ -1064,6 +1066,7 @@ ${STORY_CSS}
 }
 
 .dsh-invest-home-customize-list {
+  container: home-customize / inline-size;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1081,6 +1084,11 @@ ${STORY_CSS}
   border: 1px solid var(--home-border);
   border-radius: 8px;
   background: var(--home-layer);
+}
+
+.dsh-invest-home-customize-row[data-initial] {
+  border-color: color-mix(in srgb, var(--home-accent) 38%, var(--home-border));
+  background: color-mix(in srgb, var(--home-accent) 6%, var(--home-layer));
 }
 
 .dsh-invest-home-customize-row-title {
@@ -1107,6 +1115,8 @@ ${STORY_CSS}
 }
 
 .dsh-invest-home-customize-row-action {
+  display: inline-grid;
+  place-items: center;
   min-width: 26px;
   padding-inline: 0;
 }
@@ -1117,10 +1127,23 @@ ${STORY_CSS}
   opacity: 0.45;
 }
 
-.dsh-invest-home-customize-row-action:hover:not(:disabled),
-.dsh-invest-home-customize-row-span:hover:not(:disabled) {
-  color: var(--home-text);
-  background: var(--home-hover);
+@media (hover: hover) {
+  .dsh-invest-home-customize-row-action:hover:not(:disabled),
+  .dsh-invest-home-customize-row-span:hover:not(:disabled) {
+    color: var(--home-text);
+    background: var(--home-hover);
+  }
+}
+
+@container home-customize (max-width: 360px) {
+  .dsh-invest-home-customize-row {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+  }
+  .dsh-invest-home-customize-row-title {
+    grid-column: 1 / -1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .dsh-invest-home-customize-row-action:focus-visible,
@@ -1154,19 +1177,21 @@ ${STORY_CSS}
   gap: 8px;
 }
 
-/* 拖拽:插入位置线占满一行;被拖的卡半透明,提示它正被移动。 */
-.dsh-invest-home-drag-line {
-  grid-column: 1 / -1;
-  height: 2px;
-  margin: 2px 0 6px;
+/* 落点贴在卡槽边缘，不占用瀑布流的轨道。 */
+.dsh-invest-home-masonry-item[data-dragging] { opacity: .55; }
+.dsh-invest-home-masonry-item[data-dragging] .dsh-invest-home-card-handle { cursor: grabbing; }
+.dsh-invest-home-masonry-item[data-drop] { position: relative; }
+.dsh-invest-home-masonry-item[data-drop]::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  background: var(--home-accent);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--home-accent) 70%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--home-accent) 35%, transparent);
 }
-
-.dsh-invest-home-masonry-item[data-dragging='true'] {
-  opacity: 0.55;
-}
+.dsh-invest-home-masonry-item[data-drop='top']::after { inset: 0 0 auto; height: 3px; }
+.dsh-invest-home-masonry-item[data-drop='bottom']::after { inset: auto 0 calc(var(--home-masonry-gap) - 4px); height: 3px; }
+.dsh-invest-home-masonry-item[data-drop='left']::after { inset: 0 auto var(--home-masonry-gap) 0; width: 3px; }
+.dsh-invest-home-masonry-item[data-drop='right']::after { inset: 0 0 var(--home-masonry-gap) auto; width: 3px; }
 
 .dsh-invest-home-discover-reorder-error {
   margin: 6px 0 10px;
@@ -1654,7 +1679,8 @@ ${STORY_CSS}
 
 /* ── 卡片来源(卡片的数据来自 provider 的 dataset) ────────────── */
 .dsh-invest-home-card-source {
-  flex: none;
+  flex: 0 1 auto;
+  max-width: 44%;
   margin-left: 8px;
   overflow: hidden;
   color: var(--home-muted);

@@ -369,15 +369,10 @@ describe('DiscoverContainer:自定义入口', () => {
     expect(switchNamed('热门股票')).toBeDefined();
   });
 
-  it('opens from the card handle for keyboard users', async () => {
-    mounted = mount(containerProps({ config: snapshotOf() }));
-    const handle = mounted.query(
-      'article[data-card-local="hot-stocks"] button.dsh-invest-home-card-handle',
-    );
-    await flush(() => {
-      handle?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    });
-    expect(dialog()).not.toBeNull();
+  it('highlights the matching settings row when the card handle is activated', async () => {
+    mounted = mount(containerProps({ config: snapshotOf(), onSaveLayout: vi.fn(async () => snapshotOf()) }));
+    await click(mounted.query('article[data-card-local="hot-stocks"] button.dsh-invest-home-card-handle'));
+    expect(dialog()?.querySelector('[data-initial]')?.getAttribute('data-card-id')).toBe('hot-stocks');
     expect(switchNamed('热门股票')).toBeDefined();
   });
 

@@ -25,9 +25,7 @@ import {
   createElement,
   useId,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
   type ReactElement,
   type ReactNode,
 } from 'react';
@@ -36,6 +34,8 @@ import type { HTMLMotionProps } from 'motion/react';
 import { motion } from 'dsh-invest/client';
 import { ChevronDown, GripVertical } from 'lucide-react';
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
+import { useReorderHandle } from 'dsh-invest-ui-primitives';
+import { interpolate } from '../i18n.ts';
 import { DICT_EN } from '../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
 import { StatusChip } from './status-chip.tsx';
@@ -66,9 +66,8 @@ export interface CardFrameProps {
   /** 这张卡有没有可打开的详情;为假时标题不是按钮,整卡点击也不响应。 */
   readonly openable: boolean;
   onOpen(): void;
-  /** 把手按下;拖拽实现由容器注入(Task 16)。 */
-  onDragStart?(event: ReactPointerEvent<HTMLElement>): void;
-  /** 把手的键盘激活:回车/空格打开「自定义首页」(拖拽不要求键盘等价物)。 */
+  /** 拖放提交当前网格的可见顺序，点击或键盘激活则定位到对应的设置行。 */
+  onReorder?(ids: readonly string[]): void;
   onHandleActivate?(): void;
   /** 卡片 body(经 createElement 的 children 参数传入,所以可选)。 */
   readonly children?: ReactNode;
@@ -107,11 +106,6 @@ function statusLabelOf(available: boolean, locale: string | undefined): string {
   return available ? '可用' : '不可用';
 }
 
-/** 把手的可访问名字。 */
-function handleLabelOf(title: string, locale: string | undefined): string {
-  return locale === 'en' ? `Drag ${title}` : `拖动 ${title}`;
-}
-
 /** 按语言取字典。与容器同一套判据(只认 `en`)。 */
 function dictionaryFor(locale: string | undefined): Readonly<Record<DictKey, string>> {
   return locale === 'en' ? DICT_EN : DICT_ZH;
@@ -123,10 +117,12 @@ function dictionaryFor(locale: string | undefined): Readonly<Record<DictKey, str
  * @returns 一张可点击、可拖动的卡片。
  */
 export function CardFrame(props: CardFrameProps): ReactElement {
-  const { card, openable, onOpen, onDragStart, onHandleActivate, children, locale, data, onSelectVariant } = props;
+  const { card, openable, onOpen, onReorder, onHandleActivate, children, locale, data, onSelectVariant } = props;
   const [variantOpen, setVariantOpen] = useState(false);
   const titleId = useId();
   const title = titleOf(card, locale);
+  const handle = useReorderHandle(onReorder, onHandleActivate);
+  const handleLabel = interpolate(dictionaryFor(locale)['card.drag'], { title });
   const description = descriptionOf(card, locale);
   const source = sourceOf(card, locale);
   const available = card.available;
@@ -223,18 +219,14 @@ export function CardFrame(props: CardFrameProps): ReactElement {
       role: 'img',
       'aria-label': statusLabelOf(available, locale),
     }),
-    createElement('button', {
+    !onReorder ? null : createElement('button', {
       type: 'button',
       className: 'dsh-invest-home-card-handle',
       'data-card-interactive': 'true',
-      'aria-label': handleLabelOf(title, locale),
-      onPointerDown: onDragStart,
-      onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-        // 只接管回车/空格;方向键留给滚动,点击仍归把手自己的拖拽。
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        onHandleActivate?.();
-      },
+      'aria-label': handleLabel,
+      'aria-haspopup': 'dialog',
+      title: handleLabel,
+      ...handle,
     }, createElement(GripVertical, { size: 14, strokeWidth: 2, 'aria-hidden': 'true' }))),
   createElement('div', {
     className: 'dsh-invest-home-card-body',

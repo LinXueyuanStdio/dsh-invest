@@ -1,0 +1,63 @@
+import { expect, test } from '@playwright/test';
+import { openDiscover } from '../../support/home.ts';
+
+test('发现卡片同排拖动不挤开相邻卡片，取消后能用键盘定位设置行', async ({ page }, testInfo) => {
+  const root = await openDiscover(page);
+  await page.locator('[data-sidebar-right-mode="fullscreen"]').first().click();
+  const tiles = root.locator('.dsh-invest-home-masonry-item');
+  const first = tiles.first();
+  const second = tiles.nth(1);
+  const grip = first.locator('.dsh-invest-home-card-handle');
+  const card = first.locator('article').first();
+  const id = await first.getAttribute('data-card-local');
+  await page.mouse.move(0, 0);
+  await expect(grip).toHaveCSS('opacity', '0.45');
+  const border = await card.evaluate(node => getComputedStyle(node).borderTopColor);
+  await first.locator('.dsh-invest-home-card-head').hover();
+  await expect(grip).toHaveCSS('opacity', '1');
+  await expect(card).not.toHaveCSS('border-top-color', border);
+  await page.screenshot({ path: testInfo.outputPath('hover.png'), animations: 'disabled' });
+  const before = await second.boundingBox();
+  await grip.hover();
+  await page.mouse.down();
+  await second.locator('.dsh-invest-home-card-head').hover();
+  await expect(second).toHaveAttribute('data-drop', 'right');
+  expect((await second.boundingBox())?.x).toBe(before?.x);
+  expect((await second.boundingBox())?.y).toBe(before?.y);
+  await page.screenshot({ path: testInfo.outputPath('drop.png'), animations: 'disabled' });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(root.locator('[data-drop], .dsh-invest-home-masonry-item[data-dragging]')).toHaveCount(0);
+  await expect(first).toHaveAttribute('data-card-local', id!);
+  const initial = page.locator('.dsh-invest-home-customize-row[data-initial]');
+  await expect(initial).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await grip.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(grip).toBeFocused();
+  await expect(grip).toHaveCSS('opacity', '1');
+  await expect(card).not.toHaveCSS('border-top-color', border);
+  await grip.press('Enter');
+  await expect(initial).toHaveAttribute('data-card-id', id!);
+  await expect(initial).toBeInViewport();
+});
+
+test.describe('发现页触屏', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, colorScheme: 'dark' });
+  test('窄屏把手可直接轻触并定位自定义行', async ({ page }, testInfo) => {
+    const root = await openDiscover(page);
+    const tile = root.locator('.dsh-invest-home-masonry-item').first();
+    const grip = tile.locator('.dsh-invest-home-card-handle');
+    await expect(grip).toHaveCSS('width', '40px');
+    await expect(grip).toHaveCSS('opacity', '1');
+    expect(await root.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath('touch.png'), animations: 'disabled' });
+    await grip.tap();
+    const initial = page.locator('.dsh-invest-home-customize-row[data-initial]');
+    await expect(initial).toHaveAttribute('data-card-id', (await tile.getAttribute('data-card-local'))!);
+    await expect(initial).toBeInViewport();
+    const title = initial.locator('.dsh-invest-home-customize-row-title');
+    expect(await title.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath('settings.png'), animations: 'disabled' });
+  });
+});

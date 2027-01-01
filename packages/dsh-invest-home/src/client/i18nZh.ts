@@ -119,6 +119,7 @@ export const DICT_ZH = {
 
   'card.loading': '正在读取',
   'card.empty': '暂无数据',
+  'card.drag': '拖动 {title} 排序，点击自定义布局',
   'card.switchVariant': '切换卡片来源',
   'card.retry': '重试',
   'card.stale': '数据可能已过期',

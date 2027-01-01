@@ -118,6 +118,7 @@ export const DICT_EN = {
 
   'card.loading': 'Loading…',
   'card.empty': 'No data',
+  'card.drag': 'Drag {title} to reorder or click to customize layout',
   'card.switchVariant': 'Switch card source',
   'card.retry': 'Retry',
   'card.stale': 'Data may be out of date',

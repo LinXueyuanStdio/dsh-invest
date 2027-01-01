@@ -267,6 +267,7 @@ export function Section(props: {
     <section
       className="dsh-invest-market-section"
       data-section={props.kind}
+      aria-busy={chips.some(chip => chip.tone === 'loading') || undefined}
       aria-label={props.title}
     >
       <div className="dsh-invest-market-section-head">
@@ -309,6 +310,9 @@ export function Card(props: {
     <div
       className={`dsh-invest-market-card${props.className === undefined ? '' : ` ${props.className}`}`}
       data-module={props.module}
+      role="group"
+      aria-label={props.title}
+      aria-busy={props.chips?.some(chip => chip.tone === 'loading') || undefined}
     >
       <div className="dsh-invest-market-card-head">
         <h4 className="dsh-invest-market-card-title">

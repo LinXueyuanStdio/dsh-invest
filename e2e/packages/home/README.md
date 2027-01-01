@@ -28,6 +28,7 @@ Viben 的 `baseUrl` 指过去）与东财、腾讯、新浪、同花顺的公开
 | `15-guide` | 进「引导」→ 看三步与五条示例提示词 → 复制第一条 → 深色 → 390 窄屏 → 点「在创造模式里新建任务」 | 3 步、5 条示例；策略迭代示例含最大回撤与夏普；第一条含位置与验收；剪贴板是整段提示词且原地显示「已复制」；深色可读；390 下动作按钮铺满、不横向溢出；新任务输入框里是开场提示词 | `guide.png`、`guide-loop.png`、`guide-dark.png`、`guide-narrow.png`、`guide-creator-task.png` |
 | `16-news` | 发现页收到快讯后重开，暂缓新的场景帧 | 从 IndexedDB 恢复原时间与快讯，显示旧值和重试入口。新帧到达后替换内容并移除提示 | `flash-replay.png`、`flash-recovered.png` |
 | `16-news` | 切换单双栏、搜索、查看摘要，再切深色。另有真实加密资讯故事 | 窄屏可读，开启 `DSH_E2E_REAL_DETAIL=1` 后还核对两家公开 RSS 和按来源搜索 | `news-wide.png`、`news-narrow.png`、`news-dark.png`、`news-crypto-wide.png`、`news-crypto.png` |
+| `18-card-interaction` | 发现页悬停、同排横拖、取消后按回车打开布局，窄屏轻触把手 | 边框高亮、拖动不改变卡槽位置、设置定位当前卡片，触屏把手 40px | `hover.png`、`drop.png`、`touch.png`、`settings.png` |
 
 ## 跑
 

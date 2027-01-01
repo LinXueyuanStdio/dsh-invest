@@ -135,6 +135,7 @@ function Lane(props: {
       data-module={lane.module}
       data-active={active ? 'true' : 'false'}
       aria-label={lane.title}
+      aria-busy={lane.state.status === 'loading' || undefined}
     >
       <header className="dsh-invest-market-etf-lane-head">
         <span className={`dsh-invest-market-etf-lane-mark ${toneClass(tone)}`} aria-hidden="true" />

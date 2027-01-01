@@ -1,5 +1,12 @@
 import { MASONRY_ROW_HEIGHT } from 'dsh-invest-ui-primitives';
 
+// 只高亮有独立外框的卡片，组合榜单内部的分栏不再叠一层背景。
+const FRAME = `:is(
+  .dsh-invest-market-module-grid .dsh-invest-market-section,
+  .dsh-invest-market-pulse-grid .dsh-invest-market-section,
+  .dsh-invest-market-module-grid > .dsh-invest-market-module > .dsh-invest-market-card
+):not(:where([data-section='global-movers'] .dsh-invest-market-section))`;
+
 /** 行情卡片。网格决定跨列，模块内的容器查询只看卡片实际可用宽度。 */
 export const CARD_CSS = `
 .dsh-invest-market-module-grid {
@@ -70,7 +77,23 @@ export const CARD_CSS = `
   border-radius: 10px;
   background: var(--market-card);
   padding: 0 10px 10px;
+}
+
+${FRAME} {
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--market-text) 6%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  ${FRAME} { transition: border-color 160ms ease, background-color 160ms ease; }
+  .dsh-invest-market-module-handle { transition: opacity 120ms ease, background-color 120ms ease; }
+}
+@media (hover: hover) {
+  ${FRAME}:hover {
+    border-color: color-mix(in srgb, var(--market-accent) 30%, var(--market-border));
+    background-color: var(--market-card-hover);
+  }
+}
+${FRAME}:focus-within {
+  border-color: color-mix(in srgb, var(--market-accent) 38%, var(--market-border));
 }
 
 .dsh-invest-market-module-grid .dsh-invest-market-section-head {
@@ -106,7 +129,6 @@ export const CARD_CSS = `
   cursor: grab;
   touch-action: none;
   user-select: none;
-  transition: opacity 120ms ease, background-color 120ms ease;
 }
 .dsh-invest-market-card-head:has(> .dsh-invest-market-module-handle) > .dsh-invest-market-chips {
   margin-inline-start: auto;
@@ -116,7 +138,7 @@ export const CARD_CSS = `
   outline-offset: 1px;
 }
 @media (hover: hover) {
-  .dsh-invest-market-module:not(:hover) .dsh-invest-market-module-handle:not(:focus-visible) { opacity: .45; }
+  .dsh-invest-market-module:not(:hover):not(:focus-within) .dsh-invest-market-module-handle { opacity: .45; }
   .dsh-invest-market-module-handle:hover {
     color: var(--market-text-soft);
     background: var(--market-card-hover);

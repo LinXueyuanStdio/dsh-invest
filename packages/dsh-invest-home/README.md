@@ -133,7 +133,7 @@ ctx.effect(() => ctx.slots.inject('dsh-invest-home.cards', () => ctx.slots.regis
   与浏览器 IndexedDB `dsh-invest:datasets`。页面启动时先画出上次那一份（带
   `cached`/`stale`），WS 首帧到了就地覆盖；读不到只是晚一拍出数，不影响订阅；
 - **拖拽**走卡片把手（pointer 手势），保存时把可见卡的新顺序摊回完整目录顺序；
-  禁用卡没参与拖拽，占住原位置。把手的键盘等价物是「打开自定义弹窗」。
+  禁用卡保留原位置。落点线贴在目标卡片边缘，按 Esc 取消。点击、轻触把手或聚焦后按回车或空格，可打开自定义弹窗并定位到这张卡。
 
 「自定义首页」弹窗（宿主 `Modal`）可以调顺序、开关、单/双列，保存发**完整 order**
 + 用户真的改过的 per-card 补丁 + 保存那一刻的 `baseRevision`；读不到布局时整份
