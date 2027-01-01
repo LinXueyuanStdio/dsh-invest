@@ -114,12 +114,16 @@ export function AccountDialog(props: AccountDialogProps): ReactElement {
             user?.handle === undefined
               ? null
               : createElement('div', { className: 'dsh-invest-home-account-handle' }, `@${user.handle}`))),
+        protocol.SignedInActions === undefined
+          ? null
+          : createElement(protocol.SignedInActions, { onClose: props.onClose, disabled: busy }),
         error === null ? null : createElement('div', { className: 'dsh-invest-home-account-hint', role: 'alert' }, error),
         createElement(Button, {
           variant: 'outline',
           size: 'sm',
           className: 'dsh-invest-home-account-action',
           icon: createElement(LogOut, { size: 14, 'aria-hidden': true }),
+          style: protocol.SignedInActions === undefined ? undefined : { width: '100%' },
           disabled: busy,
           onClick: signOut,
         }, t('account.signOut')));

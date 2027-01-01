@@ -361,6 +361,7 @@ ctx.inject(['investHome'], (injected) => {
     getSnapshot: () => ({ status: 'anonymous' }),   // 引用要稳定
     subscribe: (listener) => store.subscribe(listener),
     AuthPanel: TokenPlanAuthPanel,                  // 登录表单(注册跳站点网页)
+    SignedInActions: TokenPlanActions,              // 可选，登录后显示在退出键上方，打开站内页面后调用 onClose()
     signOut: () => store.logout(),
     refresh: () => store.refresh(true),
   });

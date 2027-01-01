@@ -8,6 +8,8 @@
 export const DICT_ZH = {
   'entry.title': 'Token Plan',
   'account.label': 'Token Plan 账号',
+  'account.viewPlan': '查看 Token Plan',
+  'account.website': '打开官网',
   'account.noUser': '账号信息不完整',
   'entry.loggedOut': '登录后可用模型',
   'entry.signedIn': '已登录',

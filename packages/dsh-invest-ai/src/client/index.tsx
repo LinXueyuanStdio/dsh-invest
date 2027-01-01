@@ -132,6 +132,7 @@ export function apply(ctx: ClientCtx): void {
 
   const localeSource = createLocaleSource();
   const store = new TokenPlanStore(createTokenPlanApi());
+  let planPages: PagesFace | undefined;
   store.start();
 
   try {
@@ -152,7 +153,15 @@ export function apply(ctx: ClientCtx): void {
     if (registry === undefined) return;
     let dispose: (() => void) | undefined;
     try {
-      dispose = registry.registerAccount(createTokenPlanAccount({ store, localeSource }));
+      dispose = registry.registerAccount(createTokenPlanAccount({
+        store,
+        localeSource,
+        openPlan() {
+          if (planPages === undefined) return false;
+          planPages.open({ kind: TOKEN_PLAN_PAGE_KIND, params: {}, title: translateWith(localeSource, 'page.title') });
+          return true;
+        },
+      }));
     } catch {
       return;
     }
@@ -239,10 +248,12 @@ export function apply(ctx: ClientCtx): void {
       /* 页面已由另一次挂载注册 */
     }
     if (registered) {
+      planPages = pages;
       const disposeEntry = registerEntry();
       if (disposeEntry !== undefined) disposers.push(disposeEntry);
     }
     return () => {
+      if (planPages === pages) planPages = undefined;
       for (const dispose of disposers.splice(0).reverse()) {
         try { dispose(); } catch { /* 已清理 */ }
       }
