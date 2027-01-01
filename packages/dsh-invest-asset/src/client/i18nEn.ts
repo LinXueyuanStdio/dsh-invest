@@ -44,11 +44,8 @@ export const DICT_EN = {
   'asset.empty.switchedToAccount': 'No strategies yet. Showing accounts.',
 
   'asset.hero.equity': 'Total equity',
-  'asset.hero.gross': 'Gross exposure',
   'asset.hero.cash': 'Cash {value}',
-  'asset.hero.net': 'Net exposure {value}',
   'asset.hero.accounts': '{n} accounts',
-  'asset.hero.strategies': '{n} strategies combined',
 
   'asset.composition.long': 'Long {pct}',
   'asset.composition.short': 'Short {pct}',

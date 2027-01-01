@@ -495,16 +495,52 @@ describe('对账', () => {
 });
 
 describe('账户 / 策略切换', () => {
-  it('切到策略后 hero 不再声称权益,显示策略持仓', async () => {
+  it('单策略在名称下显示自身敞口、盈亏和持仓，页顶没有汇总', async () => {
     const view = render(fakeApi());
     await settle();
     await flush(() => { tabOf(view, DICT_EN['asset.slice.strategy']).click(); });
     const text = view.text();
     expect(text).toContain('BTC 动量');
     expect(text).toContain('SOL/USDT');
-    expect(text).toContain(DICT_EN['asset.hero.gross']);
+    expect(view.query('.dsh-invest-asset-hero, .dsh-invest-asset-band')).toBeNull();
+    expect(view.queryAll('.dsh-invest-asset-book .dsh-invest-asset-stat-value').map(item => item.textContent))
+      .toEqual(['$1,100.00', '+$1,100.00', '+$100.00', '+$30.00']);
+    expect(text).toContain(DICT_EN['asset.stat.gross']);
     expect(text).toContain(DICT_EN['asset.stat.unrealized']);
     expect(text).not.toContain(DICT_EN['asset.hero.equity']);
+  });
+
+  it('多个策略各自显示明细，展开、推送和切换时都不跨策略相加', async () => {
+    const second: AssetPortfolio = {
+      ...STRATEGY_WIRE, id: 'strat:second', scope: { kind: 'strategy', strategyId: 'second' },
+      label: 'Short', equity: 3200, exposure: { net: -250, gross: 250 }, realizedPnl: -12, unrealizedPnl: -8,
+      positions: [{ ...STRATEGY_WIRE.positions[0], instrument: { venue: 'test', ticker: 'TSLA/USDT' },
+        qty: -1, avgPrice: 242, markPrice: 250, notional: -250, unrealizedPnl: -8, weight: -1 }],
+    };
+    const source = fakeApi({ portfolios: [ACCOUNT_WIRE, STRATEGY_WIRE, second], failures: [] });
+    const view = render(source, readySettings({ defaultSlice: 'strategy' }));
+    await settle();
+    const noSummary = () => {
+      expect(view.query('.dsh-invest-asset-hero, .dsh-invest-asset-band, .dsh-invest-asset-recon')).toBeNull();
+      expect(view.text()).not.toContain(DICT_EN['asset.stat.concentration']);
+      expect(view.text()).not.toContain('$1,350.00');
+    };
+    noSummary();
+    const rows = view.queryAll('.dsh-invest-asset-book-row');
+    expect(rows[0]?.textContent).toContain('$1,100.00');
+    expect(rows[1]?.textContent).toContain('$250.00');
+    expect(view.text()).toContain('SOL/USDT');
+    await flush(() => { (rows[1] as HTMLElement).click(); });
+    expect(view.text()).toContain('TSLA/USDT');
+    expect(view.text()).not.toContain('SOL/USDT');
+    expect(view.query('.dsh-invest-asset-book-body')?.textContent).toContain('$3,200.00');
+    expect(view.query('.dsh-invest-asset-book-body')?.textContent).toContain('-$12.00');
+    await flush(() => source.emit({ portfolios: [ACCOUNT_WIRE, { ...second, realizedPnl: -18 }], failures: [] }));
+    noSummary();
+    expect(view.query('.dsh-invest-asset-book')?.textContent).toContain('-$18.00');
+    await flush(() => { tabOf(view, DICT_EN['asset.slice.account']).click(); });
+    expect(view.query('.dsh-invest-asset-hero-value')?.textContent).toBe('$10,500.00');
+    expect(view.query('.dsh-invest-asset-band')).not.toBeNull();
   });
 
   it('策略逐仓选择与账户相同的卡片，保留排序、筛选、权重和详情入口', async () => {

@@ -43,11 +43,8 @@ export const DICT_ZH = {
   'asset.empty.switchedToAccount': '策略还没数据，已切到账户。',
 
   'asset.hero.equity': '总权益',
-  'asset.hero.gross': '毛敞口',
   'asset.hero.cash': '现金 {value}',
-  'asset.hero.net': '净敞口 {value}',
   'asset.hero.accounts': '{n} 个账户',
-  'asset.hero.strategies': '{n} 个策略合计',
 
   'asset.composition.long': '多 {pct}',
   'asset.composition.short': '空 {pct}',

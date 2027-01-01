@@ -46,7 +46,8 @@ test.describe('US-1 打开资产页', () => {
     await expect(surface).toContainText(strategyName);
     await expect(surface).toContainText(/Gross exposure|毛敞口/);
     await expect(surface).toContainText(/No open positions|没有持仓/);
-    await expect(surface.locator('.dsh-invest-asset-hero .dsh-invest-asset-stat')).toHaveCount(3);
+    await expect(surface.locator('.dsh-invest-asset-hero')).toHaveCount(0);
+    await expect(surface.locator('.dsh-invest-asset-book .dsh-invest-asset-stat')).toHaveCount(4);
     await expect(surface.locator('.dsh-invest-asset-band-track')).toHaveCount(0);
 
     await page.screenshot({ path: testInfo.outputPath('asset-strategy.png'), fullPage: true });

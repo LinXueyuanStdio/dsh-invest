@@ -1,8 +1,5 @@
 /**
- * 资产页的 hero:主数字、多空构成带与数字行。
- *
- * 账户切片的主数字是权益(策略不拥有资金,所以策略切片画毛敞口);构成带一律按
- * `notional` 算多空,不用 `weight` —— 两个切片的分母不同。
+ * 账户页按记账币显示权益、多空构成与指标。策略只在各自的组合内展示数据。
  *
  * @module dsh-invest-asset/client/components/hero
  */
@@ -19,7 +16,6 @@ import type { Translate } from '../i18n.ts';
 import type {
   AssetComposition,
   AssetConcentration,
-  AssetSlice,
   AssetTotals,
 } from '../model.ts';
 import { StatRow, type StatCell } from './shared.tsx';
@@ -27,7 +23,6 @@ import { StatRow, type StatCell } from './shared.tsx';
 /** hero props。 */
 export interface AssetHeroProps {
   readonly currency?: string;
-  readonly slice: AssetSlice;
   readonly loaded: boolean;
   readonly totals: AssetTotals;
   readonly composition: AssetComposition;
@@ -92,21 +87,18 @@ function CompositionBand(props: {
  * @returns hero、构成带与数字行。
  */
 function AssetHeroView(props: AssetHeroProps): ReactElement {
-  const { slice, loaded, totals, composition, concentration, t } = props;
+  const { loaded, totals, composition, concentration, t } = props;
   const money = (value: number | undefined): string => (loaded ? formatAssetMoney(value, props.currency) : MISSING);
   const signed = (value: number): string => (loaded ? formatAssetMoney(value, props.currency, true) : MISSING);
 
-  const equity = slice === 'account' ? totals.equity : undefined;
   const leverage = loaded && totals.equity !== undefined && totals.equity > 0
     ? totals.gross / totals.equity
     : undefined;
   const concentrationShare = concentration?.share;
 
   const cells: StatCell[] = [];
-  if (slice === 'account') {
-    cells.push({ key: 'gross', label: t('asset.stat.gross'), value: money(totals.gross) });
-    cells.push({ key: 'net', label: t('asset.stat.net'), value: signed(totals.net) });
-  }
+  cells.push({ key: 'gross', label: t('asset.stat.gross'), value: money(totals.gross) });
+  cells.push({ key: 'net', label: t('asset.stat.net'), value: signed(totals.net) });
   cells.push({
     key: 'unrealized',
     label: t('asset.stat.unrealized'),
@@ -119,13 +111,11 @@ function AssetHeroView(props: AssetHeroProps): ReactElement {
     value: signed(totals.realizedPnl),
     tone: pnlTone(totals.realizedPnl),
   });
-  if (slice === 'account') {
-    cells.push({
-      key: 'leverage',
-      label: t('asset.stat.leverage'),
-      value: formatMultiple(leverage),
-    });
-  }
+  cells.push({
+    key: 'leverage',
+    label: t('asset.stat.leverage'),
+    value: formatMultiple(leverage),
+  });
   cells.push({
     key: 'concentration',
     label: t('asset.stat.concentration'),
@@ -134,38 +124,23 @@ function AssetHeroView(props: AssetHeroProps): ReactElement {
   });
 
   return (
-    <section className="dsh-invest-asset-hero" aria-label={t(slice === 'account' ? 'asset.hero.equity' : 'asset.hero.gross')}>
+    <section className="dsh-invest-asset-hero" aria-label={t('asset.hero.equity')}>
       <div className="dsh-invest-asset-hero-main">
         <div className="dsh-invest-asset-hero-label">
-          {t(slice === 'account' ? 'asset.hero.equity' : 'asset.hero.gross')}
+          {t('asset.hero.equity')}
         </div>
         <div className="dsh-invest-asset-hero-value">
-          {slice === 'account' ? money(equity) : money(totals.gross)}
+          {money(totals.equity)}
         </div>
         <div className="dsh-invest-asset-hero-sub">
-          {slice === 'account' ? (
-            <>
-              <span className="dsh-invest-asset-hero-sub-item">
-                {t('asset.hero.cash', { value: money(totals.cash) })}
-              </span>
-              {loaded && totals.count > 1 ? (
-                <span className="dsh-invest-asset-hero-sub-item">
-                  {t('asset.hero.accounts', { n: totals.count })}
-                </span>
-              ) : null}
-            </>
-          ) : (
-            <>
-              <span className="dsh-invest-asset-hero-sub-item">
-                {t('asset.hero.net', { value: signed(totals.net) })}
-              </span>
-              {loaded && totals.count > 1 ? (
-                <span className="dsh-invest-asset-hero-sub-item">
-                  {t('asset.hero.strategies', { n: totals.count })}
-                </span>
-              ) : null}
-            </>
-          )}
+          <span className="dsh-invest-asset-hero-sub-item">
+            {t('asset.hero.cash', { value: money(totals.cash) })}
+          </span>
+          {loaded && totals.count > 1 ? (
+            <span className="dsh-invest-asset-hero-sub-item">
+              {t('asset.hero.accounts', { n: totals.count })}
+            </span>
+          ) : null}
         </div>
       </div>
       <CompositionBand composition={composition} loaded={loaded} t={t} />

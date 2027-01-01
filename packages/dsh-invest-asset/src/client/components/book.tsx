@@ -46,15 +46,28 @@ export interface AssetBookProps {
  * 组合体里补足行头没画的那几个数:行头是权益/毛敞口 + 未实现,这里给其余的。
  * @param view - 组合。
  * @param t - 翻译。
+ * @param standalone - 单策略没有折叠行头，在这里一并展示毛敞口与未实现盈亏。
  * @returns 数字格。
  */
-function bodyCells(view: AssetPortfolio, t: Translate): readonly StatCell[] {
+function bodyCells(view: AssetPortfolio, t: Translate, standalone = false): readonly StatCell[] {
   const cells: StatCell[] = [];
   if (view.scope.kind === 'account') {
     cells.push({ key: 'cash', label: t('asset.stat.cash'), value: formatAssetMoney(view.cash, view.executor?.currency) });
+  } else if (view.equity !== undefined) {
+    cells.push({ key: 'equity', label: t('asset.book.col.equity'), value: formatAssetMoney(view.equity, view.executor?.currency) });
+  }
+  if (view.scope.kind === 'account' || standalone) {
     cells.push({ key: 'gross', label: t('asset.stat.gross'), value: formatAssetMoney(view.exposure.gross, view.executor?.currency) });
   }
   cells.push({ key: 'net', label: t('asset.stat.net'), value: formatAssetMoney(view.exposure.net, view.executor?.currency, true) });
+  if (standalone) {
+    cells.push({
+      key: 'unrealized',
+      label: t('asset.stat.unrealized'),
+      value: formatAssetMoney(view.unrealizedPnl, view.executor?.currency, true),
+      tone: pnlTone(view.unrealizedPnl),
+    });
+  }
   cells.push({
     key: 'realized',
     label: t('asset.stat.realized'),
@@ -101,6 +114,7 @@ function AssetBookView(props: AssetBookProps): ReactElement {
           <span className="dsh-invest-asset-book-label">{view.label}</span>
           <span className="dsh-invest-asset-book-meta">{asOf(view)}</span>
         </div>
+        {view.scope.kind === 'strategy' ? <StatRow cells={bodyCells(view, t, true)} inline /> : null}
         <PositionsTable view={view} {...positionsProps} />
       </section>
     );

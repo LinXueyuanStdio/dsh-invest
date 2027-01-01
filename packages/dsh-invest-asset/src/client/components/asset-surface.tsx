@@ -510,7 +510,7 @@ function WorkspaceAssets(props: AssetSurfaceProps): ReactElement {
   });
   const liveRequest = useRef(0);
   const [liveAttempt, setLiveAttempt] = useState(0);
-  const [slice, setSlice] = useState<AssetSlice>('account');
+  const [slice, setSlice] = useState<AssetSlice>(prefs.defaultSlice);
   const [autoSlice, setAutoSlice] = useState<AssetSlice | undefined>(undefined);
   /*
    * `undefined` = 还没选过，落到第一个组合；`null` = 用户把这一侧全收起了。
@@ -537,13 +537,16 @@ function WorkspaceAssets(props: AssetSurfaceProps): ReactElement {
   const updatedAt = Math.max(state.updatedAt, marks.asOf);
   const loaded = state.data !== undefined;
   const current = useMemo(() => sliceViews(views, slice), [views, slice]);
-  const summaries = useMemo(() => [...currencyGroupsOf(current)].map(([currency, group]) => {
-    const totals = totalsOf(group, slice);
-    return {
-      currency: currency || undefined, totals, composition: compositionOf(group),
-      concentration: concentrationOf(group, slice === 'account' ? totals.equity : totals.gross),
-    };
-  }), [current, slice]);
+  const summaries = useMemo(() => {
+    if (slice !== 'account') return [];
+    return [...currencyGroupsOf(current)].map(([currency, group]) => {
+      const totals = totalsOf(group, 'account');
+      return {
+        currency: currency || undefined, totals, composition: compositionOf(group),
+        concentration: concentrationOf(group, totals.equity),
+      };
+    });
+  }, [current, slice]);
   const reconRows = useMemo(
     () => (prefs.showReconciliation ? reconciliationRowsOf(views) : []),
     [prefs.showReconciliation, views],
@@ -696,11 +699,10 @@ function WorkspaceAssets(props: AssetSurfaceProps): ReactElement {
 
   let body: ReactNode;
   if (!loaded) {
-    body = (
+    body = slice === 'strategy' ? null : (
       <AssetHero
-        slice={slice}
         loaded={false}
-        totals={totalsOf(NO_VIEWS, slice)}
+        totals={totalsOf(NO_VIEWS, 'account')}
         composition={compositionOf(NO_VIEWS)}
         t={t}
       />
@@ -731,9 +733,9 @@ function WorkspaceAssets(props: AssetSurfaceProps): ReactElement {
     body = (
       <>
         {summaries.map((summary) => (
-          <AssetHero key={summary.currency ?? ''} slice={slice} loaded t={t} {...summary} />
+          <AssetHero key={summary.currency ?? ''} loaded t={t} {...summary} />
         ))}
-        {reconDeadline !== undefined ? (
+        {slice === 'account' && reconDeadline !== undefined ? (
           <Reconciliation
             rows={reconRows}
             showPortfolio={views.filter((view) => view.scope.kind === 'account').length > 1}
