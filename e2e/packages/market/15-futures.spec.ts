@@ -84,6 +84,17 @@ test('期货按交易所和板块展开，切换宽度后仍能查看合约', as
   // 卡片进入视口才会订阅场景；切到「国内」后先把报价板滚回来。
   await board.evaluate(el => el.scrollIntoView({ block: 'center' }));
   if (!await waitForRows(page, board, 45000, 'button[data-quote-id="lc"]')) {
+    // 首源新浪失败时会回退到雅虎；雅虎不覆盖国内期货，页面给出可重试的空态。
+    const notCovered = board.locator('.dsh-invest-market-notice[role="status"]')
+      .filter({ hasText: /当前数据源暂无这一市场的报价|No quotes for this market/ });
+    if (await notCovered.isVisible().catch(() => false)) {
+      info.annotations.push({
+        type: 'upstream-restriction',
+        description: 'market:futures 回退源不覆盖国内期货，页面显示可重试空态',
+      });
+      await page.screenshot({ path: info.outputPath('futures-source-not-covered.png'), fullPage: true });
+      return;
+    }
     await skipUnavailableBoards(board, 'futures');
     return;
   }

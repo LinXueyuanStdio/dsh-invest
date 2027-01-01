@@ -170,9 +170,14 @@ test.describe('US-17h 全球指数的宽度', () => {
     // ── 手机（390px）：仍是一行三格 ──
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(400);
-    for (const panel of await global.locator('.dsh-invest-market-world-panel').all()) {
-      expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-    }
+    const overflowing = await global.locator('.dsh-invest-market-world-panel').evaluateAll((nodes) =>
+      nodes.flatMap((node) => {
+        if (node.scrollWidth <= node.clientWidth + 1) return [];
+        const slot = node.closest('[data-module-slot]')?.getAttribute('data-module-slot') ?? '?';
+        const text = (node.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+        return [{ slot, text, scrollWidth: node.scrollWidth, clientWidth: node.clientWidth }];
+      }));
+    expect(overflowing).toEqual([]);
     const phone = await measure(indicesSection(page));
     await expectIndexCells(indicesSection(page), phone);
     expect(phone.regionTops[1]!).toBeGreaterThan(phone.regionTops[0]!);
