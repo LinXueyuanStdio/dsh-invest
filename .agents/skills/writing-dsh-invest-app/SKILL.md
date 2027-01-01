@@ -19,6 +19,8 @@ description: 在 dsh-invest 仓库新建、扩展、评审或排查工作台应�
 | 导航、详情、布局、移动端和交互 | [前端 UI](references/client-ui.md) | 两个席位、窄屏、切语言、返回和卸载是否正常？ |
 | 验证、排障、准备交付 | [定向测试和 E2E](references/verify.md) | 哪条证据证明真实供数、恢复、交互和打包？ |
 
+新应用注册一级导航时，`order` 通常选 **50 左右**，让入口排在「策略」和「我的」之间。选值前核对[已有应用的顺序](references/client-ui.md)。
+
 开发涉及 dataset、scene 或消费页面时，沿用 [全链路接入记录](../writing-dsh-invest-provider/references/02-provide-data/dataset-chain.md) 和 [D1–D9 验收](../writing-dsh-invest-provider/references/10-checklists/06-dataset-and-config.md)。复用已有供数时标明责任包和可复用证据。新增外部协议、凭据或交易所切面交给 [provider 技能](../writing-dsh-invest-provider/SKILL.md)。只加首页卡片或详情 tab 时选[对应扩展面](../writing-dsh-invest-provider/references/03-provide-ui/README.md)，无需新建一级应用。
 
 ## 先找能复用的路径
