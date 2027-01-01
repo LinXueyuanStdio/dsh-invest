@@ -1,4 +1,9 @@
 export const GLOBAL_CSS = `
+/* 只按阅读顺序放置全球页外层卡片，避免后面的窄卡回填到前面宽卡之前。 */
+.dsh-invest-market-panel[data-category='global'] .dsh-invest-market-page > .dsh-invest-market-module-grid {
+  grid-auto-flow: row;
+  reading-flow: grid-rows;
+}
 .dsh-invest-market-world-panel { container: world / inline-size; }
 .dsh-invest-market-filters {
   display: flex;

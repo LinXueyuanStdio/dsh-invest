@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readSceneSnapshot } from '../../support/dataset-fixture.ts';
-import { marketPanel, openMarket } from '../../support/market.ts';
+import { marketPanel, openMarket, openMarketTab } from '../../support/market.ts';
+import { useChinese, restorePreferences } from '../../support/watchlist.ts';
 
 test('全球分析卡片真实供数、周期切换、详情和财经日历', async ({ page }, info) => {
   test.skip(process.env.DSH_E2E_MARKET_LIVE !== '1');
@@ -218,3 +219,64 @@ test('全球分析卡片真实供数、周期切换、详情和财经日历', as
     expect(await card.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   }
 });
+
+for (const mobile of [false, true]) {
+  test.describe(mobile ? '触屏' : '桌面', () => {
+    test.use({ hasTouch: mobile, viewport: { width: 1440, height: 960 } });
+    test('全球默认布局按方案 A 排列，首屏与日历不溢出', async ({ page }, info) => {
+      test.skip(process.env.DSH_E2E_MARKET_LIVE !== '1');
+      test.setTimeout(100000);
+      const root = await openMarket(page);
+      await useChinese(page);
+      try {
+        await page.getByRole('button', { name: /^(Fullscreen|全屏)$/u }).first().click();
+        const panel = await openMarketTab(page, 'global');
+        const tile = (id: string) => panel.locator('[data-module-slot="global.' + id + '"]');
+        const cards = panel.locator('.dsh-invest-market-page > .dsh-invest-market-module-grid > [data-module-slot]');
+        const width = mobile ? 390 : 1440;
+        if (mobile) await page.setViewportSize({ width, height: 844 });
+        await page.mouse.move(width / 2, 100);
+        if (!mobile) await expect(page.locator('[data-nav-autohide="true"]:visible')).toHaveAttribute('data-nav-revealed', 'false');
+        await expect(cards).toHaveCount(31);
+        const scroll = (id: string) => tile(id).evaluate(el => el.scrollIntoView({ block: 'start' }));
+        const wait = { timeout: 30000 };
+        await scroll('cross-asset');
+        await expect(tile('heat').locator('.dsh-invest-market-heat-cell')).toHaveCount(26, wait);
+        await expect(tile('cross-asset').locator('button[data-asset]:enabled')).toHaveCount(6, wait);
+        if (mobile) await scroll('futures');
+        await expect(tile('futures').locator('[data-quote-id]')).toHaveCount(11, wait);
+        if (mobile) await scroll('rank');
+        await expect(tile('rank')).toContainText('26/26', wait);
+        await tile('events').evaluate(el => el.scrollIntoView({ block: 'center' }));
+        await expect(tile('events').locator('.dsh-invest-market-agenda-row').first()).toBeVisible(wait);
+        await expect(tile('breadth').locator('.dsh-invest-market-advance')).toHaveCount(3, wait);
+        const visibleOrder = () => cards.evaluateAll(nodes => nodes.map(node => {
+          const rect = node.getBoundingClientRect();
+          return { id: node.getAttribute('data-module-slot')!.slice(7), x: rect.x, y: rect.y,
+            width: rect.width, height: rect.height, order: Number(getComputedStyle(node).order) };
+        }).sort((a,b) => a.y - b.y || a.x - b.x));
+        await page.screenshot({ path: info.outputPath('agenda-' + width + '.png'), animations: 'disabled' });
+        await root.evaluate(el => { el.scrollTop = 0; });
+        await expect(root).toHaveAttribute('data-scrolled', 'false');
+        await expect.poll(() => root.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        await page.screenshot({ path: info.outputPath('overview-' + width + '.png'), animations: 'disabled' });
+        const layout = await visibleOrder();
+        await info.attach('positions', { body: JSON.stringify(layout), contentType: 'application/json' });
+        expect(layout.slice(0,5).map(row => row.id)).toEqual(['cross-asset','heat','futures','rank','events']);
+        expect(layout.map(row => row.order)).toEqual(layout.map((_,i) => i));
+        if (mobile) expect(layout[1]!.y).toBeLessThan(layout[2]!.y);
+        else expect(layout[1]!.y).toBe(layout[2]!.y);
+        for (const [i, a] of layout.entries()) {
+          expect(a.x, a.id).toBeGreaterThanOrEqual(0);
+          expect(a.x + a.width, a.id).toBeLessThanOrEqual(width + 1);
+          for (const b of layout.slice(i + 1)) {
+            expect(a.y + a.height <= b.y + 1 || a.x + a.width <= b.x + 1 || b.x + b.width <= a.x + 1,
+              a.id + ' / ' + b.id).toBe(true);
+          }
+        }
+      } finally {
+        await restorePreferences(page, { languageOnly: true });
+      }
+    });
+  });
+}

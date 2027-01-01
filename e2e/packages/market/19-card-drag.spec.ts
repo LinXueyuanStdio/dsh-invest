@@ -7,7 +7,7 @@ test('行情卡片拖放保存顺序，窄栏可从把手打开布局', async ({
   await page.setViewportSize({ width: 1440, height: 940 });
   const panel = await openMarketTab(page, 'global');
   const first = panel.locator('[data-module-slot="global.cross-asset"]');
-  const second = panel.locator('[data-module-slot="global.clock"]');
+  const second = panel.locator('[data-module-slot="global.heat"]');
   const grip = first.locator('.dsh-invest-market-module-handle');
   await expect(grip).toBeVisible();
   await expect(grip).toHaveAccessibleName(/跨资产|Cross-asset/);
@@ -39,7 +39,7 @@ test('行情卡片拖放保存顺序，窄栏可从把手打开布局', async ({
   await page.screenshot({ path: testInfo.outputPath('narrow.png'), animations: 'disabled' });
   await grip.press('Enter');
   const dialog = page.getByTestId('market-settings-dialog');
-  await expect(dialog.locator('[data-settings-row]').first()).toHaveAttribute('data-settings-row', 'global.clock');
+  await expect(dialog.locator('[data-settings-row]').first()).toHaveAttribute('data-settings-row', 'global.heat');
   await dialog.getByRole('button', { name: /恢复默认|Reset/ }).click();
   await expect(first).toHaveCSS('order', '0');
 });

@@ -89,7 +89,7 @@ describe('SettingsDialog', () => {
     const up = dialog()?.querySelector<HTMLButtonElement>('[data-settings-row="global.movers"] button[aria-label^="Move up"]')!;
     await flush(() => { up.click(); });
     const ids = [...(dialog()?.querySelectorAll('[data-settings-row]') ?? [])].map((node) => node.getAttribute('data-settings-row'));
-    expect(ids.slice(-2)).toEqual(['global.movers', 'global.events']);
+    expect(ids.slice(6, 8)).toEqual(['global.movers', 'global.sectors']);
   });
 
   it('恢复默认：清掉这一页的记录', async () => {

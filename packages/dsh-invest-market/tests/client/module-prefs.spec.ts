@@ -57,6 +57,16 @@ function Harness({ pageKey }: { readonly pageKey: string }): ReturnType<typeof c
   );
 }
 
+const globalOrder = [
+  'cross-asset', 'heat', 'futures', 'rank', 'events',
+  'breadth', 'sectors', 'movers', 'tech', 'chinaStocks', 'earnings',
+  'clock', 'indices', 'holidays',
+  'compare', 'risk', 'flows', 'etfs', 'valuation',
+  'cny', 'fx', 'bonds', 'curve', 'policy', 'liquidity',
+  'commodities', 'crypto', 'ratios', 'inventory', 'correlation', 'economies',
+].map(id => 'global.' + id);
+const defaults = globalOrder.map(id => id + ':1');
+
 describe('PAGE_MODULES', () => {
   it('每个分类都有模块表；A 股按分段拆三页', () => {
     for (const key of ['global', 'hk', 'us', 'etf', 'convertible', 'crypto']) {
@@ -68,7 +78,7 @@ describe('PAGE_MODULES', () => {
   });
 
   it('默认顺序就是表里的顺序，全部显示', () => {
-    expect(defaultOrderOf('global')).toEqual(['global.cross-asset', 'global.clock', 'global.heat', 'global.indices', 'global.futures', 'global.cny', 'global.fx', 'global.bonds', 'global.curve', 'global.commodities', 'global.crypto', 'global.rank', 'global.compare', 'global.risk', 'global.policy', 'global.liquidity', 'global.tech', 'global.chinaStocks', 'global.valuation', 'global.etfs', 'global.flows', 'global.sectors', 'global.breadth', 'global.economies', 'global.correlation', 'global.ratios', 'global.inventory', 'global.holidays', 'global.earnings', 'global.events', 'global.movers']);
+    expect(defaultOrderOf('global')).toEqual(globalOrder);
     expect(defaultOrderOf('crypto')).toHaveLength(13);
   });
 });
@@ -76,9 +86,9 @@ describe('PAGE_MODULES', () => {
 describe('useModulePrefs', () => {
   it('切换第一个模块：视图更新，并写进 localStorage', async () => {
     mounted = mount(createElement(Harness, { pageKey: 'global' }));
-    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('global.cross-asset:1,global.clock:1,global.heat:1,global.indices:1,global.futures:1,global.cny:1,global.fx:1,global.bonds:1,global.curve:1,global.commodities:1,global.crypto:1,global.rank:1,global.compare:1,global.risk:1,global.policy:1,global.liquidity:1,global.tech:1,global.chinaStocks:1,global.valuation:1,global.etfs:1,global.flows:1,global.sectors:1,global.breadth:1,global.economies:1,global.correlation:1,global.ratios:1,global.inventory:1,global.holidays:1,global.earnings:1,global.events:1,global.movers:1');
+    expect(mounted.query('[data-testid="order"]')?.textContent).toBe(defaults.join(','));
     await flush(() => { (mounted?.query('[data-testid="toggle-first"]') as HTMLElement | null)?.click(); });
-    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('global.cross-asset:0,global.clock:1,global.heat:1,global.indices:1,global.futures:1,global.cny:1,global.fx:1,global.bonds:1,global.curve:1,global.commodities:1,global.crypto:1,global.rank:1,global.compare:1,global.risk:1,global.policy:1,global.liquidity:1,global.tech:1,global.chinaStocks:1,global.valuation:1,global.etfs:1,global.flows:1,global.sectors:1,global.breadth:1,global.economies:1,global.correlation:1,global.ratios:1,global.inventory:1,global.holidays:1,global.earnings:1,global.events:1,global.movers:1');
+    expect(mounted.query('[data-testid="order"]')?.textContent).toBe(['global.cross-asset:0', ...defaults.slice(1)].join(','));
     const raw = storage.getItem(MODULE_PREFS_KEY);
     expect(raw).toContain('"id":"global.cross-asset"');
     expect(raw).toContain('"enabled":false');
@@ -87,14 +97,14 @@ describe('useModulePrefs', () => {
   it('把最后一个模块上移一位', async () => {
     mounted = mount(createElement(Harness, { pageKey: 'global' }));
     await flush(() => { (mounted?.query('[data-testid="up-last"]') as HTMLElement | null)?.click(); });
-    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('global.cross-asset:1,global.clock:1,global.heat:1,global.indices:1,global.futures:1,global.cny:1,global.fx:1,global.bonds:1,global.curve:1,global.commodities:1,global.crypto:1,global.rank:1,global.compare:1,global.risk:1,global.policy:1,global.liquidity:1,global.tech:1,global.chinaStocks:1,global.valuation:1,global.etfs:1,global.flows:1,global.sectors:1,global.breadth:1,global.economies:1,global.correlation:1,global.ratios:1,global.inventory:1,global.holidays:1,global.earnings:1,global.movers:1,global.events:1');
+    expect(mounted.query('[data-testid="order"]')?.textContent).toBe([...defaults.slice(0, -2), 'global.economies:1', 'global.correlation:1'].join(','));
   });
 
   it('恢复默认：清掉这一页的记录', async () => {
     mounted = mount(createElement(Harness, { pageKey: 'global' }));
     await flush(() => { (mounted?.query('[data-testid="toggle-first"]') as HTMLElement | null)?.click(); });
     await flush(() => { (mounted?.query('[data-testid="reset"]') as HTMLElement | null)?.click(); });
-    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('global.cross-asset:1,global.clock:1,global.heat:1,global.indices:1,global.futures:1,global.cny:1,global.fx:1,global.bonds:1,global.curve:1,global.commodities:1,global.crypto:1,global.rank:1,global.compare:1,global.risk:1,global.policy:1,global.liquidity:1,global.tech:1,global.chinaStocks:1,global.valuation:1,global.etfs:1,global.flows:1,global.sectors:1,global.breadth:1,global.economies:1,global.correlation:1,global.ratios:1,global.inventory:1,global.holidays:1,global.earnings:1,global.events:1,global.movers:1');
+    expect(mounted.query('[data-testid="order"]')?.textContent).toBe(defaults.join(','));
     const parsed = JSON.parse(storage.getItem(MODULE_PREFS_KEY) ?? '{"pages":{}}') as { pages: Record<string, unknown> };
     expect(parsed.pages['global']).toBeUndefined();
   });
@@ -108,12 +118,24 @@ describe('useModulePrefs', () => {
     mounted = mount(createElement(Harness, { pageKey: 'global' }));
     // 旧顺序保留；缺的模块按默认表补在后面。
     expect(mounted.query('[data-testid="order"]')?.textContent).toBe(
-      'global.movers:0,global.indices:0,global.cross-asset:1,global.clock:1,global.heat:1,global.futures:1,global.cny:1,global.fx:1,global.bonds:1,global.curve:1,global.commodities:1,global.crypto:1,global.rank:1,global.compare:1,global.risk:1,global.policy:1,global.liquidity:1,global.tech:1,global.chinaStocks:1,global.valuation:1,global.etfs:1,global.flows:1,global.sectors:1,global.breadth:1,global.economies:1,global.correlation:1,global.ratios:1,global.inventory:1,global.holidays:1,global.earnings:1,global.events:1',
+      ['global.movers:0', 'global.indices:0', ...defaults.filter(row => !['global.movers:1', 'global.indices:1'].includes(row))].join(','),
     );
     await flush(() => { (mounted?.query('[data-testid="toggle-first"]') as HTMLElement | null)?.click(); });
     const raw = storage.getItem(MODULE_PREFS_KEY) ?? '';
     expect(raw).toContain('"id":"global.movers"');
     expect(raw).not.toContain('"id":"g.movers"');
+  });
+
+  it('已有的全球页排序和隐藏项原样保留，重读偏好也不改写存储', () => {
+    const rows = [...globalOrder].reverse().map(id => ({ id, enabled: id !== 'global.heat' }));
+    const stored = JSON.stringify({ version: 1, pages: { global: rows } });
+    storage.setItem(MODULE_PREFS_KEY, stored);
+    syncFromStorage();
+    mounted = mount(createElement(Harness, { pageKey: 'global' }));
+    expect(mounted.query('[data-testid="order"]')?.textContent).toBe(
+      rows.map(row => row.id + ':' + Number(row.enabled)).join(','),
+    );
+    expect(storage.getItem(MODULE_PREFS_KEY)).toBe(stored);
   });
 
   it('坏 JSON 不影响默认表', () => {

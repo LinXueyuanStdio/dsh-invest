@@ -51,17 +51,18 @@ test('全球页跨资产直达图表、交易时钟与紧凑的指数热力图',
         cells.every(el => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
       await strip.screenshot({ path: info.outputPath('assets-' + width + '.png') });
       const clocks = panel.locator('[data-section="clock"]');
+      await clocks.evaluate(el => el.scrollIntoView({ block: 'center' }));
       await expect(clocks.locator('time')).toHaveCount(5);
       await expect(clocks).toContainText('15分后午休');
       await expect(clocks).toContainText('1时15分后复市');
       await expect(clocks).toContainText('2时45分后收盘');
       await clocks.screenshot({ path: info.outputPath('clocks-' + width + '.png') });
       const heat = panel.locator('[data-section="world-heat"]');
+      await heat.evaluate(el => el.scrollIntoView({ block: 'center' }));
       await expect(heat.locator('.dsh-invest-market-heat-cell')).toHaveCount(26);
       await expect(heat.locator('[data-region="europe"]')).toContainText('缺 2');
       expect(await heat.locator('.dsh-invest-market-heat-world').evaluate(el => el.clientHeight))
         .toBeLessThanOrEqual(width === 1440 ? 300 : 410);
-      await heat.evaluate(el => el.scrollIntoView({ block: 'center' }));
       await heat.screenshot({ path: info.outputPath('heat-' + width + '.png') });
     }
     await page.clock.setFixedTime(Date.now());
