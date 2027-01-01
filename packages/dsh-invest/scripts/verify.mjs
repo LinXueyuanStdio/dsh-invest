@@ -513,8 +513,8 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
     'apply 从真 config(Volatile 引用)解析出生效偏好',
     JSON.stringify(appliedHealth?.prefs),
   );
-  check(cleanups.length === 20 && typeof cleanups[0] === 'function',
-    'apply 登记了宿主清理函数', String(cleanups.length));
+  check(cleanups.length === 23 && cleanups.every((dispose) => typeof dispose === 'function'),
+    'apply 为各项宿主服务和动作登记了清理函数', String(cleanups.length));
   check(appliedHealth?.storage?.state === 'uninitialized',
     'health 保留未打开的核心旧域状态',
     JSON.stringify(appliedHealth?.storage));
