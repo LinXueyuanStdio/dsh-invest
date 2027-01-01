@@ -729,6 +729,8 @@ The public docs live in [`apps/docs`](./apps/docs) (online at [docs.dsh-invest.c
 user-facing charts / watchlist / trading / data sources, plus generated venue, action, HTTP route and
 config-field references. The CLI lives in [`apps/dsh-invest-cli`](./apps/dsh-invest-cli):
 `dsh-invest list` shows what this machine can do right now.
+Use [`dsh-invest-mcp`](./apps/dsh-invest-mcp) to connect Claude Code or Codex to a running workbench.
+Data queries are enabled by default. Grant additional host actions by name.
 
 ## 🤝 Contributing
 

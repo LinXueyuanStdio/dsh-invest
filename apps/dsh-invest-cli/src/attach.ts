@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 
-import { connect, HostError, type HostClient, type HostConnection } from './client.ts';
+import { connect, HostError, type HostClient, type HostConnection } from 'dsh-invest-host-client';
 import { discover, type DiscoveryOptions, type SpawnHost } from './discover.ts';
 import { EXIT } from './exit.ts';
 import type { GlobalFlags } from './flags.ts';

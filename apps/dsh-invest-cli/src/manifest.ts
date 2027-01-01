@@ -5,11 +5,6 @@ import type { InvestActionInfo } from 'dsh-invest';
  * 这个模块只放投影规则本身，不认识任何具体动作名。
  */
 
-/** 只有宿主动作能在这台机器上执行；客户端动作要那一页在前台。 */
-export function hostActions(actions: readonly InvestActionInfo[]): readonly InvestActionInfo[] {
-  return actions.filter((action) => action.side === 'host');
-}
-
 /**
  * 在**第一个**点号处切开：左边是组，右边原样是子命令。
  *

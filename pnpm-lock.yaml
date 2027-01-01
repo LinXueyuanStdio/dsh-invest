@@ -176,6 +176,37 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-host-client:
+        specifier: workspace:*
+        version: link:../../packages/api/dsh-invest-host-client
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  apps/dsh-invest-mcp:
+    dependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.3
+        version: 1.32.3(zod@4.6.7)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-host-client:
+        specifier: workspace:*
+        version: link:../../packages/api/dsh-invest-host-client
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -2935,6 +2966,15 @@ importers:
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  packages/api/dsh-invest-host-client:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../dsh-invest
 
   packages/client/dsh-invest-executor-action-ui:
     dependencies:

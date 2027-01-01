@@ -540,6 +540,8 @@ function packageTitle(pkg) {
   const title = fs.existsSync(path.join(ROOT, locale)) && JSON.parse(read(locale)).meta?.title;
   return cell(title || ({
     "dsh-invest-cli": "命令行",
+    "dsh-invest-mcp": "MCP 服务",
+    "dsh-invest-host-client": "宿主动作客户端",
     "dsh-invest-docs": "文档站",
     "dsh-invest-shared": "表格解析",
     "dsh-invest-broker": "券商接入",

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { CLI_API_MAJOR, connect, effectiveActionTimeout, HostError } from '../src/client.ts';
+import { CLI_API_MAJOR, connect, effectiveActionTimeout, HostError } from 'dsh-invest-host-client';
 
 const ORIGIN = 'http://127.0.0.1:43120';
 const TOKEN = 'a'.repeat(32);

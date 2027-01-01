@@ -150,8 +150,7 @@ jobs:
       # 一次发布 = workspace 全部可发布的包(核心 + 命令行 + 首页 + 引擎 + 自选 + 资产 + 各个 provider + 开箱装组合包)。
       # 顺序不是人记的:`pnpm run release:order`(已经跑在 check:all 里)按**安装边**
       # 做拓扑排序,组合包必然排在它的全部组件之后 —— 反过来发,用户装它时直接失败。
-      # 命令行是唯一带 bin 的包:它的 bin/ 不是版本库里的文件,pack 之前必须构建过,
-      # 否则打出的 tarball 装得上却没有 dsh-invest 这条命令(release:pack 会当场拦住)。
+      # CLI 和 MCP 的 bin/ 均由构建生成，pack 之前必须构建；缺少命令入口会被 release:pack 拦住。
       - name: 打包(按发布顺序)
         run: |
           set -euo pipefail

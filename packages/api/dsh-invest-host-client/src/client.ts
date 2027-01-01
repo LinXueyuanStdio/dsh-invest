@@ -1,9 +1,12 @@
 import type { ActionResult, EndpointRecord, InvestActionInfo } from 'dsh-invest';
 
-import { hostActions } from './manifest.ts';
+/** 只有宿主动作能在这台机器上执行；客户端动作要那一页在前台。 */
+export function hostActions(actions: readonly InvestActionInfo[]): readonly InvestActionInfo[] {
+  return actions.filter((action) => action.side === 'host');
+}
 
 /**
- * CLI 与会话宿主之间的 HTTP 客户端。
+ * CLI、MCP 与会话宿主之间的 HTTP 客户端。
  *
  * 这一层只认识三件事：wire 路径、令牌头、`HostError` 的失败分类。业务失败是
  * 返回值（`ActionResult`），**不是**异常 —— 只有"根本没走完这一次 HTTP"才抛。
@@ -87,6 +90,8 @@ export class HostError extends Error {
 }
 
 export interface HostClientOptions {
+  /** 一次 MCP 调用内的发现和派发共用取消信号。 */
+  signal?: AbortSignal;
   /** 测试注入；生产路径用全局 fetch。 */
   fetchImpl?: typeof fetch;
   /**
@@ -148,11 +153,12 @@ export function connect(connection: HostConnection, options: HostClientOptions =
     const request = async () => {
       const response = await fetchImpl(hostUrl(current.origin, path), {
         ...init,
+        redirect: 'error',
         headers: {
           'x-dsh-invest-token': current.token,
           'content-type': 'application/json',
         },
-        signal: controller.signal,
+        signal: options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal,
       });
       const { status } = response;
       if (!response.ok) {

@@ -6,7 +6,7 @@ import type { InvestActionInfo } from 'dsh-invest';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { SpawnHost } from '../src/discover.ts';
-import { isAlive } from '../src/endpoint.ts';
+import { isAlive } from 'dsh-invest-host-client';
 import { main, type IO } from '../src/main.ts';
 import { SpawnError, spawnHost as spawnRealHost } from '../src/spawn.ts';
 

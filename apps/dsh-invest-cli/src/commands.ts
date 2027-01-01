@@ -5,7 +5,7 @@ import type { InvestActionInfo } from 'dsh-invest';
 import { version } from '../package.json';
 
 import { attach, fail, reportError, workspaceOf, type IO } from './attach.ts';
-import type { HostClient, HostConnection, HostManifest } from './client.ts';
+import type { HostClient, HostConnection, HostManifest } from 'dsh-invest-host-client';
 import { EXIT } from './exit.ts';
 import { renderFlag, type GlobalFlags } from './flags.ts';
 import { commandOf, findAction, flagSpecsOf } from './manifest.ts';

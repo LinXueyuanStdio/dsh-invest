@@ -1,7 +1,8 @@
+import { hostActions } from 'dsh-invest-host-client';
 import type { InvestActionInfo } from 'dsh-invest';
 import { expect, it } from 'vitest';
 
-import { commandOf, findAction, flagSpecsOf, hostActions } from '../src/manifest.ts';
+import { commandOf, findAction, flagSpecsOf } from '../src/manifest.ts';
 
 /** 只造投影需要的字段;执行体、超时之类与命令面无关。 */
 function action(

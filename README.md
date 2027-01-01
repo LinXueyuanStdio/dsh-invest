@@ -721,6 +721,7 @@ pnpm run e2e            # Playwright 端到端
 公开文档在 [`apps/docs`](./apps/docs)（线上 [docs.dsh-invest.com](https://docs.dsh-invest.com)）：
 用户向的图表 / 自选 / 交易 / 数据源，加上从代码生成的 venue、动作、HTTP 路由与配置字段清单。
 命令行在 [`apps/dsh-invest-cli`](./apps/dsh-invest-cli)：`dsh-invest list` 看这台机器现在能做什么。
+Claude Code 和 Codex 可通过 [`dsh-invest-mcp`](./apps/dsh-invest-mcp) 连接正在运行的工作台。默认开放数据查询，其他宿主动作按名称授权。
 
 
 ## 🤝 参与贡献

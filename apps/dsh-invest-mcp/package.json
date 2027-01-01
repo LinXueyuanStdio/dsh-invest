@@ -1,0 +1,56 @@
+{
+  "name": "dsh-invest-mcp",
+  "version": "0.1.0",
+  "description": "通过 MCP stdio 调用本机 DSH 投资工作台的宿主动作。 | MCP stdio server for the DSH investment workbench.",
+  "type": "module",
+  "icon": "icon.svg",
+  "license": "MIT",
+  "author": {
+    "name": "兮尘",
+    "url": "https://github.com/LinXueyuanStdio"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LinXueyuanStdio/dsh-invest.git",
+    "directory": "apps/dsh-invest-mcp"
+  },
+  "keywords": [
+    "dsh",
+    "invest",
+    "mcp"
+  ],
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "bin": {
+    "dsh-invest-mcp": "./bin/dsh-invest-mcp.js"
+  },
+  "files": [
+    "icon.svg",
+    "bin"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run tests",
+    "check": "node --check bin/dsh-invest-mcp.js && node scripts/verify.mjs",
+    "check:all": "pnpm run build && pnpm run typecheck && pnpm run check && pnpm run test",
+    "prepublishOnly": "pnpm run check:all"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "dsh-invest": "workspace:*",
+    "dsh-invest-host-client": "workspace:*",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

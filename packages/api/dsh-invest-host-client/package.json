@@ -1,0 +1,13 @@
+{
+  "name": "dsh-invest-host-client",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "icon": "icon.svg",
+  "license": "MIT",
+  "exports": "./src/index.ts",
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "dsh-invest": "workspace:*"
+  }
+}
