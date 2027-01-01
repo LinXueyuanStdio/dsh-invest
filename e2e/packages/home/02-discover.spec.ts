@@ -338,9 +338,9 @@ test.describe('US-2 首页发现卡片', () => {
       await expect(async () => {
         const source = await frame.getAttribute('data-source');
         expect(source).toMatch(/^(sina|tencent):global$/);
-        await expect(global).toContainText(source === 'sina:global'
-          ? /数据来源：新浪财经|Source: Sina Finance/
-          : /数据来源：腾讯行情|Source: Tencent quotes/);
+        await expect(frame.locator('button.dsh-invest-home-card-source')).toHaveText(source === 'sina:global'
+          ? /新浪财经|Sina Finance/
+          : /腾讯财经|Tencent Finance/);
       }).toPass({ timeout: 15_000 });
       await global.locator('.dsh-invest-home-card-title').click();
       const globalDetail = page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('global')}"]`);
@@ -363,7 +363,9 @@ test.describe('US-2 首页发现卡片', () => {
     await settleCard(page, calendar);
     await shot(page, testInfo, 'us2-calendar');
     if (await calendar.getAttribute('data-card-state') === 'ready') {
-      await expect(calendar).toContainText(/数据来源：华尔街见闻|Source: Wallstreetcn/);
+      const source = await calendar.locator('article.dsh-invest-home-card').getAttribute('data-source');
+      await expect(calendar).toContainText(source === 'forex-factory:calendar'
+        ? /数据来源：Forex Factory|Source: Forex Factory/ : /数据来源：华尔街见闻|Source: Wallstreetcn/);
       /*
        * 事件标题在上游给了原文页时就是链接:点它开新标签页,不压开卡片详情栈。
        * 上游有些条目没有 uri(前瞻/全天事件),所以按「有没有链接」决定是否点。

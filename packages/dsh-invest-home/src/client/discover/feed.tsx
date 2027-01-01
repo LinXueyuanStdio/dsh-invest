@@ -13,6 +13,7 @@ import type { DatasetEvent, InvestDataApi } from 'dsh-invest/client/service';
 import { DICT_EN } from '../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
 
+import { useHomeSources } from './scene-sources.tsx';
 import { NEWS } from '../../shared/news.ts';
 
 /** 每页条数。 */
@@ -36,6 +37,7 @@ interface FeedSnapshot {
   readonly items: readonly FeedItem[];
   readonly limit: number;
   readonly asOf?: number;
+  readonly source?: string | undefined;
 }
 
 function itemsOf(value: unknown): FeedItem[] | undefined {
@@ -91,6 +93,8 @@ export function DiscoverFeed(props: DiscoverFeedProps): ReactElement {
   const [snapshot, setSnapshot] = useState<FeedSnapshot>();
   const current = snapshot?.data === props.data ? snapshot : undefined;
   const status = current?.status ?? 'loading';
+  const sources = useHomeSources({ id: NEWS.wire, via: 'scene', params: { limit } },
+    current?.source, status === 'unconfigured', props.locale, t('feed.title'));
   const items = current?.items ?? [];
   const loadingMore = current?.status === 'ready' && current.limit < limit;
   const sentinel = useRef<HTMLDivElement | null>(null);
@@ -111,15 +115,17 @@ export function DiscoverFeed(props: DiscoverFeedProps): ReactElement {
     let cancelled = false;
     let received = false;
     let failed = false;
+    let needsKey = false;
     // 扩大 limit 时保留已显示的前缀，不能用较早的整页快照把它覆盖掉。
     let latest = current?.asOf;
     const fail = (unconfigured = false) => {
       if (cancelled) return;
       failed = true;
+      needsKey ||= unconfigured;
       clearTimeout(watchdog);
-      setSnapshot(prev => prev?.data === data && (prev.status === 'ready' || prev.status === 'stale')
+      setSnapshot(prev => !needsKey && prev?.data === data && (prev.status === 'ready' || prev.status === 'stale')
         ? { ...prev, status: 'stale' }
-        : { data, limit, items: [], status: unconfigured ? 'unconfigured' : 'error' });
+        : { data, limit, items: [], status: needsKey ? 'unconfigured' : 'error' });
     };
     const watchdog = setTimeout(fail, 10_000);
     if (typeof data.scene?.subscribe !== 'function') {
@@ -134,16 +140,17 @@ export function DiscoverFeed(props: DiscoverFeedProps): ReactElement {
         return;
       }
       if ((cached || frame.stale) && latest !== undefined && frame.asOf < latest) return;
+      needsKey = false;
       latest = frame.asOf;
       received = true;
       clearTimeout(watchdog);
       setSnapshot({
-        data, limit, items: next, asOf: frame.asOf,
+        data, limit, items: next, asOf: frame.asOf, source: frame.source,
         status: frame.stale || (cached && failed) ? 'stale' : 'ready',
       });
     }
     const seed = () => {
-      if (cancelled || received || refresh) return;
+      if (cancelled || received || refresh || needsKey) return;
       try {
         const cached = data.scene.peek(NEWS.wire, params);
         if (cached) receive(cached, true);
@@ -199,17 +206,20 @@ export function DiscoverFeed(props: DiscoverFeedProps): ReactElement {
   return createElement('section', {
     className: 'dsh-invest-home-feed',
     'aria-label': t('feed.title'),
+    ...sources.events,
     'data-feed-status': status,
+    'data-source': current?.source,
   },
   createElement('div', { className: 'dsh-invest-home-feed-head' },
     createElement('span', { className: 'dsh-invest-home-feed-title' }, t('feed.title')),
-    createElement('span', { className: 'dsh-invest-home-feed-subtitle' }, t('feed.wire'))),
+    createElement('span', { className: 'dsh-invest-home-feed-subtitle' }, t('feed.wire')),
+    sources.badge, sources.menu),
   status === 'loading' && items.length === 0
     ? createElement('div', { className: 'dsh-invest-home-feed-state', role: 'status' }, t('feed.loading'))
     : null,
-  status === 'error' || status === 'unconfigured' || status === 'stale'
+  sources.setup ?? (status === 'error' || status === 'stale'
     ? createElement('div', { className: 'dsh-invest-home-feed-state', role: status === 'stale' ? 'status' : 'alert' },
-      createElement('span', null, t(status === 'stale' ? 'feed.stale' : status === 'unconfigured' ? 'feed.unconfigured' : 'feed.error')),
+      createElement('span', null, t(status === 'stale' ? 'feed.stale' : 'feed.error')),
       savedAt && Number.isFinite(savedAt.getTime())
         ? createElement('time', { dateTime: savedAt.toISOString() },
           savedAt.toLocaleString(props.locale === 'en' ? 'en' : 'zh-CN', { dateStyle: 'short', timeStyle: 'short' }))
@@ -219,7 +229,7 @@ export function DiscoverFeed(props: DiscoverFeedProps): ReactElement {
         className: 'dsh-invest-home-feed-retry',
         onClick: retry,
       }, t('feed.retry')))
-    : null,
+    : null),
   items.length === 0 && status === 'ready'
     ? createElement('div', { className: 'dsh-invest-home-feed-state', role: 'status' }, t('feed.empty'))
     : null,

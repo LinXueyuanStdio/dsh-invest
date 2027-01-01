@@ -1690,6 +1690,51 @@ ${STORY_CSS}
   white-space: nowrap;
 }
 
+.dsh-invest-home-source-setup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px 2px;
+  color: var(--home-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.dsh-invest-home-source-setup > strong {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--home-text);
+  font-weight: 500;
+}
+.dsh-invest-home-source-setup > strong svg { color: var(--home-accent); }
+.dsh-invest-home-source-setup > div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+@media (pointer: coarse) {
+  .dsh-invest-home-source-setup button { min-height: 40px; }
+}
+
+.dsh-invest-home-card-source:is(button) {
+  padding: 3px 0;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.dsh-invest-home-card-source:is(button):hover,
+.dsh-invest-home-card-source:is(button):focus-visible,
+.dsh-invest-home-card-source:is(button)[aria-expanded="true"] {
+  color: var(--home-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (pointer: coarse) {
+  .dsh-invest-home-card-source:is(button) { min-height: 40px; min-width: 40px; margin-block: -8px; }
+  .dsh-invest-home-feed, .dsh-invest-home-card { -webkit-touch-callout: none; }
+}
+.dsh-invest-home-feed-head > .dsh-invest-home-card-source { margin-inline-start: auto; }
+
 /* ── 热榜卡片 body(卡片本身走发现页同一套外框与网格) ───────────────── */
 
 .dsh-invest-home-hotrank-more:focus-visible {

@@ -213,7 +213,7 @@ export type HomeCardData =
     /** 发生了现场回退(场景选择层写入)。 */
     readonly degraded?: true;
   }
-  | { readonly status: 'empty' }
+  | { readonly status: 'empty'; readonly source?: string }
   | { readonly status: 'error'; readonly code: string; readonly message: string; readonly retry: () => void };
 
 /**

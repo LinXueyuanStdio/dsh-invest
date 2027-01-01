@@ -7,6 +7,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
+import { HomeSources, type HomeSourceServices } from '../../../src/client/discover/scene-sources.tsx';
 import { CardFrame } from '../../../src/client/discover/card-frame.tsx';
 import type { HomeCardData, HomeCardView } from '../../../src/shared/cards.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
@@ -40,6 +41,47 @@ async function click(node: Element | null | undefined): Promise<void> {
 }
 
 describe('CardFrame', () => {
+
+  it('用实际供数帧覆盖静态来源，菜单按场景参数查询并在当前席位预选凭据后端', async () => {
+    const open = vi.fn();
+    const onOpen = vi.fn();
+    const choices = vi.fn(async () => ({
+      mode: 'auto' as const, pinned: null,
+      candidates: [
+        { source: 'sina:hot', status: 'available' as const },
+        { source: 'ths:api-hot', providerId: 'provider-config', status: 'unconfigured' as const },
+      ],
+    }));
+    const value: HomeSourceServices = {
+      seat: 'main', sceneSelection: { choices, setPinned: vi.fn() },
+      preferences: { open, close: vi.fn(), subscribe: vi.fn(), getSnapshot: vi.fn() },
+    };
+    const card = cardOf({
+      source: { zh: '东方财富', en: 'Eastmoney' },
+      resolved: { via: 'scene', id: 'home:hot-stocks', params: { limit: 10 } },
+    });
+    const render = (data: HomeCardData) => createElement(HomeSources.Provider, { value },
+      createElement(CardFrame, { card, data, openable: true, onOpen }, '股票列表'));
+    mounted = mount(render({ status: 'ready', value: {}, asOf: 1, source: 'sina:hot' }));
+    const badge = mounted.query('button.dsh-invest-home-card-source');
+    expect(badge?.textContent).toBe('新浪财经');
+    await click(badge);
+    expect(choices).toHaveBeenCalledWith('home:hot-stocks', [{ limit: 10 }]);
+    const key = [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent?.includes('添加 Key'));
+    await click(key);
+    expect(open).toHaveBeenCalledWith('providers', 'main', 'provider-config');
+    mounted.rerender(render({ status: 'error', code: 'unconfigured', message: '', retry: vi.fn() }));
+    await flush();
+    expect(mounted.text()).toContain('配置 同花顺');
+    expect(mounted.text()).not.toContain('股票列表');
+    expect(mounted.query('.dsh-invest-home-card-dot')).toBeNull();
+    await click(mounted.query('.dsh-invest-home-source-setup button'));
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(onOpen).not.toHaveBeenCalled();
+    mounted.rerender(render({ status: 'ready', value: {}, asOf: 2, source: 'ths:api-hot' }));
+    expect(mounted.query('button.dsh-invest-home-card-source')?.textContent).toBe('同花顺');
+    expect(mounted.text()).toContain('股票列表');
+  });
 
   it('shows a source switch only when the local has multiple variants', async () => {
     const variants = [

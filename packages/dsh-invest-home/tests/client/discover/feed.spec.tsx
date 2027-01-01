@@ -133,7 +133,9 @@ describe('发现页信息流', () => {
     expect(h.refresh).toHaveBeenCalledWith('market:flash', { limit: 20 });
     const call = h.subscribe.mock.calls.at(-1)!;
     await flush(() => call[3]?.({ code: 'unconfigured', message: '', retryable: false }));
-    expect(mounted.text()).toContain('请先配置快讯数据源');
+    expect(mounted.text()).toContain('需要配置数据源');
+    await flush(() => call[4]?.('down'));
+    expect(mounted.text()).toContain('保存后自动刷新');
     await flush(() => call[2](frame('空', 200, 0)));
     expect(mounted.text()).toContain('暂时没有新的快讯');
   });

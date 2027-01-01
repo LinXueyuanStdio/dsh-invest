@@ -718,6 +718,21 @@ describe('缓存', () => {
     expect(mounted.text()).toBe('ready:{"n":1}:5');
   });
 
+  it('缺凭据时让出缓存画面，保存后原订阅的新帧直接恢复卡片', async () => {
+    vi.useFakeTimers();
+    const data = makeData({ peekScene: () => ({ data: { rows: [{ name: '旧' }] }, asOf: 1 }) });
+    mounted = mount(createElement(Probe, {
+      data: data.api, resolved: { via: 'scene', id: 'home:auction' }, active: true,
+    }));
+    await advance(300);
+    expect(mounted.text()).toContain('cached');
+    await flush(() => data.emitError('home:auction', { code: 'unconfigured', message: '缺少凭据' }));
+    expect(mounted.query('[data-status="error"]')).not.toBeNull();
+    await flush(() => data.emit('home:auction', { data: { rows: [{ name: '新' }] }, asOf: 5 }));
+    expect(mounted.text()).toBe('ready:{"rows":[{"name":"新"}]}:5');
+    expect(data.subscribeScene).toHaveBeenCalledTimes(1);
+  });
+
   it('订阅报错不抹掉已经画出来的旧数据,只把它标旧', async () => {
     vi.useFakeTimers();
     const data = makeData({

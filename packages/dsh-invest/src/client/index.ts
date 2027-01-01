@@ -88,6 +88,7 @@ import { applyViewRequest } from './view-request.ts';
 export { AnimatePresence, LayoutGroup, MotionConfig, motion, useReducedMotion } from './pages/motion.ts';
 import { SURFACE_PAGE, SurfacePage } from './pages/page-or-modal.tsx';
 export { PageOrModal } from './pages/page-or-modal.tsx';
+export { useSceneCardMenu, SceneSourceSetup, type SceneCardContext, type SceneCardFrame } from './components/scene-card.tsx';
 export { PageHeader } from './pages/page-header.tsx';
 export type { PageHeaderProps } from './pages/page-header.tsx';
 export { getRequestWorkspace, withSessionHeader } from './session.ts';

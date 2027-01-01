@@ -330,7 +330,6 @@ export function GlobalCard(props: HomeCardProps): ReactElement {
         ready={(value, _stale, asOf) => {
           const snapshot = snapshotOf(value);
           if (snapshot === undefined) return stateBlock(t, 'card.empty');
-          const source = props.data.status === 'ready' ? props.data.source : undefined;
           const breadth = breadthOf(snapshot.quotes);
           return (
             <>
@@ -380,7 +379,6 @@ export function GlobalCard(props: HomeCardProps): ReactElement {
                 <span className="dsh-invest-home-tencent-asof" data-global-asof>
                   {t('card.global.asOf', { time: formatAsOf(asOf) })}
                 </span>
-                <SourceNote locale={props.locale} {...(source === undefined ? {} : { source })} />
               </p>
             </>
           );

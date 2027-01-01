@@ -123,7 +123,7 @@ function canonicalParamsOf(params: unknown): string {
 /** 把一帧折成 ready/empty。 */
 function cardDataOf(frame: Frame | undefined): HomeCardData {
   if (frame === undefined || frame.data === null || frame.data === undefined) {
-    return { status: 'empty' };
+    return { status: 'empty', ...(frame?.source === undefined ? {} : { source: frame.source }) };
   }
   const asOf = typeof frame.asOf === 'number' && Number.isFinite(frame.asOf) ? frame.asOf : Date.now();
   return {
@@ -261,7 +261,8 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
     const apply = (): void => {
       if (cancelled) return;
       const current = stateRef.current;
-      if (current.status === 'ready' || current.status === 'empty') return;
+      if (current.status === 'ready' || current.status === 'empty'
+        || (current.status === 'error' && current.code === 'unconfigured')) return;
       const seed = seedCard();
       if (seed === undefined) return;
       const next = current.status === 'error' && seed.status === 'ready' ? { ...seed, stale: true as const } : seed;
@@ -393,7 +394,8 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
        * 「断线前最后一帧」比「整张卡变成错误」对用户更有用,也和 `onStatus('down')`
        * 对已有数据的处理保持一致。
        */
-      if (current.status === 'ready') {
+      // 缺凭据时必须让出缓存画面，保留订阅等待保存后的新帧。
+      if (current.status === 'ready' && code !== 'unconfigured') {
         if (current.stale !== true) {
           const next: HomeCardData = { ...current, stale: true };
           stateRef.current = next;

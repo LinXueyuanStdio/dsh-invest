@@ -53,6 +53,7 @@ import {
 import { GuidePage } from './guide/page.tsx';
 import { AccountControl } from './components/account-control.tsx';
 import { HomePage } from './components/home-page.tsx';
+import { HomeSources, type HomeSourceServices } from './discover/scene-sources.tsx';
 import { DiscoverContainer } from './discover/container.tsx';
 import { createSearchHub, registerCatalogSearch } from './discover/search.ts';
 import {
@@ -145,6 +146,7 @@ function homeIcon(size: number, selected: boolean): ReactElement {
  * @returns 导航页组件。
  */
 function makeHomeNavPage(deps: {
+  readonly sources: HomeSourceServices;
   readonly slots: SlotsLike;
   readonly registry: ReturnType<typeof createInvestHomeRegistry>;
   readonly localeSource: LocaleSource;
@@ -158,7 +160,8 @@ function makeHomeNavPage(deps: {
   readonly report?: (event: string, fields: Record<string, string | number | boolean>) => void;
 }): (props: InvestNavPageProps) => ReactElement {
   return function HomeNavPage(props: InvestNavPageProps): ReactElement {
-    return createElement(HomePage, {
+    const value = { preferences: deps.sources.preferences, sceneSelection: deps.sources.sceneSelection, seat: props.seat };
+    return createElement(HomeSources.Provider, { value }, createElement(HomePage, {
       slots: deps.slots,
       registry: deps.registry,
       localeSource: deps.localeSource,
@@ -172,7 +175,7 @@ function makeHomeNavPage(deps: {
       ...(props.renderSlot === undefined ? {} : { renderSlot: props.renderSlot }),
       ...(deps.onRestartGuide === undefined ? {} : { onRestartGuide: deps.onRestartGuide }),
       ...(deps.report === undefined ? {} : { report: deps.report }),
-    });
+    }));
   };
 }
 
@@ -771,6 +774,7 @@ export function apply(ctx: ClientCtx): void {
         description: () => t('nav.description'),
         icon: (size: number, selected) => homeIcon(size, selected),
         component: makeHomeNavPage({
+          sources: invest as HomeSourceServices,
           slots,
           registry,
           localeSource,

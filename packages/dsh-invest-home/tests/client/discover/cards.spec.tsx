@@ -291,6 +291,14 @@ describe('财经日历卡', () => {
     expect(container.textContent).toContain('数据来源：华尔街见闻');
   });
 
+  it('切换至 Forex Factory 后替换日历来源脚注', () => {
+    const container = mount(createElement(CalendarCard, props('calendar', {
+      data: { status: 'ready', value: CALENDAR, asOf: 1, source: 'forex-factory:calendar' },
+    })));
+    expect(container.textContent).toContain('数据来源：Forex Factory');
+    expect(container.textContent).not.toContain('华尔街见闻');
+  });
+
   it('没有事件的行丢掉，按空态画', () => {
     const container = mount(createElement(CalendarCard, props('calendar', {
       data: ready({ rows: [{ date: '2026-11-19' }] }),
@@ -411,7 +419,7 @@ describe('全球机会卡', () => {
   });
 
   it('换源时按实际供数的 dataset 写来源', () => {
-    const container = mount(createElement(GlobalCard, props('global', {
+    const container = mount(createElement(GlobalDetail, detailProps('global', {
       data: { status: 'ready', value: GLOBAL, asOf: 1, source: 'tencent:global' },
     })));
     expect(container.textContent).toContain('数据来源：腾讯行情');
@@ -419,7 +427,7 @@ describe('全球机会卡', () => {
   });
 
   it('认不出源时不画来源', () => {
-    const container = mount(createElement(GlobalCard, props('global', {
+    const container = mount(createElement(GlobalDetail, detailProps('global', {
       data: { status: 'ready', value: GLOBAL, asOf: 1, source: 'acme:global' },
     })));
     expect(container.textContent).not.toContain('数据来源');

@@ -38,6 +38,7 @@ import { useReorderHandle } from 'dsh-invest-ui-primitives';
 import { interpolate } from '../i18n.ts';
 import { DICT_EN } from '../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
+import { useHomeSources } from './scene-sources.tsx';
 import { StatusChip } from './status-chip.tsx';
 
 /**
@@ -117,14 +118,18 @@ function dictionaryFor(locale: string | undefined): Readonly<Record<DictKey, str
  * @returns 一张可点击、可拖动的卡片。
  */
 export function CardFrame(props: CardFrameProps): ReactElement {
-  const { card, openable, onOpen, onReorder, onHandleActivate, children, locale, data, onSelectVariant } = props;
+  const { card, onOpen, onReorder, onHandleActivate, children, locale, data, onSelectVariant } = props;
   const [variantOpen, setVariantOpen] = useState(false);
   const titleId = useId();
   const title = titleOf(card, locale);
   const handle = useReorderHandle(onReorder, onHandleActivate);
   const handleLabel = interpolate(dictionaryFor(locale)['card.drag'], { title });
   const description = descriptionOf(card, locale);
-  const source = sourceOf(card, locale);
+  const unconfigured = data?.status === 'error' && data.code === 'unconfigured';
+  const source = data?.status === 'ready' || data?.status === 'empty' ? data.source : undefined;
+  const { events, menu, badge, setup } = useHomeSources(card.resolved, source, unconfigured, locale, title, onHandleActivate);
+  const openable = props.openable && !setup;
+  const credit = !card.resolved && sourceOf(card, locale);
   const available = card.available;
   /*
    * 旧宿主(升级后只刷新了页面、host 半还没重启)的布局帧里没有 `variants`。
@@ -168,9 +173,10 @@ export function CardFrame(props: CardFrameProps): ReactElement {
     'data-card-id': card.id,
     'data-available': available ? 'true' : 'false',
     'data-card-local': card.local,
-    'data-state': data?.status ?? 'none',
+    ...events,
+    'data-state': setup ? 'unconfigured' : data?.status ?? 'none',
     'data-cached': data?.status === 'ready' && data.cached === true ? 'true' : 'false',
-    'data-source': data?.status === 'ready' ? data.source : undefined,
+    'data-source': source,
     'data-degraded': data?.status === 'ready' && data.degraded === true ? 'true' : undefined,
     'data-via': card.resolved?.via,
     onClick: onCardClick,
@@ -178,9 +184,8 @@ export function CardFrame(props: CardFrameProps): ReactElement {
   createElement('header', { className: 'dsh-invest-home-card-head' },
     createElement('div', { className: 'dsh-invest-home-card-head-text' },
       titleNode,
-      source === ''
-        ? null
-        : createElement('span', { className: 'dsh-invest-home-card-source' }, source)),
+      badge || (credit && createElement('span', { className: 'dsh-invest-home-card-source' }, credit))),
+    menu,
     variants.length > 1 && onSelectVariant !== undefined
       ? createElement(Menu, {
         open: variantOpen,
@@ -209,11 +214,11 @@ export function CardFrame(props: CardFrameProps): ReactElement {
         }, createElement(ChevronDown, { size: 13, 'aria-hidden': 'true' })),
       })
       : null,
-    createElement(StatusChip, {
+    setup ? null : createElement(StatusChip, {
       data,
       ...(locale === undefined ? {} : { locale }),
     }),
-    createElement('span', {
+    setup ? null : createElement('span', {
       className: 'dsh-invest-home-card-dot',
       'data-status': available ? 'available' : 'unavailable',
       role: 'img',
@@ -231,5 +236,5 @@ export function CardFrame(props: CardFrameProps): ReactElement {
   createElement('div', {
     className: 'dsh-invest-home-card-body',
     'data-loading': loading ? 'true' : 'false',
-  }, children));
+  }, setup ?? children));
 }
