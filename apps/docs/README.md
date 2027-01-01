@@ -47,7 +47,7 @@ pnpm --filter dsh-invest-docs dev
 | `packages.mdx` | `pnpm-workspace.yaml` 中各包的清单和 `locale/zh.json`，内部包链接到仓库里的包清单 |
 | `venues.mdx` | `integrations/` 下的 manifest 工厂，展示静态可识别的来源和数据能力 |
 | `provider-manifest-fields.mdx` | `VenueManifest` 的字段、类型和可选性 |
-| `actions.mdx` | 核心和提供商源码里能静态解析的动作声明 |
+| `actions.mdx` | 核心与提供商源码的动作声明，批量生成的数据和交易动作从注册函数读取 |
 | `http-routes.mdx` | 核心的 `src/generated/http-route-index.ts`，由 `scripts/http-routes.mjs` 生成 |
 | `config.mdx` | `Config` 的字段、在线修改标识、取值和默认值 |
 

@@ -50,12 +50,13 @@ try {
   ]);
   git(['checkout-index', '--prefix=' + snapshot + '/', '-z', '--stdin'], { input });
 
-  // 干净安装后 shared 还没有 lib。复用 pnpm 为各 provider 安装的依赖。
+  // 干净安装后 shared 还没有 lib。核心动作和 provider 的注册函数都要能解析包依赖。
   if (!existsSync(join(root, 'packages/dsh-invest-shared/lib/index.js'))) {
     run('packages/dsh-invest-shared/scripts/build.mjs', root);
   }
-  for (const name of readdirSync(join(snapshot, 'integrations'))) {
-    const modules = join('integrations', name, 'node_modules');
+  const providers = readdirSync(join(snapshot, 'integrations')).map(name => join('integrations', name));
+  for (const directory of ['packages/dsh-invest', ...providers]) {
+    const modules = join(directory, 'node_modules');
     if (existsSync(join(root, modules))) {
       symlinkSync(join(root, modules), join(snapshot, modules), 'junction');
     }

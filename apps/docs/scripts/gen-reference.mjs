@@ -86,7 +86,7 @@ function writePage(file, frontmatter, body) {
 }
 
 // ---------------------------------------------------------------------------
-// --collect-manifests：在启用了类型转换的子进程里导入 provider 的 manifest 工厂
+// --collect-manifests：在启用了类型转换的子进程里导入 manifest 工厂与动态注册的动作。
 // ---------------------------------------------------------------------------
 
 if (process.argv.includes("--collect-manifests")) {
@@ -97,6 +97,7 @@ if (process.argv.includes("--collect-manifests")) {
 async function collectManifests() {
   const identity = pathToFileURL(path.join(CORE_SRC, "identity.ts")).href;
   const integrationsUrl = pathToFileURL(INTEGRATIONS + path.sep).href;
+  const coreUrl = pathToFileURL(CORE_SRC + path.sep).href;
   registerHooks({
     resolve(specifier, context, nextResolve) {
       if (specifier === "dsh-invest/identity") {
@@ -104,10 +105,14 @@ async function collectManifests() {
       }
       // Windows 暂存区副本的 node_modules 是 junction。pnpm 的相对链接要从
       // 真实包目录解析，只有包依赖走这里，源码相对导入仍然读取暂存区副本。
-      if (process.platform === "win32" && context.parentURL?.startsWith(integrationsUrl)
+      if (process.platform === "win32" && context.parentURL
         && /^[@a-z]/u.test(specifier) && !specifier.includes(":")) {
-        const provider = context.parentURL.slice(integrationsUrl.length).split("/")[0];
-        const modules = path.join(INTEGRATIONS, provider, "node_modules");
+        const directory = context.parentURL.startsWith(coreUrl) ? CORE
+          : context.parentURL.startsWith(integrationsUrl)
+            ? path.join(INTEGRATIONS, context.parentURL.slice(integrationsUrl.length).split("/")[0])
+            : undefined;
+        if (!directory) return nextResolve(specifier, context);
+        const modules = path.join(directory, "node_modules");
         if (fs.existsSync(modules) && fs.lstatSync(modules).isSymbolicLink()) {
           const base = path.dirname(fs.realpathSync.native(modules));
           return nextResolve(specifier, { ...context, parentURL: pathToFileURL(path.join(base, "package.json")).href });
@@ -206,10 +211,35 @@ async function collectManifests() {
     process.exit(1);
   }
   rows.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  process.stdout.write(JSON.stringify(rows));
+  process.stdout.write(JSON.stringify({ venues: rows, registered: await collectRegisteredActions(stub) }));
 }
 
-function collectVenueRows() {
+// 这些模块按资源类型、执行环境等批量声明动作。只调用注册函数，读取服务在执行时才需要。
+async function collectRegisteredActions(stub) {
+  const rows = [];
+  for (const [file, register] of [
+    ["data/resources", "registerResourceActions"],
+    ["data/subscriptions", "registerDataSubscriptionActions"],
+    ["quotes/actions", "registerQuoteActions"],
+    ["trading/actions", "registerTradingActions"],
+    ["trading/executor-actions", "registerExecutorBridgeActions"],
+  ]) {
+    const source = path.join(CORE_SRC, "host", file + ".ts");
+    const actions = await import(pathToFileURL(source).href);
+    const registry = {
+      describe: () => () => {},
+      register({ name, side, class: kind = "headless", title, idempotency = "—" }) {
+        rows.push({ name, side, kind, title, idempotency, source });
+        return () => {};
+      },
+    };
+    const dispose = actions[register](registry, stub, { automationsFor: stub });
+    dispose();
+  }
+  return rows;
+}
+
+function collectDeclarations() {
   const result = spawnSync(
     process.execPath,
     ["--experimental-transform-types", "--no-warnings", fileURLToPath(import.meta.url), "--collect-manifests"],
@@ -220,9 +250,9 @@ function collectVenueRows() {
     fail("manifest 收集", `子进程退出码 ${String(result.status)}`);
   }
   try {
-    const rows = JSON.parse(result.stdout);
-    if (!Array.isArray(rows) || rows.length === 0) fail("manifest 收集", "没有收集到任何 venue");
-    return rows;
+    const declarations = JSON.parse(result.stdout);
+    if (!declarations.venues.length) fail("manifest 收集", "没有收集到任何 venue");
+    return declarations;
   } catch (error) {
     fail("manifest 收集", `输出不是 JSON：${error instanceof Error ? error.message : String(error)}`);
   }
@@ -317,14 +347,15 @@ function actionHeader(text, match) {
   return rest.slice(0, end < 0 ? undefined : end);
 }
 
-function parseActions() {
+function parseActions(registered) {
+  const sources = new Set(registered.map((row) => row.source));
   const files = [
     ...walkFiles(CORE_SRC, (name) => /\.(?:ts|tsx)$/u.test(name)),
     ...fs.readdirSync(INTEGRATIONS).flatMap((directory) => {
       const src = path.join(INTEGRATIONS, directory, "src");
       return fs.existsSync(src) ? walkFiles(src, (name) => /\.(?:ts|tsx)$/u.test(name)) : [];
     }),
-  ].sort();
+  ].filter((file) => !sources.has(file)).sort();
 
   const unionValues = new Map();
   for (const file of files) {
@@ -348,6 +379,7 @@ function parseActions() {
     found.set(row.name, { ...row, source });
   };
 
+  for (const row of registered) add(row, path.relative(ROOT, row.source));
   for (const file of files) {
     const text = fs.readFileSync(file, "utf8");
     const relative = path.relative(ROOT, file);
@@ -588,7 +620,7 @@ function parseConfigFields() {
 // 输出
 // ---------------------------------------------------------------------------
 
-const venues = collectVenueRows();
+const { venues, registered } = collectDeclarations();
 // 目录还要展示 packages/*/* 下的内部包，按工作区的完整 glob 展开。
 const patterns = await readWorkspacePatterns(ROOT);
 const packages = new Map();
@@ -599,7 +631,7 @@ for (const file of fs.globSync(patterns.map((pattern) => `${pattern}/package.jso
   packages.set(manifest.name, { directory, name: manifest.name, private: !!manifest.private, manifest });
 }
 const manifestFields = parseVenueManifestFields();
-const actions = parseActions();
+const actions = parseActions(registered);
 const routes = parseRoutes();
 const configFields = parseConfigFields();
 
@@ -720,9 +752,10 @@ const manifestBody = [
 writePage("provider-manifest-fields.mdx", "title: VenueManifest 字段\ndescription: 查阅 VenueManifest 的必填项和可选字段，核对来源标识、市场键、默认标的、资产类别和能力声明，了解仓库契约测试的额外要求。", manifestBody);
 
 function actionSection({ name }) {
+  if (name.startsWith("data.portfolio.")) return "账户、组合与风控";
   switch (name.split(".")[0]) {
     case "account": case "allocation": case "portfolio": case "reconcile": case "risk": return "账户、组合与风控";
-    case "catalog": case "detail": case "quote": case "research": case "finnhub": return "目录、行情与研究";
+    case "data": case "detail": case "research": case "finnhub": return "目录、行情与研究";
     case "chart": case "backtest": return "图表与回测";
     case "download": return "数据下载";
     case "executor": case "live": case "strategy": return "策略与执行会话";
@@ -731,7 +764,7 @@ function actionSection({ name }) {
 }
 
 const actionBody = [
-  "下表列出从核心和数据源插件源码中可静态识别的动作。要查当前安装的插件、动态动作和参数，读取 `GET /dsh-invest/action-catalog`。不带 `sessionId` 时只列宿主动作，指定会话后可查看该会话已连接的客户端动作。",
+  "下表列出核心和数据源插件源码中声明的动作。要查当前安装的插件、动态动作和参数，读取 `GET /dsh-invest/action-catalog`。不带 `sessionId` 时只列宿主动作，指定会话后可查看该会话已连接的客户端动作。",
   "",
   "- `host` 在宿主执行，`client` 需要对应页面在线。`display` 表示结果适合在界面查看。",
   "- `pure` 可重复读取，`mutable` 会改变状态。写入超时先核对结果，尤其不要重复提交订单。`—` 表示静态分析未能确定。",

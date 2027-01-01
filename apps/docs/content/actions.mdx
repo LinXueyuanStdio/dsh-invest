@@ -5,7 +5,7 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 
 {/* 由 scripts/gen-reference.mjs 生成，不要手改 */}
 
-下表列出从核心和数据源插件源码中可静态识别的动作。要查当前安装的插件、动态动作和参数，读取 `GET /dsh-invest/action-catalog`。不带 `sessionId` 时只列宿主动作，指定会话后可查看该会话已连接的客户端动作。
+下表列出核心和数据源插件源码中声明的动作。要查当前安装的插件、动态动作和参数，读取 `GET /dsh-invest/action-catalog`。不带 `sessionId` 时只列宿主动作，指定会话后可查看该会话已连接的客户端动作。
 
 - `host` 在宿主执行，`client` 需要对应页面在线。`display` 表示结果适合在界面查看。
 - `pure` 可重复读取，`mutable` 会改变状态。写入超时先核对结果，尤其不要重复提交订单。`—` 表示静态分析未能确定。
@@ -20,6 +20,10 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 | `account.update` | host | display | mutable | 改一个交易账户 |
 | `allocation.list` | host | headless | pure | 读归因表 |
 | `allocation.replace` | host | display | mutable | 整表替换归因 |
+| `data.portfolio.exposure` | host | headless | pure | 读组合净敞口、总敞口和各持仓权重 |
+| `data.portfolio.list` | host | headless | pure | 列出账户与策略组合切片，含净敞口、总敞口和盈亏 |
+| `data.portfolio.performance` | host | headless | pure | 读组合当前权益与盈亏，已实现盈亏仅含本系统记录的成交 |
+| `data.portfolio.status` | host | headless | pure | 读一个组合切片的持仓、盈亏与对账明细 |
 | `reconcile.list` | host | headless | pure | 列出对账解决策略 |
 | `risk.list` | host | headless | pure | 列出已注册风控规则 |
 
@@ -48,7 +52,7 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 | `chart.set_timeframe` | host | display | mutable | 切换周期并保存(后台可执行;用户打开图表页即可看到) |
 | `chart.update_drawing` | host | display | mutable | 改一条画线的锚点/标注/颜色(后台可执行;用户打开图表页即可看到) |
 
-## 设置与服务
+## 目录、行情与研究
 
 | 动作 | 执行侧 | 类别 | 幂等性 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -57,22 +61,20 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 | `data.catalog.refresh` | host | headless | mutable | 显式刷新一个目录 slot（venue + 可选市场/品种；force 忽略冷却） |
 | `data.catalog.screen` | host | headless | pure | 对当前目录快照跑一条只读 SQL（筛选/排序/取前 N；表只有 screen_instrument） |
 | `data.catalog.slots` | host | headless | pure | 列出目录 slot 的覆盖与状态（行数 / active / stale / 最近错误 / 下次刷新），回答「哪个市场有标的」 |
+| `data.list_subscriptions` | host | headless | pure | 列出当前 Agent 的研究订阅。传 executorSessionId 则仅列该执行会话内自己的订阅 |
+| `data.quote.bars` | host | headless | pure | 按标的、周期和可选时间范围读取 K 线 |
+| `data.quote.orderbook` | host | headless | pure | 读取公开盘口快照，买卖两侧分别限制档数 |
+| `data.quote.read` | host | headless | pure | 批量读取最新价、涨跌和指定行情字段，列明缺失的标的和字段 |
+| `data.quote.trades` | host | headless | pure | 读取公开成交的首帧，单笔推送源只返回一笔 |
+| `data.read_dataset` | host | headless | pure | 读取一次数据集，返回实际来源、时间和缓存状态 |
+| `data.read_scene` | host | headless | pure | 读取一次场景，返回实际来源、时间和缓存状态 |
+| `data.search_dataset` | host | headless | pure | 按名称、来源或字段搜索数据集，留空列目录 |
+| `data.search_scene` | host | headless | pure | 按名称、来源或字段搜索场景，留空列目录 |
 | `data.search_symbol` | host | headless | pure | 按名称、代码或事件搜索标的，支持按来源、市场、品种和合约标的类型筛选 |
-| `network.egress_ip` | host | headless | pure | 探测宿主出口 IP（填交易所白名单用） |
-| `profile.get` | host | headless | pure | 读取用户初步投资画像（首次引导问卷的产物） |
-| `profile.set` | host | headless | mutable | 写入用户初步投资画像（整份替换；未回答的字段缺席，不填默认值） |
-| `provider.configure` | host | headless | mutable | 写一个 provider 的配置（含 API Key） |
-| `provider.list` | host | headless | pure | 列出 provider 配置(默认只给 id/label/是否已配置;字段与值用 id 或 detail:"full";query 也匹配字段的 env 名) |
-| `settings.get` | host | headless | pure | 读当前工作区的设置（数据源/代理） |
-| `settings.set` | host | headless | mutable | 写设置（整份规整后落盘） |
-| `source.configure` | host | headless | mutable | 启用/停用一个数据源 |
-| `source.list` | host | headless | pure | 列出可选的数据源(分页;默认 20 条 + 总数,用 query/marketType 收窄) |
-| `update.check` | host | headless | pure | 检查投资插件（提供首页的 bundle）是否有新版本 |
-
-## 目录、行情与研究
-
-| 动作 | 执行侧 | 类别 | 幂等性 | 说明 |
-| --- | --- | --- | --- | --- |
+| `data.subscribe` | host | headless | mutable | 当前 Agent 临时订阅研究数据。交易、账户、执行信号请优先用 executor.subscribe，传 executorSessionId 和订阅条件 |
+| `data.unsubscribe` | host | headless | mutable | 退订当前 Agent 的研究订阅。执行会话请用 executor.unsubscribe |
+| `data.view_dataset` | host | headless | pure | 查看数据集定义、参数和来源 |
+| `data.view_scene` | host | headless | pure | 查看场景定义、参数和来源 |
 | `detail.chart.get_state` | client | render | pure | 读详情页当前图表的 VelaWorkspace 状态(指标/画线/图表设置/可视窗口) |
 | `detail.chart.screenshot` | client | render | pure | 截取详情页当前 K 线(PNG,供 agent 查看) |
 | `detail.chart.set_symbol` | client | render | mutable | 切换详情页的标的;详情页/自选跟随选中 |
@@ -111,6 +113,9 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 
 | 动作 | 执行侧 | 类别 | 幂等性 | 说明 |
 | --- | --- | --- | --- | --- |
+| `executor.api_key.create` | host | headless | mutable | 创建具名 API Key。完整密钥仅在本次结果的 apiKey 字段返回，请妥善保存。 |
+| `executor.api_key.delete` | host | headless | mutable | 按 keyId 删除一把 API Key，使用该密钥的连接将失效 |
+| `executor.api_key.list` | host | headless | pure | 列出 API Key 名称、ID、尾号和创建时间 |
 | `executor.automation.list` | host | headless | pure | 列出执行会话的自动策略和进度 |
 | `executor.automation.preview` | host | headless | pure | 预演策略的限价、数量、名义本金和资金占用 |
 | `executor.automation.start` | host | display | mutable | 启动已核对的自动策略，实盘另需用户确认和逐单审批 |
@@ -118,17 +123,27 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 | `executor.create` | host | display | mutable | 创建一个新的执行会话 |
 | `executor.link` | host | display | mutable | 把执行会话链接到 agent session |
 | `executor.list` | host | headless | pure | 列出已注册执行器:默认只给摘要,建账户要的凭据字段用 id 或 detail:"full" |
+| `executor.list_accounts` | host | headless | pure | 列出常驻实盘和工作区执行会话中的账户 |
 | `executor.list_actions` | host | headless | pure | 列出执行会话里的 action（默认摘要） |
 | `executor.list_events` | host | headless | pure | 读执行会话的原始事件（已脱敏） |
+| `executor.list_fills` | host | headless | pure | 按账户或委托分页查询成交 |
 | `executor.list_inbox` | host | headless | pure | 列出执行会话的 action 回执(默认 pending,tail 20) |
+| `executor.list_ledger_entries` | host | headless | pure | 按账户与时间查询资金流水 |
+| `executor.list_orders` | host | headless | pure | 按账户查询委托与挂单 |
+| `executor.list_positions` | host | headless | pure | 分页查询执行会话内一个账户的持仓 |
 | `executor.list_sessions` | host | headless | pure | 列出新的执行会话 |
+| `executor.read_account` | host | headless | pure | 读执行会话内的账户资料、余额、权益与盈亏 |
+| `executor.read_market` | host | headless | pure | 读会话标的报价与规格，或按账户环境查询执行器行情 |
+| `executor.read_order_form` | host | headless | pure | 读一个账户与标的的下单表单（只读） |
 | `executor.read_paths` | host | headless | pure | 读执行会话的落盘路径（sqlite/锁） |
 | `executor.read_snapshot` | host | headless | pure | 读执行会话视图（默认精简） |
 | `executor.reconcile` | host | display | pure | 与 venue 对账一个执行会话 |
 | `executor.seed_positions` | host | display | mutable | 把纸面执行会话设成一份持仓快照（复刻持仓） |
 | `executor.stop` | host | display | mutable | 停止一个执行会话 |
 | `executor.submit` | host | display | mutable | 提交一个执行会话 action |
+| `executor.subscribe` | host | headless | mutable | 订阅执行会话的信号、账户或行情。提交后用 data.list_subscriptions 查询订阅号 |
 | `executor.unlink` | host | display | mutable | 解除 Agent 或策略实例关联 |
+| `executor.unsubscribe` | host | headless | mutable | 退订当前 Agent 在指定执行会话内已打开的订阅 |
 | `live.detach` | host | headless | mutable | 释放实盘执行会话的写锁（让另一个 DSH 实例接管） |
 | `strategy.attach` | host | display | mutable | 把策略挂到一个会话（默认调用方会话） |
 | `strategy.create` | host | display | mutable | 创建策略 |
@@ -144,6 +159,21 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 | `strategy.signal.set` | host | display | mutable | 写策略模板的 Pine 信号脚本（只影响新建执行会话） |
 | `strategy.status` | host | headless | pure | 读一个策略 |
 | `strategy.update` | host | display | mutable | 改一个策略的元数据 |
+
+## 设置与服务
+
+| 动作 | 执行侧 | 类别 | 幂等性 | 说明 |
+| --- | --- | --- | --- | --- |
+| `network.egress_ip` | host | headless | pure | 探测宿主出口 IP（填交易所白名单用） |
+| `profile.get` | host | headless | pure | 读取用户初步投资画像（首次引导问卷的产物） |
+| `profile.set` | host | headless | mutable | 写入用户初步投资画像（整份替换；未回答的字段缺席，不填默认值） |
+| `provider.configure` | host | headless | mutable | 写一个 provider 的配置（含 API Key） |
+| `provider.list` | host | headless | pure | 列出 provider 配置(默认只给 id/label/是否已配置;字段与值用 id 或 detail:"full";query 也匹配字段的 env 名) |
+| `settings.get` | host | headless | pure | 读当前工作区的设置（数据源/代理） |
+| `settings.set` | host | headless | mutable | 写设置（整份规整后落盘） |
+| `source.configure` | host | headless | mutable | 启用/停用一个数据源 |
+| `source.list` | host | headless | pure | 列出可选的数据源(分页;默认 20 条 + 总数,用 query/marketType 收窄) |
+| `update.check` | host | headless | pure | 检查投资插件（提供首页的 bundle）是否有新版本 |
 
 ## 核对执行结果
 
