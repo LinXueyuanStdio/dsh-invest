@@ -78,6 +78,12 @@ async function runForHistory(page: Page, panel: Locator): Promise<Locator> {
 }
 
 async function replaceSource(page: Page, panel: Locator, source: string): Promise<void> {
+  // 运行面板展开时会顶满编辑区（设计如此，只留状态行）；要编辑就先把它收起。
+  const drawer = panel.getByTestId('pine-drawer');
+  if (!(await drawer.evaluate(el => el.classList.contains('is-closed')))) {
+    await panel.locator('[data-pp="toggle-drawer"]').click();
+    await expect(drawer).toHaveClass(/is-closed/);
+  }
   const content = panel.locator('.cm-content');
   // 用脚本的显示名校验「整段替换真的发生了」：默认脚本也含 strategy(，只查关键字会被
   // 选择/替换失败骗过去，随后 run 用半截脚本跑不出历史。

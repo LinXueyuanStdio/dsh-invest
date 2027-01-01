@@ -31,6 +31,8 @@ test('全球页跨资产直达图表、交易时钟与紧凑的指数热力图',
         [.76, .89, -.90, -.24, .23, -.24, .61, -1.14, .57, -.74]),
       { ...quote('kospi', 3071.80, 3000), open: 3005, high: 3080, low: 2999 },
     ], unavailable: [] },
+    // 区域补充场景也并入热力图；不钉住就会漏进线上报价（TASI 等）。
+    'market:regional-indices': { quotes: [], unavailable: [] },
     'market:hk-quotes': { quotes: indices(['hstech'], [.09]), unavailable: [] },
   };
   await page.clock.setFixedTime(new Date('2026-12-30T03:45:00Z'));

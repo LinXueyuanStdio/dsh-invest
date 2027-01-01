@@ -85,7 +85,8 @@ test.describe('US 标的详情 · Binance 加密盘口', () => {
     // 逐笔是盘口 tab 的右栏；有成交就该看得见（静市时允许空，但不该是「不提供」）。
     await expect(page.locator('[data-testid="stock-detail-trades"]')).toBeVisible();
     await expect(page.locator('[data-testid="stock-detail-trade"]').first()).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator('[data-testid="stock-detail-depth-time"]')).toContainText('2026');
+    // 盘口时间是实时值，只核对格式，不绑定当前年份。
+    await expect(page.locator('[data-testid="stock-detail-depth-time"]')).toContainText(/\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}/);
     await shot(page, testInfo, 's13-binance-depth');
 
     // provider 不可用时空态是正确答案，e2e 不为了好看补一个假简况。

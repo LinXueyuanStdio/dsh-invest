@@ -37,12 +37,14 @@ test('日历重开从 IndexedDB 恢复旧值，首帧到达后替换', async ({ 
   await page.goto('about:blank');
   const second = await open();
   /*
-   * 重开时每个分类都会先从 IndexedDB 恢复,各自挂一条「显示上次数据」;这里只
-   * 关心被扣住首帧的财经分类,按分类限定定位,别把其它分类刚恢复的提示也匹配进来。
+   * 重开时每个分类都会先从 IndexedDB 恢复。场景选源后旧数据状态挂在来源标题的
+   * 状态位(旧数据 / Stale),不再是日历正文里的提示条;这里只按被扣住首帧的
+   * 财经分类定位,别把其它分类刚恢复的状态也匹配进来。
    */
-  const stale = second.getByRole('status').locator('.dsh-invest-cal-note').filter({ hasText: /财经|Macro/ });
+  const stale = second.locator('[data-source-scene="calendar:macro"] .dsh-invest-home-card-status');
   await expect(second.getByText(old)).toBeVisible();
-  await expect(stale).toBeVisible();
+  await expect(stale).toHaveCount(1);
+  await expect(stale).toContainText(/旧数据|Stale/);
   await second.screenshot({ path: testInfo.outputPath('calendar-replay.png') });
   held.resolve();
   await expect(second.getByText(fresh)).toBeVisible();
@@ -121,6 +123,9 @@ test('首页日历前后翻周、月历选日与组合筛选', async ({ page }, 
 
 test('发现卡片按分类压入日历，退栈回到发现', async ({ page }, testInfo) => {
   await routeDataset(page, (id, params) => {
+    // 卡片自己的数据场景都钉住，用例只验证压栈分类，不依赖 THS 凭据或线上行情。
+    if (id === 'home:calendar' || id === 'home:lockup' || id === 'home:ipo-calendar') return { rows: [] };
+    if (id === 'home:ipo') return { rows: [{ name: '待上市新股', code: '688001', listing: date(2) }] };
     if (id === 'calendar:lockup' && params.days === 90) return { rows: [
       { name: '近期解禁', ticker: '600001', date: date(1) },
       { name: '远期解禁', ticker: '600002', date: date(90) },

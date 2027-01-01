@@ -64,7 +64,8 @@ test('切换行情分类和容器宽度，报价与榜单保持可读和可操�
       expect.soft(overflow, category + ' ' + width).toEqual([]);
     }
     if (category === 'all') {
-      await panel.getByRole('searchbox').fill('crypto');
+      // 只填 Crypto 分类独有的摘要词：全球分类的摘要里也提到 crypto。
+      await panel.getByRole('searchbox').fill('market cap');
       await expect(panel.locator('.dsh-invest-market-category-row')).toHaveCount(1);
       await expect(panel.locator('.dsh-invest-market-category-row')).toHaveAttribute('data-category', 'crypto');
     }

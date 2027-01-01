@@ -146,7 +146,7 @@ test.describe('US-PINE 策略种子 → 会话脚本 → market.pine 信号', ()
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-dsh-invest-token': value },
         body: JSON.stringify({
-          args: { strategyId: id, script: '//@version=6\nindicator("seed")\nplot((time / 60000) % 2 == 0 ? 1 : -1, title="signal")', timeframe: '1', plot: 'signal' },
+          args: { strategyId: id, script: '//@version=6\nindicator("seed")\nplot((time / 60000) % 2 == 0 ? 1 : -1, title="signal")', timeframe: '1', plotId: 'signal' },
           cwd,
           sessionId: session,
         }),

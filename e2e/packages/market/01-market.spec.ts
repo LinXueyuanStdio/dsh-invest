@@ -9,7 +9,9 @@ import { expect, test, type Page, type Locator } from '@playwright/test';
 import { readSceneSnapshot } from '../../support/dataset-fixture.ts';
 import { selectAcross, touchDrag } from '../../support/touch.ts';
 import { upstreamEvidence } from '../../support/upstream.ts';
-import { marketPanel, marketTab, openMarket, openMarketTab, skipUnavailableBoards, waitForRows } from '../../support/market.ts';
+import {
+  expectAllMarketLoadingGone, marketPanel, marketTab, openMarket, openMarketTab, skipUnavailableBoards, waitForRows,
+} from '../../support/market.ts';
 
 // 等待同一张卡片的数据或降级。其它榜有行不代表市值榜可用。
 async function waitForCoins(page: Page, panel: Locator): Promise<void> {
@@ -524,9 +526,8 @@ test.describe('US-17d 深色与窄栏', () => {
     const panel = await openMarket(page);
     await expect(panel.locator('section[data-section="global-indices"] .dsh-invest-market-quote-region')).toHaveCount(3, { timeout: 20_000 });
     await expect(panel.locator('section[data-section="global-indices"] .dsh-invest-market-quote-price').first()).toContainText(/\d/, { timeout: 90_000 });
-    // 相邻分类页挂着但不订阅，骨架会一直留着：只看当前页。
-    await expect(marketPanel(page, 'global').locator('.dsh-invest-market-loading'))
-      .toHaveCount(0, { timeout: 90_000 });
+    // 相邻分类页挂着但不订阅，骨架会一直留着：只看当前页；卡片只在进入视口后订阅。
+    await expectAllMarketLoadingGone(marketPanel(page, 'global'));
     await page.screenshot({ path: testInfo.outputPath('market-dark-global.png'), fullPage: true });
 
     const aShare = await openMarketTab(page, 'a-share');
@@ -620,8 +621,7 @@ test.describe('US-17d 深色与窄栏', () => {
       expect(avatar.right).toBeLessThan(input.left);
       expect(input.right).toBeLessThan(messages.left);
       expect(input.width).toBeGreaterThan(width * 0.5);
-      await expect(marketPanel(page, 'global').locator('.dsh-invest-market-loading'))
-        .toHaveCount(0, { timeout: 90_000 });
+      await expectAllMarketLoadingGone(marketPanel(page, 'global'));
       await page.screenshot({ path: testInfo.outputPath(`market-${name}.png`), fullPage: true });
     }
   });

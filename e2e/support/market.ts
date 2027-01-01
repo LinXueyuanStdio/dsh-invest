@@ -41,6 +41,21 @@ export async function openMarketTab(page: Page, id: string): Promise<Locator> {
 }
 
 /**
+ * 等整页行情骨架退出。
+ *
+ * 分类页的卡片只在进入视口后订阅场景，屏外的 loading 会一直保留到被滚入；
+ * 这里把当前第一块骨架滚进视口并轮询，直到整页没有 loading。
+ * @param panel - 当前分类页的根。
+ * @param timeout - 总预算。
+ */
+export async function expectAllMarketLoadingGone(panel: Locator, timeout = 90_000): Promise<void> {
+  await expect.poll(() => panel.locator('.dsh-invest-market-loading').evaluateAll((nodes) => {
+    nodes[0]?.scrollIntoView({ block: 'center' });
+    return nodes.length;
+  }), { timeout }).toBe(0);
+}
+
+/**
  * 等一个榜单出数；上游偶发失败时点页面自己的重试（最多 3 次）再等。
  *
  * 东财 `push2` 在部分网络下会间歇性回 200 + 空 body（镜像主机也可能一起不可达），

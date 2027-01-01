@@ -9,14 +9,14 @@ import { expect, test } from '@playwright/test';
 import { hostAction } from '../../support/host-action.ts';
 
 test('指标库宿主动作：search 与 get', async () => {
-  const search = await hostAction('indicator.search', { q: 'ema', limit: 5 });
+  const search = await hostAction('indicator.search', { query: 'ema', limit: 5 });
   expect(search['ok']).toBe(true);
-  const data = search['result'] as { items?: { id?: string; nameZh?: string }[] } | undefined;
-  const id = data?.items?.[0]?.id;
+  const data = search['result'] as { items?: { indicatorId?: string; nameZh?: string }[] } | undefined;
+  const id = data?.items?.[0]?.indicatorId;
   expect(id).toBeTruthy();
   expect(data?.items?.[0]?.nameZh).toBeTruthy();
 
-  const get = await hostAction('indicator.get', { id });
+  const get = await hostAction('indicator.get', { indicatorId: id });
   expect(get['ok']).toBe(true);
   const source = get['result'] as { source?: string; sourceHash?: string } | undefined;
   expect(source?.source).toContain('//@version=6');

@@ -165,7 +165,7 @@ test.describe('US-导航自定义（宽屏）', () => {
     const stored = (await readPreferences(page)).pages;
     const ids = stored.map((page) => page.id);
     expect(ids.indexOf('strategy')).toBeLessThan(ids.indexOf('chart'));
-    expect(ids.indexOf('chart')).toBeLessThan(ids.indexOf('watchlist'));
+    expect(ids.indexOf('watchlist')).toBeLessThan(ids.indexOf('chart'));
     expect(stored.find((page) => page.id === 'watchlist')?.visible).toBe(false);
     expect(stored.filter((page) => page.visible)).toHaveLength(stored.length - 1);
     expect(stored.filter((page) => page.visible)).toHaveLength(stored.length - 1);

@@ -327,7 +327,7 @@ function callFor(messages) {
         strategyId: STRATEGY_ID,
         name: STRATEGY_NAME,
         slug: SCRIPTED_TOKEN,
-        document: `# ${STRATEGY_NAME}\n\n只做 BTC/USDT：突破时买入 0.001，风控用 full-access。\n`,
+        markdown: `# ${STRATEGY_NAME}\n\n只做 BTC/USDT：突破时买入 0.001，风控用 full-access。\n`,
         riskRuleId: 'full-access',
         riskRuleConfig: { limits: { maxOrderNotional: 100, instrumentAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } },
         sourceIds: ['binance'],
@@ -357,7 +357,11 @@ function callFor(messages) {
     };
   }
   const executorSessionId = findExecutorSessionId(messages);
-  if (/"executorSessionId"\s*:\s*"es_/.test(last) && !/"ok"\s*:\s*true/.test(last)) {
+  // 大结果以 json-parts 分页送达(`"path":["executorSessionId"],"value":"es_…"`),
+  // 不再有普通 JSON 的 `"executorSessionId":"es_…"` 形态。
+  const createdSession = last.includes('executorSessionId') && /es_[0-9a-z]{6,}/.test(last)
+    && !/"ok"\s*:\s*true/.test(last);
+  if (createdSession) {
     return {
       action: 'executor.submit',
       args: {

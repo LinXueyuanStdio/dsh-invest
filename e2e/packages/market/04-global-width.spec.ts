@@ -6,7 +6,7 @@
  */
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { marketPanel, openMarket } from '../../support/market.ts';
+import { expectAllMarketLoadingGone, marketPanel, openMarket } from '../../support/market.ts';
 
 /** 「全球指数」一节。 */
 function indicesSection(page: Page): Locator {
@@ -122,9 +122,8 @@ test.describe('US-17h 全球指数的宽度', () => {
     test.setTimeout(240_000);
     await openMarket(page);
     await expect(indicesSection(page).locator('.dsh-invest-market-quote-item')).toHaveCount(26, { timeout: 60_000 });
-    // 相邻分类页挂着但不订阅；只看当前（全球）页自己是否离开骨架。
-    await expect(marketPanel(page, 'global').locator('.dsh-invest-market-loading'))
-      .toHaveCount(0, { timeout: 90_000 });
+    // 相邻分类页挂着但不订阅；当前页的卡片只在进入视口后订阅，逐块滚入直到退出骨架。
+    await expectAllMarketLoadingGone(marketPanel(page, 'global'));
 
     // ── 侧栏（约 650px）：每块区域每行三格，三格吃满整行 ──
     const global = marketPanel(page, 'global');

@@ -36,7 +36,7 @@ test.describe('US-9 图表/自选/策略是同一个投资 tab 的三个页面',
       (nodes) => nodes
         .map((node) => node.getAttribute('data-nav-id'))
         .filter((id): id is string => id === 'chart' || id === 'watchlist' || id === 'strategy'),
-    )).toEqual(['chart', 'watchlist', 'strategy']);
+    )).toEqual(['watchlist', 'chart', 'strategy']);
     await expect(page.locator('.dsh-invest-nav-item[data-nav-id="chart"]')).toContainText(/图表|Chart/);
     await expect(page.locator('.dsh-invest-nav-item[data-nav-id="watchlist"]')).toContainText(/自选|Watchlist/);
     await expect(page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]')).toContainText(/策略|Strategy/);

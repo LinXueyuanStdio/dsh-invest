@@ -81,6 +81,8 @@ test('期货按交易所和板块展开，切换宽度后仍能查看合约', as
   await checkDaily('commodity-options');
   await segment('domestic').tap();
   const board = panel.locator('[data-section="quotes"]');
+  // 卡片进入视口才会订阅场景；切到「国内」后先把报价板滚回来。
+  await board.evaluate(el => el.scrollIntoView({ block: 'center' }));
   if (!await waitForRows(page, board, 45000, 'button[data-quote-id="lc"]')) {
     await skipUnavailableBoards(board, 'futures');
     return;
