@@ -5,7 +5,7 @@ const day = 1440 * minute;
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
 // 把本地日历投影到 UTC 数轴做加减。跨夏令时的下一开盘要用目标日的偏移重新换算。
-function local(now: number, timezone: string) {
+export function local(now: number, timezone: string) {
   let formatter = formatters.get(timezone);
   if (!formatter) {
     formatter = new Intl.DateTimeFormat('sv-SE', {

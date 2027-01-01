@@ -121,6 +121,79 @@ function mountGlobal(options: {
 }
 
 describe('GlobalTab', () => {
+  it('跨卡共享场景只订阅一次，最后一张滚出后退订并保留快照', async () => {
+    const listeners = new Map<Element, (visible: boolean) => void>();
+    vi.useFakeTimers();
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private callback: (entries: unknown[]) => void) {}
+      observe(target: Element) {
+        listeners.set(target, isIntersecting => this.callback([{ target, isIntersecting }]));
+      }
+      disconnect() {}
+    });
+    try {
+      const data = framesData({
+        'market:world-returns': { rows: [], ratios: [{ id: 'goldOil', date: '2026-12-31', values: [50, 60] }] },
+      });
+      mounted = mountGlobal({ data: data.api });
+      const card = (key: string) => mounted!.query('[data-module-slot="global.' + key + '"]')!;
+      const scene = 'market:world-returns';
+      const visible = (key: string, active: boolean) => listeners.get(card(key))!(active);
+      expect(data.callsOf(scene)).toBe(0);
+      await flush(() => {
+        visible('ratios', true);
+        visible('correlation', true);
+        vi.advanceTimersByTime(150);
+      });
+      expect(data.liveOf(scene)).toBe(1);
+      await flush(() => {
+        visible('ratios', false);
+        vi.advanceTimersByTime(150);
+      });
+      expect(data.callsOf(scene)).toBe(1);
+      expect(data.liveOf(scene)).toBe(1);
+      await flush(() => {
+        visible('correlation', false);
+        vi.advanceTimersByTime(150);
+      });
+      expect(data.liveOf(scene)).toBe(0);
+      expect(card('ratios').textContent).toContain('+20.00%');
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('研究卡按场景复用，行业与财报打开对应标的，空窗口不补值', async () => {
+    const data = framesData({
+      'market:world-sectors': { quotes: [{ id: 'IXN', price: 100, changePct: 1.25 }] },
+      'market:company-earnings': [{ symbol: 'AAPL', date: '2027-01-29', hour: 'amc', eps: 0 }],
+      'market:world-returns': { rows: [], ratios: [{ id: 'goldSilver', date: '2027-01-01', values: [80, 84] }] },
+      'market:world-macro': [{ id: 'CHN', date: '2025', value: 5, change: -1, previous: { date: '2024', value: 6 } }],
+    });
+    const open = vi.fn();
+    mounted = mountGlobal({ data: data.api, onOpenInstrument: open });
+    await flush(() => {});
+    const card = (key: string) => mounted!.query('[data-module-slot="global.' + key + '"]')!;
+    const button = (id: string, selector: string) => card(id).querySelector<HTMLButtonElement>(selector)!;
+    expect(data.callsOf('market:world-returns')).toBe(1);
+    expect(card('ratios').textContent).toContain('+5.00%');
+    await flush(() => button('ratios', '.dsh-invest-market-filters button:last-child').click());
+    expect(card('ratios').textContent).not.toContain('+5.00%');
+    expect(card('correlation').querySelector('.dsh-invest-market-correlation')).toBeNull();
+    await flush(() => button('economies', '.dsh-invest-market-world-row').click());
+    expect(card('economies').textContent).toContain('2024 · 6.00%');
+    await flush(() => button('sectors', '.dsh-invest-market-sector-map button').click());
+    expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ ticker: 'IXN', price: 100 }));
+    expect(card('earnings').textContent).toContain('0.00');
+    await flush(() => button('earnings', '.dsh-invest-market-schedule').click());
+    expect(card('earnings').textContent).toContain('Est. revenue —');
+    await flush(() => button('earnings', '.dsh-invest-market-text-button').click());
+    expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ ticker: 'AAPL' }));
+    await flush(() => button('earnings', '.dsh-invest-market-filters button:last-child').click());
+    expect(data.callsOf('market:company-earnings')).toBe(2);
+  });
+
   it('分析卡复用订阅，排序与详情使用相应的周期和标的', async () => {
     const data = framesData({
       'market:world-indices': worldFrame(),

@@ -6,9 +6,11 @@ import { scenePath } from './scene-title.ts';
 // 这两组在普通板切到只覆盖部分标的的源时仍需独立供数。
 export const REGIONAL_INDICES = ['taiex', 'nifty', 'mib', 'smi', 'rut', 'tsx', 'tasi'];
 export const GLOBAL = {
+  sectors: 'market:world-sectors', macro: 'market:world-macro', stocks: 'market:metal-stock',
+  earnings: 'market:company-earnings',
   funds: 'market:cross-border', official: 'market:csi-valuation',
   returns: 'market:world-returns', policy: 'market:policy-rates', overnight: 'market:us-overnight',
-  shibor: 'market:shibor', positions: 'market:gold-positions',
+  shibor: 'market:shibor', positions: 'market:gold-positions', metals: 'market:metal-positions',
   asia: 'market:asia-futures', regional: 'market:regional-indices', russell: 'market:russell-future',
   indices: 'market:world-extra', fx: 'market:world-fx', contracts: 'market:world-contracts',
   curve: 'market:us-curve', euro: 'market:euro-yield', fixing: 'market:cny-fixing',
@@ -55,12 +57,51 @@ export interface Policy { area: string; date: string; changed?: string; rate: nu
 export interface Shibor { date: string; rows: { term: string; ratePct: number; changeBp?: number }[] }
 export interface Positions { date: string; long: number; short: number; changeLong?: number; changeShort?: number }
 
+export const ASSET_IDS = ['sp500', 'treasury', 'gold', 'oil', 'dollar', 'btc'] as const;
+export const METAL_RATIOS = ['goldSilver', 'goldOil', 'copperGold'] as const;
+export interface Correlation { date: string; start: string; days: number; matrix: (number | null)[][] }
+export interface Ratio { id: string; date: string; values: number[] }
+export interface WorldPerformance { rows: Performance[]; correlations?: Correlation[]; ratios?: Ratio[] }
+export interface MacroRow { id: string; date: string; value: number; change: number | null; previous?: { value: number; date: string } | null }
+export interface MetalStocks {
+  date: string;
+  rows: { product: string; current: number; previous: number; change: number; unit: string; warrants: boolean }[];
+}
+export interface EarningsRow { symbol: string; date: string; hour: string; eps?: number; revenue?: number }
+
+function validPositions(data: unknown) {
+  return dated(data) && isNumber(data.long) && isNumber(data.short) && optional(data.changeLong)
+    && optional(data.changeShort) || 'Invalid non-commercial positions';
+}
+
+function validAnalysis(data: Record<string, unknown>) {
+  const size = ASSET_IDS.length;
+  return (data.correlations === undefined || Array.isArray(data.correlations) && data.correlations.every(c =>
+    dated(c) && isText(c.start) && isNumber(c.days) && Array.isArray(c.matrix) && c.matrix.length === size
+      && c.matrix.every(row => Array.isArray(row) && row.length === size
+        && row.every(n => n === null || isNumber(n) && Math.abs(n) <= 1))))
+    && (data.ratios === undefined || Array.isArray(data.ratios) && data.ratios.every(r =>
+      dated(r) && isText(r.id) && Array.isArray(r.values) && r.values.length >= 2 && r.values.every(isNumber)));
+}
+
 function optional(value: unknown) { return value === undefined || isNumber(value); }
 function dated(data: unknown): data is Record<string, unknown> {
   return isRecord(data) && isText(data.date);
 }
 
 export const GLOBAL_SCENES = [
+  scene(GLOBAL.sectors, '全球行业 ETF', 'Global sector ETFs', validateOverseasPayload),
+  scene(GLOBAL.macro, '主要经济体指标', 'Major economies', data =>
+    Array.isArray(data) && data.length > 0 && data.every(r => dated(r) && isText(r.id) && isNumber(r.value)
+      && (r.change === null || isNumber(r.change))
+      && (r.previous == null || dated(r.previous) && isNumber(r.previous.value))) || 'Invalid World Bank series'),
+  scene(GLOBAL.stocks, '金属库存周报', 'Weekly metal stocks', data =>
+    dated(data) && Array.isArray(data.rows) && data.rows.length > 0 && data.rows.every(r => isRecord(r)
+      && isText(r.product) && isNumber(r.current) && isNumber(r.previous) && isNumber(r.change)
+      && (r.unit === 'kg' || r.unit === 't') && typeof r.warrants === 'boolean') || 'Invalid inventory'),
+  scene(GLOBAL.earnings, '重点公司财报日历', 'Corporate earnings', data =>
+    Array.isArray(data) && data.every(r => dated(r) && isText(r.symbol) && typeof r.hour === 'string'
+      && optional(r.eps) && optional(r.revenue)) || 'Invalid earnings calendar'),
   scene(GLOBAL.official, '中证官方市盈率', 'Official CSI PE', data =>
     isRecord(data) && isText(data.index) && isText(data.asOf) && optional(data.peTotal) && optional(data.peCalculation)
       && (isNumber(data.peTotal) || isNumber(data.peCalculation)) || 'Invalid CSI valuation'),
@@ -73,7 +114,7 @@ export const GLOBAL_SCENES = [
         && data.basket.weights.every(row => isRecord(row) && isText(row.code) && isNumber(row.pct) && isNumber(row.delta)))
       || 'Invalid NAV'),
   scene(GLOBAL.returns, '跨市场价格表现', 'World price returns', data =>
-    isRecord(data) && Array.isArray(data.rows) && data.rows.length > 0 && data.rows.every(row =>
+    isRecord(data) && validAnalysis(data) && Array.isArray(data.rows) && data.rows.length > 0 && data.rows.every(row =>
       dated(row) && isText(row.id) && isNumber(row.price) && isNumber(row.day)
       && [row.week, row.month, row.ytd].every(optional)) || 'Invalid returns'),
   scene(GLOBAL.policy, '全球央行利率', 'Policy rates', data =>
@@ -84,9 +125,8 @@ export const GLOBAL_SCENES = [
   scene(GLOBAL.shibor, '上海银行间同业拆放利率', 'Shibor', data =>
     dated(data) && Array.isArray(data.rows) && data.rows.every(row =>
       isRecord(row) && isText(row.term) && isNumber(row.ratePct) && optional(row.changeBp)) || 'Invalid Shibor'),
-  scene(GLOBAL.positions, '黄金非商业持仓', 'Gold non-commercial positions', data =>
-    dated(data) && isNumber(data.long) && isNumber(data.short) && optional(data.changeLong)
-      && optional(data.changeShort) || 'Invalid gold positions'),
+  scene(GLOBAL.positions, '黄金非商业持仓', 'Gold non-commercial positions', validPositions),
+  scene(GLOBAL.metals, '白银和铜非商业持仓', 'Silver and copper non-commercial positions', validPositions),
   scene(GLOBAL.asia, '亚太期货补充', 'Asia-Pacific futures', validateOverseasPayload),
   scene(GLOBAL.regional, '区域股指补充', 'Regional indices', validateOverseasPayload),
   scene(GLOBAL.russell, '罗素 2000 期货', 'Russell 2000 futures', validateOverseasPayload),

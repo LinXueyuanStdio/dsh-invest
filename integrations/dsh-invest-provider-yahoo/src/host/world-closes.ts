@@ -8,7 +8,7 @@ const symbols = {
   ftse: '^FTSE', dax: '^GDAXI', cac: '^FCHI', stoxx: '^STOXX50E', mib: 'FTSEMIB.MI',
   ibex: '^IBEX', smi: '^SSMI', tasi: '^TASI.SR', dji: '^DJI', nasdaq: '^IXIC', sp500: '^GSPC',
   ndx: '^NDX', rut: '^RUT', tsx: '^GSPTSE', ibov: '^BVSP',
-  treasury: 'IEF', gold: 'GC=F', oil: 'CL=F', dollar: 'DX-Y.NYB', btc: 'BTC-USD', vix: '^VIX',
+  treasury: 'IEF', gold: 'GC=F', oil: 'CL=F', dollar: 'DX-Y.NYB', btc: 'BTC-USD', vix: '^VIX', silver: 'SI=F', copper: 'HG=F',
 };
 
 async function batch(port: EgressPort, entries: [string, string][]) {

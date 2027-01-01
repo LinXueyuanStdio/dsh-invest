@@ -8,6 +8,7 @@ test('全球分析卡片真实供数、周期切换、详情和财经日历', as
   const frames = new Map<string, string>();
   const failed: string[] = [];
   const expected = [
+    'market:world-sectors', 'market:breadth', 'market:world-macro', 'market:metal-stock', 'market:metal-positions', 'market:company-earnings',
     'market:world-returns', 'market:us-quotes', 'market:policy-rates', 'market:us-overnight',
     'market:shibor', 'market:gold-positions', 'market:cross-border', 'market:csi-valuation',
     'market:index-valuation', 'instrument:constituent-quotes', 'calendar:macro',
@@ -34,7 +35,10 @@ test('全球分析卡片真实供数、周期切换、详情和财经日历', as
   const panel = (id: string) => global.locator('[data-module-slot="global.' + id + '"]');
   const focus = async (id: string) => {
     const card = panel(id);
-    await card.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    await expect(async () => {
+      await card.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      await expect(card).toBeInViewport({ ratio: 0.3, timeout: 800 });
+    }).toPass({ timeout: 10000 });
     return card;
   };
   const rows = (id: string) => panel(id).locator('button.dsh-invest-market-world-row');
@@ -44,6 +48,64 @@ test('全球分析卡片真实供数、周期切换、详情和财经日历', as
     await card.screenshot({ path: info.outputPath(name + '.png') });
   };
 
+  const wait = { timeout: 22000 };
+  const filtersOf = (id: string) => panel(id).locator('.dsh-invest-market-filters button');
+  for (const id of ['sectors', 'breadth', 'economies', 'correlation', 'ratios', 'inventory', 'holidays', 'earnings']) {
+    const card = await focus(id);
+    const filters = filtersOf(id);
+    if (id === 'sectors') await expect(async () => {
+      await focus(id);
+      await expect(card.locator('.dsh-invest-market-sector-map button')).toHaveCount(11, { timeout: 1500 });
+    }).toPass(wait);
+    if (id === 'breadth') await expect(card.locator('.dsh-invest-market-advance')).toHaveCount(3, wait);
+    if (id === 'economies') {
+      for (const i of [0, 1, 2]) {
+        await filters.nth(i).click();
+        await expect(rows(id)).toHaveCount(8, wait);
+        await rows(id).first().click();
+        await expect(card).toContainText('Previous');
+      }
+    }
+    if (id === 'correlation') {
+      const cells = card.locator('.dsh-invest-market-correlation button');
+      await expect(cells).toHaveCount(36, wait);
+      await filters.last().click();
+      await expect(cells).toHaveCount(36);
+      await cells.nth(3).hover();
+      await cells.nth(3).click();
+      await expect(cells.nth(3)).toHaveAttribute('aria-pressed', 'true');
+    }
+    if (id === 'ratios') {
+      await filters.last().click();
+      const ratios = card.locator('.dsh-invest-market-metal-ratio');
+      await expect(ratios.filter({ hasText: '%' })).toHaveCount(3, wait);
+      await ratios.first().click();
+      await expect(card).toContainText('→');
+    }
+    if (id === 'inventory') {
+      await expect(rows(id)).toHaveCount(6, wait);
+      for (const i of [1, 2]) {
+        await filters.nth(i).click();
+        await expect(rows(id)).toHaveCount(6, wait);
+      }
+      await rows(id).last().click();
+      await expect(card).toContainText('Previous');
+    }
+    if (id === 'holidays' || id === 'earnings') {
+      const row = card.locator('button.dsh-invest-market-schedule').first();
+      await expect(row).toBeVisible(wait);
+      await row.click();
+      await expect(row).toHaveAttribute('aria-expanded', 'true');
+      await filters.nth(id === 'holidays' ? 5 : 1).click();
+      await expect(row).toBeVisible(wait);
+      if (id === 'holidays') await expect(row).toContainText('New York');
+      else {
+        await row.click();
+        await expect(card).toContainText('Est. revenue');
+      }
+    }
+    await shot(id);
+  }
   const rank = await focus('rank');
   await expect(rank).toContainText('26/26', { timeout: 30000 });
   for (const period of ['7D', '30D', 'YTD']) {
@@ -118,7 +180,7 @@ test('全球分析卡片真实供数、周期切换、详情和财经日历', as
   const funds = await readSceneSnapshot<{ rows: { nav: number; flow: number }[] }>(page, 'market:cross-border');
   expect(funds?.data.rows.filter(r => r.nav > 0 && Number.isFinite(r.flow))).toHaveLength(5);
   await info.attach('scene-sources', { body: JSON.stringify(Object.fromEntries(frames)), contentType: 'application/json' });
-  for (const [id, symbol] of [['tech', 'AAPL'], ['chinaStocks', 'BABA'], ['etfs', '513100']] as const) {
+  for (const [id, symbol] of [['sectors', 'IXN'], ['tech', 'AAPL'], ['chinaStocks', 'BABA'], ['etfs', '513100']] as const) {
     const card = await focus(id);
     const button = card.locator('button').filter({ hasText: symbol }).first();
     await button.hover();
@@ -132,7 +194,7 @@ test('全球分析卡片真实供数、周期切换、详情和财经日历', as
   await page.setViewportSize({ width: 390, height: 844 });
   await page.mouse.move(380, 15);
   await expect(panel('events')).toBeVisible();
-  for (const id of ['events', 'etfs', 'compare']) {
+  for (const id of ['events', 'etfs', 'compare', 'sectors', 'correlation', 'ratios', 'earnings']) {
     const card = await focus(id);
     if (id === 'events') await event.click();
     await shot(id, id + '-mobile');

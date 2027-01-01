@@ -82,6 +82,21 @@ async function visitTabs(page: Page) {
     for (const part of ['', ...(segments[tab.id] ?? [])]) {
       if (part) await panel.locator('[data-segment="' + part + '"]').first().click();
       await settle();
+      if (tab.id === 'global' && !part) {
+        // 共享 scene 会在最后一张卡滚出视口时退订。逐张访问并等候首帧。
+        for (const [id, scenes] of Object.entries(CARD_SCENES)) {
+          if (!id.startsWith('global.') || scenes.every(scene => reads.slice(start).some(r => r.scene === scene))) continue;
+          const card = panel.locator('[data-module-slot="' + id + '"]');
+          const from = reads.length;
+          await card.evaluate(el => el.scrollIntoView({ block: 'center' }));
+          await settle(from);
+          if (id === 'global.inventory') {
+            const next = reads.length;
+            await card.locator('.dsh-invest-market-filters button').nth(1).click();
+            await settle(next);
+          }
+        }
+      }
       // 盘后热力图首轮可能遇到 TCP 会话中断。只走一次页面重试，保留两次的帧记录。
       if (tab.id === 'a-share' && !part) {
         for (const kind of ['flows', 'mood', 'linkage', 'money', 'bonds']) {
@@ -200,6 +215,8 @@ function cardReads(id: string, scenes: readonly string[], reads: Read[]) {
   const [tab, name] = id.split('.');
   return reads.filter(r => {
     if (!scenes.includes(r.scene)) return false;
+    if (tab === 'global' && r.scene === 'market:index-valuation') return r.params.market === 'hk' || r.params.market === 'us';
+    if (id === 'global.crypto' && r.scene === 'market:crypto-top') return r.params.sort === 'volume';
     if (r.scene === 'market:index-valuation') return r.params.market === (tab === 'a-share' ? 'cn' : tab);
     if (r.params.sort) return r.params.sort === (name === 'flow' ? 'amount' : name!.replace('-', '_'));
     return true;

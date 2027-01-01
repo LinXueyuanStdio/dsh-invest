@@ -108,7 +108,7 @@ export function Treasury({ curve, t }: { curve: Curve; t: Translate }) {
   </>;
 }
 
-function useMinute() {
+export function useMinute() {
   const [now, set] = useState(Date.now);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;

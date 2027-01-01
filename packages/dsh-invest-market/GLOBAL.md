@@ -40,3 +40,20 @@
 - D1–D5 使用现有 provider 和出站端口。BIS 单序列接口实测 503，批量档可用，设有解压上限和校验。沿用提供方凭据与限额，未独立审查商业授权、完整历史存储或各服务商配额。
 - D6–D7 客户端只订阅 scene。独立卡片在视口之外暂停订阅，跨卡共享状态由最后一个消费者的开关控制。测试覆盖缺历史、限流、净值与份额日期、开关和交互。隔离工作台检查 11 个场景的非过期帧并读回 IndexedDB。
 - D8–D9 用 `DSH_E2E_MARKET_LIVE=1`、`DSH_E2E_PATH=e2e/packages/market/18-global-insights.spec.ts` 跑真实工作台用例。需要可用网络及港美估值权限。实测日排行 26 项，7 日、30 日、年初至今 25 项，TASI 在 Yahoo 多个历史窗口都只返回一个点。移动端宽 390px。未逐一检查全部提供方禁用或无凭据组合。
+
+## 全球研究卡片
+
+以下场景均为 v1。卡片沿用行情设置中的排序、隐藏与选源。共享数据按可见卡片的场景合集订阅，滚出视野暂停轮询并保留最后一帧，关闭全部消费卡片后停止读取缓存。
+
+| 卡片 | 场景与来源 | 口径和交互 |
+| --- | --- | --- |
+| 全球行业 | `market:world-sectors` 绑定 `yahoo:world-sectors`，一分钟缓存 | 11 只美股上市全球行业 ETF 作代理，按日涨跌幅排序。悬停看价格，点击打开 ETF |
+| 市场宽度 | `market:breadth`、`market:hk-quotes`、`market:us-quotes` | A 股按市场宽度统计，港美按报价板非指数分组中有涨跌幅的标的计数。点击切换分类 |
+| 主要经济体 | `market:world-macro` 绑定 `worldbank:snapshot`，按 indicator 切换，6 小时缓存 | 8 个经济体的最新 GDP 增速、通胀或失业率。按各自观测年份标注，前次差值为百分点 |
+| 相关性矩阵 | `market:world-returns` | 先对齐六项资产共同交易日，再取 30 或 90 期简单收益的 Pearson 相关系数。样本不足或零方差时留空 |
+| 商品比价 | 同一份 `market:world-returns` | 每对按共同收盘日计算，美元期货报价。金银用盎司，WTI 用桶，铜用磅，铜金比放大一千倍。比较 1、5、20 个共同交易日 |
+| 持仓与库存 | `market:gold-positions`、`market:metal-positions` 绑定 `cftc:cot`，`market:metal-stock` 绑定 `shfe:weekly-stock` | CFTC legacy 报告按 GOLD、SILVER、COPPER 切换，限定 COMEX 合约代码。上期所周报取铜铝锌库存与金银仓单，分别标记时间、单位和周变动 |
+| 休市 | 沿用 `market:world-hours` | 仅列五地交易时钟已登记的工作日休市，按当地日期合并，可切换城市和查看过去休市 |
+| 财报 | `market:company-earnings` 绑定 `finnhub:earnings-calendar`，沿用 Finnhub 凭据 | 按美东日期传 from、to，两段各 21 个自然日。跟踪重点美股上市公司及 ADR 的预期日期与预估值，支持进入标的详情 |
+
+D1–D9 验证沿用上文边界。用本地工作台检查非过期场景来源、IndexedDB 回读、筛选、展开、详情和窄屏布局。上期所库存使用交易所自行发布的周报表格，未引入新服务商。未单独复核数据再分发许可、商业额度、SQLite 冷启动或所有来源逐一禁用。历史休市日期和未来覆盖期取决于 provider 的交易日历。

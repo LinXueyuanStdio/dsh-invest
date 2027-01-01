@@ -1,5 +1,5 @@
 import type { DatasetProvider, InvestReadsService } from 'dsh-invest';
-import { GLOBAL } from '../shared/global-scenes.ts';
+import { ASSET_IDS, GLOBAL, type Correlation, type Ratio } from '../shared/global-scenes.ts';
 import { isNumber, isRecord, isText } from '../shared/scene-validate.ts';
 
 interface Close { date: string; price: number }
@@ -19,7 +19,51 @@ function performance(id: string, points: Close[]) {
     ytd: before(String(Number(last.date.slice(0, 4)) - 1) + '-12-31') };
 }
 
-// 日线只在宿主汇合，客户端三张卡共用同一份小快照。
+function pearson(a: number[], b: number[]) {
+  const avg = (v: number[]) => v.reduce((sum, x) => sum + x, 0) / v.length;
+  const ax = avg(a), bx = avg(b);
+  let aa = 0, bb = 0, ab = 0;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]! - ax, y = b[i]! - bx;
+    aa += x * x;
+    bb += y * y;
+    ab += x * y;
+  }
+  return aa && bb ? Math.max(-1, Math.min(1, ab / Math.sqrt(aa * bb))) : null;
+}
+
+// 先交交易日再算相邻收益，BTC 在周末的变化计入下一个共同交易日。
+export function analysis(values: Map<string, Close[]>) {
+  const prices = new Map(Array.from(values, ([id, points]) => [
+    id, new Map(points.filter(p => p.price > 0).map(p => [p.date, p.price])),
+  ]));
+  function common(ids: readonly string[]) {
+    return Array.from(prices.get(ids[0]!)?.keys() ?? []).filter(day => ids.every(id => prices.get(id)?.has(day))).sort();
+  }
+  const sessions = common(ASSET_IDS);
+  const correlations: Correlation[] = [];
+  for (const days of [30, 90]) {
+    if (sessions.length <= days) continue;
+    const window = sessions.slice(-days - 1);
+    const returns = ASSET_IDS.map(id => {
+      const points = prices.get(id)!;
+      return window.slice(1).map((day, i) => points.get(day)! / points.get(window[i]!)! - 1);
+    });
+    correlations.push({ start: window[0]!, date: window.at(-1)!, days,
+      matrix: returns.map(left => returns.map(right => pearson(left, right))) });
+  }
+  const ratios: Ratio[] = [];
+  for (const [id, a, b, scale] of [
+    ['goldSilver', 'gold', 'silver', 1], ['goldOil', 'gold', 'oil', 1], ['copperGold', 'copper', 'gold', 1000],
+  ] as const) {
+    const dates = common([a, b]).slice(-21);
+    if (dates.length < 2) continue;
+    ratios.push({ id, date: dates.at(-1)!, values: dates.map(d => prices.get(a)!.get(d)! * scale / prices.get(b)!.get(d)!) });
+  }
+  return { correlations, ratios };
+}
+
+// 日线只在宿主汇合，客户端多张卡共用同一份小快照。
 export function returnsDataset(reads: InvestReadsService, plugin: string): DatasetProvider {
   return {
     id: GLOBAL.returns, plugin, minIntervalMs: 300000, cacheTtlMs: 300000,
@@ -49,7 +93,9 @@ export function returnsDataset(reads: InvestReadsService, plugin: string): Datas
       }
       const rows = Array.from(values, ([id, points]) => performance(id, points)).filter(Boolean);
       if (!rows.length) throw new Error('No global daily history');
-      return { rows };
+      const metrics = analysis(values);
+      return { rows, ...(metrics.correlations.length && { correlations: metrics.correlations }),
+        ...(metrics.ratios.length && { ratios: metrics.ratios }) };
     },
   };
 }

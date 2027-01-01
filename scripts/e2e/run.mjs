@@ -110,7 +110,7 @@ if (marketIsolated) {
   }
   process.env.DSH_E2E_PATH = marketOffline
     ? 'e2e/packages/market/13-offline-supply.spec.ts'
-    : process.env.DSH_E2E_PATH === 'e2e/packages/market/18-global-insights.spec.ts'
+    : ['e2e/packages/market/17-global-details.spec.ts', 'e2e/packages/market/18-global-insights.spec.ts'].includes(process.env.DSH_E2E_PATH)
       ? process.env.DSH_E2E_PATH : 'e2e/packages/market/12-live-supply.spec.ts';
   process.env.DSH_E2E_PROJECTS = 'main';
 }
@@ -585,7 +585,7 @@ async function main() {
     } else if (marketLive) {
       // 冷启动核对行情页的完整候选集，避免普通套件的替身、跨次缓存和无关交易插件。
       const providers = [
-        'baostock', 'binance', 'bis', 'cboe', 'cftc', 'chinabond', 'chinamoney', 'ecb', 'cnindex', 'coingecko', 'coinglass',
+        'baostock', 'binance', 'bis', 'cboe', 'cftc', 'finnhub', 'shfe', 'worldbank', 'chinabond', 'chinamoney', 'ecb', 'cnindex', 'coingecko', 'coinglass',
         'eastmoney', 'federal-reserve', 'fmp', 'fortytwo', 'hkex', 'infoway', 'kalshi', 'lixinger',
         'polymarket', 'sina', 'sse', 'szse', 'tencent-finance', 'ths', 'tushare', 'yahoo',
       ];

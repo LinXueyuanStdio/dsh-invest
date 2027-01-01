@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from 'react';
-import { GLOBAL, type CrossBoard, type Curve, type Performance, type Point, type Policy, type Shibor } from '../../shared/global-scenes.ts';
+import { MarketVisibilityContext } from '../visibility.ts';
+import { useContext, useState, type ReactNode } from 'react';
+import { GLOBAL, type CrossBoard, type Curve, type WorldPerformance, type Hours, type Point, type Policy, type Shibor } from '../../shared/global-scenes.ts';
 import { SCENE_US_QUOTES } from '../../shared/board-scenes.ts';
 import type { YieldPayload } from '../../shared/yields.ts';
 import { ModuleTile } from '../components/module-slot.tsx';
@@ -14,26 +15,33 @@ import { useDataset, type DatasetState } from '../use-dataset.ts';
 import { Comparison, Ranking } from './returns.tsx';
 import { Etfs, Flows, Valuations } from './markets.tsx';
 
+import { Sectors, Breadth, Economies, Inventory } from './research.tsx';
+import { Correlations, Ratios } from './relationships.tsx';
+import { Holidays, Earnings } from './schedules.tsx';
+
 export interface Context { page: MarketTabProps; locale: string; t: Translate }
 interface Rates { us: DatasetState<Curve>; china: DatasetState<YieldPayload> }
 
-type Key = 'rank' | 'compare' | 'policy' | 'liquidity' | 'risk' | 'tech' | 'chinaStocks' | 'valuation' | 'etfs' | 'flows';
-export function Insights({ prefs, world, us, china, ...ctx }: Context & Rates & {
-  prefs: ModulePrefsView; world: DatasetState<OverseasPayload>;
+type Key = 'rank' | 'compare' | 'policy' | 'liquidity' | 'risk' | 'tech' | 'chinaStocks' | 'valuation' | 'etfs' | 'flows'
+  | 'sectors' | 'breadth' | 'economies' | 'correlation' | 'ratios' | 'inventory' | 'holidays' | 'earnings';
+export function Insights({ visible, scene, prefs, world, us, china, hk, hours, ...ctx }: Context & Rates & {
+  visible: Set<string> | null;
+  scene: (id: string) => { enabled: boolean; visible: boolean };
+  prefs: ModulePrefsView; hk: DatasetState<OverseasPayload>; hours: DatasetState<Hours[]>; world: DatasetState<OverseasPayload>;
 }) {
   const { page: { data, nonce, onOpenInstrument: open }, t } = ctx;
-  const on = (key: Key) => prefs.enabled('global.' + key);
-  const returns = useDataset<{ rows: Performance[] }>(data, GLOBAL.returns, undefined, nonce,
-    { enabled: on('compare') || on('rank') || on('risk') });
+  const returns = useDataset<WorldPerformance>(data, GLOBAL.returns, undefined, nonce, scene(GLOBAL.returns));
   const nav = useDataset<CrossBoard>(data, GLOBAL.funds, undefined, nonce,
-    { enabled: on('etfs') || on('flows'), firstFrameTimeoutMs: 20000 });
-  const stocks = useDataset<OverseasPayload>(data, SCENE_US_QUOTES, undefined, nonce,
-    { enabled: on('tech') || on('chinaStocks') });
+    { ...scene(GLOBAL.funds), firstFrameTimeoutMs: 20000 });
+  const stocks = useDataset<OverseasPayload>(data, SCENE_US_QUOTES, undefined, nonce, scene(SCENE_US_QUOTES));
+  const active = useContext(MarketVisibilityContext);
   const card = (key: Key, body: ReactNode) =>
-    <ModuleTile id={`global.${key}` as const} prefs={prefs} visibleOnly wide={key === 'compare' || key === 'valuation'}>
-      <Section kind={key} title={t('world.' + key)}>
-        <div className="dsh-invest-market-world-panel">{body}</div>
-      </Section>
+    <ModuleTile id={`global.${key}` as const} prefs={prefs} wide={key === 'compare' || key === 'valuation' || key === 'sectors' || key === 'correlation'}>
+      <MarketVisibilityContext.Provider value={active && (visible?.has('global.' + key) ?? true)}>
+        <Section kind={key} title={t('world.' + key)}>
+          <div className="dsh-invest-market-world-panel">{body}</div>
+        </Section>
+      </MarketVisibilityContext.Provider>
     </ModuleTile>;
   const stockBoard = (group: string) => {
     const ids = US_QUOTE_CONFIG.groups.find(row => row.id === group)!.ids;
@@ -51,6 +59,14 @@ export function Insights({ prefs, world, us, china, ...ctx }: Context & Rates & 
     {card('valuation', <Valuations {...ctx} />)}
     {card('etfs', <Etfs {...ctx} nav={nav} />)}
     {card('flows', <Flows {...ctx} nav={nav} />)}
+    {card('sectors', <Sectors {...ctx} />)}
+    {card('breadth', <Breadth {...ctx} hk={hk} us={stocks} />)}
+    {card('economies', <Economies {...ctx} />)}
+    {card('correlation', <Part {...ctx} state={returns}>{data => <Correlations {...ctx} data={data} />}</Part>)}
+    {card('ratios', <Part {...ctx} state={returns}>{data => <Ratios {...ctx} data={data} />}</Part>)}
+    {card('inventory', <Inventory {...ctx} />)}
+    {card('holidays', <Part {...ctx} state={hours}>{clocks => <Holidays {...ctx} clocks={clocks} />}</Part>)}
+    {card('earnings', <Earnings {...ctx} />)}
   </>;
 }
 

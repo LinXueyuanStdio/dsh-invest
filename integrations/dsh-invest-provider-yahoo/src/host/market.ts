@@ -97,6 +97,10 @@ const usMovers: DatasetProvider = {
 
 export const marketDatasets = [
   usMovers,
+  snapshot('world-sectors', {
+    IXN: 'IXN', IXG: 'IXG', IXJ: 'IXJ', IXC: 'IXC', IXP: 'IXP', EXI: 'EXI',
+    MXI: 'MXI', RXI: 'RXI', KXI: 'KXI', JXI: 'JXI', REET: 'REET',
+  }, '全球行业 ETF', 'Global sector ETFs', []),
   snapshot('world-fx', {
     cny: 'USDCNY=X', cnh: 'USDCNH=X', eur: 'EURUSD=X', jpy: 'USDJPY=X',
     gbp: 'GBPUSD=X', aud: 'AUDUSD=X', cad: 'USDCAD=X', chf: 'USDCHF=X', hkd: 'USDHKD=X',

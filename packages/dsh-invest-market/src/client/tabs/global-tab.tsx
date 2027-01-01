@@ -1,5 +1,6 @@
 /** 全球行情。共享同一份快照的卡片仅在全部关闭后退订。 */
 
+import { useGlobalScenes } from '../global/visible-scenes.ts';
 import { Insights } from '../global/insights.tsx';
 import { GLOBAL, type Curve, type Hours, type Fixing, type MacroEvent, type Point } from '../../shared/global-scenes.ts';
 import type { YieldPayload } from '../../shared/yields.ts';
@@ -14,7 +15,7 @@ import {
   US_MOVERS_PARAMS,
 } from '../dataset-params.ts';
 import { useDataset } from '../use-dataset.ts';
-import { SCENE_WORLD_INDICES } from '../../shared/board-scenes.ts';
+import { SCENE_HK_QUOTES, SCENE_WORLD_INDICES } from '../../shared/board-scenes.ts';
 import { SCENE_CRYPTO_GLOBAL, SCENE_FUTURES, SCENE_HK_MOVERS, SCENE_US_MOVERS } from '../../shared/surface-scenes.ts';
 import { useModulePrefs } from '../module-prefs.ts';
 import { LayoutFooter } from '../components/layout-footer.tsx';
@@ -53,28 +54,26 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
   const prefs = useModulePrefs('global');
 
   const copy = { t, locale };
-  const enabled = prefs.enabled;
-  const world = worldBoard(useWorldIndices(props, enabled('global.indices') || enabled('global.heat') || enabled('global.rank')));
-  const contractsOn = enabled('global.futures') || enabled('global.commodities');
-  const baseFutures = useDataset<OverseasPayload>(data, SCENE_FUTURES, undefined, nonce, { enabled: contractsOn });
-  const asia = useDataset<OverseasPayload>(data, GLOBAL.asia, undefined, nonce, { enabled: contractsOn });
+  const { root, scene, visible } = useGlobalScenes(prefs);
+  const indices = useWorldIndices(props, scene(SCENE_WORLD_INDICES), scene(SCENE_HK_QUOTES));
+  const world = worldBoard(indices);
+  const baseFutures = useDataset<OverseasPayload>(data, SCENE_FUTURES, undefined, nonce, scene(SCENE_FUTURES));
+  const asia = useDataset<OverseasPayload>(data, GLOBAL.asia, undefined, nonce, scene(GLOBAL.asia));
   const domestic = mergedBoard(baseFutures, asia);
-  const overseas = useDataset<OverseasPayload>(data, GLOBAL.contracts, undefined, nonce, { enabled: contractsOn });
-  const russell = useDataset<OverseasPayload>(data, GLOBAL.russell, undefined, nonce, { enabled: enabled('global.futures') });
+  const overseas = useDataset<OverseasPayload>(data, GLOBAL.contracts, undefined, nonce, scene(GLOBAL.contracts));
+  const russell = useDataset<OverseasPayload>(data, GLOBAL.russell, undefined, nonce, scene(GLOBAL.russell));
   const futures = mergedBoard(domestic, overseas.status === 'ready' ? {
     ...overseas, value: { ...overseas.value, quotes: overseas.value.quotes.filter(q => ['es', 'nq', 'rty'].includes(q.id)) },
   } : overseas, russell);
-  const hours = useDataset<Hours[]>(data, GLOBAL.hours, undefined, nonce, { enabled: enabled('global.clock') });
-  const fx = useDataset<OverseasPayload>(data, GLOBAL.fx, undefined, nonce, { enabled: enabled('global.cny') || enabled('global.fx') });
-  const fixing = useDataset<Fixing>(data, GLOBAL.fixing, undefined, nonce, { enabled: enabled('global.cny') });
-  const bonds = { enabled: enabled('global.bonds') };
-  const us = useDataset<Curve>(data, GLOBAL.curve, undefined, nonce, { enabled: bonds.enabled || enabled('global.curve') || enabled('global.liquidity') });
-  const china = useDataset<YieldPayload>(data, 'market:yield-curves', { curve: 'all' }, nonce, { enabled: bonds.enabled || enabled('global.liquidity') });
-  const euro = useDataset<Point[]>(data, GLOBAL.euro, undefined, nonce, bonds);
-  const crypto = { enabled: enabled('global.crypto') };
-  const stats = useDataset<GlobalStatsPayload>(data, SCENE_CRYPTO_GLOBAL, undefined, nonce, crypto);
-  const coins = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, { limit: 50, sort: 'volume' }, nonce, crypto);
-  const events = useDataset<{ rows: MacroEvent[] }>(data, GLOBAL.events, { limit: 200 }, nonce, { enabled: enabled('global.events') });
+  const hours = useDataset<Hours[]>(data, GLOBAL.hours, undefined, nonce, scene(GLOBAL.hours));
+  const fx = useDataset<OverseasPayload>(data, GLOBAL.fx, undefined, nonce, scene(GLOBAL.fx));
+  const fixing = useDataset<Fixing>(data, GLOBAL.fixing, undefined, nonce, scene(GLOBAL.fixing));
+  const us = useDataset<Curve>(data, GLOBAL.curve, undefined, nonce, scene(GLOBAL.curve));
+  const china = useDataset<YieldPayload>(data, 'market:yield-curves', { curve: 'all' }, nonce, scene('market:yield-curves'));
+  const euro = useDataset<Point[]>(data, GLOBAL.euro, undefined, nonce, scene(GLOBAL.euro));
+  const stats = useDataset<GlobalStatsPayload>(data, SCENE_CRYPTO_GLOBAL, undefined, nonce, scene(SCENE_CRYPTO_GLOBAL));
+  const coins = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, { limit: 50, sort: 'volume' }, nonce, scene(SCENE_CRYPTO_TOP));
+  const events = useDataset<{ rows: MacroEvent[] }>(data, GLOBAL.events, { limit: 200 }, nonce, scene(GLOBAL.events));
   const states = [world, futures, fx, fixing, us, china, euro, stats, coins, events] as const;
   useReportDataTime(states, props.onDataTime);
 
@@ -89,7 +88,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
     </ModuleTile>;
 
   return (
-    <div className="dsh-invest-market-page">
+    <div ref={root} className="dsh-invest-market-page">
       {allEmpty ? (
         <EmptyCard
           title={t('emptyCard.title')}
@@ -238,7 +237,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
             <Metric {...cryptoOverview} label={t('crypto.stats.dominance')} value={value.btcDominancePct.toFixed(1) + '%'} />
           </>}</Part>
         </>)}
-        <Insights page={props} prefs={prefs} {...copy} world={world} china={china} us={us} />
+        <Insights visible={visible} scene={scene} page={props} prefs={prefs} {...copy} world={world} hk={indices.hk} hours={hours} china={china} us={us} />
         {card('events', <Part {...copy} state={events}>{value => <Events events={value.rows} t={t} />}</Part>)}
 
         <ModuleTile prefs={prefs} id="global.movers" visibleOnly full>

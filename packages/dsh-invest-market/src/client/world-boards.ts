@@ -10,11 +10,12 @@ export const WORLD_GROUPS = [
   { id: 'americas', titleKey: 'region.americas', ids: ['dji', 'nasdaq', 'sp500', 'ndx', 'rut', 'tsx', 'ibov'] },
 ] as const;
 
-export function useWorldIndices(props: Pick<MarketTabProps, 'data' | 'nonce'>, enabled = true) {
-  const read = { enabled };
+export function useWorldIndices(props: Pick<MarketTabProps, 'data' | 'nonce'>, options: boolean | { enabled: boolean; visible: boolean } = true,
+  hkOptions?: { enabled: boolean; visible: boolean }) {
+  const read = typeof options === 'boolean' ? { enabled: options } : options;
   const base = useDataset<OverseasPayload>(props.data, SCENE_WORLD_INDICES, undefined, props.nonce, read);
   const extra = useDataset<OverseasPayload>(props.data, GLOBAL.indices, undefined, props.nonce, read);
-  const hk = useDataset<OverseasPayload>(props.data, SCENE_HK_QUOTES, undefined, props.nonce, read);
+  const hk = useDataset<OverseasPayload>(props.data, SCENE_HK_QUOTES, undefined, props.nonce, hkOptions ?? read);
   const regional = useDataset<OverseasPayload>(props.data, GLOBAL.regional, undefined, props.nonce, read);
   return { base, extra, hk, regional };
 }

@@ -140,7 +140,7 @@ it('单批 HTTP 失败不丢掉后续批次', async () => {
 });
 
 it('行情场景按各自标的读取，当日窗口才允许使用窗口前收，缺格不补零', async () => {
-  expect(marketBindings.map(b => b.scene)).toEqual(['market:us-movers', 'market:world-fx', 'market:world-extra', 'market:world-contracts', 'market:futures', 'market:metals',
+  expect(marketBindings.map(b => b.scene)).toEqual(['market:us-movers', 'market:world-sectors', 'market:world-fx', 'market:world-extra', 'market:world-contracts', 'market:futures', 'market:metals',
     ...['vix', 'dxy', 'us10y', 'wti', 'brent', 'gold'].map(id => 'market:cross-asset:' + id)]);
   const read = (id: string, symbol: string) => marketDatasets.find(d => d.id === id)!.read({
     params: {}, signal: new AbortController().signal, port: { async fetchJson(url) {
@@ -154,6 +154,7 @@ it('行情场景按各自标的读取，当日窗口才允许使用窗口前收�
   expect(await read('yahoo:metals', 'GC=F')).toMatchObject({ quotes: [{ id: 'gc' }],
     unavailable: expect.arrayContaining(['xau', 'si']) });
   expect(await read('yahoo:world-fx', 'USDCNH=X')).toMatchObject({ quotes: [{ id: 'cnh' }], unavailable: expect.arrayContaining(['cny']) });
+  expect(await read('yahoo:world-sectors', 'IXN')).toMatchObject({ quotes: [{ id: 'IXN' }] });
   expect(await read('yahoo:world-extra', '^NDX')).toMatchObject({ quotes: [{ id: 'ndx' }] });
   expect(await read('yahoo:world-contracts', 'ES=F')).toMatchObject({ quotes: [{ id: 'es' }] });
   expect(await read('yahoo:world-contracts', 'HG=F')).toMatchObject({

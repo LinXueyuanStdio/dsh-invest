@@ -136,4 +136,106 @@ export const GLOBAL_CSS = `
   .dsh-invest-market-matrix:enabled,
   .dsh-invest-market-agenda-row { min-height: 42px; }
 }
+
+.dsh-invest-market-sector-map,
+.dsh-invest-market-correlation {
+  display: grid;
+  gap: 3px;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  margin-block: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.dsh-invest-market-sector-map button,
+.dsh-invest-market-correlation button,
+.dsh-invest-market-advance,
+.dsh-invest-market-metal-ratio,
+.dsh-invest-market-schedule {
+  border: none;
+  width: 100%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  border-radius: 5px;
+  padding: 6px 3px;
+  min-height: 34px;
+}
+.dsh-invest-market-sector-map button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.dsh-invest-market-sector-map button:first-child { grid-column: span 2; }
+.dsh-invest-market-sector-map button.is-up { color: var(--market-up); }
+.dsh-invest-market-sector-map button.is-down { color: var(--market-down); }
+.dsh-invest-market-sector-map strong { font-size: 15px; }
+.dsh-invest-market-sector-map span:last-child { color: var(--market-text-soft); font-size: 10px; }
+.dsh-invest-market-advance {
+  display: grid;
+  text-align: start;
+  gap: 6px;
+  grid-template-columns: 1fr auto;
+}
+.dsh-invest-market-advance span:nth-child(n+3) { grid-column: 1 / -1; display: flex; justify-content: space-between; }
+.dsh-invest-market-advance span:nth-child(3) { height: 6px; border-radius: 3px; overflow: hidden; }
+.dsh-invest-market-advance i { background: var(--market-text-soft); }
+.dsh-invest-market-advance i:first-child { background: var(--market-up); }
+.dsh-invest-market-advance i:last-child { background: var(--market-down); }
+.dsh-invest-market-advance b { font-weight: 500; color: var(--market-text-soft); }
+.dsh-invest-market-advance b:first-child { color: var(--market-up); }
+.dsh-invest-market-advance b:last-child { color: var(--market-down); }
+.dsh-invest-market-correlation {
+  grid-template-columns: repeat(7,minmax(0,1fr));
+  align-items: center;
+  font-size: 11px;
+  text-align: center;
+  color: var(--market-text-soft);
+}
+.dsh-invest-market-correlation > div { display: contents; }
+.dsh-invest-market-correlation button { color: var(--market-text); padding: 0; min-width: 0; }
+.dsh-invest-market-metal-ratio,
+.dsh-invest-market-schedule {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 18% minmax(5ch,14%) minmax(8ch,17%);
+  gap: 6px;
+  align-items: center;
+  text-align: end;
+}
+.dsh-invest-market-metal-ratio span:first-child { text-align: start; }
+.dsh-invest-market-metal-ratio svg { width: 100%; height: 24px; }
+.dsh-invest-market-schedule { display: flex; text-align: start; gap: 10px; }
+.dsh-invest-market-schedule time { white-space: nowrap; color: var(--market-text-soft); }
+.dsh-invest-market-schedule > :last-child { margin-inline-start: auto; text-align: end; }
+.dsh-invest-market-releases { max-height: 300px; overflow: auto; scrollbar-width: thin; }
+.dsh-invest-market-releases strong { min-width: 4ch; }
+.dsh-invest-market-advance:hover,
+.dsh-invest-market-metal-ratio:hover,
+.dsh-invest-market-schedule:hover,
+.dsh-invest-market-metal-ratio[aria-expanded=true],
+.dsh-invest-market-schedule[aria-expanded=true] { background: var(--market-hover); }
+.dsh-invest-market-correlation button:hover,
+.dsh-invest-market-correlation button[aria-pressed=true],
+.dsh-invest-market-sector-map button:enabled:hover,
+.dsh-invest-market-sector-map button:focus-visible,
+.dsh-invest-market-correlation button:focus-visible,
+.dsh-invest-market-metal-ratio:focus-visible,
+.dsh-invest-market-advance:focus-visible,
+.dsh-invest-market-schedule:focus-visible { outline: 2px solid var(--market-accent); outline-offset: -2px; }
+@container world (max-width: 390px) {
+  .dsh-invest-market-sector-map { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .dsh-invest-market-sector-map button { font-size: 11px; }
+  .dsh-invest-market-correlation { gap: 2px; }
+  .dsh-invest-market-correlation button { font-size: clamp(9px,3.4cqi,12px); }
+  .dsh-invest-market-schedule { gap: 6px; font-size: 11px; }
+}
+@media (pointer: coarse) {
+  .dsh-invest-market-schedule,
+  .dsh-invest-market-metal-ratio,
+  .dsh-invest-market-correlation button { min-height: 40px; }
+}
 `;

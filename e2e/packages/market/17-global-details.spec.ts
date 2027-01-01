@@ -38,6 +38,10 @@ test('全球行情补充源返回真实报价，汇率进入同一标的的详�
   await openMarket(page);
   const global = marketPanel(page, 'global');
   if (live) {
+    for (const [slot, scene] of [['indices', 'market:regional-indices'], ['futures', 'market:russell-future'], ['crypto', 'market:crypto-global']] as const) {
+      await global.locator('[data-module-slot="global.' + slot + '"]').evaluate(el => el.scrollIntoView({ block: 'center' }));
+      await expect.poll(() => frames.has(scene), { timeout: 40000 }).toBe(true);
+    }
     await expect.poll(() => [frames.get('market:asia-futures'), frames.get('market:regional-indices'), frames.get('market:russell-future'), frames.get('market:crypto-global')]
       .map(frame => frame?.source), { timeout: 40000 }).toEqual(['sina:futures', 'yahoo:world-extra', 'yahoo:world-contracts', 'coingecko:global-stats']);
     for (const [scene, keys] of Object.entries({
@@ -56,6 +60,7 @@ test('全球行情补充源返回真实报价，汇率进入同一标的的详�
   }
   for (const [card, pair] of [['fx', 'EUR/USD'], ['cny', 'USD/CNH']] as const) {
     const panel = global.locator('[data-module-slot="global.' + card + '"]');
+    await panel.evaluate(el => el.scrollIntoView({ block: 'center' }));
     const quote = panel.locator('button.dsh-invest-market-world-row').filter({ hasText: pair });
     await expect(quote).toBeVisible({ timeout: 30_000 });
     await page.mouse.move(1, 1);

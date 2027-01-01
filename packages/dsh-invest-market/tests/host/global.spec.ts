@@ -32,6 +32,21 @@ it('股票交易时钟、日频适配和撤销', async () => {
   expect(bindings.get(GLOBAL.euro)?.adapt?.({ readings: [{ points }] })).toEqual(points);
   const curve = { '10y': points };
   expect(bindings.get(GLOBAL.curve)?.adapt?.({ curve })).toEqual(curve);
+  const reports = bindings.get(GLOBAL.earnings)!;
+  expect(reports.adapt?.({ earningsCalendar: [
+    { date: '2027-02-03', symbol: 'MSFT', epsEstimate: 0 },
+    { date: '2027-01-25', symbol: 'AAPL', hour: 'amc', revenueEstimate: 123 },
+    { date: '2027-01-28', symbol: 'UNTRACKED' },
+  ] })).toEqual([
+    { date: '2027-01-25', symbol: 'AAPL', hour: 'amc', revenue: 123 },
+    { date: '2027-02-03', symbol: 'MSFT', hour: '', eps: 0 },
+  ]);
+  const cot = { date: '2026-12-28', markets: [
+    { code: '088691', categories: [{ category: 'non-commercial', long: 1, short: 2 }] },
+    { code: '085692', categories: [{ category: 'non-commercial', long: 3, short: 4 }] },
+  ] };
+  expect(bindings.get(GLOBAL.metals)?.adapt?.(cot)).toMatchObject({ long: 3, short: 4 });
+  expect(bindings.get(GLOBAL.positions)?.adapt?.(cot)).toMatchObject({ long: 1, short: 2 });
   const regional = bindings.get(GLOBAL.regional)!;
   const russell = bindings.get(GLOBAL.russell)!;
   expect(regional.source).toBe('yahoo:world-extra');

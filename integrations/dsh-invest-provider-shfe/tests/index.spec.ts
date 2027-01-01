@@ -26,6 +26,7 @@ describe('apply', () => {
       'shfe:futures-daily',
       'shfe:option-daily',
       'shfe:position-rank',
+      'shfe:weekly-stock',
     ]);
     expect(datasets.every((one) => one.plugin === 'dsh-invest-provider-shfe')).toBe(true);
     for (const dispose of disposers) dispose();
