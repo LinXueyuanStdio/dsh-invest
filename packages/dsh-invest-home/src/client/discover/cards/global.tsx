@@ -1,14 +1,8 @@
 /**
  * 「全球机会」卡与详情：七个全球资产的最新快照。
  *
- * 数据来自 `sina:global`（新浪财经），**不是腾讯** —— 卡片 id 沿用 seed 的
- * `tencent:global`（改 id 会把默认布局里的位置变成残留行），dataset 由注册元数据
- * 指向新浪。载荷里没有中文名（上游是 GBK），所以七个标签全部按 id 由 i18n 给。
- *
- * 卡片是一张**分组行情台账**（全球指数 / 商品），每行画「名称 + 零轴发散条 +
- * 最新价 + 涨跌额/涨跌幅」；详情是同一份数据的放大表（多出今开/最高/最低/行情
- * 时间）。分组与条形都来自真实载荷，不是装饰。整卡点击交给首页外框，本组件**没有
- * 标的行**、不调 `openInstrument`，行内也没有按钮。
+ * 快照的来源可切换，也可能缺少部分报价。跳转沿用行情页的标的身份，
+ * 只依赖固定资产 id，避免换源或缺报价时改变点击行为。
  *
  * 解析规则只在 `snapshotOf` 一处：只认七个固定 id 与有限数；未知 id、坏行丢掉，
  * 缺失的可选字段保持 `null`，不用 0 顶替。`unavailable` 里的资产照画灰行 ——
@@ -41,18 +35,14 @@ import {
   type Translate,
 } from './common.tsx';
 
-/**
- * 资产 id → 文案 key。
- * 换成首页自己的字典之后仍按 id 取，载荷里没有中文名（上游是 GBK）。
- */
-const ASSET_LABEL_KEYS: Readonly<Record<GlobalAssetId, DictKey>> = {
-  sse: 'card.global.asset.sse',
-  hangSeng: 'card.global.asset.hangSeng',
-  nasdaq: 'card.global.asset.nasdaq',
-  kospi: 'card.global.asset.kospi',
-  nikkei: 'card.global.asset.nikkei',
-  brent: 'card.global.asset.brent',
-  newYorkGold: 'card.global.asset.newYorkGold',
+const ASSET_TARGETS: Readonly<Record<GlobalAssetId, { venue: string; ticker: string; template: string }>> = {
+  sse: { venue: 'tencent.index', ticker: 'sh000001', template: 'index' },
+  hangSeng: { venue: 'tencent.index.world', ticker: 'hkHSI', template: 'market:index' },
+  nasdaq: { venue: 'tencent.index.world', ticker: 'usIXIC', template: 'market:index' },
+  kospi: { venue: 'market.world-extra', ticker: 'kospi', template: 'market:quote' },
+  nikkei: { venue: 'eastmoney.index.world', ticker: 'N225', template: 'market:index' },
+  brent: { venue: 'sina.futures', ticker: 'oil', template: 'market:index' },
+  newYorkGold: { venue: 'sina.futures', ticker: 'gc', template: 'market:index' },
 };
 
 /** 有限数。 */
@@ -212,13 +202,22 @@ function LedgerCell(props: {
   return <span className={className}>{props.children}</span>;
 }
 
-/** 卡片里的一行（不是按钮：整卡点击归首页外框）。 */
-function AssetLine(props: {
+interface AssetLineProps {
   readonly id: GlobalAssetId;
   readonly quote: GlobalQuote | undefined;
   readonly locale?: string;
-}): ReactElement {
+  readonly openInstrument: HomeCardProps['openInstrument'];
+}
+
+function assetAction({ id, openInstrument }: AssetLineProps, t: Translate) {
+  const name = t(`card.global.asset.${id}`);
+  const { venue, ticker, template } = ASSET_TARGETS[id];
+  return { name, onClick: () => openInstrument({ venue, ticker }, template, name) };
+}
+
+function AssetLine(props: AssetLineProps): ReactElement {
   const t: Translate = translator(props.locale);
+  const { name, onClick } = assetAction(props, t);
   const { quote } = props;
   const tone = quote === undefined
     ? 'missing'
@@ -228,8 +227,14 @@ function AssetLine(props: {
         ? 'down'
         : 'flat';
   return (
-    <div className="dsh-invest-home-tencent-global-quote" data-global-asset={props.id} data-tone={tone}>
-      <span className="dsh-invest-home-tencent-global-quote-name">{t(ASSET_LABEL_KEYS[props.id])}</span>
+    <button
+      type="button"
+      className="dsh-invest-home-tencent-global-quote"
+      data-global-asset={props.id}
+      data-tone={tone}
+      onClick={onClick}
+    >
+      <span className="dsh-invest-home-tencent-global-quote-name">{name}</span>
       {quote === undefined ? (
         <span className="dsh-invest-home-tencent-global-quote-missing">{t('card.global.unavailable')}</span>
       ) : (
@@ -243,7 +248,7 @@ function AssetLine(props: {
           </span>
         </>
       )}
-    </div>
+    </button>
   );
 }
 
@@ -254,6 +259,7 @@ function QuoteGroup(props: {
   readonly ids: readonly GlobalAssetId[];
   readonly quotes: readonly GlobalQuote[];
   readonly locale?: string;
+  readonly openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   return (
     <>
@@ -267,6 +273,7 @@ function QuoteGroup(props: {
           id={id}
           quote={findQuote(props.quotes, id)}
           locale={props.locale}
+          openInstrument={props.openInstrument}
         />
       ))}
     </>
@@ -274,24 +281,21 @@ function QuoteGroup(props: {
 }
 
 /** 详情里的一行：与卡片同一批资产，多出今开/最高/最低/行情时间。 */
-function DetailLine(props: {
-  readonly id: GlobalAssetId;
-  readonly quote: GlobalQuote | undefined;
-  readonly index: number;
-  readonly locale?: string;
-}): ReactElement {
-  const t = translator(props.locale);
+function DetailLine(props: AssetLineProps & { readonly index: number }): ReactElement {
+  const { name, onClick } = assetAction(props, translator(props.locale));
   const { quote } = props;
   /** 缺格的收盘价类字段画占位，不补 0。 */
   const priceCell = (value: number | null | undefined): string =>
     value === null || value === undefined ? DASH : formatPrice(value);
   return (
-    <div
+    <button
+      type="button"
+      onClick={onClick}
       className="dsh-invest-home-tencent-global-table-row"
       data-global-detail-index={props.index}
       data-global-asset={props.id}
     >
-      <span className="dsh-invest-home-tencent-global-cell">{t(ASSET_LABEL_KEYS[props.id])}</span>
+      <span className="dsh-invest-home-tencent-global-cell">{name}</span>
       <span className="dsh-invest-home-tencent-num">{quote === undefined ? DASH : formatPrice(quote.price)}</span>
       <span className={`dsh-invest-home-tencent-num ${quote === undefined ? '' : toneClass(quote.change)}`}>
         {quote === undefined ? DASH : formatChange(quote.change)}
@@ -311,7 +315,7 @@ function DetailLine(props: {
       <span className="dsh-invest-home-tencent-global-cell dsh-invest-home-tencent-global-time" title={quote?.marketTime}>
         {quote === undefined ? DASH : (formatMarketTime(quote.marketTime) ?? DASH)}
       </span>
-    </div>
+    </button>
   );
 }
 
@@ -359,6 +363,7 @@ export function GlobalCard(props: HomeCardProps): ReactElement {
                   title={t('card.global.group.indices')}
                   count={GLOBAL_INDEX_IDS.length}
                   ids={GLOBAL_INDEX_IDS}
+                  openInstrument={props.openInstrument}
                   quotes={snapshot.quotes}
                   locale={props.locale}
                 />
@@ -366,6 +371,7 @@ export function GlobalCard(props: HomeCardProps): ReactElement {
                   title={t('card.global.group.commodities')}
                   count={GLOBAL_COMMODITY_IDS.length}
                   ids={GLOBAL_COMMODITY_IDS}
+                  openInstrument={props.openInstrument}
                   quotes={snapshot.quotes}
                   locale={props.locale}
                 />
@@ -415,6 +421,7 @@ export function GlobalDetail(props: HomeCardDetailProps): ReactElement {
                 {GLOBAL_ASSET_IDS.map((id, index) => (
                   <DetailLine
                     key={id}
+                    openInstrument={props.openInstrument}
                     id={id}
                     index={index}
                     quote={findQuote(snapshot.quotes, id)}

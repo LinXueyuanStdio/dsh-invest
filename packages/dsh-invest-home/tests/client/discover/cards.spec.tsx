@@ -377,6 +377,28 @@ const GLOBAL = {
 };
 
 describe('全球机会卡', () => {
+  it.each([
+    ['sse', 'tencent.index', 'sh000001', 'index', '上证指数'],
+    ['hangSeng', 'tencent.index.world', 'hkHSI', 'market:index', '恒生指数'],
+    ['nasdaq', 'tencent.index.world', 'usIXIC', 'market:index', '纳斯达克'],
+    ['kospi', 'market.world-extra', 'kospi', 'market:quote', '韩国综合'],
+    ['nikkei', 'eastmoney.index.world', 'N225', 'market:index', '日经 225'],
+    ['brent', 'sina.futures', 'oil', 'market:index', '布伦特原油'],
+    ['newYorkGold', 'sina.futures', 'gc', 'market:index', '纽约黄金'],
+  ])('卡片和明细中的 %s 都打开对应标的，快照缺报价也可查看', (id, venue, ticker, template, name) => {
+    const openInstrument = vi.fn();
+    const options = { data: ready(GLOBAL), openInstrument };
+    const card = mount(createElement(GlobalCard, props('global', options)));
+    const detail = mount(createElement(GlobalDetail, detailProps('global', options)));
+    for (const container of [card, detail]) {
+      const row = container.querySelector(`button[data-global-asset="${id}"]`);
+      expect(row).not.toBeNull();
+      click(row!.lastElementChild!);
+      expect(openInstrument).toHaveBeenCalledExactlyOnceWith({ venue, ticker }, template, name);
+      openInstrument.mockClear();
+    }
+  });
+
   it('按指数 / 商品分组，缺失的资产画「暂无行情」', () => {
     const container = mount(createElement(GlobalCard, props('global', { data: ready(GLOBAL) })));
     expect(container.textContent).toContain('全球指数');

@@ -1266,6 +1266,29 @@ export const HOME_CARD_CSS = `
   column-gap: 10px;
   min-width: 0;
 }
+.dsh-invest-home-tencent-global-ledger :where(button),
+.dsh-invest-home-tencent-global-table :where(button) {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.dsh-invest-home-tencent-global-ledger button:hover,
+.dsh-invest-home-tencent-global-table button:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+}
+.dsh-invest-home-tencent-global-ledger button:focus-visible,
+.dsh-invest-home-tencent-global-table button:focus-visible {
+  outline: 2px solid var(--home-cards-bar-latest);
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .dsh-invest-home-tencent-global-ledger button,
+  .dsh-invest-home-tencent-global-table button { min-height: 40px; }
+}
 .dsh-invest-home-tencent-global-head,
 .dsh-invest-home-tencent-global-quote {
   display: grid;

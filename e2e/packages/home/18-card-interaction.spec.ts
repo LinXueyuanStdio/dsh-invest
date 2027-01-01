@@ -1,5 +1,57 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { routeDataset } from '../../support/dataset-fixture.ts';
 import { openDiscover } from '../../support/home.ts';
+
+async function openGlobalCard(page: Page) {
+  await routeDataset(page, id => id === 'market:global' ? {
+    quotes: [
+      { id: 'nasdaq', price: 18000, change: -100, changePct: -0.55 },
+      { id: 'brent', price: 75, change: 1, changePct: 1.35 },
+    ],
+    unavailable: ['kospi'],
+  } : undefined, { 'market:global': 'tencent:global' });
+  const root = await openDiscover(page);
+  const tile = root.locator('.dsh-invest-home-masonry-item[data-card-local="global"]');
+  await expect(async () => {
+    if (!await root.isVisible()) await page.locator('.dsh-invest-nav-item[data-nav-id="home"]').click();
+    await tile.evaluate(node => node.scrollIntoView({ block: 'center' }));
+    await expect(tile.locator('[data-global-asset]')).toHaveCount(7, { timeout: 2000 });
+  }).toPass({ timeout: 30_000 });
+  await tile.evaluate(node => node.scrollIntoView({ block: 'center' }));
+  return tile;
+}
+
+test('全球机会点资产直接进标的，点标题进汇总表后仍可打开标的', async ({ page }, info) => {
+  const tile = await openGlobalCard(page);
+  const summary = page.locator('[data-home-card-detail="global"]');
+  const detail = page.getByTestId('instrument-detail-page').last();
+  const nasdaq = tile.locator('[data-global-asset="nasdaq"]');
+  await expect(async () => {
+    await nasdaq.hover();
+    await expect(nasdaq).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
+  await tile.screenshot({ path: info.outputPath('global-hover.png') });
+  await nasdaq.locator('.dsh-invest-home-tencent-global-quote-price').click();
+  await expect(detail).toContainText(/纳斯达克|Nasdaq/i);
+  await expect(summary).toHaveCount(0);
+  await page.getByTestId('instrument-detail-back').last().click();
+  await tile.locator('.dsh-invest-home-card-title').click();
+  await expect(summary).toBeVisible();
+  const brent = summary.locator('[data-global-asset="brent"]');
+  await summary.locator('[data-global-asset="nikkei"]').press('Tab');
+  await expect(brent).toBeFocused();
+  const title = page.locator('.dsh-invest-home-detail').getByText(/^(全球机会|Global opportunities)$/);
+  await expect.poll(async () => {
+    const header = await title.boundingBox();
+    const body = await summary.boundingBox();
+    return header && body && header.y + header.height <= body.y;
+  }).toBe(true);
+  await summary.screenshot({ path: info.outputPath('global-focus.png') });
+  await brent.press('Enter');
+  await expect(detail).toContainText(/布伦特|Brent/i);
+  await page.getByTestId('instrument-detail-back').last().click();
+  await expect(summary).toBeVisible();
+});
 
 test('发现卡片同排拖动不挤开相邻卡片，取消后能用键盘定位设置行', async ({ page }, testInfo) => {
   const root = await openDiscover(page);
@@ -44,6 +96,19 @@ test('发现卡片同排拖动不挤开相邻卡片，取消后能用键盘定�
 
 test.describe('发现页触屏', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, colorScheme: 'dark' });
+  test('全球机会暂无报价的资产也能轻触打开', async ({ page }, info) => {
+    const tile = await openGlobalCard(page);
+    const row = tile.locator('[data-global-asset="kospi"]');
+    await expect(row).toContainText(/暂无行情|No quote/);
+    await expect(row).toHaveCSS('min-height', '40px');
+    await tile.screenshot({ path: info.outputPath('global-touch.png') });
+    await row.tap();
+    const detail = page.getByTestId('instrument-detail-page').last();
+    await expect(detail).toHaveAttribute('data-template', 'market:quote');
+    await expect(detail).toContainText(/韩国综合|KOSPI/i);
+    await expect(page.locator('[data-home-card-detail="global"]')).toHaveCount(0);
+  });
+
   test('窄屏把手可直接轻触并定位自定义行', async ({ page }, testInfo) => {
     const root = await openDiscover(page);
     const tile = root.locator('.dsh-invest-home-masonry-item').first();
