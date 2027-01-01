@@ -400,6 +400,12 @@ export function registerDetailActions(
     returns: {
       type: 'object',
       description: 'instrument、sections、providers、availableSections。批量返回 items。缺失分区不表示零值。',
+      properties: {
+        instrument: INSTRUMENT_SCHEMA, sections: { type: 'object' },
+        availableSections: { type: 'array', items: { type: 'string' } },
+        providers: { type: 'array', items: { type: 'object' } },
+        items: { type: 'array', items: { type: 'object' } },
+      },
     },
     links: [
       'data.search_instrument',

@@ -90,7 +90,15 @@ export function indicatorActions(deps: IndicatorActionDeps): CandidateAction[] {
       },
     },
     idempotency: 'pure',
-    returns: { type: 'object' },
+    returns: {
+      type: 'object',
+      properties: {
+        items: { type: 'array', items: { type: 'object' } },
+        total: { type: 'integer' },
+        cursor: { type: 'string' },
+        nextCursor: { type: 'string' },
+      },
+    },
     errors: ['bad-args', 'data-unavailable'],
     async run(args, context) {
       const store = deps.store(context?.cwd);
@@ -112,7 +120,25 @@ export function indicatorActions(deps: IndicatorActionDeps): CandidateAction[] {
     title: '读一条指标库条目的 Pine 源码、hash、版本与来源',
     args: { type: 'object', required: ['indicatorId'], properties: { indicatorId: { type: 'string' } } },
     idempotency: 'pure',
-    returns: { type: 'object' },
+    returns: {
+      type: 'object',
+      properties: {
+        indicatorId: { type: 'string' },
+        language: { type: 'string' },
+        title: { type: 'string' },
+        nameZh: { type: 'string' },
+        source: { type: 'string' },
+        sourceId: { type: 'string' },
+        sourceSlug: { type: 'string' },
+        sourceName: { type: 'string' },
+        sourceHash: { type: 'string' },
+        version: { type: 'string' },
+        origin: { type: 'string' },
+        license: { type: 'string' },
+        trusted: { type: 'boolean' },
+        plots: { type: 'array', items: { type: 'object', properties: { plotId: { type: 'string' }, title: { type: 'object' } } } },
+      },
+    },
     errors: ['bad-args', 'not-found', 'data-unavailable'],
     async run(args, context) {
       const value = objectOf(args);
@@ -143,7 +169,23 @@ export function indicatorActions(deps: IndicatorActionDeps): CandidateAction[] {
       },
     },
     idempotency: 'mutable',
-    returns: { type: 'object' },
+    returns: {
+      type: 'object',
+      properties: {
+        attached: { type: 'boolean' },
+        executorSessionId: { type: 'string' },
+        indicatorId: { type: 'string' },
+        scriptName: { type: 'string' },
+        scriptId: { type: 'string' },
+        sourceHash: { type: 'string' },
+        digest: { type: 'string' },
+        version: { type: 'string' },
+        result: { type: 'object' },
+        plotId: { type: 'string' },
+        timeframe: { type: 'string' },
+        chars: { type: 'integer' },
+      },
+    },
     errors: ['bad-args', 'not-found', 'plot-not-found', 'untrusted-source', 'not-implemented', 'blocked-session', 'timeout'],
     async run(args, context) {
       const value = objectOf(args);
@@ -224,7 +266,19 @@ export function indicatorActions(deps: IndicatorActionDeps): CandidateAction[] {
       },
     },
     idempotency: 'mutable',
-    returns: { type: 'object' },
+    returns: {
+      type: 'object',
+      properties: {
+        attached: { type: 'boolean' },
+        strategyId: { type: 'string' },
+        indicatorId: { type: 'string' },
+        plotId: { type: 'string' },
+        timeframe: { type: 'string' },
+        sourceHash: { type: 'string' },
+        version: { type: 'string' },
+        result: { type: 'object' },
+      },
+    },
     errors: ['bad-args', 'not-found', 'plot-not-found', 'untrusted-source', 'not-implemented', 'data-unavailable'],
     async run(args, context) {
       const value = objectOf(args);

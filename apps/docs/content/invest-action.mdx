@@ -26,7 +26,7 @@ search:
 
 `list_actions` 的 `query` 是匹配动作名和标题的正则表达式，忽略大小写。`data.search` 用关键词搜索，也可以用 `types` 限定范围，例如 `["scene","dataset"]`。
 
-实际可用的动作取决于本机插件和当前会话。要按功能浏览清单，或一次读取当前环境的参数、示例和返回结构，见[动作索引与目录接口](./actions)。
+在[动作 API 参考](./actions)中按功能查找动作，展开 [data.read_quotes](./actions#action-data-read_quotes) 即可复制报价示例、查看参数和返回结构。实际可用的动作取决于本机插件和当前会话，可用 `GET /dsh-invest/action-catalog` 批量查询。
 
 ## 从代码查到报价和日线
 

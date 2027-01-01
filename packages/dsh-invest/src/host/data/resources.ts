@@ -221,6 +221,12 @@ export function registerResourceActions(registry: ActionRegistry, deps: Resource
       const key = kind + 'Id';
       const label = kind === 'dataset' ? '数据集' : '场景';
       const identity = { [key]: { type: 'string' } };
+      const summary = {
+        ...identity, title: { type: 'object' },
+        ...(kind === 'scene' ? { candidates: { type: 'array', items: { type: 'string' } } }
+          : { description: { type: 'object' }, plugin: { type: 'string' } }),
+      };
+      const pageFields = { total: { type: 'integer' }, nextCursor: { type: 'string' } };
       const params = { type: 'object', additionalProperties: true, description: '按资源定义填写查询参数，工作区由宿主绑定' };
       const sample = { [key]: kind === 'dataset' ? DETAIL_DATASET_IDS.news : DETAIL_SCENES.news };
       const register = (
@@ -235,9 +241,29 @@ export function registerResourceActions(registry: ActionRegistry, deps: Resource
           links: [`data.search_${kind}`, `data.view_${kind}`, `data.read_${kind}`].filter(link => link !== name),
           examples: [verb === 'search' ? { query: '资讯' } : verb === 'view' ? sample
             : { ...sample, params: { venue: 'tencent', ticker: '600519' }, limit: 10 }],
-          returns: verb === 'search' ? { items: 'array', total: 'number', nextCursor: 'string?' }
-            : verb === 'view' ? { [key]: 'string', version: 'number', title: 'LocalizedText' }
-            : { [key]: 'string', datasetId: 'string', asOf: 'epoch ms', stale: 'boolean', data: 'JSON', nextCursor: 'string?' },
+          returns: {
+            type: 'object',
+            properties: verb === 'search' ? {
+              ...pageFields,
+              items: { type: 'array', items: { type: 'object', properties: { ...summary, kind: { const: kind } } } },
+            } : verb === 'view' ? {
+              ...summary, version: { type: 'number' }, minIntervalMs: { type: 'number' },
+              ...(kind === 'scene' ? {
+                candidates: { type: 'array', items: { type: 'object' } }, nextDatasetId: { type: ['string', 'null'] },
+                push: { type: 'boolean' }, configured: { type: ['boolean', 'null'] },
+                reason: { type: 'string' }, pinnedDatasetId: { type: ['string', 'null'] },
+              } : {
+                schema: { description: '当前版本的结构，未声明时为 opaque' }, params: { type: 'object' },
+                versions: { type: 'array', items: { type: 'number' } }, fields: { type: 'array', items: { type: 'object' } },
+                delivery: { type: 'string' }, control: { type: 'boolean' }, hasSubscribe: { type: 'boolean' },
+              }),
+            } : {
+              ...identity, datasetId: { type: 'string' }, version: { type: 'number' }, asOf: { type: 'integer', description: 'epoch ms' },
+              cached: { type: 'boolean' }, stale: { type: 'boolean' }, degraded: { type: 'boolean' },
+              floorMs: { type: 'number' }, error: { type: 'object' },
+              data: { description: '按资源版本和 fields 投影的 JSON' }, ...pageFields,
+            },
+          },
           async run(value, context) {
             checkSignal(context?.signal);
             const input = recordOf(value);

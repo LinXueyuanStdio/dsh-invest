@@ -101,7 +101,17 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     idempotency: 'pure',
     autoOpen: 'chart',
     timeoutMs: 15000,
-    returns: { type: 'object' },
+    returns: {
+      type: 'object',
+      properties: {
+        items: { type: 'array', items: { type: 'object' } },
+        total: { type: 'integer' },
+        nextCursor: { type: 'string' },
+        totalNative: { type: 'integer' },
+        totalLibrary: { type: 'integer' },
+        hasMore: { type: 'boolean' },
+      },
+    },
     errors: ['bad-args', 'client-unavailable', 'ui-not-ready', 'data-unavailable'],
     async run(args, api) {
       const value = objectOf(args);
@@ -200,7 +210,13 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     idempotency: 'pure',
     autoOpen: 'chart',
     timeoutMs: 15000,
-    returns: { type: 'object' },
+    returns: {
+      type: 'object',
+      properties: {
+        instrument: { type: 'object' },
+        count: { type: 'integer' }, items: { type: 'array', items: { type: 'object' } },
+      },
+    },
     errors: ['client-unavailable', 'ui-not-ready'],
     async run(_args, api) {
       const handles = api.indicators.handles();
@@ -223,7 +239,13 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     idempotency: 'pure',
     autoOpen: 'chart',
     timeoutMs: 15000,
-    returns: { type: 'object' },
+    returns: {
+      type: 'object',
+      properties: {
+        opened: { type: 'boolean' },
+        tabId: { type: 'string' },
+      },
+    },
     errors: ['bad-args', 'client-unavailable', 'ui-not-ready'],
     async run(args, api) {
       const value = objectOf(args);
@@ -247,7 +269,15 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     idempotency: 'mutable',
     autoOpen: 'chart',
     timeoutMs: 15000,
-    returns: { type: 'object' },
+    returns: {
+      type: 'object',
+      properties: {
+        added: { type: 'boolean' },
+        handleId: { type: 'string' },
+        title: { type: 'string' },
+        count: { type: 'integer' },
+      },
+    },
     errors: ['bad-args', 'client-unavailable', 'already-present', 'data-unavailable', 'ui-not-ready'],
     async run(args, api) {
       const value = objectOf(args);
@@ -290,7 +320,14 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     idempotency: 'mutable',
     autoOpen: 'chart',
     timeoutMs: 15000,
-    returns: { type: 'object' },
+    returns: {
+      type: 'object',
+      properties: {
+        removed: { type: 'boolean' },
+        handleId: { type: 'string' },
+        count: { type: 'integer' },
+      },
+    },
     errors: ['bad-args', 'client-unavailable', 'not-found', 'ui-not-ready'],
     async run(args, api) {
       const value = objectOf(args);
@@ -313,7 +350,13 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     idempotency: 'pure',
     autoOpen: 'chart',
     timeoutMs: 15000,
-    returns: { type: 'object' },
+    returns: {
+      type: 'object',
+      properties: {
+        indicatorId: { type: 'string' },
+        favorite: { type: 'boolean' },
+      },
+    },
     errors: ['bad-args', 'not-found', 'client-unavailable'],
     async run(args, _api) {
       const value = objectOf(args);

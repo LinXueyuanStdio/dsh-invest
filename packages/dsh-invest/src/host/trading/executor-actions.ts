@@ -489,6 +489,10 @@ const SESSION_ACCOUNT_FIELDS = {
   executorSessionId: { type: 'string', description: '执行会话 id，从 executor.list_sessions 取' },
   accountId: { type: 'string', description: '会话内的账户 id，从 executor.list_accounts 取' },
 };
+const ACCOUNT_PAGE_FIELDS = {
+  ...SESSION_ACCOUNT_FIELDS, scope: { type: 'string' }, asOfSeq: { type: 'integer' },
+  items: { type: 'array', items: { type: 'object' } }, nextCursor: { type: 'string' }, complete: { type: 'boolean' },
+};
 const RANGE_FIELDS = {
   from: { type: 'integer', minimum: 0, description: '起始时间，Unix 毫秒（含）' },
   to: { type: 'integer', minimum: 0, description: '结束时间，Unix 毫秒（含）' },
@@ -625,7 +629,12 @@ export function registerExecutorBridgeActions(
         },
       },
       links: ['executor.list_accounts', key === 'account' ? 'executor.list_positions' : 'executor.read_account'],
-      returns: { type: 'object', description: key === 'account'
+      returns: { type: 'object',
+        properties: key === 'account' ? {
+          ...SESSION_ACCOUNT_FIELDS, scope: { type: 'string' }, asOfSeq: { type: 'integer' }, positionsComplete: { type: 'boolean' },
+          sections: { type: 'object' }, availableSections: { type: 'array', items: { type: 'string' } },
+        } : { ...ACCOUNT_PAGE_FIELDS, positionsComplete: { type: 'boolean' }, total: { type: 'integer' } },
+        description: key === 'account'
         ? 'sections 含所选分区，availableSections 列出可选分区。持仓不完整或缺估值时 exposure 返回原因。'
         : 'items[].instrument 为标的，weight 为有符号持仓价值占权益比例，缺估值或权益不可用时为 null。分页用 nextCursor。' },
       examples: [{ executorSessionId: 'live', accountId: 'a1', ...(key === 'account' && { sections: ['summary', 'exposure'] }) }],
@@ -674,7 +683,7 @@ export function registerExecutorBridgeActions(
           limit: { type: 'integer', minimum: 1, maximum: 200 },
         },
       },
-      returns: { type: 'object', description: '实际读取范围 scope、快照序号 asOfSeq、记录 items、分页完成标记 complete 及可选 nextCursor。' },
+      returns: { type: 'object', properties: ACCOUNT_PAGE_FIELDS, description: 'scope 是实际读取范围，asOfSeq 是快照序号。' },
       examples: [{ executorSessionId: 'es_1', accountId: 'a1', limit: 20 }],
       links: ['executor.list_accounts', 'executor.read_account'],
       run: async (args, context) => {

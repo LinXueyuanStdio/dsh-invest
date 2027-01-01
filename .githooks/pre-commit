@@ -9,7 +9,8 @@ if ! git diff --cached --quiet --no-renames -- \
 fi
 
 if ! git diff --cached --quiet --no-renames -- \
-    packages/dsh-invest/src 'integrations/*/src/*' \
+    'packages/*/src/*' 'apps/*/src/*' 'integrations/*/src/*' \
+    packages/dsh-invest/scripts/action-registry.ts packages/dsh-invest/scripts/collect-actions.mjs \
     pnpm-workspace.yaml scripts/release/workspace.mjs \
     'apps/*/package.json' 'packages/*/package.json' 'integrations/*/package.json' 'strategies/*/package.json' \
     'apps/*/locale/zh.json' 'packages/*/locale/zh.json' 'integrations/*/locale/zh.json' 'strategies/*/locale/zh.json' \

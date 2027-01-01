@@ -174,6 +174,14 @@ export function registerDataSearch(registry: ActionRegistry, deps: ResourceDeps)
     returns: {
       type: 'object',
       description: 'items[].next 给出可直接调用的动作。标的候选最多 20 个，更多用 instrumentSearch 翻页。',
+      properties: {
+        query: { type: 'string' }, total: { type: 'integer' }, nextCursor: { type: 'string' },
+        items: { type: 'array', items: { type: 'object', properties: {
+          kind: { type: 'string', enum: types }, next: { type: 'object' }, instrument: { type: 'object' },
+          actionName: { type: 'string' }, datasetId: { type: 'string' }, sceneId: { type: 'string' },
+        } } },
+        instrumentSearch: { type: 'object' }, hint: { type: 'string' },
+      },
     },
     run: search,
   });

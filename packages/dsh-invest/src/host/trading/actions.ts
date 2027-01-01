@@ -403,7 +403,13 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         items: { type: 'string', enum: STRATEGY_SECTIONS },
         description: '默认 definition。持仓与盈亏仅按该策略执行会话的自身成交和模拟期初仓归因，权重以总敞口为分母。' },
     } },
-    returns: { type: 'object', description: 'strategyId、revision、availableSections 和所选 sections。标的在 positions[].instrument。estimated 为 true 表示存在缺少标记价、按成本估算的仓位。' },
+    returns: {
+      type: 'object', description: '标的在 positions[].instrument。estimated 为 true 表示存在缺少标记价、按成本估算的仓位。',
+      properties: {
+        strategyId: { type: 'string' }, name: { type: 'string' }, slug: { type: 'string' }, revision: { type: 'integer' },
+        asOf: { type: 'number' }, availableSections: { type: 'array', items: { type: 'string' } }, sections: { type: 'object' },
+      },
+    },
     links: ['strategy.list', 'strategy.nav', 'executor.list_accounts', 'data.read_quotes'],
     examples: [{ strategyId: 'strat_alpha', sections: ['positions', 'exposure', 'performance'] }],
     run: async (args, context) => {
