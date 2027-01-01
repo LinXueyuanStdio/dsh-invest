@@ -21,6 +21,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { unavailable } from '../../e2e/support/availability.ts';
 import { attachMarketCache } from './market-cache.mjs';
+import { configureE2eProxy } from './system-proxy.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CORE_DIR = join(ROOT, 'packages', 'dsh-invest');
@@ -65,6 +66,7 @@ function apiClient(base, token) {
 }
 
 async function main() {
+  const proxy = configureE2eProxy();
   const bin = resolveDshBin();
   run(bin, ['--version']);
   const home = await mkdtemp(join(tmpdir(), 'dsh-invest-lake-e2e-'));
@@ -81,7 +83,12 @@ async function main() {
     env.DSH_INVEST_CCXT_MODULE = join(ROOT, 'e2e', 'fixtures', 'mock-ccxt.mjs');
     await writeFile(join(home, 'profiles', 'web', 'cordis.patch.yml'), workspacePatch(documents) + '\n', 'utf8');
 
-    dsh = startDsh({ dshHome: home, workspace, env, root: ROOT });
+    if (proxy.url) {
+      const dir = join(workspace, '.dsh', 'invest');
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'settings.json'), JSON.stringify({ proxy: { enabled: true, url: proxy.url } }), 'utf8');
+    }
+    dsh = startDsh({ dshHome: home, workspace, env: { ...env, ...proxy.env }, root: ROOT });
     const appUrl = await dsh.url;
     const parsed = new URL(appUrl);
     const token = parsed.searchParams.get('token') ?? '';

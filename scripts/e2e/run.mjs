@@ -28,6 +28,7 @@ import { defaultWorkspace, launchCommand, packPlugin, run, startDsh, stopChild, 
 import { attachMarketCache } from './market-cache.mjs';
 import { packVersionedWorkbench } from './versioned-packages.mjs';
 import { redactToken } from './redact.mjs';
+import { configureE2eProxy } from './system-proxy.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -439,6 +440,7 @@ async function startPluginMocks() {
 
 /** 主流程。 */
 async function main() {
+  const proxy = configureE2eProxy({ offline: marketOffline });
   const dshVersion = requireDsh();
   console.info(`[e2e] dsh: ${dshBin} (${dshVersion})`);
   const prunedRuns = marketOffline ? 0 : await pruneArtifactRuns();
@@ -490,23 +492,21 @@ async function main() {
     if (!coreOnly) await writeFile(
       join(workspace, '.dsh', 'invest', 'settings.json'),
       `${JSON.stringify({
-        ...(marketOffline || (process.env.HTTP_PROXY ?? process.env.http_proxy) === undefined)
-          ? {}
-          : { proxy: { enabled: true, url: process.env.HTTP_PROXY ?? process.env.http_proxy } },
+        ...(proxy.url ? { proxy: { enabled: true, url: proxy.url } } : {}),
         builtins: marketIsolated ? [] : [
           {
             id: 'binance',
             label: 'Binance',
             baseUrl: 'https://data-api.binance.vision',
             enabled: true,
-            proxy: { mode: 'none', url: '' },
+            proxy: { mode: 'global', url: '' },
           },
           {
             id: 'hyperliquid',
             label: 'Hyperliquid',
             baseUrl: 'https://api.hyperliquid.xyz',
             enabled: true,
-            proxy: { mode: 'none', url: '' },
+            proxy: { mode: 'global', url: '' },
           },
         ],
       }, null, 2)}\n`,
@@ -723,7 +723,7 @@ async function main() {
         /^(?:PATH|PATHEXT|SystemRoot|ComSpec|TEMP|TMP|TMPDIR|LOCALAPPDATA|APPDATA|DSH_BIN|LANG|TZ)$/iu.test(name))),
       NODE_OPTIONS: '--import=' + new URL('../../e2e/fixtures/offline-market.mjs', import.meta.url).href,
       DSH_E2E_MARKET_OFFLINE: process.env.DSH_E2E_MARKET_OFFLINE,
-    } : process.env;
+    } : { ...process.env, ...proxy.env };
     dshProcess = startDsh({ dshHome, workspace, pnpmDir, root: ROOT, env: hostEnv });
     const appUrl = await dshProcess.url;
     console.log(`\n[e2e] DSH: ${redactToken(appUrl)}`);
@@ -750,6 +750,7 @@ async function main() {
       cwd: ROOT,
       env: {
         ...process.env,
+        ...proxy.env,
         // 版本安装用例还会在运行中的 profile 里执行 pnpm add，必须与 DSH 使用相同的 store。
         ...(coreOnly || installMode === 'versioned' ? { PATH: env.PATH } : {}),
         ...(coreOnly ? { DSH_E2E_CORE_TARBALL: bundles[0] } : {}),

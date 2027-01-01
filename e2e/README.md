@@ -219,6 +219,14 @@ macOS（`macos-latest`）、Windows（`windows-latest`）上各跑一次。手�
 
 在仓库根目录执行。先安装工作区依赖，确认 `dsh` 在 PATH（多版本时可用 `DSH_BIN` 指定），本机安装 Chrome。根据套件准备公网、模型或供应商凭据。`pnpm run e2e` 先构建再按路径运行，已有最新构建时用 `pnpm run e2e:run`。
 
+### 本机代理
+
+`e2e`、`e2e:run` 和 `e2e:lake` 在本机默认检测静态 HTTP 代理。启动日志只显示配置来源。代理用于本次测试的 Node 网络请求和隔离 DSH 的行情设置，不修改系统代理或日常工作区。
+
+- 先用 `HTTPS_PROXY`、`HTTP_PROXY`，缺省时也识别 `ALL_PROXY`，变量名可用小写。DSH 只有一个代理地址，优先取 HTTPS 目标的配置。
+- 没有显式代理时，Windows 读当前用户的 Internet 设置，macOS 读 `scutil --proxy`，Linux 读 GNOME 的 `gsettings` 或 KDE 的 `kioslaverc`。无可用配置时照常启动。自动检测不执行 PAC 脚本，也不把 SOCKS 地址当成 HTTP 代理。
+- Node 进程合并已有的 `NO_PROXY` 和系统例外，并让 `localhost`、`127.0.0.1`、`::1` 直连。用 `DSH_E2E_SYSTEM_PROXY=0` 关闭系统检测，显式代理仍生效。CI 默认不读桌面设置，可用 `DSH_E2E_SYSTEM_PROXY=1` 开启。行情离线套件不注入代理。
+
 ### Windows PowerShell
 
 ```powershell
