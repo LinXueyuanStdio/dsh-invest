@@ -40,13 +40,16 @@ export interface ConstituentsPayload {
 /**
  * 中证估值载荷：行情页 `market:index-valuation` 的归一形状 + 官方专有字段。
  *
- * 官方文件只有当前值，没有 PB / 历史分位；`市盈率2` / `股息率2` 是官方计算口径，
+ * 估值日报与交易日序列提供 PB 和滚动市盈率分位。`市盈率2` / `股息率2` 是官方计算口径，
  * 其他候选源不提供，缺就是没有。
  */
 export interface IndexValuationPayload {
   readonly market: 'cn';
   readonly index: string;
   readonly asOf?: string;
+  readonly peTtm?: number;
+  readonly pb?: number;
+  readonly peTtmPercentile10y?: number;
   readonly peTotal?: number;
   readonly peCalculation?: number;
   readonly dividendYieldTotalPercent?: number;

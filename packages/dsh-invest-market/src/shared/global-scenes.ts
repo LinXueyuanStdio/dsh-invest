@@ -52,7 +52,7 @@ export interface CrossBoard {
 }
 export interface CrossFund { code: string; date: string; nav: number; since?: string; flow?: number }
 export type Period = 'day' | 'week' | 'month' | 'ytd';
-export type Performance = { id: string; date: string; price: number } & Partial<Record<Period, number>>;
+export type Performance = { hourly?: boolean; id: string; date: string; price: number } & Partial<Record<Period, number>>;
 export interface Policy { area: string; date: string; changed?: string; rate: number; previous?: number }
 export interface Shibor { date: string; rows: { term: string; ratePct: number; changeBp?: number }[] }
 export interface Positions { date: string; long: number; short: number; changeLong?: number; changeShort?: number }
@@ -102,9 +102,10 @@ export const GLOBAL_SCENES = [
   scene(GLOBAL.earnings, '重点公司财报日历', 'Corporate earnings', data =>
     Array.isArray(data) && data.every(r => dated(r) && isText(r.symbol) && typeof r.hour === 'string'
       && optional(r.eps) && optional(r.revenue)) || 'Invalid earnings calendar'),
-  scene(GLOBAL.official, '中证官方市盈率', 'Official CSI PE', data =>
+  scene(GLOBAL.official, '中证指数估值', 'CSI index valuations', data =>
     isRecord(data) && isText(data.index) && isText(data.asOf) && optional(data.peTotal) && optional(data.peCalculation)
-      && (isNumber(data.peTotal) || isNumber(data.peCalculation)) || 'Invalid CSI valuation'),
+      && optional(data.pb) && optional(data.peTtm) && optional(data.peTtmPercentile10y)
+      && (isNumber(data.peTtm) || isNumber(data.peTotal) || isNumber(data.peCalculation)) || 'Invalid CSI valuation'),
   scene(GLOBAL.funds, '跨境 ETF 净值与申赎', 'Cross-border NAV and flows', data =>
     isRecord(data) && Array.isArray(data.rows) && data.rows.length > 0 && data.rows.every(row =>
       dated(row) && isText(row.code) && isNumber(row.nav) && row.nav > 0
@@ -116,7 +117,7 @@ export const GLOBAL_SCENES = [
   scene(GLOBAL.returns, '跨市场价格表现', 'World price returns', data =>
     isRecord(data) && validAnalysis(data) && Array.isArray(data.rows) && data.rows.length > 0 && data.rows.every(row =>
       dated(row) && isText(row.id) && isNumber(row.price) && isNumber(row.day)
-      && [row.week, row.month, row.ytd].every(optional)) || 'Invalid returns'),
+      && (row.hourly === undefined || typeof row.hourly === 'boolean') && [row.week, row.month, row.ytd].every(optional)) || 'Invalid returns'),
   scene(GLOBAL.policy, '全球央行利率', 'Policy rates', data =>
     isRecord(data) && Array.isArray(data.rows) && data.rows.length > 0 && data.rows.every(row =>
       dated(row) && isText(row.area) && isNumber(row.rate) && optional(row.previous)

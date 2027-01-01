@@ -40,11 +40,15 @@ export function Ranking({ world, returns, ...ctx }: Context & {
       </div>
       {sorted.slice(0, all ? undefined : 5).map((row, i) => {
         const name = t('quote.' + row.id);
-        return <Metric key={row.id} label={i + 1 + ' · ' + name} value={formatPrice(row.price, locale)} change={row[period]}
+        // 打开详情时使用报价板的现价和涨跌幅，尤其不能用小时线末笔代替昨收。
+        const quote = row.hourly && world.status === 'ready' ? world.value.quotes.find(q => q.id === row.id) : undefined;
+        const changePct = row.hourly ? quote?.changePct : row.day;
+        return <Metric key={row.id} label={i + 1 + ' · ' + name + (row.hourly ? ' *' : '')} value={formatPrice(row.price, locale)} change={row[period]}
           title={name + ' · ' + row.date} detail={formatPct(row[period]!)} onClick={page.onOpenInstrument && (() =>
-            page.onOpenInstrument?.({ ...worldIndexTargetOf(row.id), name, price: row.price, ...(row.day != null && { changePct: row.day }) }))} />;
+            page.onOpenInstrument?.({ ...worldIndexTargetOf(row.id), name, price: quote?.price ?? row.price, ...(changePct != null && { changePct }) }))} />;
       })}
       {period === 'day' && <small>{t('world.snap')}</small>}
+      {sorted.slice(0, all ? undefined : 5).some(row => row.hourly) && <small>{t('world.tasiHourly')}</small>}
       {!!missing.length && <small>{t(period === 'day' ? 'error.not-covered' : 'world.missing')} · {missing.map(id => t('quote.' + id)).join(' / ')}</small>}
     </>;
   }

@@ -110,11 +110,12 @@ test('全球分析卡片真实供数、周期切换、详情和财经日历', as
   await expect(rank).toContainText('26/26', { timeout: 30000 });
   for (const period of ['7D', '30D', 'YTD']) {
     await rank.getByRole('button', { name: period, exact: true }).click();
-    await expect(rank).toContainText(/2[56]\/26/, { timeout: 20000 });
+    await expect(rank).toContainText('26/26', { timeout: 20000 });
     await expect(rows('rank')).toHaveCount(5);
   }
   await rank.getByRole('button', { name: 'All', exact: true }).click();
-  expect(await rows('rank').count()).toBeGreaterThanOrEqual(20);
+  await expect(rows('rank')).toHaveCount(26);
+  await expect(rows('rank').filter({ hasText: 'TASI' })).toContainText('%');
   await rank.getByRole('button', { name: 'Less', exact: true }).click();
   await shot('rank');
   for (const id of ['compare', 'risk', 'policy', 'liquidity', 'tech', 'chinaStocks', 'valuation', 'etfs', 'flows']) {
@@ -139,7 +140,12 @@ test('全球分析卡片真实供数、周期切换、详情和财经日历', as
     if (id === 'tech' || id === 'chinaStocks') await expect(rows(id)).toHaveCount(id === 'tech' ? 7 : 5, wait);
     if (id === 'valuation') {
       await expect(card.locator('button.is-valuation strong').filter({ hasText: /\d/ })).toHaveCount(4, wait);
-      await expect(card).toContainText('%', wait);
+      for (const index of ['000300', '000001']) {
+        const row = card.locator('[data-index="' + index + '"]');
+        await expect(row).toHaveAttribute('title', /cnindex:index-valuation/, wait);
+        await expect(row.locator('strong + span')).toHaveText(/^\d+\.\d{2}$/);
+        await expect(row.locator('span:last-child')).toContainText('%10Y');
+      }
     }
     if (id === 'etfs') await expect(card.locator('button.is-fund > span:last-child').filter({ hasText: '%' })).toHaveCount(5, wait);
     if (id === 'flows') {
@@ -191,6 +197,17 @@ test('全球分析卡片真实供数、周期切换、详情和财经日历', as
     await page.getByTestId('instrument-detail-back').last().click();
     await expect(detail).toHaveCount(0);
   }
+  await focus('rank');
+  await rank.getByRole('button', { name: 'All', exact: true }).click();
+  const tasi = rows('rank').filter({ hasText: 'TASI' });
+  await tasi.hover();
+  await tasi.click();
+  const detail = page.getByTestId('instrument-detail-page').last();
+  await expect(detail).toContainText('^TASI.SR');
+  await expect(detail.getByTestId('market-world-quote')).toContainText('Riyadh');
+  await expect(detail.getByTestId('instrument-detail-chart')).toHaveAttribute('data-status', 'ready', { timeout: 45000 });
+  await detail.screenshot({ path: info.outputPath('tasi-detail.png') });
+  await page.getByTestId('instrument-detail-back').last().click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.mouse.move(380, 15);
   await expect(panel('events')).toBeVisible();

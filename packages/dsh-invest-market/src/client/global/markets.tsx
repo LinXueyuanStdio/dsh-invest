@@ -45,7 +45,9 @@ export function Etfs(ctx: FundContext) {
 }
 
 function ValueRow({ page, t, id, market, index }: Context & { id: string; market: string; index: string }) {
-  const state = useDataset<IndexFundamentalPayload>(page.data, market === 'cn' ? GLOBAL.official : SCENE_INDEX_VALUATION, { index, market }, page.nonce, {});
+  const cn = market === 'cn';
+  const state = useDataset<IndexFundamentalPayload>(page.data, cn ? GLOBAL.official : SCENE_INDEX_VALUATION,
+    cn ? { index, market, percentiles: true } : { index, market }, page.nonce, {});
   const row = state.status === 'ready' ? state.value : undefined;
   const pe = row?.peTtm ?? row?.peCalculation ?? row?.peTotal;
   const history = row?.history?.flatMap(p => p.peTtm == null ? [] : [p.peTtm]) ?? [];
@@ -54,7 +56,7 @@ function ValueRow({ page, t, id, market, index }: Context & { id: string; market
   const span = row?.peTtmPercentile10y != null ? '10Y' : row?.peTtmPercentile5y != null ? '5Y' : 'n=' + history.length;
   const name = t('quote.' + id);
   return <>
-    <button type="button" className="dsh-invest-market-matrix is-valuation"
+    <button type="button" className="dsh-invest-market-matrix is-valuation" data-index={index}
       title={[name, row?.asOf, state.status === 'ready' ? state.source : t('error.not-covered')].filter(Boolean).join(' · ')}
       disabled={!page.onOpenInstrument} onClick={() => page.onOpenInstrument?.({ ...worldIndexTargetOf(id), name })}>
       <span>{name}<small>{row?.asOf ?? (state.status === 'loading' ? '…' : t(state.status === 'error' ? 'state.error' : 'error.not-covered'))}</small></span>

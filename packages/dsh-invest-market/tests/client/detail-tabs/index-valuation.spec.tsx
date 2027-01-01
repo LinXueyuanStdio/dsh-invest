@@ -55,7 +55,7 @@ describe('market:index-valuation', () => {
     const fake = fakeData({ market: 'cn', index: '000300' });
     mounted = mount(tab(fake.api));
     await settle();
-    expect(fake.calls[0]).toEqual({ id: 'market:index-valuation', params: { market: 'cn', index: '000300' } });
+    expect(fake.calls[0]).toEqual({ id: 'market:index-valuation', params: { market: 'cn', index: '000300', percentiles: true } });
     expect(fake.datasetCalls).toEqual([]);
   });
 

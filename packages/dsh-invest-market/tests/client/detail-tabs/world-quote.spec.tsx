@@ -84,6 +84,7 @@ describe('market:world-quote', () => {
 
   it.each([
     ['tencent.index.world', 'hkHSTECH', 'hstech', 'market:hk-quotes'],
+    ['yahoo.index', '^TASI.SR', 'tasi', 'market:regional-indices'],
     ['yahoo.index', '^RUT', 'rut', 'market:regional-indices'],
     ['yahoo.index', '^NDX', 'ndx', 'market:world-extra'],
     ['market.world-extra', 'kospi', 'kospi', 'market:world-extra'],

@@ -70,6 +70,7 @@ export function worldIndexTargetOf(id: string): {
   if (id === 'shanghai' || id === 'csi300') {
     return { venue: 'tencent.index', ticker: id === 'shanghai' ? 'sh000001' : 'sh000300', template: 'index' };
   }
+  if (id === 'tasi') return { venue: 'yahoo.index', ticker: '^TASI.SR', template: 'market:index' };
   if (id === 'ndx' || id === 'rut') {
     return { venue: 'yahoo.index', ticker: '^' + id.toUpperCase(), template: 'market:index' };
   }
@@ -106,6 +107,7 @@ export function worldIndexIdOf(target: InstrumentTargetLike): string | undefined
   if (venue === 'sina.world-indices' || venue === 'market.world-extra' || venue === 'market.world-contracts') {
     return ticker.toLowerCase();
   }
+  if (venue === 'yahoo.index' && /^\^?TASI\.SR$/i.test(ticker)) return 'tasi';
   if (venue === 'yahoo.index' && /^\^?(ndx|rut)$/i.test(ticker)) return ticker.slice(-3).toLowerCase();
   if (venue === 'tencent.index' || venue === 'tencent.index.world') {
     return GLOBAL_INDEX_OF_TENCENT[ticker.toUpperCase()];

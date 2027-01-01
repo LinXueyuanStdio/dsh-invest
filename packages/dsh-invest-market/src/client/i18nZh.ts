@@ -192,6 +192,7 @@ export const DICT_ZH = {
   'world.nextDays': '即将休市',
   'world.noDates': '该范围暂无已公布的休市日',
   'world.metalNet': '非商业净持仓 · 手',
+  'world.tasiHourly': '* TASI 按利雅得时间取小时线日末值，可能不含收盘竞价',
   'world.events': '今日全球财经日历',
   'world.Shanghai': '上海',
   'world.Hong_Kong': '香港',

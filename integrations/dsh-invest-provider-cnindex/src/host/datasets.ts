@@ -15,6 +15,7 @@
  */
 
 import type { DatasetProvider, EgressPort, LocalizedText } from 'dsh-invest';
+import { valuationOf } from './valuation.ts';
 import * as XLSX from 'dsh-invest-shared';
 import {
   CNI_CONSTITUENTS_DATASET,
@@ -328,12 +329,35 @@ function indexValuation(): DatasetProvider {
     ...baseOf(
       INDEX_VALUATION_DATASET,
       { zh: '中证指数估值', en: 'CSI index valuation' },
-      { zh: '中证官方 indicator 文件（PE1/PE2、股息率1/2）', en: 'Official CSI indicator file (PE1/PE2, dividend yields)' },
+      { zh: '中证估值日报、历史滚动 PE 与指标文件', en: 'CSI valuations, historical trailing PE and indicator files' },
     ),
-    params: { index: { type: 'string', description: '6 位指数代码，如 000300' } },
+    params: {
+      index: { type: 'string', description: '6 位指数代码，如 000300' },
+      percentiles: { type: 'boolean', description: '沪深 300 与上证指数的滚动 PE、PB 和十年 PE 分位' },
+    },
     async read(ctx) {
       const index = indexOf(ctx.params, 'cnindex:index-valuation');
       ctx.signal.throwIfAborted();
+      if (ctx.params.percentiles === true) {
+        const snapshot = await valuationOf(index, async path => {
+          ctx.signal.throwIfAborted();
+          try {
+            const res = await ctx.port.fetchJson(CSI_REFERER + 'csindex-home/' + path, {
+              headers: { 'user-agent': UA, referer: CSI_REFERER },
+            });
+            const error = failureOf(res.status, '中证估值');
+            if (error) throw error;
+            const body = res.body;
+            if (body && typeof body === 'object' && 'code' in body && body.code === '200' && 'data' in body) return body.data;
+          } catch (error) {
+            ctx.signal.throwIfAborted();
+            if (error && typeof error === 'object' && 'code' in error && error.code === 'rate-limited') throw error;
+          }
+          // 未发布、请求失败或结构变化时，保留已取得的当日数据，日报缺失再取指标文件。
+          return undefined;
+        });
+        if (snapshot) return snapshot;
+      }
       const rows = readSheet(
         await fetchBytes(ctx.port, csiUrl('indicator', index), '中证估值文件', CSI_REFERER),
         '中证估值文件', [['市盈率1'], ['日期']],

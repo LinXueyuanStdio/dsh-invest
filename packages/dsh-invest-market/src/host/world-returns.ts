@@ -82,8 +82,10 @@ export function returnsDataset(reads: InvestReadsService, plugin: string): Datas
         read('tencent:etf-history', { symbol: 'hkHSTECH' }),
       ]);
       const values = new Map<string, Close[]>();
+      const hourly = new Set<string>();
       for (const row of world ?? []) {
         if (!isRecord(row) || !isText(row.id) || !Array.isArray(row.closes)) continue;
+        if (row.hourly === true) hourly.add(row.id);
         values.set(row.id, row.closes.flatMap(p => Array.isArray(p) && isText(p[0]) && isNumber(p[1])
           ? [{ date: p[0], price: p[1] }] : []));
       }
@@ -91,7 +93,10 @@ export function returnsDataset(reads: InvestReadsService, plugin: string): Datas
         values.set(id, (series ?? []).flatMap(p => isRecord(p) && isText(p.date) && isNumber(p.close)
           ? [{ date: p.date, price: p.close }] : []));
       }
-      const rows = Array.from(values, ([id, points]) => performance(id, points)).filter(Boolean);
+      const rows = Array.from(values, ([id, points]) => {
+        const row = performance(id, points);
+        return row && hourly.has(id) ? { ...row, hourly: true } : row;
+      }).filter(Boolean);
       if (!rows.length) throw new Error('No global daily history');
       const metrics = analysis(values);
       return { rows, ...(metrics.correlations.length && { correlations: metrics.correlations }),

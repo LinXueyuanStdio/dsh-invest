@@ -32,14 +32,14 @@
 | `market:policy-rates` | BIS 官方 WS_CBPOL 批量档，只读日频，小时缓存 | 变动日为新利率首次出现的观测日，非会议日。美国按目标区间中点，地区利率口径以 BIS 为准 |
 | `market:us-overnight`、`market:shibor` | `fed:sofr` 的 sofr / effr 各两期，`chinamoney:shibor` 全期限 | 复用美债曲线与中债国债 10 年点，优先同日，中减美。两端日期不同时显示各自日期 |
 | `market:us-quotes` | 复用美股页批量报价和分组 | 7 只科技股和 5 只中概股共用一次订阅 |
-| `market:csi-valuation`、`market:index-valuation` | 沪深 300、上证取 `cnindex:index-valuation` 的官方 PE2，缺失时用 PE1。恒指、标普 500 沿用港美估值场景与凭据 | 当前中证文件未给 PB 和历史分位，缺项留空。美国和香港的实测来源为理杏仁，取 10 年 PE 分位 |
+| `market:csi-valuation`、`market:index-valuation` | 沪深 300、上证使用 `cnindex:index-valuation` 的 `percentiles: true`，中证日报和分位同取滚动 PE。日报缺失时保留指标文件的 PE2 / PE1 | 中证历史滚动 PE 与各指数交易日表相交，取最近十年中小于等于当日 PE 的比例。缺交易日或当日值不符则不算分位。港美沿用理杏仁 |
 | `instrument:constituent-quotes`、`market:cross-border` | 腾讯五只沪市 ETF 报价，东财或理杏仁最近三次披露的净值，上交所同日份额，披露数据缓存 15 分钟 | 溢价按价格相对最新已披露净值估算，附净值日期，不等于盘中 IOPV。申赎估算为相邻披露日份额变化乘期末净值，折算日或缺日不算。权重只取五只共同披露日，以份额乘净值计规模 |
 | `market:gold-positions` | `cftc:cot` 的 GOLD、legacy，取 088691 的非商业多空及周变动 | 单位为合约手数。ETF 与黄金持仓分别展示，不相加 |
 | `calendar:macro` | 沿用日历应用场景，limit 200 | 按北京时间当天筛选。未给时间的事件列在定时事件之后，重要度至少 4 可筛选。没有预期或实际值的事件不填零 |
 
 - D1–D5 使用现有 provider 和出站端口。BIS 单序列接口实测 503，批量档可用，设有解压上限和校验。沿用提供方凭据与限额，未独立审查商业授权、完整历史存储或各服务商配额。
 - D6–D7 客户端只订阅 scene。独立卡片在视口之外暂停订阅，跨卡共享状态由最后一个消费者的开关控制。测试覆盖缺历史、限流、净值与份额日期、开关和交互。隔离工作台检查 11 个场景的非过期帧并读回 IndexedDB。
-- D8–D9 用 `DSH_E2E_MARKET_LIVE=1`、`DSH_E2E_PATH=e2e/packages/market/18-global-insights.spec.ts` 跑真实工作台用例。需要可用网络及港美估值权限。实测日排行 26 项，7 日、30 日、年初至今 25 项，TASI 在 Yahoo 多个历史窗口都只返回一个点。移动端宽 390px。未逐一检查全部提供方禁用或无凭据组合。
+- D8–D9 用 `DSH_E2E_MARKET_LIVE=1`、`DSH_E2E_PATH=e2e/packages/market/18-global-insights.spec.ts` 跑真实工作台用例。需要可用网络及港美估值权限。实测日、7 日、30 日、年初至今均为 26 项。Yahoo 的 TASI 日线只有单点时，排行与详情日 K 复用同一套小时线聚合逻辑，按利雅得交易日取首开、最高、最低、末价，历史末价可能不含收盘竞价。移动端宽 390px。未逐一检查全部提供方禁用或无凭据组合。
 
 ## 全球研究卡片
 

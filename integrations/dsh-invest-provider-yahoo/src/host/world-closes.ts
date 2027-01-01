@@ -1,12 +1,13 @@
 import type { DatasetProvider, EgressPort } from 'dsh-invest';
 import { CHART_BASE, PLUGIN_NAME } from '../shared/descriptor.ts';
 import { classifyYahooError, QUOTE_HEADERS, readYahoo, record, YahooError } from './parse.ts';
+import { TASI, tasiDays } from './tasi.ts';
 
 const symbols = {
   hsi: '^HSI', hscei: '^HSCE', nikkei: '^N225', shanghai: '000001.SS',
   kospi: '^KS11', taiex: '^TWII', nifty: '^NSEI', asx: '^AXJO', sti: '^STI',
   ftse: '^FTSE', dax: '^GDAXI', cac: '^FCHI', stoxx: '^STOXX50E', mib: 'FTSEMIB.MI',
-  ibex: '^IBEX', smi: '^SSMI', tasi: '^TASI.SR', dji: '^DJI', nasdaq: '^IXIC', sp500: '^GSPC',
+  ibex: '^IBEX', smi: '^SSMI', tasi: TASI, dji: '^DJI', nasdaq: '^IXIC', sp500: '^GSPC',
   ndx: '^NDX', rut: '^RUT', tsx: '^GSPTSE', ibov: '^BVSP',
   treasury: 'IEF', gold: 'GC=F', oil: 'CL=F', dollar: 'DX-Y.NYB', btc: 'BTC-USD', vix: '^VIX', silver: 'SI=F', copper: 'HG=F',
 };
@@ -45,7 +46,7 @@ export const worldCloses: DatasetProvider = {
   minIntervalMs: 300000, cacheTtlMs: 300000, classifyError: classifyYahooError,
   async read({ port }) {
     const entries = Object.entries(symbols);
-    const rows = [];
+    const rows: { id: string; closes: [string, number][]; hourly?: boolean }[] = [];
     for (let i = 0; i < entries.length; i += 16) {
       try {
         rows.push(...await batch(port, entries.slice(i, i + 16)));
@@ -55,6 +56,16 @@ export const worldCloses: DatasetProvider = {
       }
     }
     if (!rows.length) throw new YahooError('Missing daily history', 'upstream-error');
+    if (!rows.some(row => row.id === 'tasi')) {
+      try {
+        const days = await tasiDays(port);
+        if (days.length > 1) rows.push({ id: 'tasi', hourly: true, closes: days.slice(-380).map(bar =>
+          [new Date(bar.eventTime).toISOString().slice(0, 10), bar.close] as [string, number]) });
+      } catch (error) {
+        if (classifyYahooError(error) === 'rate-limited') throw error;
+        // 只缺这一条历史时仍返回其他市场。
+      }
+    }
     return { rows };
   },
 };

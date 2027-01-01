@@ -88,7 +88,7 @@ export function WorldQuoteTab(props: { ctx: DetailContext; deps: DetailTabDeps }
     : venue === 'market.world-contracts' ? GLOBAL.contracts
     : venue === 'market.world-extra' || venue === 'yahoo.index' ? GLOBAL.indices
     : id === 'hstech' ? SCENE_HK_QUOTES : SCENE_WORLD_INDICES;
-  const hint = props.ctx.template === 'market:index'
+  const hint = id === 'tasi' ? t('world.tasiHourly') : props.ctx.template === 'market:index'
     ? scene === SCENE_WORLD_INDICES ? t('globalQuote.worldSource') : ''
     : t(venue === 'market.world-contracts' ? 'globalQuote.noChart' : 'globalQuote.worldNoChart');
   return <WorldBody deps={props.deps} id={id} scene={scene} hint={hint} t={t} />;

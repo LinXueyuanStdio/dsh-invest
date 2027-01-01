@@ -16,7 +16,7 @@
 |---|---|
 | `cnindex:csi-constituents` | 中证官方 `cons.xls` + `closeweight.xls`，含权重 |
 | `cnindex:cni-constituents` | 国证 `download-history`，含权重 |
-| `cnindex:index-valuation` | 中证 `indicator.xls`，PE1/PE2 与股息率1/2 |
+| `cnindex:index-valuation` | 中证 `indicator.xls`，PE1/PE2 与股息率1/2。沪深 300、上证指数可传 `percentiles: true` 取估值日报与十年滚动 PE 分位 |
 
 ## 为什么是 dataset
 
@@ -46,3 +46,11 @@
 ## 许可
 
 MIT。SheetJS 许可见 `THIRD-PARTY-NOTICES.md`。
+
+### 指数估值日报
+
+全球页通过 `market:csi-valuation` 订阅，标的详情通过 `market:index-valuation` 选源。两者都用 v1 和同一份 `cnindex:index-valuation`。最小刷新间隔 1 小时，缓存 6 小时。中证官网请求使用宿主出站端口，与该域名的其他请求共享限流，收到 HTTP 429 停止后续读取。
+
+- [中证估值日报](https://www.csindex.com.cn/csindex-home/data-service/indexValuation) 的 `pe`、`peg`、`pb` 分别对应静态市盈率、滚动市盈率、市净率。按中英文简称与发布日期校验。
+- `perf/indexCsiDsPe` 含休市日沿用值。按同代码的 `perf/index-perf-tradeDate` 过滤，窗口为十年前同日之后至当日（含）。每个交易日须对应唯一有效 PE，最新值与日报一致。分位为不高于当前值的交易日占比（0–100）。
+- 日报不可用时取原指标文件。历史数据不完整时只给当日估值。未提供历史 PB，不计算 PB 分位。

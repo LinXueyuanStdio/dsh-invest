@@ -192,6 +192,7 @@ export const DICT_EN = {
   'world.nextDays': 'Upcoming closures',
   'world.noDates': 'No published closures in this range',
   'world.metalNet': 'Non-commercial net · contracts',
+  'world.tasiHourly': '* TASI uses the last hourly price in Riyadh. Closing auctions may be excluded.',
   'world.events': 'Today’s economic calendar',
   'world.Shanghai': 'Shanghai',
   'world.Hong_Kong': 'Hong Kong',
