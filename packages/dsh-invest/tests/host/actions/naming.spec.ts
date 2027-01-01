@@ -6,6 +6,7 @@ import type { InvestAction } from '../../../src/shared/actions.ts';
 import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
 import { META_ACTION_ARGS } from '../../../src/host/actions/tool.ts';
 import { validateArgs } from '../../../src/host/actions/args.ts';
+import { checkGuide } from './guide-examples.ts';
 
 vi.mock('../../../../dsh-invest-indicator/src/client/picker/open.ts', () => ({ openIndicatorPicker: () => {} }));
 
@@ -64,6 +65,28 @@ function inspect(schema: unknown, path: string, errors: string[], input: boolean
   }
 }
 
+it('在原文行号报告行内和多行调用中的过期名称、错误参数及无效 JSON', () => {
+  const guide = [
+    '示例 `{"name":"view_action","args":{"actionName":"demo.removed"}}`',
+    '```json',
+    '{"name":"demo.read","args":{"rows":[{"extra":1}]}}',
+    '```',
+    '`{"name":"demo.removed"}` 和 `{"name":}`',
+    '`{"name":"list_actions","args":{"query":"^missing"}}`',
+  ].join('\r\n');
+  const errors = checkGuide(guide, [{
+    name: 'demo.read', title: '示例', side: 'host', idempotency: 'pure',
+    args: { type: 'object', properties: { rows: { type: 'array', items: { type: 'object', properties: {} } } } },
+  }]);
+  expect(errors).toEqual([
+    expect.stringContaining('mdx:1 view_action 找不到 demo.removed'),
+    expect.stringContaining('mdx:2 demo.read args.rows[0].extra'),
+    expect.stringContaining('mdx:5 未注册的动作 demo.removed'),
+    expect.stringContaining('mdx:5 SyntaxError'),
+    expect.stringContaining('mdx:6 list_actions'),
+  ]);
+});
+
 it('核心、客户端、应用及 provider 的动作使用一致的字段名、完整嵌套参数和可调用示例', async () => {
   const noop = () => {};
   const services = new Map<string, unknown>([
@@ -100,6 +123,8 @@ it('核心、客户端、应用及 provider 的动作使用一致的字段名、
     const names = Array.from(documented.matchAll(/^\| `([^`]+)` \| (?:host|client) \|/gm), match => match[1]);
     expect(names.length).toBeGreaterThan(0);
     expect(all.map(item => item.name)).toEqual(expect.arrayContaining(names));
+    const guide = readFileSync(resolve(root, 'apps/docs/content/invest-action.mdx'), 'utf8');
+    expect(checkGuide(guide, all)).toEqual([]);
     const errors: string[] = [];
     for (const [name, schema] of Object.entries(META_ACTION_ARGS)) {
       inspect(schema, name + '.args', errors, true);

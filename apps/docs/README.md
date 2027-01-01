@@ -98,11 +98,14 @@ pnpm --filter dsh-invest-docs exec blume eval
 
 ```bash
 pnpm --filter dsh-invest-docs check:reference
+pnpm --filter dsh-invest exec vitest run tests/host/actions/naming.spec.ts
 pnpm --filter dsh-invest-docs check:screenshots
 pnpm --filter dsh-invest-docs validate
 pnpm --filter dsh-invest-docs build
 node apps/docs/scripts/check-built.mjs
 ```
+
+`naming.spec.ts` 从 `content/invest-action.mdx` 读取行内 JSON 对象和 `json` 代码块。每处写一个完整的工具调用。测试按实际注册的动作和元操作校验名称与参数，失败时报告行号，不执行示例。推送前检查和 Docs 部署都运行这项测试。
 
 `validate` 检查站内链接，`build` 编译 MDX 并将产物写到 `apps/docs/dist/`。构建后可用 `pnpm --filter dsh-invest-docs run audit` 检查页面元数据。需要复现部署检查时，从仓库根目录执行 `sh apps/docs/scripts/check-site.sh`。
 

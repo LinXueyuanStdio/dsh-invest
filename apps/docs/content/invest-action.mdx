@@ -24,7 +24,9 @@ search:
 | 已知动作名，想查参数 | `{"name":"view_action","args":{"actionName":"data.read_quotes"}}` | 参数定义 `args`，以及动作提供的 `examples`、`returns`、`links` 和 `errors` |
 | 只知道研究主题 | `{"name":"data.search","args":{"query":"财经日历"}}` | `items[].kind` 区分标的、场景、数据集和金融动作，`items[].next` 给出下一步调用 |
 
-`list_actions` 的 `query` 是匹配动作名和标题的正则表达式，忽略大小写。`data.search` 用关键词搜索，也可以用 `types` 限定范围，例如 `["scene","dataset"]`。要按功能浏览静态清单，见[动作索引](./actions)。实际可用的动作取决于本机插件和当前会话。
+`list_actions` 的 `query` 是匹配动作名和标题的正则表达式，忽略大小写。`data.search` 用关键词搜索，也可以用 `types` 限定范围，例如 `["scene","dataset"]`。
+
+实际可用的动作取决于本机插件和当前会话。要按功能浏览清单，或一次读取当前环境的参数、示例和返回结构，见[动作索引与目录接口](./actions)。
 
 ## 从代码查到报价和日线
 

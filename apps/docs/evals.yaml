@@ -23,6 +23,14 @@ questions:
       - data.read_quotes 接收 instruments 数组，data.read_bars 用单个 instrument、timeframe 为 1d、limit 为 5
       - 公开行情无需打开图表或连接交易账户，缺失字段不能当成零
 
+  - id: action-catalog
+    question: 如何一次查看本机投资动作的参数、示例和返回结构？为什么没看到截图动作？
+    routes: [/actions, /invest-action]
+    expected:
+      - GET /dsh-invest/action-catalog 默认返回宿主动作，传入 DSH 对话的 sessionId 还可列出该对话已就绪的客户端动作
+      - actions 数组中每项有 name 和 args，examples 和 returns 是可选字段
+      - 需要截图时确认对应对话的图表页面已就绪
+
   - id: invest-action-pages
     question: invest_action 返回 json-parts，怎么继续读？和 nextCursor 有什么区别？
     routes: /invest-action
