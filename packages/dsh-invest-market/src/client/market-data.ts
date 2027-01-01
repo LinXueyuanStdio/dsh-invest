@@ -288,6 +288,8 @@ export interface LimitPoolsPayload {
 
 /** 板块行情。成交额和主力净额分别传递，单位均为元。 */
 export interface BoardFlowRow {
+  readonly leaderTicker?: string;
+  readonly leaderPct?: number;
   readonly amount?: number;
   readonly code: string;
   readonly name: string;

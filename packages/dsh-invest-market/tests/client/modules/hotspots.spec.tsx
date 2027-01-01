@@ -69,9 +69,19 @@ describe('HotspotsGrid', () => {
     }));
   });
 
-  it('没有打开动作时行不可点（旧宿主）', () => {
-    mounted = mountHotspots();
-    expect(mounted.queryAll('.dsh-invest-market-row.is-clickable')).toHaveLength(0);
+  it('无对应详情目标的板块可查看同组排名、均值和领涨股', async () => {
+    const open = vi.fn();
+    mounted = mountHotspots({ onOpenInstrument: open, value: { ...PAYLOAD, industry: [
+      { code: 'hy_bank', name: '银行', changePct: 1, leader: '某银行', leaderTicker: '600000', leaderPct: -2 },
+      { code: 'hy_metal', name: '金属', changePct: 3 },
+    ] } });
+    await flush(() => (mounted!.query('.dsh-invest-market-row') as HTMLElement).click());
+    expect(open).not.toHaveBeenCalled();
+    const detail = document.querySelector('.dsh-invest-market-board-detail');
+    expect(detail?.textContent).toContain('+2.00%');
+    expect(detail?.querySelector('[data-tone="down"]')?.textContent).toContain('-2.00%');
+    await flush(() => detail!.querySelector('button')!.click());
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ ticker: '600000', template: 'stock', name: '某银行' }));
   });
 
   it('一组声明不可用时只坏那一组，另外一组照常', () => {

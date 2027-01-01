@@ -10,7 +10,7 @@ import { formatAmount, formatPct, toneOf } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
 import type { HotspotGroup, HotspotsPayload } from '../../market-data.ts';
 import type { OpenInstrumentTarget } from '../../types.ts';
-import { boardTargetOf } from '../../instrument-target.ts';
+import { useBoardDetail } from './board-detail.tsx';
 import { Card, EmptyState, RetryNotice, Row, listOf } from './shared.tsx';
 
 /** 两组板块热点。 */
@@ -26,13 +26,15 @@ export function HotspotsGrid(props: {
   onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 }): ReactNode {
   const { value, t, retry, closed } = props;
+  const { action, detail } = useBoardDetail(t, props.locale ?? 'zh', props.onOpenInstrument);
   const [turnover, setTurnover] = useState<Partial<Record<HotspotGroup, boolean>>>({});
   const unavailable = listOf<HotspotGroup>(value.unavailable);
   return (
     <div className="dsh-invest-market-hotspots">
+      {detail}
       {HOTSPOT_GROUPS.map((group) => {
         const missing = unavailable.includes(group);
-        const rows = listOf(value[group]).map((row) => ({ ...row, target: boardTargetOf(row) }));
+        const rows = [...listOf(value[group])];
         const traded = rows.filter(row => row.amount != null && row.amount >= 0)
           .sort((a, b) => b.amount! - a.amount!);
         const sortable = traded.length > 1;
@@ -53,7 +55,9 @@ export function HotspotsGrid(props: {
               {sortable && alternate && <div className="dsh-invest-market-lens" data-market="sectors">
                 <div className="dsh-invest-market-feature">
                   <MarketArt motif="sectors"/>
-                  <span>{t(byAmount ? 'lens.changeHigh' : 'lens.turnoverHigh')} <b>{alternate.name}</b></span>
+                  <button className="dsh-invest-market-board-pick" type="button" onClick={action(alternate, rows)}>
+                    {t(byAmount ? 'lens.changeHigh' : 'lens.turnoverHigh')} <b>{alternate.name}</b>
+                  </button>
                   <button className="dsh-invest-market-lens-toggle" type="button"
                     onClick={() => setTurnover({ ...turnover, [group]: !byAmount })}>
                     {t(byAmount ? 'lens.sortChange' : 'lens.turnover')}
@@ -66,17 +70,13 @@ export function HotspotsGrid(props: {
                     key={row.code}
                     rank={index + 1}
                     name={row.name}
-                    code={row.code}
-                    tone={toneOf(row.changePct)}
+                    code={row.leader ? t('lens.leader') + ' ' + row.leader : row.code}
+                    tone={byAmount ? 'flat' : toneOf(row.changePct)}
+                    secondaryTone={byAmount ? toneOf(row.changePct) : undefined}
                     primary={byAmount ? (row.amount == null ? '—' : formatAmount(row.amount, locale)) : formatPct(row.changePct)}
-                    secondary={[row.leader && t('lens.leader') + ' ' + row.leader, byAmount ? formatPct(row.changePct)
-                      : row.amount == null ? '' : formatAmount(row.amount, locale)].filter(Boolean).join(' ') || undefined}
-                    {...(props.onOpenInstrument === undefined || row.target === undefined
-                      ? {}
-                      : {
-                        openLabel: t('instrument.open', { name: row.name }),
-                        onOpen: () => { props.onOpenInstrument?.(row.target!); },
-                      })}
+                    secondary={byAmount ? formatPct(row.changePct) : row.amount == null ? undefined : formatAmount(row.amount, locale)}
+                    openLabel={t('instrument.open', { name: row.name })}
+                    onOpen={action(row, rows)}
                   />
                 ))}
               </ul>

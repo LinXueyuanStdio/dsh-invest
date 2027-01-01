@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { activityPlot, candidates, nearLimits, type LimitEvent } from '../../activity.ts';
 import { formatAmount, formatPct, formatPrice, toneOf } from '../../format.ts';
-import { aShareStockTargetOf, boardTargetOf, type AShareTargetRow } from '../../instrument-target.ts';
+import { useBoardDetail } from './board-detail.tsx';
+import { aShareStockTargetOf, type AShareTargetRow } from '../../instrument-target.ts';
 import type { Translate } from '../../i18n.ts';
 import type { BatchQuotesPayload, HotspotsPayload, MoversPayload, TrendsPayload } from '../../market-data.ts';
 import type { ResearchPage } from '../../../shared/research-scenes.ts';
@@ -158,24 +159,33 @@ export function StockActivity(props: Limits & { page: MarketTabProps }) {
 
 export function SectorLeaders(props: Common & { state: DatasetState<HotspotsPayload>; more: () => void }) {
   const { t, state, locale, closed } = props;
-  const [industry, select] = useState(false);
+  const { action, detail } = useBoardDetail(t, locale, props.onOpenInstrument);
+  const [industry, select] = useState<boolean>();
   return <Section kind="leaders" title={t('activity.sectors')} chips={maybeChip(dataChip(t, state, locale))}
     retry={retryActionOf(t, state)} more={<button type="button" className="dsh-invest-market-text-button" onClick={props.more}>{t('activity.more')}</button>}>
+    {detail}
     {hiddenByConfiguration(state) && <EmptyState t={t} closed={closed} />}
     <SectionBody state={state} t={t} closed={closed}>{value => {
-      const group = industry ? 'industry' : 'concept';
+      const group = (industry ?? (!value.concept.length && value.industry.length > 0)) ? 'industry' : 'concept';
       const rows = [...value[group]].sort((a, b) => b.changePct - a.changePct).slice(0, 6);
+      const peak = Math.max(...rows.map(row => Math.abs(row.changePct))) || 1;
       return <>
         <div className="dsh-invest-market-activity-controls">
           {(['concept', 'industry'] as const).map(key => <button type="button" key={key} aria-pressed={group === key}
             onClick={() => select(key === 'industry')}>{t(`hotspots.${key}`)}</button>)}
         </div>
         {value.unavailable.includes(group) ? <RetryNotice t={t} retry={state.retry} />
-          : rows.length === 0 ? <EmptyState t={t} closed={closed} /> : <div className="dsh-invest-market-leaders">
-            {rows.map(r => <Link key={r.code} {...props} target={boardTargetOf(r)} className="dsh-invest-market-leader">
-              <span>{r.name}</span><b data-tone={toneOf(r.changePct)}>{formatPct(r.changePct)}</b>
-              {r.leader && <small>{r.leader} {r.leaderPct != null && <span data-tone={toneOf(r.leaderPct)}>{formatPct(r.leaderPct)}</span>}</small>}
-            </Link>)}
+          : rows.length === 0 ? <EmptyState t={t} closed={closed} /> : <div className="dsh-invest-market-leader-grid">
+            {rows.map((r, i) => <button type="button" key={r.code} onClick={action(r, value[group])}
+              data-tone={toneOf(r.changePct)} className="dsh-invest-market-leader">
+              <span><i>{i + 1}</i>{r.name}</span>
+              <b data-tone={toneOf(r.changePct)}>{formatPct(r.changePct)}</b>
+              <span className="dsh-invest-market-leader-bar" aria-hidden="true">
+                <i style={{ width: 100 * Math.abs(r.changePct) / peak + '%' }} />
+              </span>
+              {r.leader ? <small>{r.leader} {r.leaderPct != null && <span data-tone={toneOf(r.leaderPct)}>{formatPct(r.leaderPct)}</span>}</small>
+                : r.amount != null && <small>{formatAmount(r.amount, locale)}</small>}
+            </button>)}
           </div>}
       </>;
     }}</SectionBody>

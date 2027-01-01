@@ -218,7 +218,7 @@ describe('AShareTab', () => {
     expect(flows.querySelector('svg')).toBeNull();
   });
 
-  it('资金、货币、期货按选项订阅，收起或离开大盘时撤销', async () => {
+  it('资金、货币、期货按选项订阅，切换标的或离开大盘时撤销', async () => {
     const fake = framesData({
       ...frames(),
       'market:etf-flow': { daily: {
@@ -255,7 +255,7 @@ describe('AShareTab', () => {
     await flush(() => period[4]!.click());
     expect(fake.liveOf('market:signal-minutes')).toBe(0);
     expect(money.textContent).toContain('7.2123');
-    await flush(() => money.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
+    await flush(() => money.querySelector<HTMLButtonElement>('button[aria-pressed]')!.click());
     expect(fake.liveOf('market:usd-cny-reference')).toBe(0);
     await flush(() => (mounted!.query('[data-segment="stocks"]') as HTMLButtonElement).click());
     expect(fake.liveOf('market:futures-closes')).toBe(0);

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type TestInfo } from '@playwright/test';
 import { routeDataset } from '../../support/dataset-fixture.ts';
 import { restorePreferences, useChinese } from '../../support/watchlist.ts';
 import { openMarket, openMarketTab } from '../../support/market.ts';
@@ -62,6 +62,30 @@ test('A 股大盘切换资金、情绪、股指期货、利率、估值与国债
     await expect(card('mood').locator('time')).toHaveText(points[14]!.date);
     await card('linkage').getByText('道指期货').click();
     await expect(card('linkage').getByRole('slider')).toHaveAccessibleName('道指期货');
+    // Verify the computed tick colors respond to the same variables the host changes.
+    const ticks = card('linkage').locator('.dsh-invest-market-signal-tick [data-tone]');
+    const palette = await ticks.evaluateAll(elements => {
+      const css = document.documentElement.style;
+      const colors = () => elements.map(el => getComputedStyle(el).color);
+      const up = css.getPropertyValue('--dsh-invest-up');
+      const down = css.getPropertyValue('--dsh-invest-down');
+      try {
+        css.setProperty('--dsh-invest-up', '#f6465d');
+        css.setProperty('--dsh-invest-down', '#0ecb81');
+        const cn = colors();
+        css.setProperty('--dsh-invest-up', '#0ecb81');
+        css.setProperty('--dsh-invest-down', '#f6465d');
+        return { cn, intl: colors(), tones: elements.map(el => el.getAttribute('data-tone')) };
+      } finally {
+        css.setProperty('--dsh-invest-up', up);
+        css.setProperty('--dsh-invest-down', down);
+      }
+    });
+    for (const tone of ['up', 'down']) {
+      const i = palette.tones.indexOf(tone);
+      expect(i).toBeGreaterThanOrEqual(0);
+      expect(palette.cn[i]).not.toBe(palette.intl[i]);
+    }
     await card('money').getByText('美元 / 人民币').click();
     await expect(card('money').getByRole('slider')).toHaveAccessibleName('USD/CNY');
     await card('flows').getByText('两市成交额', { exact: true }).first().click();
@@ -77,44 +101,144 @@ test('A 股大盘切换资金、情绪、股指期货、利率、估值与国债
     await expect(card('money').getByRole('slider')).toHaveAccessibleName('GC001');
     await card('money').getByRole('button', { name: '历史' }).click();
     await expect(card('money').locator('time')).toHaveText(points.at(-1)!.date);
-    await card('bonds').getByText('收起').click();
-    await expect(card('bonds').getByRole('slider')).toHaveCount(0);
+    await card('bonds').getByRole('button', { name: '120 日' }).click();
+    await expect(card('bonds').locator('time')).toHaveText(points.at(-1)!.date);
+    await expect(card('bonds').getByRole('button', { name: '收起' })).toHaveCount(0);
   } finally {
     await page.setViewportSize({ width: 1440, height: 940 });
     await restorePreferences(page, { languageOnly: true });
   }
 });
 
-test('A 股大盘分钟行情经真实场景返回最近交易时段', async ({ page }, info) => {
-  test.skip(process.env.DSH_E2E_SIGNAL_LIVE !== '1', '需要 DSH_E2E_SIGNAL_LIVE=1');
-  test.setTimeout(180_000);
-  await openMarket(page);
-  await useChinese(page);
-  try {
-    await page.locator('[data-sidebar-right-mode="fullscreen"]').first().click();
-    const panel = await openMarketTab(page, 'a-share');
-    await page.setViewportSize({ width: 390, height: 880 });
-    for (const [kind, option] of [
-      ['linkage', ''], ['linkage', '道指期货'], ['money', '美元 / 人民币'], ['money', '国债逆回购'],
-      ['bonds', ''], ['flows', '两市成交额'], ['mood', '创成长'],
-    ] as const) {
-      const section = panel.locator('[data-section="' + kind + '"]');
-      await section.scrollIntoViewIfNeeded();
-      if (option) await section.getByRole('button', { name: option, exact: true }).click();
-      if (option === '国债逆回购') {
-        await section.getByRole('button', { name: '历史', exact: true }).click();
-        await expect(section.getByRole('slider')).toHaveAccessibleName('GC001', { timeout: 20000 });
-        await expect(section.locator('time')).toHaveText(/^\d{4}-\d\d-\d\d$/);
-      }
-      await section.getByRole('button', { name: '当日', exact: true }).click();
-      await expect(section.locator('time')).toHaveText(/^\d{4}-\d\d-\d\d \d\d:\d\d$/, { timeout: 25000 });
-      await expect(section.getByRole('slider')).toBeVisible();
-      await expect.poll(() => section.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-      await section.evaluate(el => el.scrollIntoView({ block: 'center' }));
-      await section.screenshot({ path: info.outputPath('live-' + kind + '-' + option.replaceAll('/', '_') + '.png'), animations: 'disabled' });
+test.describe('手机实盘', () => {
+  test.use({ hasTouch: true, deviceScaleFactor: 2 });
+
+  async function capture(section: Locator, name: string, info: TestInfo) {
+    await section.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    const cached = section.locator('.dsh-invest-market-signal-readout[role=status]').first();
+    if (await cached.isVisible() && await section.getByRole('slider').count()) {
+      await cached.getByRole('button').click();
+      await cached.waitFor({ state: 'hidden', timeout: 10000 }).catch(() => {});
+      await expect(section.getByRole('slider')).toBeVisible({ timeout: 20000 });
     }
-  } finally {
-    await page.setViewportSize({ width: 1440, height: 940 });
-    await restorePreferences(page, { languageOnly: true });
+    await expect.poll(() => section.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await section.screenshot({ path: info.outputPath('live-' + name + '.png'), animations: 'disabled' });
   }
+
+  test('A 股大盘分钟行情经真实场景返回最近交易时段', async ({ page }, info) => {
+    test.skip(process.env.DSH_E2E_SIGNAL_LIVE !== '1', '需要 DSH_E2E_SIGNAL_LIVE=1');
+    test.setTimeout(250_000);
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+    await openMarket(page);
+    await useChinese(page);
+    try {
+      await page.locator('[data-sidebar-right-mode="fullscreen"]').first().click();
+      const panel = await openMarketTab(page, 'a-share');
+      await page.setViewportSize({ width: 390, height: 880 });
+      const card = (kind: string) => panel.locator('[data-section="' + kind + '"]');
+      for (const [kind, option, id] of [
+        ['linkage', '富时A50期指', 'a50'], ['linkage', '道指期货', 'ym'],
+        ['money', '美元 / 人民币', 'fx'], ['money', '国债逆回购', 'gc001'],
+        ['bonds', '十年国债', 't'], ['bonds', '二年国债', 'ts'], ['flows', '两市成交额', 'turnover'],
+        ['mood', '上证指数', 'sse'], ['mood', '上证50', 'sse50'], ['mood', '创成长', 'growth'],
+      ] as const) {
+        const section = card(kind);
+        await section.scrollIntoViewIfNeeded();
+        await section.getByRole('button', { name: option, exact: true }).click();
+        const history = kind === 'linkage' ? '120 日' : kind === 'bonds' ? '20 日' : '历史';
+        for (const period of ['当日', history]) {
+          await section.getByRole('button', { name: period, exact: true }).click();
+          const minute = period === '当日';
+          await expect(section.locator('time')).toHaveText(minute ? /^\d{4}-\d\d-\d\d \d\d:\d\d$/ : /^\d{4}-\d\d-\d\d$/, { timeout: 25000 });
+          await expect(section.getByRole('slider')).toBeVisible();
+          await expect(section.locator('.dsh-invest-market-signal-source')).toBeVisible();
+          if (minute) await expect(section.locator('.dsh-invest-market-signal-source')).toContainText('新浪财经');
+          await expect.poll(() => section.evaluate(el => {
+            const svg = el.querySelector('svg[role=slider]')!;
+            return el.querySelector('.dsh-invest-market-signal')!.clientWidth - svg.getBoundingClientRect().width;
+          })).toBeLessThanOrEqual(1);
+          await capture(card(kind), id + (minute ? '-day' : '-history'), info);
+          if (id === 'a50' && minute) {
+            await section.evaluate(el => el.scrollIntoView({ block: 'center' }));
+            await page.screenshot({ path: info.outputPath('live-phone.png') });
+          }
+        }
+      }
+      await card('money').scrollIntoViewIfNeeded();
+      await card('money').getByRole('button', { name: '回购定盘利率' }).click();
+      await expect(card('money').getByRole('slider')).toBeVisible({ timeout: 20000 });
+      await capture(card('money'), 'fixing', info);
+      await card('flows').scrollIntoViewIfNeeded();
+      await card('flows').getByRole('button', { name: '北向成交' }).click();
+      await expect(card('flows').locator('time')).toBeVisible({ timeout: 20000 });
+      await capture(card('flows'), 'north', info);
+      await card('flows').getByRole('button', { name: 'ETF 资金' }).click();
+      await expect(card('flows').locator('.dsh-invest-market-signal-source')).toBeVisible({ timeout: 45000 });
+      await capture(card('flows'), 'etf', info);
+      if (await card('valuation').count()) {
+        await capture(card('valuation'), 'valuation', info);
+        await card('valuation').getByRole('button', { name: '上证指数', exact: true }).click();
+        await card('valuation').locator('.dsh-invest-market-signal-source').waitFor({ timeout: 18000 }).catch(() => {});
+        await capture(card('valuation'), 'pe', info);
+      }
+    } finally {
+      await page.setViewportSize({ width: 1440, height: 940 });
+      await restorePreferences(page, { languageOnly: true });
+    }
+  });
+
+  test('板块领涨切换分组，进入研究并点开热力格和热点', async ({ page }, info) => {
+    test.skip(process.env.DSH_E2E_SIGNAL_LIVE !== '1', '需要 DSH_E2E_SIGNAL_LIVE=1');
+    test.setTimeout(125_000);
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+    await openMarket(page);
+    await useChinese(page);
+    try {
+      await page.locator('[data-sidebar-right-mode="fullscreen"]').first().click();
+      const panel = await openMarketTab(page, 'a-share');
+      await page.setViewportSize({ width: 390, height: 880 });
+      const card = (kind: string) => panel.locator('[data-section="' + kind + '"]');
+      const leaders = card('leaders');
+      await leaders.scrollIntoViewIfNeeded();
+      const retry = async (kind: string) => {
+        const button = card(kind).getByRole('button', { name: '重试' }).first();
+        if (await button.isVisible()) await button.click();
+      };
+      await retry('leaders');
+      const tiles = leaders.locator('.dsh-invest-market-leader');
+      await expect(tiles.first()).toBeVisible({ timeout: 20000 });
+      for (const [option, id] of [['概念', 'concept'], ['行业', 'industry']] as const) {
+        await leaders.getByRole('button', { name: option, exact: true }).click();
+        await retry('leaders');
+        if (await tiles.count()) await capture(card('leaders'), id, info);
+      }
+      await leaders.getByRole('button', { name: '更多' }).tap();
+      await expect(panel.locator('[data-segment=sectors]')).toHaveAttribute('aria-pressed', 'true');
+      await card('sector-heat').scrollIntoViewIfNeeded();
+      await retry('sector-heat');
+      await expect(card('sector-heat').locator('.dsh-invest-market-heat-cell').first()).toBeEnabled({ timeout: 20000 });
+      await capture(card('sector-heat'), 'heat', info);
+      await card('hotspots').scrollIntoViewIfNeeded();
+      await retry('hotspots');
+      await expect(card('hotspots').locator('.dsh-invest-market-row.is-clickable').first()).toBeVisible({ timeout: 20000 });
+      await capture(card('hotspots'), 'hotspots', info);
+      const tile = card('sector-heat').locator('.dsh-invest-market-heat-cell').first();
+      await tile.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      if (!/^BK\d{4}$/i.test(await tile.getAttribute('data-board') ?? '')) {
+        await tile.tap();
+        await expect(page.locator('.dsh-invest-market-board-detail')).toBeVisible();
+        await page.screenshot({ path: info.outputPath('live-detail.png') });
+        await page.keyboard.press('Escape');
+        await expect(page.locator('.dsh-invest-market-board-detail')).toHaveCount(0);
+      }
+      const pick = card('hotspots').locator('.dsh-invest-market-row.is-clickable').first();
+      await pick.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      await pick.tap();
+      await expect(page.locator('.dsh-invest-market-board-detail, [data-testid="instrument-detail-back"]').first()).toBeVisible();
+      await page.keyboard.press('Escape');
+    } finally {
+      await page.setViewportSize({ width: 1440, height: 940 });
+      await restorePreferences(page, { languageOnly: true });
+    }
+  });
 });

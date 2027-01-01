@@ -20,6 +20,7 @@ export const SCENE_MARKET_CAPITAL_FLOW = 'market:capital-flow';
 export const LIVE_SCENE_VERSION = 1;
 
 export interface MarketHotspotRow {
+  readonly leaderTicker?: string;
   readonly leaderPct?: number;
   readonly leader?: string;
   readonly amount?: number;
@@ -38,6 +39,8 @@ export interface MarketHotspotsPayload {
 }
 
 export interface MarketHotSectorRow {
+  readonly leaderTicker?: string;
+  readonly leaderPct?: number;
   readonly amount?: number;
   readonly code: string;
   readonly name: string;

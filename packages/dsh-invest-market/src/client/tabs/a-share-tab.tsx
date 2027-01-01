@@ -126,7 +126,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const overview = segment === 'market';
   // 切分类后核心保留上一页订阅 1 秒。次屏卡等旧订阅释放，避免挤占首屏轮询名额。
   const visible = useContext(MarketVisibilityContext) && overview;
-  const [secondaryVisible, setSecondaryVisible] = useState(visible);
+  const [secondaryVisible, setSecondaryVisible] = useState(visible && typeof IntersectionObserver === 'undefined');
   useEffect(() => {
     if (!visible) { setSecondaryVisible(false); return; }
     if (secondaryVisible) return;
@@ -167,6 +167,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const lhb = useDataset<LhbPayload>(data, CARD_SCENES['a-share.billboard'][0], LHB_PARAMS, nonce, { enabled: segment === 'lhb' || (stocks && stockPrefs.enabled('a-share.billboard')) });
   const movers = useDataset<MoversPayload>(data, CARD_SCENES['a-share.movers'][0], MOVERS_PARAMS, nonce, { enabled: stocks && stockPrefs.enabled('a-share.movers') });
   const hotspots = useDataset<HotspotsPayload>(data, CARD_SCENES['a-share.hotspots'][0], sectors ? HOTSPOTS_PARAMS : LEADERS_PARAMS, nonce, {
+    visible: sectors || secondaryVisible,
     enabled: (sectors && sectorPrefs.enabled('a-share.hotspots')) || (overview && marketPrefs.enabled('a-share.leaders')),
   });
   /*
@@ -491,16 +492,15 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               <SignalSection page={props} kind={kind} />
             </ModuleTile>)}
             <ModuleTile prefs={marketPrefs} id="a-share.valuation">
-              {showValuation && <Section kind="valuation" title={t('signals.valuation')}>
-                <MarketValuation page={props} t={t}>
-                  <ValuationSection
-                    title={t('section.valuation')}
-                    cards={VALUATIONS.map((spec, i) => ({ spec, state: valuationStates[i]! }))}
-                    t={t}
-                    locale={locale}
-                  />
-                </MarketValuation>
-              </Section>}
+              {showValuation && <MarketValuation page={props} t={t}
+                sources={valuationStates.flatMap(s => s.status === 'ready' && s.source ? [s.source] : [])}>
+                <ValuationSection
+                  title={t('section.valuation')}
+                  cards={VALUATIONS.map((spec, i) => ({ spec, state: valuationStates[i]! }))}
+                  t={t}
+                  locale={locale}
+                />
+              </MarketValuation>}
             </ModuleTile>
           </MarketVisibilityContext.Provider>
 

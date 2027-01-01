@@ -95,6 +95,15 @@ describe('SectorHeatmap', () => {
     }));
   });
 
+  it('非 BK 代码的热力格打开本地对比，使用当前展示的指标', async () => {
+    const open = vi.fn();
+    mounted = mountHeat({ value: { ...VALUE, rows: [{ name: '银行', code: 'hy_bank', changePct: 1.25,
+      amount: 5e8, leader: '某银行' }] }, onOpen: open });
+    await flush(() => (mounted!.query('[data-board="hy_bank"]') as HTMLButtonElement).click());
+    expect(open).not.toHaveBeenCalled();
+    expect(document.querySelector('.dsh-invest-market-board-detail')?.textContent).toContain('500.00M');
+  });
+
   it('全是缺涨跌幅的行时给空态', () => {
     mounted = mountHeat({
       value: { boardType: 'industry', period: 'today', rows: [{ code: 'BK0475', name: '银行' }] },

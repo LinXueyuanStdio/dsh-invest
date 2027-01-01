@@ -58,6 +58,7 @@ it('成交额分别累计后取交集，缺失、无共同交易日不能算成�
   expect(await f.read('turnover')).toMatchObject({ points: [
     { date: '2026-01-06 09:31', value: 2 }, { date: '2026-01-06 09:33', value: 10 },
   ] });
+  expect(f.fetchJson.mock.calls.map(([url]) => new URL(url).searchParams.get('symbol'))).toEqual(['sh000001', 'sz399106']);
   await expect(fixture(() => [bar('2026-01-06 09:31:00')]).read('turnover')).rejects.toThrow();
   await expect(fixture(url => [bar(url.includes('sh000001') ? '2026-01-06 09:31:00' : '2026-01-05 09:31:00', 2)])
     .read('turnover')).rejects.toThrow();

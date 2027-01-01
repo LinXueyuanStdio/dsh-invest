@@ -315,6 +315,9 @@ describe('行情页分类面场景（单源也走场景）', () => {
     expect(sceneOf('market:intraday-trends')?.version).toBe(1);
     expect(sceneOf('market:limit-pools')?.version).toBe(1);
     expect(sceneOf('market:sector-flow')?.version).toBe(1);
+    expect(sceneOf('market:sector-flow')?.order?.slice(0, 3)).toEqual([
+      'eastmoney:board-flow', 'sina:sector-boards', 'sina:concept-boards',
+    ]);
 
     const trend = sceneOf('market:intraday-trends')!.validate;
     expect(trend({

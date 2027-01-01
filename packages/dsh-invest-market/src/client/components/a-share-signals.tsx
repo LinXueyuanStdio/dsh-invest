@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { SIGNAL, type DailyLine, type MinuteLine, type Northbound, type RepoRates } from '../../shared/a-share-signals.ts';
 import { CLOSES, type ClosingPrices } from '../../shared/closing-prices.ts';
 import { FLOW_SCENE, type FlowPanel } from '../../shared/etf-flow.ts';
@@ -6,8 +6,10 @@ import { SCENE_MARKET_TURNOVER } from '../../shared/live-scenes.ts';
 import { SCENE_INDEX_VALUATION } from '../../shared/scenes.ts';
 import type { MarketTabProps } from '../types.ts';
 import type { IndexFundamentalPayload, TurnoverPayload } from '../market-data.ts';
-import type { Translate } from '../i18n.ts';
+import type { DictKey, Translate } from '../i18n.ts';
 import { intradayMomentum, momentum, relativePrices } from '../signal-model.ts';
+import { MarketVisibilityContext } from '../visibility.ts';
+import { formatPct } from '../format.ts';
 import { hiddenByConfiguration, useDataset } from '../use-dataset.ts';
 import { Section, SectionBody, SkeletonRows, useLocale } from './modules/shared.tsx';
 import { ValuationBody } from './modules/valuation.tsx';
@@ -26,12 +28,44 @@ function Choices({ labels, selected, choose }: {
   </div>;
 }
 
+const providers: Record<string, DictKey> = {
+  sina: 'source.sina', tencent: 'source.tencent', eastmoney: 'source.eastmoney', ths: 'source.ths',
+  ecb: 'source.ecb', hkex: 'source.hkex', chinamoney: 'source.chinamoney', lixinger: 'source.lixinger',
+  cnindex: 'source.cnindex', tushare: 'source.tushare',
+};
+
+// Report only mounted, ready frames. A comparison can have two independent sources.
+const ReportSource = createContext<((source: string) => () => void) | null>(null);
+
+function ChartSection({ kind, t, children, sources = [] }: {
+  kind: typeof signals[number] | 'valuation'; t: Translate; children: ReactNode; sources?: string[];
+}) {
+  const [frames, setFrames] = useState<string[]>([]);
+  const report = useCallback((source: string) => {
+    setFrames(current => [...current, source]);
+    return () => setFrames(current => current.filter((_, i) => i !== current.indexOf(source)));
+  }, []);
+  const ids = [...new Set([...sources, ...frames])];
+  const names = ids.map(source => {
+    if (source === 'market:etf-flow-panel') return t('source.aggregate');
+    const provider = source.split(':')[0]!;
+    return providers[provider] ? t(providers[provider]) : provider;
+  });
+  return <Section kind={kind} title={t('signals.' + kind)} more={ids.length > 0 &&
+    <small className="dsh-invest-market-signal-source" data-source={ids.join(' ')}>{[...new Set(names)].join(' · ')}</small>}>
+    <ReportSource.Provider value={report}>{children}</ReportSource.Provider>
+  </Section>;
+}
+
 function Read<T>({ page, t, scene, params, children }: Context & {
   scene: string; params: Record<string, unknown>; children: (value: T) => ReactNode;
 }) {
   const state = useDataset<T>(page.data, scene, params, page.nonce, {
     enabled: page.active, firstFrameTimeoutMs: scene === FLOW_SCENE ? 45000 : 18000,
   });
+  const report = useContext(ReportSource);
+  const source = state.status === 'ready' ? state.source : undefined;
+  useEffect(() => source ? report?.(source) : undefined, [source, report]);
   if (hiddenByConfiguration(state)) return <small role="status">{t('state.unconfiguredHint')}</small>;
   return <>
     {state.status === 'ready' && (state.stale || state.cached) && <small className="dsh-invest-market-signal-readout" role="status">
@@ -154,15 +188,15 @@ function Futures({ page, t, bonds }: Context & { bonds: boolean }) {
       selected={period} choose={setPeriod} />
     {period === 0 ? <Minutes page={page} t={t} symbol={symbol}>
       {points => {
-        const price = <SignalChart t={t} label={labels[choice]!} format={priceFormat} rows={points} />;
+        const price = <SignalChart t={t} label={labels[choice]!} format={priceFormat} returns rows={points} />;
         if (!bonds) return price;
         const closes = (rows: MinuteLine['points']) => rows.map(p => ({ date: p.date, close: p.value }));
         return <Minutes page={page} t={t} symbol="000001">
           {benchmark => {
             const rows = relativePrices(closes(points), closes(benchmark));
-            return !rows.length ? price : <>
-              <SignalChart t={t} label={labels[choice]!} second={t('index.sse')} format={percent} zero rows={rows} />
-              <Hint>{t('signals.intradayBond')}</Hint>
+            return !rows.length ? <>{price}<Hint>{t('signals.minute')}</Hint></> : <>
+              <SignalChart t={t} label={labels[choice]!} second={t('index.sse')} format={formatPct} zero rows={rows} />
+              <Hint>{t('signals.intradayBond')} {t('signals.minute')}</Hint>
             </>;
           }}
         </Minutes>;
@@ -172,14 +206,15 @@ function Futures({ page, t, bonds }: Context & { bonds: boolean }) {
         if (line.symbol !== symbol) return <Hint>{t('state.unavailable')}</Hint>;
         const points = line.points.slice(-[21, 121, 251][period - 1]!);
         if (bonds && period === 1) return <Read<ClosingPrices> page={page} t={t} scene={CLOSES.index} params={{ tickers: ['000001'] }}>
-          {data => <SignalChart t={t} label={labels[choice]!} second={t('index.sse')} format={percent} zero
+          {data => <SignalChart t={t} label={labels[choice]!} second={t('index.sse')} format={formatPct} zero
             rows={relativePrices(points, data.series.find(s => s.ticker === '000001')?.points ?? [])} />}
         </Read>;
-        return <SignalChart key={period} t={t} label={labels[choice]!} format={priceFormat}
+        return <SignalChart key={period} t={t} label={labels[choice]!} format={priceFormat} returns
           rows={points.map(p => ({ date: p.date, value: p.close }))} />;
       }}
     </Read>}
-    <Hint>{t(period === 0 ? 'signals.minute' : bonds ? 'signals.bondNote' : 'signals.futuresNote')}</Hint>
+    {period !== 0 ? <Hint>{t(bonds ? 'signals.bondNote' : 'signals.futuresNote')}</Hint>
+      : !bonds && <Hint>{t('signals.minute')}</Hint>}
   </>;
 }
 
@@ -196,9 +231,9 @@ function Money({ page, t }: Context) {
       {data => <SignalChart t={t} label="FR001" second="FR007" format={percent}
         rows={data.rows.map(r => ({ date: r.date, value: r.r001, compare: r.r007 }))} />}
     </Read> : period === 0 ? <Minutes page={page} t={t} symbol={fx ? 'USDCNY' : 'GC001'}>
-      {points => <SignalChart t={t} label={label} format={format} rows={points} />}
+      {points => <SignalChart t={t} label={label} format={format} returns={fx} rows={points} />}
     </Minutes> : <Read<DailyLine> key={choice} page={page} t={t} scene={fx ? SIGNAL.fx : SIGNAL.reverseRepo} params={{}}>
-      {data => <SignalChart t={t} label={label} format={format}
+      {data => <SignalChart t={t} label={label} format={format} returns={fx}
         rows={data.points.map(p => ({ date: p.date, value: p.close }))} />}
     </Read>}
     <Hint>{t(!choice ? 'signals.repoNote' : !fx ? 'signals.reverseNote' : period ? 'signals.fxNote' : 'signals.spot')}
@@ -206,13 +241,13 @@ function Money({ page, t }: Context) {
   </>;
 }
 
-export function MarketValuation({ page, t, children }: Context & { children: ReactNode }) {
+export function MarketValuation({ page, t, children, sources }: Context & { children: ReactNode; sources: string[] }) {
   const [choice, set] = useState(0);
   const [metric, setMetric] = useState(0);
   const index = choice === 1 ? '000001' : '399001';
   const labels = [t('valuation.peTtmShort'), t('valuation.pb')];
   const { locale } = useLocale(page.localeSource);
-  return <>
+  return <ChartSection kind="valuation" t={t} sources={choice ? [] : sources}>
     <Choices labels={[t('signals.overview'), t('index.sse'), t('index.szse')]} selected={choice} choose={set} />
     {!choice ? children : <div className="dsh-invest-market-signal">
       <Read<IndexFundamentalPayload> t={t} page={page} scene={SCENE_INDEX_VALUATION} params={{ index, market: 'cn', history: true }}>
@@ -227,36 +262,37 @@ export function MarketValuation({ page, t, children }: Context & { children: Rea
         </>}
       </Read>
     </div>}
-  </>;
+  </ChartSection>;
 }
 
 export const signals = ['flows', 'mood', 'linkage', 'money', 'bonds'] as const;
 export function SignalSection({ page, kind }: { page: MarketTabProps; kind: typeof signals[number] }) {
   const { t } = useLocale(page.localeSource);
-  const [open, toggle] = useState(true);
   const ref = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(typeof IntersectionObserver === 'undefined');
+  const visible = useContext(MarketVisibilityContext);
+  const [near, setNear] = useState<boolean | undefined>(typeof IntersectionObserver === 'undefined' ? true : undefined);
   // Avoid competing with the first-screen quote requests, especially during ETF backfill.
   useEffect(() => {
-    if (near || !ref.current) return;
+    if (typeof IntersectionObserver === 'undefined' || !ref.current) return;
     const observer = new IntersectionObserver(entries => {
-      if (entries.some(e => e.isIntersecting)) setNear(true);
+      const inside = entries.at(-1)?.isIntersecting;
+      // Once rendered, keep the controls and last frame mounted while offscreen.
+      setNear(previous => inside || (previous == null ? undefined : false));
     }, { rootMargin: '240px' });
     observer.observe(ref.current);
     return () => observer.disconnect();
-  }, [near]);
+  }, []);
   return <div ref={ref}>
-    <Section kind={kind} title={t('signals.' + kind)} more={<button type="button" aria-expanded={open}
-      className="dsh-invest-market-text-button" onClick={() => toggle(!open)}>
-      {t(open ? 'signals.collapse' : 'signals.expand')}
-    </button>}>
-      {open && <div className="dsh-invest-market-signal">
-        {!near ? <SkeletonRows rows={3} /> :
-          kind === 'flows' ? <Flows page={page} t={t} /> :
-          kind === 'mood' ? <Mood page={page} t={t} /> :
-          kind === 'money' ? <Money page={page} t={t} /> :
-          <Futures page={page} t={t} bonds={kind === 'bonds'} />}
-      </div>}
-    </Section>
+    <ChartSection kind={kind} t={t}>
+      <div className="dsh-invest-market-signal">
+        <MarketVisibilityContext.Provider value={visible && !!near}>
+          {near == null ? <SkeletonRows rows={3} /> :
+            kind === 'flows' ? <Flows page={page} t={t} /> :
+            kind === 'mood' ? <Mood page={page} t={t} /> :
+            kind === 'money' ? <Money page={page} t={t} /> :
+            <Futures page={page} t={t} bonds={kind === 'bonds'} />}
+        </MarketVisibilityContext.Provider>
+      </div>
+    </ChartSection>
   </div>;
 }

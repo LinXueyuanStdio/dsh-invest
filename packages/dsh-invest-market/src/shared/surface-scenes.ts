@@ -188,7 +188,9 @@ export const SURFACE_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_SECTOR_FLOW,
-    order: ['eastmoney:board-flow', 'tushare:board-flow', 'sina:sector-boards', 'sina:concept-boards'],
+    // Keep an anonymous fallback within the two attempts for today's heat map.
+    // Both turnover-only candidates decline multi-day and regional queries.
+    order: ['eastmoney:board-flow', 'sina:sector-boards', 'sina:concept-boards', 'tushare:board-flow'],
     version: SURFACE_SCENE_VERSION,
     title: scenePath('a-share', { zh: '板块资金流', en: 'Sector fund flow' }),
     validate: validateSectorFlow,

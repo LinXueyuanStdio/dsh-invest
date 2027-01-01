@@ -88,7 +88,8 @@ async function mainland(port: EgressPort, symbol: string, turnover = false) {
 
 async function minutePrices(port: EgressPort, symbol: string) {
   if (symbol === 'turnover') {
-    const [sh, sz] = await Promise.all([mainland(port, 'sh000001', true), mainland(port, 'sz399001', true)]);
+    // Sina's 399001 minute amounts cover the constituent sample. 399106 covers the Shenzhen market.
+    const [sh, sz] = await Promise.all([mainland(port, 'sh000001', true), mainland(port, 'sz399106', true)]);
     const amounts = new Map(sz.map(p => [p.date, p.value]));
     return sh.filter(p => amounts.has(p.date)).map(p => ({ date: p.date, value: p.value + amounts.get(p.date)! }));
   }
