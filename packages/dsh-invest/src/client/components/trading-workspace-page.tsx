@@ -246,7 +246,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
    */
   const [configuredSources, setConfiguredSources] = useState<readonly string[]>([]);
   /** `/sources` 里的插件源(公开行情);微内核之后它们不在 `InvestSettings` 里。 */
-  const [pluginSources, setPluginSources] = useState<ReadonlyArray<{ id: string; label: string; market?: string }>>([]);
+  const [pluginSources, setPluginSources] = useState<ReadonlyArray<{ id: string; label: string; market?: string; markets?: readonly string[] }>>([]);
   /** 数据源 id → 设置里的名字;缺失时界面退回 id(旧账户没有 label)。 */
   const [configuredSourceLabels, setConfiguredSourceLabels] = useState<Readonly<Record<string, string>>>({});
   /** 设置里录入了交易所连接的源:交易所/市场/模式三项让第 2 步能分组与过滤。 */
@@ -605,10 +605,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
      */
     const connections = new Map(value.exchanges.map((connection) => [connection.id, connection]));
     const meta: Record<string, SourceMeta> = {};
-    for (const provider of [...value.builtins, ...value.custom]) {
-      if (!provider.enabled) continue;
-      meta[provider.id] = { kind: 'public' };
-    }
+    // 内置或自定义源与插件同名时沿用插件的市场声明，只有连接派生源自带独立市场。
     for (const source of value.exchangeSources) {
       if (!source.enabled) continue;
       const connection = connections.get(source.connectionId);
@@ -649,6 +646,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
             id: source.id,
             label: resolveText(source.label, sourceLocale) || source.id,
             ...(source.marketType === undefined ? {} : { market: source.marketType }),
+            ...(source.venue.markets === undefined ? {} : { markets: source.venue.markets }),
           }]
         )));
       })
@@ -708,6 +706,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     ...Object.fromEntries(pluginSources.map((one) => [one.id, {
       kind: 'public' as const,
       ...(one.market === undefined ? {} : { market: one.market }),
+      ...(one.markets === undefined ? {} : { markets: one.markets }),
     }])),
     ...configuredSourceMeta,
   };

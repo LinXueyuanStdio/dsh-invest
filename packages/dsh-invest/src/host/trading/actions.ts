@@ -187,6 +187,14 @@ function executorFullOf(executor: ExecutorInfo): Record<string, unknown> {
   };
 }
 
+const SOURCE_MARKETS = {
+  type: 'array', description: '逐项指定行情源与规范市场键，同一源可选多个市场。更新时整份替换。',
+  items: {
+    type: 'object', required: ['sourceId', 'market'], additionalProperties: false,
+    properties: { sourceId: { type: 'string' }, market: { type: 'string' } },
+  },
+};
+
 const RECONCILE_CONFIG = {
   type: 'object', properties: {
     target: { type: 'string', enum: ['current', 'new'] }, timeoutMs: { type: 'integer' },
@@ -446,7 +454,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         name: { type: 'string' },
         /** 省略时按 name 生成。 */
         strategyId: { type: 'string' }, slug: { type: 'string' },
-        description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, sourceIds: { type: 'array', items: { type: 'string' } },
+        description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } },
+        sourceIds: { type: 'array', items: { type: 'string' } }, sourceMarkets: SOURCE_MARKETS,
         /** 单选的风控规则 id（内置或插件注册）。 */
         riskRuleId: { type: 'string' }, riskRuleConfig: RISK_RULE_CONFIG_ARGS,
         /** 单选的对账策略 id（`record` / `auto-review` / `halt`）。 */
@@ -585,8 +594,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       properties: {
         strategyId: { type: 'string' }, baseRevision: { type: 'number' },
         name: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } },
-        sourceIds: { type: 'array', items: { type: 'string' } }, riskRuleId: { type: 'string' },
-        riskRuleConfig: RISK_RULE_CONFIG_ARGS,
+        sourceIds: { type: 'array', items: { type: 'string' } }, sourceMarkets: SOURCE_MARKETS,
+        riskRuleId: { type: 'string' }, riskRuleConfig: RISK_RULE_CONFIG_ARGS,
         reconcilePolicyId: { type: 'string' }, reconcilePolicyConfig: RECONCILE_CONFIG,
         /** 整份替换，不做深合并：删掉某个标的就把它从这份表里去掉。 */
         instrumentLeverage: LEVERAGE_CONFIG,
@@ -600,8 +609,13 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       if (current === undefined) throw new Error('strategy-not-found');
       const patch: Record<string, unknown> = {};
       const input = strategyInput(value);
-      for (const key of ['name', 'description', 'tags', 'sourceIds', 'riskRuleId', 'riskRuleConfig', 'reconcilePolicyId', 'reconcilePolicyConfig', 'symbolLeverage'] as const) {
+      for (const key of ['name', 'description', 'tags', 'sourceIds', 'sourceMarkets', 'riskRuleId', 'riskRuleConfig', 'reconcilePolicyId', 'reconcilePolicyConfig', 'symbolLeverage'] as const) {
         if (Object.hasOwn(input, key)) patch[key] = input[key];
+      }
+      // 只改源列表时，保留仍在列表中的市场约束。
+      if (Array.isArray(input.sourceIds) && !Object.hasOwn(input, 'sourceMarkets') && current.sourceMarkets !== undefined) {
+        const kept = new Set(input.sourceIds.map((id) => String(id).trim()));
+        patch.sourceMarkets = current.sourceMarkets.filter(({ sourceId }) => kept.has(sourceId));
       }
       const next = { ...current, ...patch };
       const parsed = parseStrategy(next);

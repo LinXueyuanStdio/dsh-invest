@@ -688,6 +688,35 @@ describe('插件源 label 的双语解析', () => {
     return view;
   }
 
+  test('多市场源按声明展开，筛选和勾选互不覆盖', async () => {
+    const markets = [
+      { family: 'spot' },
+      { family: 'perp', contract: { margin: 'linear', settle: 'USDT' } },
+      { family: 'perp', contract: { margin: 'inverse', settle: 'BTC' } },
+    ];
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
+      sources: ['binance', 'binance-testnet'].map((id, i) => ({
+        id, label: { zh: id, en: id }, marketType: 'spot',
+        venue: { id, markets: markets.slice(0, 3 - i) },
+      })),
+    })));
+    const view = await openBindings(t);
+    const row = (id: string) => document.querySelector<HTMLInputElement>('[data-testid="wizard-source-' + id + '"]');
+    expect(document.querySelectorAll('[data-testid^="wizard-source-row-"]')).toHaveLength(5);
+    expect(row('binance-testnet:inverse-btc')).toBeNull();
+    await flush(() => { row('binance:linear-usdt')!.click(); });
+    expect(row('binance:spot')?.checked).toBe(false);
+    expect(row('binance-testnet:linear-usdt')?.checked).toBe(false);
+    await flush(() => { document.querySelector<HTMLButtonElement>('[data-testid="wizard-source-filter-market"] button')!.click(); });
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((entry) => entry.textContent?.startsWith('trading.market.inverse-btc'));
+    await flush(() => { item!.click(); });
+    expect(document.querySelectorAll('[data-testid^="wizard-source-row-"]')).toHaveLength(1);
+    expect(row('binance:inverse-btc')).not.toBeNull();
+    expect(document.querySelector('[data-testid="wizard-source-chips"]')?.textContent).toContain('trading.market.linear-usdt');
+    view.unmount();
+  });
+
   test('label 是 LocalizedText：中文界面显示中文，不把对象/英文当字符串', async () => {
     stubSources();
     const tZh = Object.assign((key: string) => key, { locale: 'zh' as const });

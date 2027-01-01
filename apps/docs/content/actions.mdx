@@ -20046,6 +20046,26 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "type": "string"
       }
     },
+    "sourceMarkets": {
+      "type": "array",
+      "description": "逐项指定行情源与规范市场键，同一源可选多个市场。更新时整份替换。",
+      "items": {
+        "type": "object",
+        "required": [
+          "sourceId",
+          "market"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "sourceId": {
+            "type": "string"
+          },
+          "market": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "riskRuleId": {
       "type": "string"
     },
@@ -21184,6 +21204,26 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "type": "array",
       "items": {
         "type": "string"
+      }
+    },
+    "sourceMarkets": {
+      "type": "array",
+      "description": "逐项指定行情源与规范市场键，同一源可选多个市场。更新时整份替换。",
+      "items": {
+        "type": "object",
+        "required": [
+          "sourceId",
+          "market"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "sourceId": {
+            "type": "string"
+          },
+          "market": {
+            "type": "string"
+          }
+        }
       }
     },
     "riskRuleId": {

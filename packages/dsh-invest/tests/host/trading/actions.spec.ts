@@ -180,6 +180,21 @@ describe('executor.list', () => {
 });
 
 describe('strategy.status', () => {
+  it('更新行情市场后，改名保留绑定，移除源同时清理绑定', async () => {
+    const target = { strategyId: 'strat_a' };
+    const sourceMarkets = [{ sourceId: 'binance', market: 'linear-usdt' }];
+    const update = registry.get('strategy.update')!;
+    await update.run({ ...target, sourceIds: ['binance', 'other'], sourceMarkets });
+    await update.run({ ...target, name: 'Alpha revised' });
+    expect(await registry.get('strategy.status')!.run(target)).toMatchObject({
+      sections: { definition: { sourceIds: ['binance', 'other'], sourceMarkets } },
+    });
+    await update.run({ ...target, sourceIds: ['other'] });
+    const item = (await runtime.strategies.read()).items.find((row) => row.id === target.strategyId);
+    expect(item?.sourceIds).toEqual(['other']);
+    expect(item?.sourceMarkets).toBeUndefined();
+  });
+
   it('直接使用创建返回的标识，仅读策略定义时不加载账户', async () => {
     const snapshot = vi.spyOn(runtime, 'portfolioViews');
     const result = await registry.get('strategy.create')!.run({ name: 'Charlie', slug: 'charlie', strategyId: 'strat_c' }, { sessionId: 'agent' }) as { strategyId: string; revision: number };

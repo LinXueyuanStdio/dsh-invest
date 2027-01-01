@@ -20,7 +20,7 @@ import { instrumentLabelOf, riskLimitsOf, type ExecutorSessionStatus, type Strat
 import { pluralKey, type Translate } from '../i18n.ts';
 import { latestExecutorSessionOf, strategyAccountLabels, type StrategyView } from '../trading-workspace.ts';
 import type { TradingApi } from '../trading-api.ts';
-import { formatDate, formatMoney, sourceLabel } from '../trading-format.ts';
+import { formatDate, formatMoney, strategySourceLabels } from '../trading-format.ts';
 import { StatusPill } from './status-pill.tsx';
 
 /** 缺失数据的占位符。 */
@@ -389,7 +389,7 @@ export function StrategyDetail({
                   <dt>{t('trading.strategy.dataProviders')}</dt>
                   <dd>
                     <span className="dsh-invest-strategy-chips" data-kind="sources">
-                      {strategy.dataProviderIds.length === 0 ? MISSING : strategy.dataProviderIds.map((provider) => <span key={provider}>{sourceLabel(provider, sourceLabels)}</span>)}
+                      {strategy.dataProviderIds.length === 0 ? MISSING : strategySourceLabels(t, strategy, sourceLabels).map((label, index) => <span key={index}>{label}</span>)}
                     </span>
                   </dd>
                 </div>

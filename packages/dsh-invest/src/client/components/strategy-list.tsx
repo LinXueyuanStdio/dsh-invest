@@ -5,7 +5,7 @@ import { StrategyTableTools } from './strategy-table-tools.tsx';
 import type { ExecutorSessionStatus } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { currentInvestService } from '../invest/current.ts';
-import { formatDate, sourceLabel } from '../trading-format.ts';
+import { formatDate, strategySourceLabels } from '../trading-format.ts';
 import { strategyAccountLabels, type StrategyView } from '../trading-workspace.ts';
 import { StrategySessions, riskLabel } from './strategy-sessions.tsx';
 import { StatusPill } from './status-pill.tsx';
@@ -105,7 +105,7 @@ export function StrategyList({
     const rows = visible.map((strategy) => [
       strategy.name,
       strategy.slug,
-      strategy.dataProviderIds.join(' '),
+      strategySourceLabels(t, strategy).join(' '),
       strategyAccountLabels(strategy).join(' '),
       riskModesOf(strategy).map((mode) => riskLabel(t, mode)).join(' / '),
       String(strategy.executorSessions.length),
@@ -203,7 +203,7 @@ function StrategyRow({ t, strategy, locale, sourceLabels, columns, onOpenStrateg
         </div>
       </td>
       {columns('slug') ? <td data-col="slug"><span title={strategy.slug}>{strategy.slug}</span></td> : null}
-      {columns('sources') ? <td data-col="sources"><span className="dsh-invest-strategy-chips" data-kind="sources">{strategy.dataProviderIds.length === 0 ? MISSING : strategy.dataProviderIds.map((provider) => <span key={provider}>{sourceLabel(provider, sourceLabels)}</span>)}</span></td> : null}
+      {columns('sources') ? <td data-col="sources"><span className="dsh-invest-strategy-chips" data-kind="sources">{strategy.dataProviderIds.length === 0 ? MISSING : strategySourceLabels(t, strategy, sourceLabels).map((label, index) => <span key={index}>{label}</span>)}</span></td> : null}
       {columns('accounts') ? <td data-col="accounts"><span className="dsh-invest-strategy-chips" data-kind="accounts">{accounts.length === 0 ? MISSING : accounts.map(label => <span key={label}>{label}</span>)}</span></td> : null}
       {columns('risk') ? <td data-col="risk"><RiskTags t={t} modes={riskModesOf(strategy)} /></td> : null}
       <td className="dsh-invest-strategy-count">{strategy.executorSessions.length}</td>

@@ -20,7 +20,7 @@
  * @module dsh-invest/client/components/session-launcher
  */
 
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { Button, Checkbox, Input, Modal, SegmentedControl, StateDot, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
 import { RefreshCw } from 'lucide-react';
 import type { BacktestCostEstimate, BacktestEngineInfo } from '../../shared/backtest/engines.ts';
@@ -30,6 +30,7 @@ import type {
   ExecutorPageOptions,
   RiskRuleInfo,
   SymbolSearchPage,
+  SymbolSearchRow,
   SymbolSearchQuery,
   TradingApi,
 } from '../trading-api.ts';
@@ -43,7 +44,7 @@ import type { StrategyView } from '../trading-workspace.ts';
 import type { InstallationView } from '../downloads-api.ts';
 import type { InvestPagesApi } from '../invest/pages.ts';
 import { DEFAULT_LOCALE, resolveText, type LocaleId } from '../../shared/locale.ts';
-import { sourceLabel } from '../trading-format.ts';
+import { sourceLabel, sourceMarketLabel } from '../trading-format.ts';
 import { accountVenueOf } from '../trading-account.ts';
 import { SymbolSearchPanel, type SymbolSearchEntry } from './symbol-search-panel.tsx';
 import { openSymbolSearchSurface, type SymbolSearchSurfaceHandle } from '../symbol-search/surface.tsx';
@@ -216,7 +217,19 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
   /* 标的与风控都是这条会话的安全边界:标的进会话风控白名单,风控规则决定要不要人确认。 */
   const strategyLimits = riskLimitsOf(strategy.strategy.riskRuleConfig);
   const [symbols, setSymbols] = useState<readonly OrderInstrumentRef[]>(strategyLimits.symbolAllowlist);
-  const [backtestInstrument, setBacktestInstrument] = useState<SessionInstrument | undefined>(strategyLimits.symbolAllowlist[0]);
+  const backtestVenue = strategy.dataProviderIds[0]?.trim().toLowerCase();
+  const backtestMarkets = useMemo(() => (strategy.strategy.sourceMarkets ?? [])
+    .filter(({ sourceId }) => sourceId.toLowerCase() === backtestVenue)
+    .map(({ market }) => market), [strategy.strategy.sourceMarkets, backtestVenue]);
+  const [backtestInstrument, setBacktestInstrument] = useState<SessionInstrument | undefined>(() => {
+    if (backtestMarkets.length === 0) return strategyLimits.symbolAllowlist[0];
+    for (const entry of strategyLimits.symbolAllowlist) {
+      if (entry.venue.toLowerCase() !== backtestVenue) continue;
+      const market = entry.market ?? (backtestMarkets.length === 1 ? backtestMarkets[0] : undefined);
+      if (market !== undefined && backtestMarkets.includes(market)) return { ...entry, market };
+    }
+    return undefined;
+  });
   const [riskRules, setRiskRules] = useState<readonly RiskRuleInfo[]>([]);
   const [riskRulesError, setRiskRulesError] = useState<string | undefined>(undefined);
   const [riskRulesNonce, setRiskRulesNonce] = useState(0);
@@ -274,6 +287,8 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
   /* 会话风控白名单为空 = 任何标的都不放行:至少要选一个。 */
   const symbolsOk = symbols.length > 0;
   const backtestSymbolOk = backtestInstrument !== undefined;
+  const backtestLabel = backtestInstrument === undefined ? undefined
+    : sourceMarketLabel(t, backtestInstrument.ticker, backtestInstrument.market);
   const canRun = engine !== undefined && backtestSymbolOk
     && api.readBars !== undefined
     && api.createExecutorBacktest !== undefined && api.runBacktest !== undefined
@@ -303,7 +318,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
     ? [...new Set(paperSelected.flatMap((item) => (item.venue === undefined || item.venue === '' ? [] : [item.venue])))]
     : (accountVenue === undefined ? [] : [accountVenue]);
   /* 回测没有执行目标,行情从策略的第一个数据源读,所以候选按同一个 venue 收窄。 */
-  const backtestVenues: readonly string[] = sources.length === 0 ? [] : [sources[0]!.toLowerCase()];
+  const backtestVenues: readonly string[] = backtestVenue ? [backtestVenue] : [];
 
   const pickerSurface = useRef<SymbolSearchSurfaceHandle | null>(null);
   const [pickerShowing, setPickerShowing] = useState(false);
@@ -332,12 +347,19 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
           initialSelected={target === 'live' ? symbols.map((symbol) => symbol.ticker) : (backtestInstrument === undefined ? [] : [backtestInstrument.ticker])}
           {...(target === 'live' ? { confirmLabel: t('trading.session.symbolSearch.confirm') } : {})}
           search={async ({ q, venues, limit, offset }) => {
-            const page = await searchSymbols({
-              venues,
-              ...(q === '' ? {} : { q }),
-              limit: Math.min(2_000, offset + limit),
-            });
-            return { rows: page.rows.slice(offset), total: page.total };
+            const query = { venues, ...(q === '' ? {} : { q }), limit, offset };
+            if (target === 'live' || backtestMarkets.length === 0) return searchSymbols(query);
+            // 目录按单市场分页。按勾选顺序拼接时，跨过前一个市场的总行数才进入下一个。
+            let total = 0;
+            const rows: SymbolSearchRow[] = [];
+            for (const market of backtestMarkets) {
+              const page = await searchSymbols({
+                ...query, market, offset: Math.max(0, offset - total), limit: Math.max(1, limit - rows.length),
+              });
+              total += page.total;
+              if (rows.length < limit) rows.push(...page.rows.map((row) => ({ ...row, market: row.market ?? market })));
+            }
+            return { rows, total };
           }}
           {...(target === 'live' ? {} : {
             onPick: pick((entry: SymbolSearchEntry) => {
@@ -360,7 +382,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
      * 模式的 z-index 本来就高于 Modal，桌面观感不变。
      */
     if (handle.mode === 'panel') setPickerShowing(true);
-  }, [backtestInstrument, backtestVenues, pages, sourceLabels, symbols, t, targetVenues]);
+  }, [backtestInstrument, backtestMarkets, backtestVenues, pages, sourceLabels, symbols, t, targetVenues]);
 
   /* 账户场馆:异步查一次执行器;查不到就退回账户自带的 venue。 */
   const accountExecutorId = account?.executorId;
@@ -409,7 +431,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
     ...(sources.length === 0
       ? [{ id: 'source' as const, ok: false, note: t('trading.session.check.noSource') }]
       : sources.map((entry) => ({ id: 'source' as const, ok: engine !== undefined, note: sourceLabel(entry, sourceLabels) }))),
-    { id: 'instrument', ok: backtestSymbolOk, note: backtestInstrument?.ticker ?? t('trading.session.check.noInstrument') },
+    { id: 'instrument', ok: backtestSymbolOk, note: backtestLabel ?? t('trading.session.check.noInstrument') },
     { id: 'range', ok: datesOk, note: datesOk ? `${startDate} → ${endDate}` : t('trading.backtest.badRange') },
   ];
 
@@ -421,6 +443,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
       const bars = await api.readBars!({
         venue: backtestInstrument.venue,
         ticker: backtestInstrument.ticker,
+        ...(backtestInstrument.market === undefined ? {} : { market: backtestInstrument.market }),
         timeframe,
         // 30 天 × 1h 是 720 根,比默认的 500 大;上限由行情路由校验(5000)。
         limit: 1000,
@@ -789,7 +812,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
               <div className="dsh-invest-session-symbol-field">
                 <div className="dsh-invest-session-field-copy">
                   <span>{t('trading.backtest.instrument')}</span>
-                  <strong>{backtestInstrument?.ticker ?? t('trading.session.noSymbols')}</strong>
+                  <strong>{backtestLabel ?? t('trading.session.noSymbols')}</strong>
                 </div>
                 <Button
                   variant="ghost"

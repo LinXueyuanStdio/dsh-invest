@@ -23,8 +23,8 @@ import type { Translate } from '../i18n.ts';
 import type { ReconcilePolicyInfo, RiskRuleInfo, TradingApi } from '../trading-api.ts';
 import type { StrategyView } from '../trading-workspace.ts';
 import { messageOf } from '../trading-errors.ts';
-import { formatMoney } from '../trading-format.ts';
-import { SourcePicker, type SourceMeta } from './strategy-wizard-source-picker.tsx';
+import { formatMoney, sourceLabel, sourceMarketLabel } from '../trading-format.ts';
+import { SourcePicker, type SourceChoice, type SourceMeta } from './strategy-wizard-source-picker.tsx';
 import { TemplatePicker } from './strategy-wizard-template-picker.tsx';
 import { SymbolAllowlistEditor } from './symbol-allowlist-editor.tsx';
 
@@ -136,6 +136,21 @@ function stripLeadingH1(markdown: string): string {
   return markdown.replace(/^\s*#[^\n]*(?:\r?\n)+/, '').trimStart();
 }
 
+/** 行键只用于勾选。数据源 id 自身可能带分隔符，保存时按映射取回原值。 */
+function sourceChoices({ sources, sourceLabels, sourceMeta }: Pick<StrategyWizardProps, 'sources' | 'sourceLabels' | 'sourceMeta'>): SourceChoice[] {
+  return sources.flatMap((sourceId) => {
+    const info = sourceMeta?.[sourceId];
+    const label = sourceLabel(sourceId, sourceLabels);
+    const markets = info?.markets?.length ? info.markets : [info?.market];
+    return markets.map((market) => ({
+      key: info?.markets?.length ? encodeURIComponent(sourceId) + ':' + market : encodeURIComponent(sourceId),
+      ...info,
+      sourceId, market, label,
+      ...(markets.length > 1 ? { exchangeId: sourceId, exchangeLabel: label } : {}),
+    }));
+  });
+}
+
 /**
  * 创建策略向导。
  * @param props - 见 {@link StrategyWizardProps}。
@@ -165,7 +180,10 @@ export function StrategyWizard({
   const [tagsAuto, setTagsAuto] = useState(false);
   /** 模板复制时显式给的目录名;用户改名后清掉,让目录重新跟名称走。 */
   const [slugOverride, setSlugOverride] = useState<string | undefined>(undefined);
-  const [sourceIds, setSourceIds] = useState<readonly string[]>([]);
+  const choices = useMemo(() => sourceChoices({ sources, sourceLabels, sourceMeta }), [sources, sourceLabels, sourceMeta]);
+  const byKey = useMemo(() => new Map(choices.map((row) => [row.key, row])), [choices]);
+  const [selectedKeys, setSelectedKeys] = useState<readonly string[]>([]);
+  const selected = selectedKeys.flatMap((key) => byKey.get(key) ?? []);
   const [riskRuleId, setRiskRuleId] = useState('human-approval');
   const [reconcilePolicyId, setReconcilePolicyId] = useState('record');
   const [reconcileTarget, setReconcileTarget] = useState<'current' | 'new'>('current');
@@ -220,8 +238,6 @@ export function StrategyWizard({
     && slug !== ''
     && !slugInvalid
     && !slugTaken;
-  /** 界面只说人能读的名字;数据源 id 只进请求体。 */
-  const labelOfSource = (id: string): string => sourceLabels?.[id] ?? id;
   const ruleItems = rules.kind === 'ready' ? rules.items : [];
   const labelOfRule = (id: string): string => {
     if (id === 'full-access') return t('trading.wizard.risk.fullAccess');
@@ -322,7 +338,7 @@ export function StrategyWizard({
 
   /** 只要用户动过任何一步就当作有内容:关闭前问一次,避免误点丢掉一整页输入。 */
   const dirty = step > 1 || choice !== undefined || prompt.trim() !== '' || name.trim() !== ''
-    || description.trim() !== '' || tags.trim() !== '' || sourceIds.length > 0 || riskRuleId !== 'human-approval'
+    || description.trim() !== '' || tags.trim() !== '' || selectedKeys.length > 0 || riskRuleId !== 'human-approval'
     || reconcilePolicyId !== 'record';
 
   /** 关闭请求:有内容先出确认,没有就直接关。 */
@@ -362,7 +378,16 @@ export function StrategyWizard({
    */
   function pickTemplate(item: StrategyView): void {
     setTemplateId(item.id);
-    setSourceIds(item.dataProviderIds.filter((id) => sources.includes(id)));
+    setSelectedKeys(item.dataProviderIds.flatMap((id) => {
+      const candidates = choices.filter((choice) => choice.sourceId === id);
+      const bindings = item.strategy.sourceMarkets?.filter((entry) => entry.sourceId === id);
+      if (!bindings?.length) {
+        // 旧策略没有市场明细，只预选原来的默认市场。
+        const row = candidates.find((choice) => choice.market === sourceMeta?.[id]?.market) ?? candidates[0];
+        return row === undefined ? [] : [row.key];
+      }
+      return bindings.flatMap(({ market }) => candidates.find((choice) => choice.market === market)?.key ?? []);
+    }));
     /*
      * 换模板时先把上一份模板带过来的风控/上限清干净,再按这一份覆盖。
      * 只在「有值才写」会让 B 模板继承 A 模板的完全权限 —— 那是危险的方向。
@@ -421,7 +446,7 @@ export function StrategyWizard({
   function chooseSource(next: 'template' | 'prompt'): void {
     if (choice !== next) {
       setTemplateId(undefined);
-      setSourceIds([]);
+      setSelectedKeys([]);
       setRiskRuleId('human-approval');
       setRuleDropped(undefined);
       setMaxOrder('1000');
@@ -453,11 +478,11 @@ export function StrategyWizard({
    * 让这条 effect 自己把自己再跑一遍。
    */
   useEffect(() => {
-    setSourceIds((current) => {
-      const next = current.filter((id) => sources.includes(id));
+    setSelectedKeys((current) => {
+      const next = current.filter((key) => byKey.has(key));
       return next.length === current.length ? current : next;
     });
-  }, [sources]);
+  }, [byKey]);
 
   /* 模板列表变了(别处刚创建/删除了策略):选中的那条不在时不能让「下一步」继续以为它还在。 */
   useEffect(() => {
@@ -534,13 +559,15 @@ export function StrategyWizard({
     let created = false;
     let revision = baseRevision + 1;
     try {
+      const sourceMarkets = selected.flatMap(({ sourceId, market }) => market === undefined ? [] : [{ sourceId, market }]);
       const result = await api.createStrategy({
         id: slug,
         name: name.trim(),
         slug,
         ...(description.trim() === '' ? {} : { description: description.trim() }),
         ...(tagsOf(tags).length === 0 ? {} : { tags: tagsOf(tags) }),
-        sourceIds,
+        sourceIds: [...new Set(selected.map((row) => row.sourceId))],
+        ...(sourceMarkets.length === 0 ? {} : { sourceMarkets }),
         riskRuleId,
         // 第 ③ 步选的解决策略:差异出现时由 host 按它决定叫醒谁 / 要不要暂停。
         reconcilePolicyId,
@@ -712,11 +739,9 @@ export function StrategyWizard({
               <p className="dsh-invest-wizard-lead">{t('trading.wizard.bindings.lead')}</p>
               <SourcePicker
                 t={t}
-                sources={sources}
-                sourceLabels={sourceLabels}
-                sourceMeta={sourceMeta}
-                selected={sourceIds}
-                onChange={(next) => { setSourceIds(next); }}
+                choices={choices}
+                selected={selectedKeys}
+                onChange={setSelectedKeys}
               />
             </section>
           ) : null}
@@ -833,7 +858,7 @@ export function StrategyWizard({
                 <div><dt>{t('trading.wizard.description')}</dt><dd>{description.trim() === '' ? '—' : description.trim()}</dd></div>
                 <div><dt>{t('trading.wizard.tags')}</dt><dd>{tagsOf(tags).length === 0 ? '—' : tagsOf(tags).join(', ')}</dd></div>
                 <div><dt>{t('trading.wizard.path')}</dt><dd data-testid="wizard-confirm-path">{path}</dd></div>
-                <div><dt>{t('trading.wizard.sources')}</dt><dd>{sourceIds.length === 0 ? '—' : sourceIds.map(labelOfSource).join(', ')}</dd></div>
+                <div><dt>{t('trading.wizard.sources')}</dt><dd>{selected.length === 0 ? '—' : selected.map(({ label, market }) => sourceMarketLabel(t, label, market)).join(', ')}</dd></div>
                 <div><dt>{t('trading.wizard.confirm.rule')}</dt><dd>{`${labelOfRule(riskRuleId)} · ${formatMoney(orderLimit)} / ${formatMoney(dailyLimit)}`}</dd></div>
                 <div><dt>{t('trading.wizard.confirm.limits')}</dt><dd data-testid="wizard-confirm-limits">{`${t('trading.wizard.risk.maxOrder')} ${formatMoney(orderLimit)} · ${t('trading.wizard.risk.maxPosition')} ${formatMoney(positionLimit)} · ${t('trading.wizard.risk.maxDailyLoss')} ${formatMoney(dailyLossLimit)}`}</dd></div>
                 <div><dt>{t('trading.wizard.confirm.allowlist')}</dt><dd>{allowlist.length === 0 ? '—' : allowlist.map(instrumentLabelOf).join(', ')}</dd></div>

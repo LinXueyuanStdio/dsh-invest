@@ -255,6 +255,40 @@ describe('StrategyWizard', () => {
     view.unmount();
   });
 
+  test('模板只恢复选中的市场，同源多市场保存为独立绑定', async () => {
+    const client = stub({ created: {}, templateMarkdown: '# Base' });
+    const template: StrategyView = {
+      id: 'base', slug: 'base', name: 'Base', status: 'created', lastActivityAt: 1,
+      accounts: [], executorSessions: [], dataProviderIds: ['binance'],
+      strategy: {
+        id: 'base', slug: 'base', name: 'Base', createdAt: 1, updatedAt: 1,
+        sourceIds: ['binance'], sourceMarkets: [{ sourceId: 'binance', market: 'linear-usdt' }],
+      },
+    };
+    const view = mountWizard(<StrategyWizard t={t} api={client.api} sources={['binance']}
+      sourceMeta={{ binance: { market: 'spot', markets: ['spot', 'linear-usdt', 'inverse-btc'] } }}
+      templates={[template]} onClose={vi.fn()} onCreated={vi.fn()} />);
+    await flush(() => {});
+    await click('[data-testid="wizard-choice-template"]');
+    await click('[data-testid="wizard-template-trigger"]');
+    await click('[data-testid="wizard-template-base"]');
+    await click('[data-testid="wizard-next"]');
+    expect((bodyQuery('[data-testid="wizard-source-binance:linear-usdt"]') as HTMLInputElement).checked).toBe(true);
+    expect((bodyQuery('[data-testid="wizard-source-binance:spot"]') as HTMLInputElement).checked).toBe(false);
+    await click('[data-testid="wizard-source-binance:inverse-btc"]');
+    await click('[data-testid="wizard-next"]');
+    await click('[data-testid="wizard-next"]');
+    expect(bodyQuery('.dsh-invest-wizard-body')?.textContent).toContain('trading.market.inverse-btc');
+    await click('[data-testid="wizard-create"]');
+    expect(client.createStrategy).toHaveBeenCalledWith(expect.objectContaining({
+      sourceIds: ['binance'], sourceMarkets: [
+        { sourceId: 'binance', market: 'linear-usdt' },
+        { sourceId: 'binance', market: 'inverse-btc' },
+      ],
+    }));
+    view.unmount();
+  });
+
   test('template flow copies an existing strategy config and document', async () => {
     const created = vi.fn();
     const client = stub({ created: {}, templateMarkdown: '# Base Strategy\n\n## Copied thesis\n' });

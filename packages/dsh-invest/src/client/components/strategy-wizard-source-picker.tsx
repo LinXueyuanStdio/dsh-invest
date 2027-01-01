@@ -19,7 +19,7 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { Menu, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import type { Translate } from '../i18n.ts';
-import { sourceLabel } from '../trading-format.ts';
+import { marketLabelOf, sourceMarketLabel } from '../trading-format.ts';
 
 /**
  * 一个数据源的展示元信息。
@@ -33,22 +33,24 @@ export interface SourceMeta {
   readonly exchangeId?: string;
   /** 交易所展示名;界面优先用它。 */
   readonly exchangeLabel?: string;
-  /** 市场:交易所源是连接的 market(spot/perp…),公开源取 manifest 的 marketType。 */
+  /** 公开源按规范市场键展开，缺少声明时才使用单一市场。 */
+  readonly markets?: readonly string[];
+  /** 连接指定的市场，或公开源的默认市场。 */
   readonly market?: string;
   /** 连接模式。公开源没有。 */
   readonly mode?: 'live' | 'testnet' | 'paper';
 }
 
-/** 入参。 */
+export interface SourceChoice extends SourceMeta {
+  readonly key: string;
+  readonly sourceId: string;
+  readonly label: string;
+}
+
 export interface SourcePickerProps {
   readonly t: Translate;
-  /** 可选的源 id。 */
-  readonly sources: readonly string[];
-  /** 源 id → 人能读的名字。缺席时按 id 兜底。 */
-  readonly sourceLabels?: Readonly<Record<string, string>> | undefined;
-  /** 源 id → 交易所/市场/模式。缺席时按公开行情源处理。 */
-  readonly sourceMeta?: Readonly<Record<string, SourceMeta>> | undefined;
-  /** 已选中的源 id;顺序即选择顺序。 */
+  readonly choices: readonly SourceChoice[];
+  /** 已选中的行键;顺序即选择顺序。 */
   readonly selected: readonly string[];
   /** 选择变化。 */
   readonly onChange: (next: readonly string[]) => void;
@@ -74,24 +76,11 @@ function testKeyOf(key: string): string {
   return key.replace(/[^a-zA-Z0-9_-]+/g, '-');
 }
 
-/** 市场 key → 字典 key。没列的按原样显示,不编一个中文名。 */
-const MARKET_KEYS: Readonly<Record<string, string>> = {
-  spot: 'trading.market.spot',
-  perp: 'trading.market.perp',
-  linear: 'trading.market.linear',
-  'linear-usdt': 'trading.market.linear-usdt',
-  inverse: 'trading.market.inverse',
-  'inverse-btc': 'trading.market.inverse-btc',
-  future: 'trading.market.future',
-  option: 'trading.market.option',
-  stock: 'trading.market.stock',
-  etf: 'trading.market.etf',
-};
-
 /** 一行数据源的展示投影。 */
 interface SourceRow {
   readonly id: string;
   readonly primary: string;
+  readonly selectionLabel: string;
   readonly secondary: string;
   readonly exchangeKey: string;
   readonly exchangeLabel: string;
@@ -111,18 +100,6 @@ interface FilterOption {
 }
 
 /**
- * 市场 key → 当前语言的标签。
- * @param t - 翻译函数。
- * @param market - 市场 key。
- * @returns 能读的标签;空 key 返回空串。
- */
-function marketLabelOf(t: Translate, market: string): string {
-  if (market === '') return '';
-  const key = MARKET_KEYS[market];
-  return key === undefined ? market : t(key);
-}
-
-/**
  * 模式 key → 当前语言的标签。
  * @param t - 翻译函数。
  * @param mode - `live` / `testnet` / `paper` / `public`。
@@ -136,39 +113,21 @@ function modeLabelOf(t: Translate, mode: string): string {
   return '';
 }
 
-/**
- * 一个源 id → 一行展示投影。
- * @param t - 翻译函数。
- * @param id - 源 id。
- * @param labels - 名字表。
- * @param meta - 元信息表。
- * @returns 行投影。
- */
-function rowOf(
-  t: Translate,
-  id: string,
-  labels: Readonly<Record<string, string>> | undefined,
-  meta: Readonly<Record<string, SourceMeta>> | undefined,
-): SourceRow {
-  const info = meta?.[id];
-  const raw = sourceLabel(id, labels).trim();
-  const isExchange = info?.kind === 'exchange' || info?.mode === 'live' || info?.mode === 'testnet';
-  const exchangeId = (info?.exchangeId ?? '').trim();
-  const exchangeName = (info?.exchangeLabel ?? '').trim() || exchangeId;
-  /*
-   * 交易所连接按适配器归组(同一家的现货/永续、实盘/测试网放在一起);
-   * 公开源没有「连接」这一层,几十个 provider 各占一组只会让列表变成噪音,
-   * 统一收进「公开行情」—— 要找某一家用搜索,要按市场用市场过滤。
-   */
-  const exchangeKey = isExchange
-    ? (exchangeId !== '' ? exchangeId : exchangeName !== '' ? exchangeName : OTHER_KEY)
-    : PUBLIC_KEY;
-  const exchangeLabel = isExchange
-    ? (exchangeName !== '' ? exchangeName : t('trading.wizard.sources.other'))
+function rowOf(t: Translate, choice: SourceChoice): SourceRow {
+  const { key: id, sourceId } = choice;
+  const raw = choice.label.trim();
+  const isExchange = choice.kind === 'exchange' || choice.mode === 'live' || choice.mode === 'testnet';
+  const exchangeId = (choice.exchangeId ?? '').trim();
+  const exchangeName = (choice.exchangeLabel ?? '').trim() || exchangeId;
+  // 多市场公开源独立成组，只有单市场的公开源归入公共组，避免上百个单行分组。
+  const grouped = isExchange || exchangeId !== '';
+  const exchangeKey = grouped ? exchangeId || exchangeName || OTHER_KEY : PUBLIC_KEY;
+  const exchangeLabel = grouped
+    ? exchangeName || t('trading.wizard.sources.other')
     : t('trading.wizard.sources.public');
-  const marketKey = (info?.market ?? '').trim().toLowerCase();
+  const marketKey = (choice.market ?? '').trim();
   const marketLabel = marketLabelOf(t, marketKey);
-  const modeKey = isExchange ? (info?.mode ?? '') : 'public';
+  const modeKey = isExchange ? (choice.mode ?? '') : 'public';
   const modeLabel = modeLabelOf(t, modeKey);
 
   /*
@@ -177,13 +136,13 @@ function rowOf(
    * 那会让用户以为设置里存的是另一个名字。
    */
   let primary = raw;
-  if (primary === '' || primary === id) {
+  if (primary === '' || primary === sourceId) {
     /*
      * 交易所源用「交易所 · 市场」补一个可读名;公开源没有交易所这一层,
      * 把市场当名字会丢掉源本身,所以保留 id。
      */
     const parts = isExchange && exchangeName !== '' ? [exchangeName, marketLabel].filter((part) => part !== '') : [];
-    primary = parts.length > 0 ? parts.join(' · ') : id;
+    primary = parts.length > 0 ? parts.join(' · ') : sourceId;
   }
 
   /* 名字里已经写了的交易所/市场不再重复一遍;重复的副标题只会让两行看起来一样长。 */
@@ -195,6 +154,7 @@ function rowOf(
   return {
     id,
     primary,
+    selectionLabel: sourceMarketLabel(t, primary, marketKey),
     secondary: secondaryParts.join(' · '),
     exchangeKey,
     exchangeLabel,
@@ -202,7 +162,7 @@ function rowOf(
     marketLabel,
     modeKey,
     modeLabel,
-    search: [id, primary, secondaryParts.join(' '), exchangeLabel, marketLabel, modeLabel].join(' ').toLowerCase(),
+    search: [sourceId, primary, marketKey, secondaryParts.join(' '), exchangeLabel, marketLabel, modeLabel].join(' ').toLowerCase(),
   };
 }
 
@@ -324,7 +284,7 @@ function FilterMenu({ t, id, label, options, selected, onToggle, onClear }: {
  * @param props - 见 {@link SourcePickerProps}。
  * @returns 搜索、分组、过滤与分组后的复选框列表。
  */
-export function SourcePicker({ t, sources, sourceLabels, sourceMeta, selected, onChange }: SourcePickerProps): ReactElement {
+export function SourcePicker({ t, choices, selected, onChange }: SourcePickerProps): ReactElement {
   const [query, setQuery] = useState('');
   const [groupBy, setGroupBy] = useState<GroupBy>('exchange');
   const [groupOpen, setGroupOpen] = useState(false);
@@ -335,10 +295,10 @@ export function SourcePicker({ t, sources, sourceLabels, sourceMeta, selected, o
   const [modeFilter, setModeFilter] = useState<readonly string[]>([]);
 
   const rows = useMemo(
-    () => sources
-      .map((id) => rowOf(t, id, sourceLabels, sourceMeta))
+    () => choices
+      .map((choice) => rowOf(t, choice))
       .sort((left, right) => left.primary.localeCompare(right.primary)),
-    [sources, sourceLabels, sourceMeta, t],
+    [choices, t],
   );
   const exchangeOptions = useMemo(() => optionsOf(rows, (row) => row.exchangeKey, (row) => row.exchangeLabel), [rows]);
   const marketOptions = useMemo(() => optionsOf(rows, (row) => row.marketKey, (row) => row.marketLabel === '' ? t('trading.wizard.sources.other') : row.marketLabel), [rows, t]);
@@ -389,7 +349,7 @@ export function SourcePicker({ t, sources, sourceLabels, sourceMeta, selected, o
   };
   const hasFilters = filtering;
 
-  if (sources.length === 0) {
+  if (choices.length === 0) {
     return (
       <>
         <p className="dsh-invest-wizard-empty" data-testid="wizard-no-sources">{t('trading.wizard.noSources')}</p>
@@ -500,10 +460,10 @@ export function SourcePicker({ t, sources, sourceLabels, sourceMeta, selected, o
               type="button"
               className="dsh-invest-wizard-chip"
               data-testid={`wizard-source-chip-${row.id}`}
-              aria-label={t('trading.wizard.sources.remove', { source: row.primary })}
+              aria-label={t('trading.wizard.sources.remove', { source: row.selectionLabel })}
               onClick={() => { onChange(toggle(selected, row.id)); }}
             >
-              <span>{row.primary}</span>
+              <span>{row.selectionLabel}</span>
               <X size={10} aria-hidden="true" />
             </button>
           ))}
@@ -518,7 +478,7 @@ export function SourcePicker({ t, sources, sourceLabels, sourceMeta, selected, o
       <p className="dsh-invest-wizard-lead" data-testid="wizard-bindings-summary">
         {selectedRows.length === 0
           ? t('trading.wizard.bindings.summaryEmpty')
-          : t('trading.wizard.bindings.sourcesSummary', { sources: selectedRows.map((row) => row.primary).join(', ') })}
+          : t('trading.wizard.bindings.sourcesSummary', { sources: selectedRows.map((row) => row.selectionLabel).join(', ') })}
       </p>
       {mixedModes ? (
         <p className="dsh-invest-wizard-lead" data-testid="wizard-sources-mixed-modes">{t('trading.wizard.sources.mixedModes')}</p>

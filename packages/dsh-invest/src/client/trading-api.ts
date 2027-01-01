@@ -136,6 +136,8 @@ export interface SymbolSearchRow {
 
 /** 目录搜索的入参;`venues` 就是所选执行器的行情场馆。 */
 export interface SymbolSearchQuery {
+  readonly offset?: number;
+  readonly market?: string;
   readonly venues: readonly string[];
   readonly q?: string;
   readonly cursor?: string;
@@ -165,6 +167,7 @@ export interface CreateStrategyInput {
   readonly description?: string;
   readonly tags?: readonly string[];
   readonly sourceIds?: readonly string[];
+  readonly sourceMarkets?: Strategy['sourceMarkets'];
   /** 单选的风控规则 id;由创建向导的第 4 步写入。 */
   readonly riskRuleId?: string;
   readonly riskRuleConfig?: RiskRuleConfig;
@@ -298,7 +301,7 @@ export interface TradingApi {
   estimateBacktest?(input: { sources: string[] }): Promise<BacktestCostEstimate>;
   runBacktest?(input: BacktestExecutorSessionInput): Promise<BacktestExecutorSessionResult>;
   /** 回测并落成 Executor Session;旧 host 没有这条路由时消费方退回 `runBacktest` 的临时结果。 */
-  readBars?(input: { venue: string; ticker: string; timeframe: string; limit: number; from?: number; to?: number }): Promise<BacktestExecutorSessionInput['bars']>;
+  readBars?(input: { venue: string; market?: string; ticker: string; timeframe: string; limit: number; from?: number; to?: number }): Promise<BacktestExecutorSessionInput['bars']>;
   readStrategyDocument?(strategyId: string): Promise<{ path: string; markdown: string }>;
   writeStrategyDocument?(strategyId: string, markdown: string): Promise<{ path: string; markdown: string }>;
   /**
@@ -652,6 +655,7 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       const timeframe = velaTimeframe(input.timeframe);
       if (timeframe === undefined) throw new Error(`周期不合法:${input.timeframe}`);
       const query = new URLSearchParams({ ticker: input.ticker, timeframe, limit: String(input.limit), observe: '0' });
+      if (input.market !== undefined) query.set('market', input.market);
       // 回测的时间范围是绝对时刻(epoch ms);不传就由行情层用它自己的默认窗口。
       if (input.from !== undefined) query.set('from', String(input.from));
       if (input.to !== undefined) query.set('to', String(input.to));
@@ -773,8 +777,10 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       // 目录在 /dsh-invest/catalog 而不是 /trading 前缀下,所以不用 request()。
       const params = new URLSearchParams({
         venues: query.venues.join(','),
-        limit: String(Math.min(200, Math.max(1, query.limit ?? 50))),
+        limit: String(Math.min(2_000, Math.max(1, query.limit ?? 50))),
       });
+      if (query.offset !== undefined) params.set('offset', String(query.offset));
+      if (query.market !== undefined) params.set('market', query.market);
       if (query.q !== undefined && query.q.trim() !== '') params.set('q', query.q.trim());
       if (query.cursor !== undefined) params.set('cursor', query.cursor);
       const response = await doFetch(`/dsh-invest/catalog/search?${params.toString()}`, {

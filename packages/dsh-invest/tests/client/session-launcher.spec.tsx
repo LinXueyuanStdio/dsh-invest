@@ -434,6 +434,41 @@ describe('ExecutorSessionLauncher', () => {
     view.unmount();
   });
 
+  test('同时选择两个永续市场时，回测不默认使用无市场的标的，目录按市场查询', async () => {
+    const searchSymbols = vi.fn(async () => ({ rows: [], total: 0 }));
+    const strategy = strategyOf();
+    const sourceMarkets = ['linear-usdt', 'inverse-btc'].map((market) => ({ sourceId: 'binance', market }));
+    const bound = { ...strategy, strategy: { ...strategy.strategy, sourceMarkets } };
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ searchSymbols })}
+      strategy={bound} onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    await toBacktest(view);
+    expect((view.query('.dsh-invest-session-start') as HTMLButtonElement).disabled).toBe(true);
+    await flush(() => { (view.query('[data-testid="session-backtest-symbol"]') as HTMLButtonElement).click(); });
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 300); }); });
+    for (const { market } of sourceMarkets) {
+      expect(searchSymbols).toHaveBeenCalledWith(expect.objectContaining({ venues: ['binance'], market }));
+    }
+    await flush(() => { (view.query('.dsh-invest-watchlist-add-close') as HTMLButtonElement).click(); });
+    view.unmount();
+  });
+
+  test('回测沿用策略唯一的行情市场，传入 K 线和会话标的', async () => {
+    const readBars = vi.fn(async () => BARS);
+    const createExecutorBacktest = vi.fn(async () => ({ executorSessionId: 'es_b1' }));
+    const strategy = strategyOf();
+    const bound = { ...strategy, strategy: { ...strategy.strategy, sourceMarkets: [{ sourceId: 'binance', market: 'linear-usdt' }] } };
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ createExecutorBacktest, readBars })}
+      strategy={bound} onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    await toBacktest(view);
+    await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
+    const instrument = { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' };
+    expect(readBars).toHaveBeenCalledWith(expect.objectContaining(instrument));
+    expect(createExecutorBacktest).toHaveBeenCalledWith(expect.objectContaining({ instrument }));
+    view.unmount();
+  });
+
   test('persists a backtest as an executor session with the selected date window and opens it', async () => {
     const createExecutorBacktest = vi.fn(async () => ({ executorSessionId: 'es_b1' }));
     const runBacktest = vi.fn(async () => RESULT);

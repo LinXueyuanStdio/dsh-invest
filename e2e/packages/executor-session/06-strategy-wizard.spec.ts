@@ -92,6 +92,13 @@ test.describe('US-8 创建策略向导', () => {
       await setTheme(page, false);
       await publicGroup.click();
     }
+    await wizard.getByTestId('wizard-source-search').fill('binance');
+    const binance = wizard.getByTestId('wizard-source-group-binance');
+    await expect(binance.getByRole('checkbox')).toHaveCount(3);
+    await binance.getByTestId('wizard-source-binance:linear-usdt').check();
+    await binance.getByTestId('wizard-source-binance:inverse-btc').check();
+    await expect(binance.getByTestId('wizard-source-binance:spot')).not.toBeChecked();
+    await page.screenshot({ path: testInfo.outputPath('us8-binance-markets.png') });
     await wizard.getByTestId('wizard-next').click();
 
     // 第 3 步:单选风控规则 + 硬上限;默认人类审批。
@@ -123,6 +130,8 @@ test.describe('US-8 创建策略向导', () => {
     const row = page.locator('.dsh-invest-strategy-row').filter({ hasText: name }).first();
     await expect(row).toBeVisible({ timeout: 20_000 });
     await expect(row).toContainText(/Wizard Strategy|wizard-strategy-/i);
+    await expect(row).toContainText(/USDⓈ-M perpetual|U 本位永续/);
+    await expect(row).toContainText(/COIN-M perpetual|币本位永续/);
     await page.screenshot({ path: testInfo.outputPath('us8-strategy-wizard.png'), fullPage: true });
   });
 });
