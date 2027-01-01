@@ -7,6 +7,25 @@ import { ExecutorApiError, type ExecutorParticipant, type ExecutorSessionApi } f
 import { registerExecutorBridgeActions } from '../../../src/host/trading/executor-actions.ts';
 
 
+it('管理会话密钥、对账、解除关联时只返回公开字段', async () => {
+  const registry = createActionRegistry();
+  const key = { keyId: 'k1', name: 'test', createdAt: 1, suffix: 'demo' };
+  registerExecutorBridgeActions(registry, async () => ({
+    ...apiOf().api,
+    async createApiKey() { return { ...key, apiKey: 'fixture' }; },
+    async listApiKeys() { return [key]; },
+    async deleteApiKey() { return true; },
+    async unlink() { return true; },
+    async reconcile() { return { checked: 1, drift: 0, resolved: 0, failed: 0 }; },
+  }));
+  const run = (name: string, args = {}) => registry.get('executor.' + name)!.run({ executorSessionId: 'es_1', ...args });
+  await run('api_key.create', { name: key.name });
+  expect(await run('api_key.list')).toEqual({ items: [{ apiKeyId: 'k1', name: 'test', createdAt: 1, suffix: 'demo' }] });
+  await run('api_key.delete', { apiKeyId: 'k1' });
+  await run('reconcile');
+  await run('unlink');
+});
+
 function apiOf() {
   const calls: string[] = [];
   const submitted: ActionCall[] = [];
@@ -439,12 +458,15 @@ it('executor.list_inbox:默认 pending 尾页 20,limit 收窄,detail 放大', as
 it('读诊断事件、落盘路径与市场规格', async () => {
   const { api } = apiOf();
   const seen: unknown[] = [];
+  const inspectMarket = vi.fn(async (id: string, _input: unknown) => ({
+    executorSessionId: id, price: { last: 47_000 }, spec: { minNotional: 50 },
+  }));
   const registry = createActionRegistry();
   registerExecutorBridgeActions(registry, async () => ({
     ...api,
     async events(id: string, request: unknown) { seen.push({ id, request }); return { executorSessionId: id, asOfSeq: 0, firstSeq: 0, lastSeq: 0, events: [] }; },
     async paths(id: string) { return { executorSessionId: id, sqlite: `/tmp/${id}/session.sqlite` }; },
-    async inspectMarket(id: string, input: unknown) { return { executorSessionId: id, price: { last: 47_000 }, spec: { minNotional: 50 }, input }; },
+    inspectMarket,
   }));
 
   await registry.get('executor.list_events')!.run({
@@ -465,7 +487,8 @@ it('读诊断事件、落盘路径与市场规格', async () => {
     .toMatchObject({ sqlite: '/tmp/es_1/session.sqlite' });
 
   expect(await registry.get('executor.read_market')!.run({ executorSessionId: 'es_1', instrument }))
-    .toMatchObject({ instrument, price: { last: 47_000 }, spec: { minNotional: 50 }, input: { instrument: instrument } });
+    .toMatchObject({ instrument, price: { last: 47_000 }, spec: { minNotional: 50 } });
+  expect(inspectMarket).toHaveBeenCalledWith('es_1', { instrument });
   await expect(registry.get('executor.read_market')!.run({
     executorSessionId: 'es_1', instrument: { venue: 'binance' },
   })).rejects.toMatchObject({ code: 'bad-args' });

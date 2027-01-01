@@ -404,7 +404,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         description: '默认 definition。持仓与盈亏仅按该策略执行会话的自身成交和模拟期初仓归因，权重以总敞口为分母。' },
     } },
     returns: {
-      type: 'object', description: '标的在 positions[].instrument。estimated 为 true 表示存在缺少标记价、按成本估算的仓位。',
+      type: 'object', required: ['strategyId', 'revision', 'sections', 'availableSections'], description: '标的在 positions[].instrument。estimated 为 true 表示存在缺少标记价、按成本估算的仓位。',
       properties: {
         strategyId: { type: 'string' }, name: { type: 'string' }, slug: { type: 'string' }, revision: { type: 'integer' },
         asOf: { type: 'number' }, availableSections: { type: 'array', items: { type: 'string' } }, sections: { type: 'object' },
@@ -526,7 +526,16 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       detail: { type: 'string', enum: ['compact', 'full'], description: 'full 展开整页执行器详情' },
     } },
     returns: { type: 'object', required: ['items', 'total'], properties: {
-      items: { type: 'array', items: { type: 'object', properties: { executorId: { type: 'string' } } } },
+      items: { type: 'array', items: { type: 'object', required: ['executorId', 'modes'], properties: {
+        executorId: { type: 'string' }, venue: { type: 'string' }, modes: { type: 'array', items: { type: 'string' } },
+        orderTypes: { type: 'array', items: { type: 'string' } }, orderEntryTypes: { type: 'array', items: { type: 'string' } },
+        timeInForces: { type: 'array', items: { type: 'string' } }, postOnly: { type: 'boolean' },
+        market: { type: 'string' }, marketType: { type: 'string' }, timeframe: { type: 'string' },
+        accountKind: { type: 'string' }, settleCurrency: { type: 'string' }, supportsLeverage: { type: 'boolean' },
+        maxLeverage: { type: 'number' }, supportsShort: { type: 'boolean' }, fees: { type: 'object' },
+        lotSize: { type: 'number' }, settlementDays: { type: 'integer' }, description: { type: ['object', 'string'] },
+        credentialFields: { type: 'array', items: { type: 'object' } },
+      } } },
       total: { type: 'integer' }, nextCursor: { type: 'string' },
     } },
     examples: [{}, { executorId: 'paper:binance:spot' }, { query: 'paper:tencent' }],

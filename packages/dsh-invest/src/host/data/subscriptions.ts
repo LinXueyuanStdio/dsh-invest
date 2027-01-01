@@ -206,14 +206,17 @@ function declaration(operation: Operation, trading: boolean): Omit<InvestAction,
     ...common, idempotency: 'pure',
     title: '列出当前 Agent 的研究订阅。传 executorSessionId 则仅列该执行会话内自己的订阅',
     args: { ...schema, properties: scope }, examples: [{}, { executorSessionId }],
-    returns: { type: 'object', properties: { subscriptions: { type: 'array', items: {
-      type: 'object', properties: { subscriptionId: text, status: { enum: ['pending', 'open'] } },
+    returns: { type: 'object', required: ['subscriptions'], properties: { subscriptions: { type: 'array', items: {
+      type: 'object', required: ['subscriptionId', 'status'], properties: {
+        subscriptionId: text, status: { enum: ['pending', 'open'] }, executorSessionId: text, accountId: text,
+        kind: text, instrument: { type: 'object' }, timeframe: text, alertId: text, sceneId: text, datasetId: text,
+      },
     } } } },
     links: ['data.unsubscribe', 'executor.unsubscribe'],
   };
   const returns = trading
-    ? { type: 'object', properties: { ok: { type: 'boolean' }, actionId: text, status: { const: 'queued' }, code: text } }
-    : { type: 'object', properties: { subscriptionId: text, status: { const: operation === 'subscribe' ? 'open' : 'closed' } } };
+    ? { type: 'object', required: ['ok', 'actionId', 'status'], properties: { ok: { type: 'boolean' }, actionId: text, status: { const: 'queued' }, code: text } }
+    : { type: 'object', required: ['subscriptionId', 'status'], properties: { subscriptionId: text, status: { const: operation === 'subscribe' ? 'open' : 'closed' } } };
   if (operation === 'unsubscribe') return {
     ...common, returns,
     title: trading ? '退订当前 Agent 在指定执行会话内已打开的订阅' : '退订当前 Agent 的研究订阅。执行会话请用 executor.unsubscribe',

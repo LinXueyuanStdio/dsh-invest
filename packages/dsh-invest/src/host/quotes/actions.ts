@@ -156,17 +156,23 @@ function quoteAction(service: Pick<QuoteService, 'readRows'>, deps: QuoteActionD
         quotes: {
           type: 'array',
           items: {
-            type: 'object',
+            type: 'object', required: ['instrument', 'missingFields'],
             properties: {
               instrument: INSTRUMENT_SCHEMA, ...QUOTE_FIELDS,
               cells: { type: 'object', description: '指定的其他行情字段' },
-              missingFields: { type: 'array', description: '字段 field、缺失原因 reason 和可选的下一步 next' },
+              missingFields: { type: 'array', items: {
+                type: 'object', required: ['field', 'reason'],
+                properties: { field: { type: 'string' }, reason: { type: 'string' }, next: { type: 'object' } },
+              } },
               providerId: { type: 'string' }, asOf: { type: 'integer' }, fetchedAt: { type: 'integer' },
               stale: { type: 'boolean' },
             },
           },
         },
-        missing: { type: 'array', description: '未取得报价的 instrument 和 reason' },
+        missing: { type: 'array', items: {
+          type: 'object', required: ['instrument', 'reason'],
+          properties: { instrument: INSTRUMENT_SCHEMA, reason: { type: 'string' } },
+        } },
       },
     },
     examples: [{ instruments: [EXAMPLE], fields: ['amount', 'volume'] }],
@@ -201,6 +207,38 @@ function quoteAction(service: Pick<QuoteService, 'readRows'>, deps: QuoteActionD
   };
 }
 
+const numeric = { type: 'number' };
+const levels = { type: 'array', items: {
+  type: 'object', required: ['price', 'volume'], properties: { price: numeric, volume: numeric },
+} };
+const seriesResults = {
+  orderbook: {
+    type: 'object', required: ['bids', 'asks', 'marketClosed'], description: '买卖档从最优价开始，marketClosed 表示休市',
+    properties: { bids: levels, asks: levels, marketClosed: { type: 'boolean' } },
+  },
+  bars: {
+    type: 'array', description: '升序 OHLCV，time 为开盘时间（毫秒）',
+    items: {
+      type: 'object', required: ['time', 'open', 'high', 'low', 'close'],
+      properties: {
+        time: numeric, open: numeric, high: numeric, low: numeric, close: numeric,
+        volume: numeric, quoteVolume: numeric, closeTime: numeric, trades: numeric,
+        takerBuyVolume: numeric, takerBuyQuoteVolume: numeric,
+      },
+    },
+  },
+  trades: {
+    type: 'array', description: '公开逐笔成交，timestamp 为毫秒',
+    items: {
+      type: 'object', required: ['price', 'amount', 'timestamp'],
+      properties: {
+        id: { type: 'string' }, price: numeric, amount: numeric, timestamp: numeric,
+        side: { enum: ['buy', 'sell'] }, contracts: numeric, maxAmountShortfall: numeric,
+      },
+    },
+  },
+};
+
 function seriesAction(kind: 'bars' | 'trades' | 'orderbook', deps: QuoteActionDeps): InvestAction {
   const isBars = kind === 'bars';
   const max = isBars ? 200 : 100;
@@ -232,9 +270,7 @@ function seriesAction(kind: 'bars' | 'trades' | 'orderbook', deps: QuoteActionDe
       properties: {
         instrument: INSTRUMENT_SCHEMA, limit: { type: 'integer' }, asOf: { type: 'integer' }, stale: { type: 'boolean' },
         ...(isBars ? { timeframe: { type: 'string' }, truncated: { type: 'boolean' } } : { replay: { type: 'boolean' } }),
-        [kind]: kind === 'orderbook'
-          ? { type: 'object', description: 'bids、asks 为从最优价开始的 price、volume 档位，marketClosed 表示休市' }
-          : { type: 'array', description: isBars ? '升序 OHLCV，time 为开盘时间（毫秒）' : '公开逐笔成交，timestamp 为毫秒' },
+        [kind]: seriesResults[kind],
       },
     },
     async run(args, context) {

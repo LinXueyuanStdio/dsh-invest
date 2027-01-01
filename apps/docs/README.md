@@ -99,6 +99,7 @@ pnpm --filter dsh-invest-docs exec blume eval
 ```bash
 pnpm --filter dsh-invest-docs check:reference
 pnpm --filter dsh-invest exec vitest run tests/host/actions/naming.spec.ts
+pnpm --filter dsh-invest exec vitest run --config vitest.returns.config.mjs
 pnpm --filter dsh-invest-docs check:screenshots
 pnpm --filter dsh-invest-docs validate
 pnpm --filter dsh-invest-docs build
@@ -107,7 +108,11 @@ node apps/docs/scripts/check-built.mjs
 
 `naming.spec.ts` 从 `content/invest-action.mdx` 读取行内 JSON 对象和 `json` 代码块。每处写一个完整的工具调用。测试按实际注册的动作和元操作校验名称与参数，失败时报告行号。它还逐条对照 `actions.mdx` 和注册表中的名称、示例、参数与返回结构。推送前检查和 Docs 部署都运行这项测试。
 
-新增动作时，在动作定义里写明 `args`、至少一组 `examples`（只写参数对象，无参用 `[{}]`）和成功结果的 `returns`。也可以在核心的 `src/shared/actions/docs.ts` 补充示例和返回结构。对象结果要列出字段，数组要描述元素。生成器校验示例参数，不执行示例。
+新增动作时，在动作定义里写明 `args`、至少一组 `examples`（只写参数对象，无参用 `[{}]`）和成功结果的 `returns`。也可以在核心的 `src/shared/actions/docs.ts` 补充示例和返回结构。结果对象用 `properties` 列出字段，用 `required` 标明稳定存在的字段。数组用 `items` 描述元素。生成器校验示例参数，不执行示例。
+
+推送前和 Docs 部署还会用 `vitest.returns.config.mjs` 运行离线动作测试。检查会按注册表的 `returns` 校验实际成功结果的 JSON，遇到缺失必填字段、类型不符或未声明字段时报告动作名和字段路径。动态列可以声明 `additionalProperties`。抛错和 `ok: false` 不计入成功覆盖。
+
+每个动作和元操作至少要跑通一次。给新动作补充成功用例时，优先复用配置中已有的测试文件和替身。新测试文件需要加入配置的 `include`。若插件测试自建注册表或直接调用工厂，参照 `packages/dsh-invest/tests/returns/observe.mjs` 接入。不同查询模式返回不同结构时，请分别覆盖相应分支。
 
 现有工厂注册的新动作会自动进入参考页。新增独立的插件注册入口时，把工厂接到 `packages/dsh-invest/scripts/action-registry.ts`，再运行 `gen:reference`。生成脚本会检查源码中未接入的动作声明。
 

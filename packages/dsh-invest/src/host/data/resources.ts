@@ -243,6 +243,8 @@ export function registerResourceActions(registry: ActionRegistry, deps: Resource
             : { ...sample, params: { venue: 'tencent', ticker: '600519' }, limit: 10 }],
           returns: {
             type: 'object',
+            required: verb === 'search' ? ['items', 'total'] : verb === 'view' ? [key, 'version', 'title']
+              : [key, 'data', 'asOf', 'cached', 'stale', 'degraded'],
             properties: verb === 'search' ? {
               ...pageFields,
               items: { type: 'array', items: { type: 'object', properties: { ...summary, kind: { const: kind } } } },

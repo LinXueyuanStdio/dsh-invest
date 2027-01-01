@@ -102,7 +102,7 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     autoOpen: 'chart',
     timeoutMs: 15000,
     returns: {
-      type: 'object',
+      type: 'object', required: ['items', 'total', 'hasMore'],
       properties: {
         items: { type: 'array', items: { type: 'object' } },
         total: { type: 'integer' },
@@ -211,7 +211,7 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     autoOpen: 'chart',
     timeoutMs: 15000,
     returns: {
-      type: 'object',
+      type: 'object', required: ['count', 'items'],
       properties: {
         instrument: { type: 'object' },
         count: { type: 'integer' }, items: { type: 'array', items: { type: 'object' } },
@@ -240,7 +240,7 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     autoOpen: 'chart',
     timeoutMs: 15000,
     returns: {
-      type: 'object',
+      type: 'object', required: ['opened', 'tabId'],
       properties: {
         opened: { type: 'boolean' },
         tabId: { type: 'string' },
@@ -270,7 +270,7 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     autoOpen: 'chart',
     timeoutMs: 15000,
     returns: {
-      type: 'object',
+      type: 'object', required: ['added', 'handleId', 'count'],
       properties: {
         added: { type: 'boolean' },
         handleId: { type: 'string' },
@@ -321,7 +321,7 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     autoOpen: 'chart',
     timeoutMs: 15000,
     returns: {
-      type: 'object',
+      type: 'object', required: ['removed', 'handleId', 'count'],
       properties: {
         removed: { type: 'boolean' },
         handleId: { type: 'string' },
@@ -351,7 +351,7 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     autoOpen: 'chart',
     timeoutMs: 15000,
     returns: {
-      type: 'object',
+      type: 'object', required: ['indicatorId', 'favorite'],
       properties: {
         indicatorId: { type: 'string' },
         favorite: { type: 'boolean' },

@@ -84,7 +84,7 @@ const meta = {
   list_actions: {
     title: '列出可用动作。只有显式指定 autoOpenPath 时才会尝试打开面板。',
     examples: [{}, { query: '^data[.]read_' }],
-    returns: { type: 'object', properties: {
+    returns: { type: 'object', required: ['client', 'scriptEngines'], properties: {
       client: object, scriptEngines: rows, actionCount: integer, hint: string, reminder: string,
       groups: { type: 'array', items: { type: 'object', properties: { prefix: string, count: integer, actions: strings } } },
       actions: { type: 'array', items: { type: 'object', properties: definition } },
@@ -93,14 +93,14 @@ const meta = {
   view_action: {
     title: '查看一个已注册动作的定义和示例',
     examples: [{ actionName: 'data.read_quotes' }],
-    returns: { type: 'object', properties: {
+    returns: { type: 'object', required: ['name', 'title', 'side', 'args'], properties: {
       ...definition, example: { type: 'object', properties: { name: string, args: object } },
     } },
   },
   read_result: {
     title: '续读当前会话和工作区的结果快照。实际调用请照抄上一页的 next。',
     examples: [{ resultId: '<快照 ID>', page: 2 }],
-    returns: { type: 'object', properties: {
+    returns: { type: 'object', required: ['format', 'page', 'totalPages', 'parts', 'next'], properties: {
       format: { const: 'json-parts' }, page: integer, totalPages: integer,
       parts: { type: 'array', items: { type: 'object', properties: {
         path: { type: 'array', items: { type: ['string', 'integer'] } },
@@ -133,6 +133,10 @@ function hasShape(schema: unknown, nested = false): boolean {
   return types.length > 0 && types.every(kind => {
     if (kind === 'object') {
       if (properties === undefined) return nested;
+      // 仅列 properties 时，删除所有字段的空对象也能通过校验。
+      if (!nested && (!Array.isArray(shape.required) || !shape.required.length)) return false;
+      if (shape.required !== undefined && (!Array.isArray(shape.required) || !properties
+        || !shape.required.every(key => typeof key === 'string' && Object.hasOwn(properties, key)))) return false;
       return !!properties && typeof properties === 'object' && !Array.isArray(properties)
         && Object.keys(properties).length > 0 && Object.values(properties).every(field => hasShape(field, true));
     }
@@ -149,7 +153,7 @@ export function referenceErrors(actions: readonly Pick<InvestActionInfo, 'name' 
     if (names.has(name)) errors.push(`${name} 重复注册`);
     names.add(name);
     if (args?.type !== 'object') errors.push(`${name} 缺少对象参数 schema`);
-    if (!hasShape(returns)) errors.push(`${name} 缺少结构化返回 schema`);
+    if (!hasShape(returns)) errors.push(`${name} 返回 schema 无效，结果对象需声明 properties 和必填字段 required`);
     if (!Array.isArray(examples) || !examples.length) {
       errors.push(`${name} 缺少调用示例`);
       continue;

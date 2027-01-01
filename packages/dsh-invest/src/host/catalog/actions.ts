@@ -263,14 +263,23 @@ function searchAssetClasses(args: unknown) {
 
 const SYMBOL_ROWS = {
   type: 'array',
-  items: { type: 'object', required: ['instrument'], properties: { instrument: INSTRUMENT_SCHEMA } },
+  items: {
+    type: 'object', required: ['instrument'],
+    properties: {
+      instrument: INSTRUMENT_SCHEMA, assetClass: { type: 'string' }, name: { type: 'string' },
+      underlyingType: { type: 'string' }, baseAsset: { type: 'string' }, contractType: { type: 'string' },
+      underlyingSubType: { type: 'array', items: { type: 'string' } }, tradFi: { type: 'boolean' },
+    },
+    additionalProperties: true, description: '其余列由目录来源或 SQL 投影决定',
+  },
 } as const;
 
 const SEARCH_RETURNS = {
-  type: 'object',
+  type: 'object', required: ['query', 'rows', 'total'],
   description: '将 rows[].instrument 传给 data.view_instrument，用 nextCursor 翻页。合约清单可包含 underlyingType、baseAsset 和 contractType。',
   properties: {
     query: { type: 'string' },
+    underlyingTypes: { type: 'array', items: { type: 'string' } },
     rows: SYMBOL_ROWS,
     total: { type: 'integer' },
     limit: { type: 'integer' },
@@ -282,7 +291,7 @@ const SEARCH_RETURNS = {
 } as const;
 
 const SCREEN_RETURNS = {
-  type: 'object',
+  type: 'object', required: ['rows', 'truncated'],
   description: '只读 SQL 的结果行（含 instrument 和目录列）',
   properties: {
     rows: SYMBOL_ROWS,
@@ -379,7 +388,7 @@ export function createCatalogActions(
       },
     },
     returns: {
-      type: 'object',
+      type: 'object', required: ['available', 'catalogs', 'total'],
       description: '目录版本、可用性和分页后的市场目录摘要',
       properties: {
         available: { type: 'boolean', description: 'SQLite 索引是否已打开' },
@@ -434,7 +443,7 @@ export function createCatalogActions(
       },
     },
     returns: {
-      type: 'object',
+      type: 'object', required: ['accepted', 'skipped'],
       description: '受理与被跳过的 slot；刷新在后台跑，进度用 data.list_catalogs 看',
       properties: {
         accepted: { type: 'array', items: { type: 'object' }, description: '每项含 slot / venue / market' },

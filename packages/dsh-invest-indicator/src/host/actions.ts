@@ -91,10 +91,14 @@ export function indicatorActions(deps: IndicatorActionDeps): CandidateAction[] {
     },
     idempotency: 'pure',
     returns: {
-      type: 'object',
+      type: 'object', required: ['items', 'total', 'cursor'],
       properties: {
         items: { type: 'array', items: { type: 'object' } },
         total: { type: 'integer' },
+        revision: { type: 'string' }, corpusRevision: { type: 'string' }, workspaceKey: { type: 'string' },
+        limit: { type: 'integer' }, hasMore: { type: 'boolean' },
+        nativeFavoriteIds: { type: 'array', items: { type: 'string' } },
+        nativeFavoriteAt: { type: 'object' }, sourceTotals: { type: 'object' },
         cursor: { type: 'string' },
         nextCursor: { type: 'string' },
       },
@@ -121,7 +125,7 @@ export function indicatorActions(deps: IndicatorActionDeps): CandidateAction[] {
     args: { type: 'object', required: ['indicatorId'], properties: { indicatorId: { type: 'string' } } },
     idempotency: 'pure',
     returns: {
-      type: 'object',
+      type: 'object', required: ['indicatorId', 'source', 'sourceHash', 'version', 'plots'],
       properties: {
         indicatorId: { type: 'string' },
         language: { type: 'string' },
@@ -170,7 +174,7 @@ export function indicatorActions(deps: IndicatorActionDeps): CandidateAction[] {
     },
     idempotency: 'mutable',
     returns: {
-      type: 'object',
+      type: 'object', required: ['attached', 'executorSessionId', 'indicatorId', 'sourceHash'],
       properties: {
         attached: { type: 'boolean' },
         executorSessionId: { type: 'string' },
@@ -267,7 +271,7 @@ export function indicatorActions(deps: IndicatorActionDeps): CandidateAction[] {
     },
     idempotency: 'mutable',
     returns: {
-      type: 'object',
+      type: 'object', required: ['attached', 'strategyId', 'indicatorId', 'sourceHash'],
       properties: {
         attached: { type: 'boolean' },
         strategyId: { type: 'string' },

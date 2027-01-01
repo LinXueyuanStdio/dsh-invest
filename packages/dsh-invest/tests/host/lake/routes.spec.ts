@@ -1632,6 +1632,36 @@ describe('download.* 动作', () => {
     return { registry, dispose };
   }
 
+  it('用同一条本地任务查询市场、控制下载并维护存储', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    cache.replaceInstruments([{
+      venue: 'binance', marketType: 'usdm', schemaVersion: 1, symbol: 'AAA', status: 'TRADING',
+      listings: [{ validFrom: NOW - 10 * DAY }],
+    }], NOW);
+    const { registry, dispose } = actionsFor(root, cache);
+    const run = (name: string, args = {}) => registry.get('download.' + name)!.run(args);
+    const market = { venue: 'binance', market: 'usdm' };
+    try {
+      await run('markets');
+      await run('instruments', market);
+      const { intent } = await run('create', {
+        ...market, mode: 'static', tickers: ['AAA'], kinds: ['trade'], timeframes: ['5m'],
+        from: NOW - 7 * DAY, to: NOW - DAY,
+      }) as { intent: { intentId: string } };
+      const target = { intentId: intent.intentId };
+      await run('series', target);
+      await run('pause', target);
+      expect(await run('wait', target)).toMatchObject({ reached: true });
+      await run('resume', target);
+      await run('retry', target);
+      await run('extend', { ...target, to: NOW });
+      await run('storage');
+      await run('reindex');
+      await run('compact');
+    } finally { dispose(); }
+  });
+
   it('注册 16 个宿主动作，写动作声明 display', async () => {
     const root = await freshRoot();
     const cache = openCache(root);

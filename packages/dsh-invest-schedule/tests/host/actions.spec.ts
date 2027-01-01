@@ -4,6 +4,7 @@ import type { Domain } from '@deepseek-ai/dsh-storage-domain';
 import { scheduleDomain, type ScheduleDomain } from '../../src/host/domain.ts';
 import { ScheduleService } from '../../src/host/service.ts';
 import { registerScheduleActions } from '../../src/host/actions.ts';
+import { createFakeScheduler } from './fake-scheduler.ts';
 import { FakeDomain } from './fake-domain.ts';
 
 const CRON = { kind: 'cron', expression: '* * * * *', timeZone: 'UTC' } as const;
@@ -31,6 +32,25 @@ function setup() {
 }
 
 describe('me.schedule.event-alert.* 动作', () => {
+  it('暂停、恢复、立即运行并读取执行结果', async () => {
+    const { service, actions, dispose } = setup();
+    service.attachScheduler(createFakeScheduler(() => Date.parse('2026-11-29T00:00:00Z')).service);
+    service.start();
+    const run = (name: string, args: object) => actions.get('me.schedule.event-alert.' + name)!.run(args);
+    try {
+      const { taskId } = await run('create', {
+        title: '测试', payload: { spec: { title: '测试', query: '公告', everyMs: 60_000, lookbackMs: 3_600_000 } },
+      }) as { taskId: string };
+      await run('pause', { taskId });
+      await run('resume', { taskId });
+      await run('run', { taskId });
+      expect(await run('lastResult', { taskId })).toMatchObject({ task: { taskId } });
+    } finally {
+      dispose();
+      await service.dispose();
+    }
+  });
+
   it('注册七个动作', () => {
     const { service, actions, dispose } = setup();
     expect([...actions.keys()]).toEqual(expect.arrayContaining([

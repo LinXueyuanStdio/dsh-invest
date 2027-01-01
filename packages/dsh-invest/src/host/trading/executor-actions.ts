@@ -566,9 +566,11 @@ export function registerExecutorBridgeActions(
     returns: {
       type: 'object', required: ['scope', 'items', 'complete', 'failures'],
       properties: {
-        scope: { type: 'string', enum: ['workspace', 'session'] },
+        scope: { type: 'string', enum: ['workspace', 'session'] }, scopeHint: { type: 'string' },
         items: { type: 'array', items: { type: 'object', properties: {
-          ...SESSION_ACCOUNT_FIELDS, reads: { type: 'object', description: 'orders、fills 为可读范围，ledger 为 true 时才支持资金流水' },
+          ...SESSION_ACCOUNT_FIELDS, executorId: { type: 'string' }, venue: { type: 'string' }, mode: { type: 'string' },
+          market: { type: 'string' }, label: { type: 'string' }, currency: { type: 'string' }, status: { type: 'string' },
+          reads: { type: 'object', description: 'orders、fills 为可读范围，ledger 为 true 时才支持资金流水' },
         } } },
         complete: { type: 'boolean', description: '有会话读取失败时为 false，请查看 failures' },
         failures: { type: 'array', items: { type: 'object' } },
@@ -630,10 +632,12 @@ export function registerExecutorBridgeActions(
       },
       links: ['executor.list_accounts', key === 'account' ? 'executor.list_positions' : 'executor.read_account'],
       returns: { type: 'object',
+        required: key === 'account' ? ['executorSessionId', 'accountId', 'scope', 'sections', 'availableSections']
+          : ['executorSessionId', 'accountId', 'scope', 'items', 'complete', 'total'],
         properties: key === 'account' ? {
-          ...SESSION_ACCOUNT_FIELDS, scope: { type: 'string' }, asOfSeq: { type: 'integer' }, positionsComplete: { type: 'boolean' },
+          ...SESSION_ACCOUNT_FIELDS, scope: { type: 'string' }, asOfSeq: { type: 'integer' }, positionsComplete: { type: 'boolean' }, scopeHint: { type: 'string' },
           sections: { type: 'object' }, availableSections: { type: 'array', items: { type: 'string' } },
-        } : { ...ACCOUNT_PAGE_FIELDS, positionsComplete: { type: 'boolean' }, total: { type: 'integer' } },
+        } : { ...ACCOUNT_PAGE_FIELDS, positionsComplete: { type: 'boolean' }, scopeHint: { type: 'string' }, total: { type: 'integer' } },
         description: key === 'account'
         ? 'sections 含所选分区，availableSections 列出可选分区。持仓不完整或缺估值时 exposure 返回原因。'
         : 'items[].instrument 为标的，weight 为有符号持仓价值占权益比例，缺估值或权益不可用时为 null。分页用 nextCursor。' },
@@ -683,7 +687,7 @@ export function registerExecutorBridgeActions(
           limit: { type: 'integer', minimum: 1, maximum: 200 },
         },
       },
-      returns: { type: 'object', properties: ACCOUNT_PAGE_FIELDS, description: 'scope 是实际读取范围，asOfSeq 是快照序号。' },
+      returns: { type: 'object', required: ['scope', 'items', 'complete'], properties: ACCOUNT_PAGE_FIELDS, description: 'scope 是实际读取范围，asOfSeq 是快照序号。' },
       examples: [{ executorSessionId: 'es_1', accountId: 'a1', limit: 20 }],
       links: ['executor.list_accounts', 'executor.read_account'],
       run: async (args, context) => {
@@ -1007,7 +1011,7 @@ export function registerExecutorBridgeActions(
       },
     }],
     returns: {
-      type: 'object',
+      type: 'object', required: ['ok', 'actionId', 'status'],
       description: '受理回执；真正成交与否看 executor.read_snapshot 的 positions / orders',
       properties: {
         ok: { type: 'boolean' },

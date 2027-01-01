@@ -82,6 +82,10 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "client",
+    "scriptEngines"
+  ],
   "properties": {
     "client": {
       "type": "object"
@@ -230,6 +234,13 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "format",
+    "page",
+    "totalPages",
+    "parts",
+    "next"
+  ],
   "properties": {
     "format": {
       "const": "json-parts"
@@ -338,6 +349,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "name",
+    "title",
+    "side",
+    "args"
+  ],
   "properties": {
     "name": {
       "type": "string"
@@ -517,8 +534,43 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     },
     "revision": {
       "type": "integer"
+    },
+    "defaultRiskRuleId": {
+      "type": "string"
+    },
+    "credentialRef": {
+      "type": "object"
+    },
+    "createdAt": {
+      "type": "number"
+    },
+    "updatedAt": {
+      "type": "number"
+    },
+    "state": {
+      "type": "string"
+    },
+    "leverage": {
+      "type": "number"
+    },
+    "marginMode": {
+      "type": "string"
+    },
+    "positionMode": {
+      "type": "string"
+    },
+    "balance": {
+      "type": "number"
     }
   },
+  "required": [
+    "accountId",
+    "label",
+    "mode",
+    "executorId",
+    "revision"
+  ],
+  "additionalProperties": false,
   "description": "新建账户；随后用 account.test 验证连通"
 }
 ```
@@ -571,7 +623,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "revision": {
       "type": "integer"
     }
-  }
+  },
+  "required": [
+    "revision"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -620,7 +676,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "type": "boolean"
     },
     "state": {
-      "type": "object"
+      "type": "string"
     },
     "code": {
       "type": "string"
@@ -629,6 +685,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "type": "string"
     }
   },
+  "required": [
+    "ok",
+    "state"
+  ],
+  "additionalProperties": false,
   "description": "连通性结果与失败原因"
 }
 ```
@@ -735,8 +796,43 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     },
     "revision": {
       "type": "integer"
+    },
+    "defaultRiskRuleId": {
+      "type": "string"
+    },
+    "credentialRef": {
+      "type": "object"
+    },
+    "createdAt": {
+      "type": "number"
+    },
+    "updatedAt": {
+      "type": "number"
+    },
+    "state": {
+      "type": "string"
+    },
+    "leverage": {
+      "type": "number"
+    },
+    "marginMode": {
+      "type": "string"
+    },
+    "positionMode": {
+      "type": "string"
+    },
+    "balance": {
+      "type": "number"
     }
   },
+  "required": [
+    "accountId",
+    "label",
+    "mode",
+    "executorId",
+    "revision"
+  ],
+  "additionalProperties": false,
   "description": "更新后的账户"
 }
 ```
@@ -782,6 +878,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       }
     }
   },
+  "required": [
+    "revision",
+    "allocations"
+  ],
+  "additionalProperties": false,
   "description": "分配项与 revision"
 }
 ```
@@ -897,6 +998,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       }
     }
   },
+  "required": [
+    "revision",
+    "allocations"
+  ],
+  "additionalProperties": false,
   "description": "替换后的分配项与 revision"
 }
 ```
@@ -940,12 +1046,22 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "type": "string"
       },
       "label": {
-        "type": "object"
+        "type": "string"
       },
       "description": {
-        "type": "object"
+        "type": "string"
+      },
+      "builtin": {
+        "type": "boolean"
       }
-    }
+    },
+    "required": [
+      "reconcilePolicyId",
+      "label",
+      "description",
+      "builtin"
+    ],
+    "additionalProperties": false
   }
 }
 ```
@@ -985,15 +1101,22 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "type": "string"
       },
       "label": {
-        "type": "object"
+        "type": "string"
       },
       "description": {
-        "type": "object"
+        "type": "string"
+      },
+      "version": {
+        "type": "string"
       },
       "builtin": {
         "type": "boolean"
       }
-    }
+    },
+    "required": [
+      "riskRuleId"
+    ],
+    "additionalProperties": false
   }
 }
 ```
@@ -1045,8 +1168,25 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "items": {
           "type": "string"
         }
+      },
+      "label": {
+        "type": "string"
+      },
+      "assetClasses": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "capabilities": {
+        "type": "object"
       }
-    }
+    },
+    "required": [
+      "engineId",
+      "sourceIds"
+    ],
+    "additionalProperties": false
   }
 }
 ```
@@ -1106,7 +1246,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "estimate": {
       "type": "object"
     }
-  }
+  },
+  "required": [
+    "engine",
+    "estimate"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -1179,10 +1324,36 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "warnings": {
       "type": "array",
       "items": {
-        "type": "string"
+        "type": "object"
       }
+    },
+    "resultPath": {
+      "type": "string"
+    },
+    "mode": {
+      "type": "string"
+    },
+    "scriptHash": {
+      "type": "string"
+    },
+    "studyId": {
+      "type": "string"
+    },
+    "contract": {
+      "type": "object"
+    },
+    "warning": {
+      "type": "string"
     }
   },
+  "required": [
+    "runName",
+    "resultPath",
+    "mode",
+    "metrics",
+    "reportAppended"
+  ],
+  "additionalProperties": false,
   "description": "回测结果与统计"
 }
 ```
@@ -1295,10 +1466,28 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "items": {
             "type": "object"
           }
+        },
+        "label": {
+          "type": "string"
+        },
+        "style": {
+          "type": "object"
         }
-      }
+      },
+      "required": [
+        "drawingId",
+        "drawingType",
+        "points"
+      ],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "chartSlug",
+    "revision",
+    "drawing"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -1374,7 +1563,13 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "projection": {
       "type": "object"
     }
-  }
+  },
+  "required": [
+    "chartSlug",
+    "studyId",
+    "revision"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -1444,6 +1639,13 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       }
     }
   },
+  "required": [
+    "chartSlug",
+    "reports",
+    "jobs",
+    "runs"
+  ],
+  "additionalProperties": false,
   "description": "图上的回测报告、本会话后台任务与 backtest.sqlite 运行索引;按时间倒序"
 }
 ```
@@ -1521,6 +1723,21 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "tradeCount": {
       "type": "integer"
     },
+    "initialCash": {
+      "type": "number"
+    },
+    "scriptHash": {
+      "type": "string"
+    },
+    "studyId": {
+      "type": "string"
+    },
+    "from": {
+      "type": "number"
+    },
+    "to": {
+      "type": "number"
+    },
     "trades": {
       "type": "array",
       "items": {
@@ -1533,7 +1750,13 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "type": "object"
       }
     }
-  }
+  },
+  "required": [
+    "runName",
+    "mode",
+    "metrics"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -1691,10 +1914,36 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "reportAppended": {
       "type": "boolean"
     },
+    "mode": {
+      "type": "string"
+    },
+    "staged": {
+      "type": "boolean"
+    },
+    "scriptHash": {
+      "type": "string"
+    },
+    "from": {
+      "type": "number"
+    },
+    "to": {
+      "type": "number"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
     "message": {
       "type": "string"
     }
-  }
+  },
+  "required": [
+    "status",
+    "chartSlug"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -1766,6 +2015,10 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "type": "string"
     }
   },
+  "required": [
+    "status"
+  ],
+  "additionalProperties": false,
   "description": "后台任务状态与结果摘要;或按 run 返回完成摘要"
 }
 ```
@@ -1950,6 +2203,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "chartSlug",
+    "revision",
+    "timeframe",
+    "instrument"
+  ],
   "description": "恢复后的画法与周期",
   "properties": {
     "chartSlug": {
@@ -2062,6 +2321,9 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "chartSlug": {
       "type": "string",
       "description": "图的 slug"
+    },
+    "name": {
+      "type": "string"
     },
     "path": {
       "type": "string",
@@ -2181,6 +2443,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "added",
+    "handleId",
+    "count"
+  ],
   "properties": {
     "added": {
       "type": "boolean"
@@ -2247,6 +2514,10 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "indicatorId",
+    "favorite"
+  ],
   "properties": {
     "indicatorId": {
       "type": "string"
@@ -2290,6 +2561,10 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "count",
+    "items"
+  ],
   "properties": {
     "instrument": {
       "type": "object"
@@ -2359,6 +2634,10 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "opened",
+    "tabId"
+  ],
   "properties": {
     "opened": {
       "type": "boolean"
@@ -2412,6 +2691,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "removed",
+    "handleId",
+    "count"
+  ],
   "properties": {
     "removed": {
       "type": "boolean"
@@ -2515,6 +2799,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "items",
+    "total",
+    "hasMore"
+  ],
   "properties": {
     "items": {
       "type": "array",
@@ -2594,7 +2883,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "timeframe": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "chartSlug"
+        ],
+        "additionalProperties": false
       }
     },
     "activeChartSlug": {
@@ -2606,7 +2899,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "type": "string"
       }
     }
-  }
+  },
+  "required": [
+    "charts",
+    "openChartSlugs"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -2659,6 +2957,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "chartSlug",
+    "revision",
+    "timeframe",
+    "instrument"
+  ],
   "description": "切到分时后的画法、周期与进入前的一对值;close 用它恢复",
   "properties": {
     "chartSlug": {
@@ -2758,7 +3062,13 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "drawingId": {
       "type": "string"
     }
-  }
+  },
+  "required": [
+    "chartSlug",
+    "revision",
+    "drawingId"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -2855,11 +3165,44 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "bars": {
       "type": "integer"
     },
-    "plots": {
+    "series": {
       "type": "array",
       "items": {
         "type": "object"
       }
+    },
+    "crossings": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "crossingCount": {
+      "type": "integer"
+    },
+    "alertConditions": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "drawings": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "broker": {
+      "type": "object"
+    },
+    "strategy": {
+      "type": "object"
     },
     "variables": {
       "type": "object"
@@ -2870,7 +3213,17 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "type": "object"
       }
     }
-  }
+  },
+  "required": [
+    "chartSlug",
+    "instrument",
+    "timeframe",
+    "bars",
+    "series",
+    "crossings",
+    "crossingCount"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -2905,18 +3258,49 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 ```text
 {
-  "type": "object",
-  "properties": {
-    "path": {
-      "type": "string"
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "bytes"
+      ],
+      "additionalProperties": false
     },
-    "bytes": {
-      "type": "integer"
+    {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "additionalProperties": false
     },
-    "error": {
-      "type": "string"
+    {
+      "type": "object",
+      "properties": {
+        "dataUrl": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "dataUrl"
+      ],
+      "additionalProperties": false
     }
-  }
+  ],
+  "description": "工具将客户端返回的 dataUrl 保存为 PNG，成功返回 path 和 bytes，保存失败返回 error。"
 }
 ```
 
@@ -3002,7 +3386,13 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "instrument": {
       "type": "object"
     }
-  }
+  },
+  "required": [
+    "chartSlug",
+    "revision",
+    "instrument"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -3063,7 +3453,13 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "timeframe": {
       "type": "string"
     }
-  }
+  },
+  "required": [
+    "chartSlug",
+    "revision",
+    "timeframe"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -3165,10 +3561,28 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "items": {
             "type": "object"
           }
+        },
+        "label": {
+          "type": "string"
+        },
+        "style": {
+          "type": "object"
         }
-      }
+      },
+      "required": [
+        "drawingId",
+        "drawingType",
+        "points"
+      ],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "chartSlug",
+    "revision",
+    "drawing"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -3224,6 +3638,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "attached",
+    "strategyId",
+    "indicatorId",
+    "sourceHash"
+  ],
   "properties": {
     "attached": {
       "type": "boolean"
@@ -3293,6 +3713,13 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "indicatorId",
+    "source",
+    "sourceHash",
+    "version",
+    "plots"
+  ],
   "properties": {
     "indicatorId": {
       "type": "string"
@@ -3455,6 +3882,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "items",
+    "total",
+    "cursor"
+  ],
   "properties": {
     "items": {
       "type": "array",
@@ -3464,6 +3896,33 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     },
     "total": {
       "type": "integer"
+    },
+    "revision": {
+      "type": "string"
+    },
+    "corpusRevision": {
+      "type": "string"
+    },
+    "workspaceKey": {
+      "type": "string"
+    },
+    "limit": {
+      "type": "integer"
+    },
+    "hasMore": {
+      "type": "boolean"
+    },
+    "nativeFavoriteIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "nativeFavoriteAt": {
+      "type": "object"
+    },
+    "sourceTotals": {
+      "type": "object"
     },
     "cursor": {
       "type": "string"
@@ -3598,13 +4057,44 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "items": {
             "type": "object"
           }
+        },
+        "version": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "snap": {
+          "type": "object"
+        },
+        "view": {
+          "type": "object"
         }
-      }
+      },
+      "required": [
+        "cards",
+        "edges",
+        "version",
+        "revision"
+      ],
+      "additionalProperties": false
     },
     "card": {
       "type": "object"
     }
-  }
+  },
+  "required": [
+    "canvasSlug",
+    "document",
+    "card"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -3970,13 +4460,44 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "items": {
             "type": "object"
           }
+        },
+        "version": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "snap": {
+          "type": "object"
+        },
+        "view": {
+          "type": "object"
         }
-      }
+      },
+      "required": [
+        "cards",
+        "edges",
+        "version",
+        "revision"
+      ],
+      "additionalProperties": false
     },
     "summary": {
       "type": "object"
     }
-  }
+  },
+  "required": [
+    "canvasSlug",
+    "document",
+    "summary"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -4077,13 +4598,44 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "items": {
             "type": "object"
           }
+        },
+        "version": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "snap": {
+          "type": "object"
+        },
+        "view": {
+          "type": "object"
         }
-      }
+      },
+      "required": [
+        "cards",
+        "edges",
+        "version",
+        "revision"
+      ],
+      "additionalProperties": false
     },
     "edgeId": {
       "type": "string"
     }
-  }
+  },
+  "required": [
+    "canvasSlug",
+    "document",
+    "edgeId"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -4148,10 +4700,40 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "items": {
             "type": "object"
           }
+        },
+        "version": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "snap": {
+          "type": "object"
+        },
+        "view": {
+          "type": "object"
         }
-      }
+      },
+      "required": [
+        "cards",
+        "edges",
+        "version",
+        "revision"
+      ],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "canvasSlug",
+    "document"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -4207,7 +4789,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "removed": {
       "type": "boolean"
     }
-  }
+  },
+  "required": [
+    "canvasSlug",
+    "removed"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -4280,10 +4867,40 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "items": {
             "type": "object"
           }
+        },
+        "version": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "snap": {
+          "type": "object"
+        },
+        "view": {
+          "type": "object"
         }
-      }
+      },
+      "required": [
+        "cards",
+        "edges",
+        "version",
+        "revision"
+      ],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "canvasSlug",
+    "document"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -4353,10 +4970,40 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "items": {
             "type": "object"
           }
+        },
+        "version": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "snap": {
+          "type": "object"
+        },
+        "view": {
+          "type": "object"
         }
-      }
+      },
+      "required": [
+        "cards",
+        "edges",
+        "version",
+        "revision"
+      ],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "canvasSlug",
+    "document"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -4409,11 +5056,23 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           },
           "name": {
             "type": "string"
+          },
+          "summary": {
+            "type": "object"
           }
-        }
+        },
+        "required": [
+          "canvasSlug"
+        ],
+        "additionalProperties": false
       }
     }
-  }
+  },
+  "required": [
+    "workspace",
+    "canvases"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -4499,10 +5158,40 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "items": {
             "type": "object"
           }
+        },
+        "version": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "snap": {
+          "type": "object"
+        },
+        "view": {
+          "type": "object"
         }
-      }
+      },
+      "required": [
+        "cards",
+        "edges",
+        "version",
+        "revision"
+      ],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "canvasSlug",
+    "document"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -4576,8 +5265,33 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "items": {
             "type": "object"
           }
+        },
+        "version": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "snap": {
+          "type": "object"
+        },
+        "view": {
+          "type": "object"
         }
-      }
+      },
+      "required": [
+        "cards",
+        "edges",
+        "version",
+        "revision"
+      ],
+      "additionalProperties": false
     },
     "removedEdges": {
       "type": "array",
@@ -4585,7 +5299,13 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "type": "string"
       }
     }
-  }
+  },
+  "required": [
+    "canvasSlug",
+    "document",
+    "removedEdges"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -4658,10 +5378,40 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "items": {
             "type": "object"
           }
+        },
+        "version": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "snap": {
+          "type": "object"
+        },
+        "view": {
+          "type": "object"
         }
-      }
+      },
+      "required": [
+        "cards",
+        "edges",
+        "version",
+        "revision"
+      ],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "canvasSlug",
+    "document"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -4747,10 +5497,40 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "items": {
             "type": "object"
           }
+        },
+        "version": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "snap": {
+          "type": "object"
+        },
+        "view": {
+          "type": "object"
         }
-      }
+      },
+      "required": [
+        "cards",
+        "edges",
+        "version",
+        "revision"
+      ],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "canvasSlug",
+    "document"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -4853,10 +5633,40 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "items": {
             "type": "object"
           }
+        },
+        "version": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "snap": {
+          "type": "object"
+        },
+        "view": {
+          "type": "object"
         }
-      }
+      },
+      "required": [
+        "cards",
+        "edges",
+        "version",
+        "revision"
+      ],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "canvasSlug",
+    "document"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -4947,10 +5757,40 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "items": {
             "type": "object"
           }
+        },
+        "version": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "snap": {
+          "type": "object"
+        },
+        "view": {
+          "type": "object"
         }
-      }
+      },
+      "required": [
+        "cards",
+        "edges",
+        "version",
+        "revision"
+      ],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "canvasSlug",
+    "document"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -5047,7 +5887,16 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "type": "string"
       }
     }
-  }
+  },
+  "required": [
+    "chainId",
+    "nodeId",
+    "companies",
+    "productMatches",
+    "inputs",
+    "outputs"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -5106,6 +5955,9 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "board": {
       "type": "string"
     },
+    "surface": {
+      "type": "string"
+    },
     "revision": {
       "type": "integer"
     },
@@ -5124,7 +5976,17 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "type": "object"
       }
     }
-  }
+  },
+  "required": [
+    "board",
+    "surface",
+    "revision",
+    "status",
+    "persisted",
+    "count",
+    "views"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -5182,6 +6044,9 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "board": {
       "type": "string"
     },
+    "surface": {
+      "type": "string"
+    },
     "revision": {
       "type": "integer"
     },
@@ -5200,7 +6065,17 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "type": "object"
       }
     }
-  }
+  },
+  "required": [
+    "board",
+    "surface",
+    "revision",
+    "status",
+    "persisted",
+    "count",
+    "views"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -5292,6 +6167,9 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "board": {
       "type": "string"
     },
+    "surface": {
+      "type": "string"
+    },
     "revision": {
       "type": "integer"
     },
@@ -5310,7 +6188,17 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "type": "object"
       }
     }
-  }
+  },
+  "required": [
+    "board",
+    "surface",
+    "revision",
+    "status",
+    "persisted",
+    "count",
+    "views"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -5393,8 +6281,14 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "mode": {
           "type": "string"
         },
-        "year": {
+        "lens": {
           "type": "string"
+        },
+        "year": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "compare": {
           "type": "array",
@@ -5402,9 +6296,15 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
             "type": "string"
           }
         }
-      }
+      },
+      "required": [],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "focus"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -5498,8 +6398,14 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "mode": {
           "type": "string"
         },
-        "year": {
+        "lens": {
           "type": "string"
+        },
+        "year": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "compare": {
           "type": "array",
@@ -5507,9 +6413,15 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
             "type": "string"
           }
         }
-      }
+      },
+      "required": [],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "focus"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -5635,6 +6547,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "available",
+    "catalogs",
+    "total"
+  ],
   "description": "目录版本、可用性和分页后的市场目录摘要",
   "properties": {
     "available": {
@@ -5717,11 +6634,18 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "subscriptions"
+  ],
   "properties": {
     "subscriptions": {
       "type": "array",
       "items": {
         "type": "object",
+        "required": [
+          "subscriptionId",
+          "status"
+        ],
         "properties": {
           "subscriptionId": {
             "type": "string",
@@ -5732,6 +6656,37 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
               "pending",
               "open"
             ]
+          },
+          "executorSessionId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "accountId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          },
+          "instrument": {
+            "type": "object"
+          },
+          "timeframe": {
+            "type": "string",
+            "minLength": 1
+          },
+          "alertId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sceneId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "datasetId": {
+            "type": "string",
+            "minLength": 1
           }
         }
       }
@@ -5884,7 +6839,52 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     },
     "bars": {
       "type": "array",
-      "description": "升序 OHLCV，time 为开盘时间（毫秒）"
+      "description": "升序 OHLCV，time 为开盘时间（毫秒）",
+      "items": {
+        "type": "object",
+        "required": [
+          "time",
+          "open",
+          "high",
+          "low",
+          "close"
+        ],
+        "properties": {
+          "time": {
+            "type": "number"
+          },
+          "open": {
+            "type": "number"
+          },
+          "high": {
+            "type": "number"
+          },
+          "low": {
+            "type": "number"
+          },
+          "close": {
+            "type": "number"
+          },
+          "volume": {
+            "type": "number"
+          },
+          "quoteVolume": {
+            "type": "number"
+          },
+          "closeTime": {
+            "type": "number"
+          },
+          "trades": {
+            "type": "number"
+          },
+          "takerBuyVolume": {
+            "type": "number"
+          },
+          "takerBuyQuoteVolume": {
+            "type": "number"
+          }
+        }
+      }
     }
   }
 }
@@ -5962,6 +6962,14 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "datasetId",
+    "data",
+    "asOf",
+    "cached",
+    "stale",
+    "degraded"
+  ],
   "properties": {
     "datasetId": {
       "type": "string"
@@ -6126,7 +7134,53 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     },
     "orderbook": {
       "type": "object",
-      "description": "bids、asks 为从最优价开始的 price、volume 档位，marketClosed 表示休市"
+      "required": [
+        "bids",
+        "asks",
+        "marketClosed"
+      ],
+      "description": "买卖档从最优价开始，marketClosed 表示休市",
+      "properties": {
+        "bids": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "price",
+              "volume"
+            ],
+            "properties": {
+              "price": {
+                "type": "number"
+              },
+              "volume": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "asks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "price",
+              "volume"
+            ],
+            "properties": {
+              "price": {
+                "type": "number"
+              },
+              "volume": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "marketClosed": {
+          "type": "boolean"
+        }
+      }
     }
   }
 }
@@ -6232,6 +7286,10 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "type": "array",
       "items": {
         "type": "object",
+        "required": [
+          "instrument",
+          "missingFields"
+        ],
         "properties": {
           "instrument": {
             "type": "object",
@@ -6309,7 +7367,24 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           },
           "missingFields": {
             "type": "array",
-            "description": "字段 field、缺失原因 reason 和可选的下一步 next"
+            "items": {
+              "type": "object",
+              "required": [
+                "field",
+                "reason"
+              ],
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "next": {
+                  "type": "object"
+                }
+              }
+            }
           },
           "providerId": {
             "type": "string"
@@ -6328,7 +7403,45 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     },
     "missing": {
       "type": "array",
-      "description": "未取得报价的 instrument 和 reason"
+      "items": {
+        "type": "object",
+        "required": [
+          "instrument",
+          "reason"
+        ],
+        "properties": {
+          "instrument": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "venue",
+              "market",
+              "ticker"
+            ],
+            "description": "取自 data.search_instrument 的 rows[].instrument",
+            "properties": {
+              "venue": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "数据源或交易所 id，如 tencent、binance、ccxt.okx"
+              },
+              "market": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "规范市场键，如 stock、etf、spot、linear-usdt"
+              },
+              "ticker": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "源侧代码原文，如 600519、BTCUSDT、BTC/USDT:USDT"
+              }
+            }
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
     }
   }
 }
@@ -6406,6 +7519,14 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "sceneId",
+    "data",
+    "asOf",
+    "cached",
+    "stale",
+    "degraded"
+  ],
   "properties": {
     "sceneId": {
       "type": "string"
@@ -6573,7 +7694,41 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     },
     "trades": {
       "type": "array",
-      "description": "公开逐笔成交，timestamp 为毫秒"
+      "description": "公开逐笔成交，timestamp 为毫秒",
+      "items": {
+        "type": "object",
+        "required": [
+          "price",
+          "amount",
+          "timestamp"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "price": {
+            "type": "number"
+          },
+          "amount": {
+            "type": "number"
+          },
+          "timestamp": {
+            "type": "number"
+          },
+          "side": {
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "contracts": {
+            "type": "number"
+          },
+          "maxAmountShortfall": {
+            "type": "number"
+          }
+        }
+      }
     }
   }
 }
@@ -6664,6 +7819,10 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "accepted",
+    "skipped"
+  ],
   "description": "受理与被跳过的 slot；刷新在后台跑，进度用 data.list_catalogs 看",
   "properties": {
     "accepted": {
@@ -6747,6 +7906,10 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "rows",
+    "truncated"
+  ],
   "description": "只读 SQL 的结果行（含 instrument 和目录列）",
   "properties": {
     "rows": {
@@ -6783,8 +7946,34 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
                 "description": "源侧代码原文，如 600519、BTCUSDT、BTC/USDT:USDT"
               }
             }
+          },
+          "assetClass": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "underlyingType": {
+            "type": "string"
+          },
+          "baseAsset": {
+            "type": "string"
+          },
+          "contractType": {
+            "type": "string"
+          },
+          "underlyingSubType": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tradFi": {
+            "type": "boolean"
           }
-        }
+        },
+        "additionalProperties": true,
+        "description": "其余列由目录来源或 SQL 投影决定"
       }
     },
     "truncated": {
@@ -6877,6 +8066,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "query",
+    "items",
+    "total"
+  ],
   "description": "items[].next 给出可直接调用的动作。标的候选最多 20 个，更多用 instrumentSearch 翻页。",
   "properties": {
     "query": {
@@ -6907,6 +8101,33 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           },
           "instrument": {
             "type": "object"
+          },
+          "title": {
+            "type": [
+              "string",
+              "object"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "object"
+          },
+          "plugin": {
+            "type": "string"
+          },
+          "required": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "actionName": {
             "type": "string"
@@ -6979,6 +8200,10 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "items",
+    "total"
+  ],
   "properties": {
     "total": {
       "type": "integer"
@@ -7174,10 +8399,21 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "query",
+    "rows",
+    "total"
+  ],
   "description": "将 rows[].instrument 传给 data.view_instrument，用 nextCursor 翻页。合约清单可包含 underlyingType、baseAsset 和 contractType。",
   "properties": {
     "query": {
       "type": "string"
+    },
+    "underlyingTypes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     },
     "rows": {
       "type": "array",
@@ -7213,8 +8449,34 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
                 "description": "源侧代码原文，如 600519、BTCUSDT、BTC/USDT:USDT"
               }
             }
+          },
+          "assetClass": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "underlyingType": {
+            "type": "string"
+          },
+          "baseAsset": {
+            "type": "string"
+          },
+          "contractType": {
+            "type": "string"
+          },
+          "underlyingSubType": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tradFi": {
+            "type": "boolean"
           }
-        }
+        },
+        "additionalProperties": true,
+        "description": "其余列由目录来源或 SQL 投影决定"
       }
     },
     "total": {
@@ -7294,6 +8556,10 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "items",
+    "total"
+  ],
   "properties": {
     "total": {
       "type": "integer"
@@ -7460,6 +8726,10 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "subscriptionId",
+    "status"
+  ],
   "properties": {
     "subscriptionId": {
       "type": "string",
@@ -7518,6 +8788,10 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "subscriptionId",
+    "status"
+  ],
   "properties": {
     "subscriptionId": {
       "type": "string",
@@ -7573,6 +8847,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "datasetId",
+    "version",
+    "title"
+  ],
   "properties": {
     "datasetId": {
       "type": "string"
@@ -7850,58 +9129,126 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 ```text
 {
-  "type": "object",
-  "description": "instrument、sections、providers、availableSections。批量返回 items。缺失分区不表示零值。",
-  "properties": {
-    "instrument": {
+  "description": "单个标的返回分区，批量返回 items。缺失分区不表示零值。",
+  "anyOf": [
+    {
       "type": "object",
-      "additionalProperties": false,
       "required": [
-        "venue",
-        "market",
-        "ticker"
+        "instrument",
+        "sections",
+        "availableSections",
+        "providers"
       ],
-      "description": "取自 data.search_instrument 的 rows[].instrument",
       "properties": {
-        "venue": {
-          "type": "string",
-          "maxLength": 32,
-          "description": "数据源或交易所 id，如 tencent、binance、ccxt.okx"
+        "instrument": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "venue",
+            "market",
+            "ticker"
+          ],
+          "description": "取自 data.search_instrument 的 rows[].instrument",
+          "properties": {
+            "venue": {
+              "type": "string",
+              "maxLength": 32,
+              "description": "数据源或交易所 id，如 tencent、binance、ccxt.okx"
+            },
+            "market": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "规范市场键，如 stock、etf、spot、linear-usdt"
+            },
+            "ticker": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "源侧代码原文，如 600519、BTCUSDT、BTC/USDT:USDT"
+            }
+          }
         },
-        "market": {
-          "type": "string",
-          "maxLength": 64,
-          "description": "规范市场键，如 stock、etf、spot、linear-usdt"
+        "sections": {
+          "type": "object"
         },
-        "ticker": {
-          "type": "string",
-          "maxLength": 128,
-          "description": "源侧代码原文，如 600519、BTCUSDT、BTC/USDT:USDT"
+        "availableSections": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "providers": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
         }
       }
     },
-    "sections": {
-      "type": "object"
-    },
-    "availableSections": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
-    },
-    "providers": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    },
-    "items": {
-      "type": "array",
-      "items": {
-        "type": "object"
+    {
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "instrument",
+              "sections",
+              "availableSections",
+              "providers"
+            ],
+            "properties": {
+              "instrument": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "venue",
+                  "market",
+                  "ticker"
+                ],
+                "description": "取自 data.search_instrument 的 rows[].instrument",
+                "properties": {
+                  "venue": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "description": "数据源或交易所 id，如 tencent、binance、ccxt.okx"
+                  },
+                  "market": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "规范市场键，如 stock、etf、spot、linear-usdt"
+                  },
+                  "ticker": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "源侧代码原文，如 600519、BTCUSDT、BTC/USDT:USDT"
+                  }
+                }
+              },
+              "sections": {
+                "type": "object"
+              },
+              "availableSections": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "providers": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
       }
     }
-  }
+  ]
 }
 ```
 
@@ -7951,6 +9298,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "sceneId",
+    "version",
+    "title"
+  ],
   "properties": {
     "sceneId": {
       "type": "string"
@@ -8052,7 +9404,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "bytes": {
       "type": "integer"
     }
-  }
+  },
+  "required": [
+    "path",
+    "bytes"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -8114,7 +9471,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "infoCode": {
       "type": "string"
     }
-  }
+  },
+  "required": [
+    "file",
+    "bytes"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -8158,7 +9520,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "state": {
       "type": "object"
     }
-  }
+  },
+  "required": [
+    "state"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -8196,7 +9562,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "dataUrl": {
       "type": "string"
     }
-  }
+  },
+  "required": [
+    "dataUrl"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -8273,7 +9643,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "timeframe": {
       "type": "string"
     }
-  }
+  },
+  "required": [
+    "instrument",
+    "timeframe"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -8325,7 +9700,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "state": {
       "type": "object"
     }
-  }
+  },
+  "required": [
+    "timeframe",
+    "state"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -8363,7 +9743,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "open": {
       "type": "boolean"
     }
-  }
+  },
+  "required": [
+    "open"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -8458,7 +9842,13 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "templateId": {
       "type": "string"
     }
-  }
+  },
+  "required": [
+    "ok",
+    "instanceId",
+    "templateId"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -8506,7 +9896,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "tabId": {
       "type": "string"
     }
-  }
+  },
+  "required": [
+    "tabId"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -8548,7 +9942,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "null"
       ]
     }
-  }
+  },
+  "required": [
+    "snapshot",
+    "chartState"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -8593,6 +9992,21 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 {
   "type": "object",
   "properties": {
+    "readOnly": {
+      "type": "boolean"
+    },
+    "writerPid": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "revision": {
+      "type": "integer"
+    },
+    "generatedAt": {
+      "type": "number"
+    },
     "compacted": {
       "type": "integer"
     },
@@ -8600,6 +10014,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "type": "integer"
     }
   },
+  "required": [
+    "compacted",
+    "merged"
+  ],
+  "additionalProperties": false,
   "description": "压缩后状态"
 }
 ```
@@ -8753,6 +10172,48 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "intent": {
       "type": "object",
       "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "target": {
+          "type": "object"
+        },
+        "selector": {
+          "type": "object"
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "timeframes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "startedAt": {
+          "type": "number"
+        },
+        "finishedAt": {
+          "type": "number"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "lastAttempt": {
+          "type": "object"
+        },
+        "degraded": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "integer"
+        },
         "intentId": {
           "type": "string"
         },
@@ -8774,12 +10235,24 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "coveragePct": {
           "type": "number"
         }
-      }
+      },
+      "required": [
+        "intentId",
+        "state",
+        "venue",
+        "market"
+      ],
+      "additionalProperties": false
     },
     "truncated": {
       "type": "boolean"
     }
-  }
+  },
+  "required": [
+    "created",
+    "intent"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -8837,7 +10310,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "deleted": {
       "type": "boolean"
     }
-  }
+  },
+  "required": [
+    "intentId",
+    "deleted"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -8915,6 +10393,48 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "intent": {
       "type": "object",
       "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "target": {
+          "type": "object"
+        },
+        "selector": {
+          "type": "object"
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "timeframes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "startedAt": {
+          "type": "number"
+        },
+        "finishedAt": {
+          "type": "number"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "lastAttempt": {
+          "type": "object"
+        },
+        "degraded": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "integer"
+        },
         "intentId": {
           "type": "string"
         },
@@ -8936,9 +10456,21 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "coveragePct": {
           "type": "number"
         }
-      }
+      },
+      "required": [
+        "intentId",
+        "state",
+        "venue",
+        "market"
+      ],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "previousIntentId",
+    "intent"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -9003,6 +10535,21 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 {
   "type": "object",
   "properties": {
+    "readOnly": {
+      "type": "boolean"
+    },
+    "writerPid": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "revision": {
+      "type": "integer"
+    },
+    "generatedAt": {
+      "type": "number"
+    },
     "tickers": {
       "type": "array",
       "items": {
@@ -9013,12 +10560,21 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "type": "string"
     },
     "nextCursor": {
-      "type": "string"
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "total": {
       "type": "integer"
     }
-  }
+  },
+  "required": [
+    "tickers",
+    "total",
+    "order"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -9100,6 +10656,48 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "items": {
         "type": "object",
         "properties": {
+          "requestId": {
+            "type": "string"
+          },
+          "target": {
+            "type": "object"
+          },
+          "selector": {
+            "type": "object"
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "timeframes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "type": "number"
+          },
+          "startedAt": {
+            "type": "number"
+          },
+          "finishedAt": {
+            "type": "number"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "lastAttempt": {
+            "type": "object"
+          },
+          "degraded": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer"
+          },
           "intentId": {
             "type": "string"
           },
@@ -9121,7 +10719,14 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "coveragePct": {
             "type": "number"
           }
-        }
+        },
+        "required": [
+          "intentId",
+          "state",
+          "venue",
+          "market"
+        ],
+        "additionalProperties": false
       }
     },
     "nextCursor": {
@@ -9131,6 +10736,13 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       ]
     }
   },
+  "required": [
+    "total",
+    "stateCounts",
+    "intents",
+    "nextCursor"
+  ],
+  "additionalProperties": false,
   "description": "Intent 摘要行 + total/stateCounts + nextCursor;detail:\"full\" 带 target/selector"
 }
 ```
@@ -9184,7 +10796,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "type": "object"
       }
     }
-  }
+  },
+  "required": [
+    "markets"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -9235,6 +10851,48 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "intent": {
       "type": "object",
       "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "target": {
+          "type": "object"
+        },
+        "selector": {
+          "type": "object"
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "timeframes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "startedAt": {
+          "type": "number"
+        },
+        "finishedAt": {
+          "type": "number"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "lastAttempt": {
+          "type": "object"
+        },
+        "degraded": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "integer"
+        },
         "intentId": {
           "type": "string"
         },
@@ -9256,9 +10914,20 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "coveragePct": {
           "type": "number"
         }
-      }
+      },
+      "required": [
+        "intentId",
+        "state",
+        "venue",
+        "market"
+      ],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "intent"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -9326,6 +10995,14 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "type": "string"
     }
   },
+  "required": [
+    "intentId",
+    "state",
+    "seriesTotal",
+    "seriesDone",
+    "coveragePct"
+  ],
+  "additionalProperties": false,
   "description": "进度与预计剩余"
 }
 ```
@@ -9372,6 +11049,21 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 {
   "type": "object",
   "properties": {
+    "readOnly": {
+      "type": "boolean"
+    },
+    "writerPid": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "revision": {
+      "type": "integer"
+    },
+    "generatedAt": {
+      "type": "number"
+    },
     "reindexed": {
       "type": "integer"
     },
@@ -9384,7 +11076,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "failed": {
       "type": "integer"
     }
-  }
+  },
+  "required": [
+    "reindexed",
+    "done"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -9435,6 +11132,48 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "intent": {
       "type": "object",
       "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "target": {
+          "type": "object"
+        },
+        "selector": {
+          "type": "object"
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "timeframes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "startedAt": {
+          "type": "number"
+        },
+        "finishedAt": {
+          "type": "number"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "lastAttempt": {
+          "type": "object"
+        },
+        "degraded": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "integer"
+        },
         "intentId": {
           "type": "string"
         },
@@ -9456,9 +11195,20 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "coveragePct": {
           "type": "number"
         }
-      }
+      },
+      "required": [
+        "intentId",
+        "state",
+        "venue",
+        "market"
+      ],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "intent"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -9507,6 +11257,48 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "intent": {
       "type": "object",
       "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "target": {
+          "type": "object"
+        },
+        "selector": {
+          "type": "object"
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "timeframes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "startedAt": {
+          "type": "number"
+        },
+        "finishedAt": {
+          "type": "number"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "lastAttempt": {
+          "type": "object"
+        },
+        "degraded": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "integer"
+        },
         "intentId": {
           "type": "string"
         },
@@ -9528,9 +11320,20 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "coveragePct": {
           "type": "number"
         }
-      }
+      },
+      "required": [
+        "intentId",
+        "state",
+        "venue",
+        "market"
+      ],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "intent"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -9601,6 +11404,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "type": "boolean"
     }
   },
+  "required": [
+    "items",
+    "nextCursor",
+    "truncated"
+  ],
+  "additionalProperties": false,
   "description": "已落盘的序列与分页"
 }
 ```
@@ -9655,6 +11464,48 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "intent": {
       "type": "object",
       "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "target": {
+          "type": "object"
+        },
+        "selector": {
+          "type": "object"
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "timeframes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "startedAt": {
+          "type": "number"
+        },
+        "finishedAt": {
+          "type": "number"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "lastAttempt": {
+          "type": "object"
+        },
+        "degraded": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "integer"
+        },
         "intentId": {
           "type": "string"
         },
@@ -9676,7 +11527,14 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "coveragePct": {
           "type": "number"
         }
-      }
+      },
+      "required": [
+        "intentId",
+        "state",
+        "venue",
+        "market"
+      ],
+      "additionalProperties": false
     },
     "series": {
       "type": "object",
@@ -9696,7 +11554,13 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "truncated": {
           "type": "boolean"
         }
-      }
+      },
+      "required": [
+        "items",
+        "nextCursor",
+        "truncated"
+      ],
+      "additionalProperties": false
     },
     "lastAttempt": {
       "type": [
@@ -9705,6 +11569,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       ]
     }
   },
+  "required": [
+    "intent",
+    "series",
+    "lastAttempt"
+  ],
+  "additionalProperties": false,
   "description": "单个 intent 的状态与进度"
 }
 ```
@@ -9740,6 +11610,21 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 {
   "type": "object",
   "properties": {
+    "readOnly": {
+      "type": "boolean"
+    },
+    "writerPid": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "revision": {
+      "type": "integer"
+    },
+    "generatedAt": {
+      "type": "number"
+    },
     "bytes": {
       "type": "object"
     },
@@ -9765,6 +11650,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       ]
     }
   },
+  "required": [
+    "bytes",
+    "markets",
+    "cache"
+  ],
+  "additionalProperties": false,
   "description": "占用与配额"
 }
 ```
@@ -9834,6 +11725,48 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "intent": {
       "type": "object",
       "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "target": {
+          "type": "object"
+        },
+        "selector": {
+          "type": "object"
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "timeframes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "startedAt": {
+          "type": "number"
+        },
+        "finishedAt": {
+          "type": "number"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "lastAttempt": {
+          "type": "object"
+        },
+        "degraded": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "integer"
+        },
         "intentId": {
           "type": "string"
         },
@@ -9855,7 +11788,14 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "coveragePct": {
           "type": "number"
         }
-      }
+      },
+      "required": [
+        "intentId",
+        "state",
+        "venue",
+        "market"
+      ],
+      "additionalProperties": false
     },
     "series": {
       "type": "object",
@@ -9875,9 +11815,21 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "truncated": {
           "type": "boolean"
         }
-      }
+      },
+      "required": [
+        "items",
+        "nextCursor",
+        "truncated"
+      ],
+      "additionalProperties": false
     }
   },
+  "required": [
+    "reached",
+    "intent",
+    "series"
+  ],
+  "additionalProperties": false,
   "description": "等到目标状态的 intent 摘要"
 }
 ```
@@ -9953,7 +11905,15 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "apiKey": {
       "type": "string"
     }
-  }
+  },
+  "required": [
+    "apiKeyId",
+    "name",
+    "suffix",
+    "createdAt",
+    "apiKey"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -10004,7 +11964,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "deleted": {
       "type": "boolean"
     }
-  }
+  },
+  "required": [
+    "deleted"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -10064,10 +12028,21 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "createdAt": {
             "type": "number"
           }
-        }
+        },
+        "required": [
+          "apiKeyId",
+          "name",
+          "suffix",
+          "createdAt"
+        ],
+        "additionalProperties": false
       }
     }
-  }
+  },
+  "required": [
+    "items"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -10127,13 +12102,27 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "instrument": {
         "type": "object"
       },
+      "contract": {
+        "type": "object"
+      },
+      "budget": {
+        "type": "number"
+      },
       "progress": {
         "type": "object"
       },
       "reason": {
         "type": "string"
       }
-    }
+    },
+    "required": [
+      "automationId",
+      "accountId",
+      "status",
+      "plan",
+      "instrument"
+    ],
+    "additionalProperties": false
   }
 }
 ```
@@ -10333,6 +12322,9 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "plan": {
       "type": "object"
     },
+    "contract": {
+      "type": "object"
+    },
     "budget": {
       "type": "number"
     },
@@ -10351,7 +12343,13 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "unit": {
       "type": "string"
     }
-  }
+  },
+  "required": [
+    "accountId",
+    "instrument",
+    "plan"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -10729,13 +12727,27 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "instrument": {
       "type": "object"
     },
+    "contract": {
+      "type": "object"
+    },
+    "budget": {
+      "type": "number"
+    },
     "progress": {
       "type": "object"
     },
     "reason": {
       "type": "string"
     }
-  }
+  },
+  "required": [
+    "automationId",
+    "accountId",
+    "status",
+    "plan",
+    "instrument"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -10801,13 +12813,27 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "instrument": {
       "type": "object"
     },
+    "contract": {
+      "type": "object"
+    },
+    "budget": {
+      "type": "number"
+    },
     "progress": {
       "type": "object"
     },
     "reason": {
       "type": "string"
     }
-  }
+  },
+  "required": [
+    "automationId",
+    "accountId",
+    "status",
+    "plan",
+    "instrument"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -11058,8 +13084,105 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "items": {
         "type": "object"
       }
+    },
+    "executors": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "title": {
+      "type": "string"
+    },
+    "strategyId": {
+      "type": "string"
+    },
+    "strategies": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "strategyReports": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "clock": {
+      "type": "object"
+    },
+    "portfolio": {
+      "type": "object"
+    },
+    "connectivity": {
+      "type": "object"
+    },
+    "link": {
+      "type": "object"
+    },
+    "policy": {
+      "type": "object"
+    },
+    "activity": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "turns": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "history": {
+      "type": "object"
+    },
+    "reconcile": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "counts": {
+      "type": "object"
+    },
+    "fills": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "approvals": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "subscriptions": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "injects": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "attention": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
     }
   },
+  "required": [
+    "executorSessionId"
+  ],
+  "additionalProperties": false,
   "description": "新会话视图（等同 executor.read_snapshot）"
 }
 ```
@@ -11128,6 +13251,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "attached",
+    "executorSessionId",
+    "indicatorId",
+    "sourceHash"
+  ],
   "properties": {
     "attached": {
       "type": "boolean"
@@ -11218,8 +13347,18 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     },
     "executorSessionId": {
       "type": "string"
+    },
+    "alreadyLinked": {
+      "type": "boolean"
+    },
+    "title": {
+      "type": "string"
     }
-  }
+  },
+  "required": [
+    "ok"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -11307,9 +13446,88 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "type": "array",
       "items": {
         "type": "object",
+        "required": [
+          "executorId",
+          "modes"
+        ],
         "properties": {
           "executorId": {
             "type": "string"
+          },
+          "venue": {
+            "type": "string"
+          },
+          "modes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "orderTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "orderEntryTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "timeInForces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "postOnly": {
+            "type": "boolean"
+          },
+          "market": {
+            "type": "string"
+          },
+          "marketType": {
+            "type": "string"
+          },
+          "timeframe": {
+            "type": "string"
+          },
+          "accountKind": {
+            "type": "string"
+          },
+          "settleCurrency": {
+            "type": "string"
+          },
+          "supportsLeverage": {
+            "type": "boolean"
+          },
+          "maxLeverage": {
+            "type": "number"
+          },
+          "supportsShort": {
+            "type": "boolean"
+          },
+          "fees": {
+            "type": "object"
+          },
+          "lotSize": {
+            "type": "number"
+          },
+          "settlementDays": {
+            "type": "integer"
+          },
+          "description": {
+            "type": [
+              "object",
+              "string"
+            ]
+          },
+          "credentialFields": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
           }
         }
       }
@@ -11384,6 +13602,9 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "session"
       ]
     },
+    "scopeHint": {
+      "type": "string"
+    },
     "items": {
       "type": "array",
       "items": {
@@ -11396,6 +13617,27 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "accountId": {
             "type": "string",
             "description": "会话内的账户 id，从 executor.list_accounts 取"
+          },
+          "executorId": {
+            "type": "string"
+          },
+          "venue": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "market": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
           },
           "reads": {
             "type": "object",
@@ -11482,6 +13724,60 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "actionName": {
             "type": "string"
           },
+          "owner": {
+            "type": "string"
+          },
+          "actionId": {
+            "type": "string"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "target": {
+            "type": "object"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "pluginId": {
+            "type": "string"
+          },
+          "executorId": {
+            "type": "string"
+          },
+          "accountId": {
+            "type": "string"
+          },
+          "inputSchema": {
+            "type": "object"
+          },
+          "riskClass": {
+            "type": "string"
+          },
+          "admission": {
+            "type": "string"
+          },
+          "capabilities": {
+            "type": "object"
+          },
+          "returns": {
+            "type": "object"
+          },
+          "examples": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "argumentNames": {
             "type": "array",
             "items": {
@@ -11493,14 +13789,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
             "items": {
               "type": "string"
             }
-          },
-          "target": {
-            "type": "object"
-          },
-          "inputSchema": {
-            "type": "object"
           }
-        }
+        },
+        "required": [
+          "actionName"
+        ],
+        "additionalProperties": false
       }
     },
     {
@@ -11509,13 +13803,66 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "actionName": {
           "type": "string"
         },
-        "inputSchema": {
-          "type": "object"
+        "owner": {
+          "type": "string"
+        },
+        "actionId": {
+          "type": "string"
+        },
+        "available": {
+          "type": "boolean"
         },
         "target": {
           "type": "object"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "pluginId": {
+          "type": "string"
+        },
+        "executorId": {
+          "type": "string"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "inputSchema": {
+          "type": "object"
+        },
+        "riskClass": {
+          "type": "string"
+        },
+        "admission": {
+          "type": "string"
+        },
+        "capabilities": {
+          "type": "object"
+        },
+        "returns": {
+          "type": "object"
+        },
+        "examples": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
-      }
+      },
+      "required": [
+        "actionName",
+        "inputSchema"
+      ],
+      "additionalProperties": false
     }
   ],
   "description": "这条会话能提交的 action（含 inputSchema/target）"
@@ -11613,7 +13960,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "type": "object"
       }
     }
-  }
+  },
+  "required": [
+    "executorSessionId",
+    "events"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -11724,6 +14076,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "scope",
+    "items",
+    "complete"
+  ],
   "properties": {
     "executorSessionId": {
       "type": "string",
@@ -11955,6 +14312,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "scope",
+    "items",
+    "complete"
+  ],
   "properties": {
     "executorSessionId": {
       "type": "string",
@@ -12101,6 +14463,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "scope",
+    "items",
+    "complete"
+  ],
   "properties": {
     "executorSessionId": {
       "type": "string",
@@ -12193,6 +14560,14 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "executorSessionId",
+    "accountId",
+    "scope",
+    "items",
+    "complete",
+    "total"
+  ],
   "properties": {
     "executorSessionId": {
       "type": "string",
@@ -12222,6 +14597,9 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     },
     "positionsComplete": {
       "type": "boolean"
+    },
+    "scopeHint": {
+      "type": "string"
     },
     "total": {
       "type": "integer"
@@ -12283,8 +14661,33 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       },
       "lastSeq": {
         "type": "integer"
+      },
+      "strategyId": {
+        "type": "string"
+      },
+      "riskRuleId": {
+        "type": "string"
+      },
+      "sessionIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "accountIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "startedAt": {
+        "type": "number"
       }
-    }
+    },
+    "required": [
+      "executorSessionId"
+    ],
+    "additionalProperties": false
   }
 }
 ```
@@ -12356,6 +14759,13 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "executorSessionId",
+    "accountId",
+    "scope",
+    "sections",
+    "availableSections"
+  ],
   "properties": {
     "executorSessionId": {
       "type": "string",
@@ -12373,6 +14783,9 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     },
     "positionsComplete": {
       "type": "boolean"
+    },
+    "scopeHint": {
+      "type": "string"
     },
     "sections": {
       "type": "object"
@@ -12509,62 +14922,123 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 ```text
 {
-  "type": "object",
-  "properties": {
-    "executorSessionId": {
-      "type": "string"
-    },
-    "accountId": {
-      "type": "string"
-    },
-    "instrument": {
-      "type": "object"
-    },
-    "executor": {
-      "type": "object"
-    },
-    "price": {
+  "anyOf": [
+    {
       "type": "object",
       "properties": {
-        "last": {
-          "type": "number"
-        },
-        "at": {
-          "type": "number"
-        },
-        "source": {
+        "executorSessionId": {
           "type": "string"
         },
-        "open": {
-          "type": "number"
+        "instrument": {
+          "type": "object"
         },
-        "high": {
-          "type": "number"
+        "executor": {
+          "type": "object"
         },
-        "low": {
+        "session": {
+          "type": "object"
+        },
+        "price": {
+          "type": "object",
+          "properties": {
+            "last": {
+              "type": "number"
+            },
+            "at": {
+              "type": "number"
+            },
+            "source": {
+              "type": "string"
+            },
+            "open": {
+              "type": "number"
+            },
+            "high": {
+              "type": "number"
+            },
+            "low": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "last"
+          ],
+          "additionalProperties": false
+        },
+        "spec": {
+          "type": "object"
+        },
+        "specSource": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "executorSessionId",
+        "instrument"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "executorSessionId": {
+          "type": "string"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "time"
+        },
+        "time": {
           "type": "number"
         }
-      }
+      },
+      "required": [
+        "executorSessionId",
+        "accountId",
+        "kind",
+        "time"
+      ],
+      "additionalProperties": false
     },
-    "spec": {
-      "type": "object"
-    },
-    "specSource": {
-      "type": "string"
-    },
-    "kind": {
-      "type": "string"
-    },
-    "time": {
-      "type": "number"
-    },
-    "items": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
+    {
+      "type": "object",
+      "properties": {
+        "executorSessionId": {
+          "type": "string"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "instrument": {
+          "type": "object"
+        },
+        "kind": {
+          "enum": [
+            "instruments",
+            "marks",
+            "fundingIntervals",
+            "funding",
+            "bars"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "required": [
+        "executorSessionId",
+        "accountId",
+        "kind",
+        "items"
+      ],
+      "additionalProperties": false
     }
-  }
+  ]
 }
 ```
 
@@ -12660,7 +15134,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "null"
       ]
     }
-  }
+  },
+  "required": [
+    "form"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -12739,7 +15217,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "schema": {
       "type": "object"
     }
-  }
+  },
+  "required": [
+    "executorSessionId"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -12848,8 +15330,105 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "items": {
         "type": "object"
       }
+    },
+    "executors": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "title": {
+      "type": "string"
+    },
+    "strategyId": {
+      "type": "string"
+    },
+    "strategies": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "strategyReports": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "clock": {
+      "type": "object"
+    },
+    "portfolio": {
+      "type": "object"
+    },
+    "connectivity": {
+      "type": "object"
+    },
+    "link": {
+      "type": "object"
+    },
+    "policy": {
+      "type": "object"
+    },
+    "activity": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "turns": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "history": {
+      "type": "object"
+    },
+    "reconcile": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "counts": {
+      "type": "object"
+    },
+    "fills": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "approvals": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "subscriptions": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "injects": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "attention": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
     }
-  }
+  },
+  "required": [
+    "executorSessionId"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -12907,6 +15486,13 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "type": "integer"
     }
   },
+  "required": [
+    "checked",
+    "drift",
+    "resolved",
+    "failed"
+  ],
+  "additionalProperties": false,
   "description": "一轮对账的计数"
 }
 ```
@@ -13101,8 +15687,105 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "items": {
         "type": "object"
       }
+    },
+    "executors": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "title": {
+      "type": "string"
+    },
+    "strategyId": {
+      "type": "string"
+    },
+    "strategies": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "strategyReports": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "clock": {
+      "type": "object"
+    },
+    "portfolio": {
+      "type": "object"
+    },
+    "connectivity": {
+      "type": "object"
+    },
+    "link": {
+      "type": "object"
+    },
+    "policy": {
+      "type": "object"
+    },
+    "activity": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "turns": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "history": {
+      "type": "object"
+    },
+    "reconcile": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "counts": {
+      "type": "object"
+    },
+    "fills": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "approvals": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "subscriptions": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "injects": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "attention": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
     }
   },
+  "required": [
+    "executorSessionId"
+  ],
+  "additionalProperties": false,
   "description": "同 executor.read_snapshot：seed 完成后重新读到的会话视图"
 }
 ```
@@ -13153,7 +15836,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "ok": {
       "type": "boolean"
     }
-  }
+  },
+  "required": [
+    "ok"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -13291,6 +15978,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "ok",
+    "actionId",
+    "status"
+  ],
   "description": "受理回执；真正成交与否看 executor.read_snapshot 的 positions / orders",
   "properties": {
     "ok": {
@@ -13471,6 +16163,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "ok",
+    "actionId",
+    "status"
+  ],
   "properties": {
     "ok": {
       "type": "boolean"
@@ -13557,7 +16254,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "ok": {
       "type": "boolean"
     }
-  }
+  },
+  "required": [
+    "ok"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -13610,6 +16311,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "ok",
+    "actionId",
+    "status"
+  ],
   "properties": {
     "ok": {
       "type": "boolean"
@@ -13666,8 +16372,16 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
   "properties": {
     "ok": {
       "type": "boolean"
+    },
+    "sessionId": {
+      "type": "string"
     }
-  }
+  },
+  "required": [
+    "ok",
+    "sessionId"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -14022,6 +16736,36 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "handler": {
       "type": "string"
     },
+    "lastResult": {
+      "type": "object"
+    },
+    "disabledReason": {
+      "type": "string"
+    },
+    "nextAttemptAt": {
+      "type": "string"
+    },
+    "agentSessionId": {
+      "type": "string"
+    },
+    "workspace": {
+      "type": "string"
+    },
+    "rule": {
+      "type": "object"
+    },
+    "scheduledAt": {
+      "type": "string"
+    },
+    "failures": {
+      "type": "integer"
+    },
+    "nextAt": {
+      "type": "string"
+    },
+    "createdAt": {
+      "type": "string"
+    },
     "payload": {
       "type": "object"
     },
@@ -14034,7 +16778,16 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "updatedAt": {
       "type": "string"
     }
-  }
+  },
+  "required": [
+    "taskId",
+    "handler",
+    "title",
+    "status",
+    "payload",
+    "timing"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -14090,6 +16843,36 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "handler": {
           "type": "string"
         },
+        "lastResult": {
+          "type": "object"
+        },
+        "disabledReason": {
+          "type": "string"
+        },
+        "nextAttemptAt": {
+          "type": "string"
+        },
+        "agentSessionId": {
+          "type": "string"
+        },
+        "workspace": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "object"
+        },
+        "scheduledAt": {
+          "type": "string"
+        },
+        "failures": {
+          "type": "integer"
+        },
+        "nextAt": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string"
+        },
         "payload": {
           "type": "object"
         },
@@ -14102,7 +16885,16 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "updatedAt": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "taskId",
+        "handler",
+        "title",
+        "status",
+        "payload",
+        "timing"
+      ],
+      "additionalProperties": false
     },
     "runs": {
       "type": "array",
@@ -14115,19 +16907,45 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "taskId": {
             "type": "string"
           },
-          "status": {
+          "trigger": {
             "type": "string"
+          },
+          "occurrenceAt": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "durationMs": {
+            "type": "number"
           },
           "startedAt": {
             "type": "string"
           },
           "finishedAt": {
             "type": "string"
+          },
+          "error": {
+            "type": "string"
           }
-        }
+        },
+        "required": [
+          "runId",
+          "taskId",
+          "ok",
+          "trigger",
+          "startedAt",
+          "finishedAt"
+        ],
+        "additionalProperties": false
       }
     }
-  }
+  },
+  "required": [
+    "task",
+    "runs"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -14189,6 +17007,36 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "handler": {
             "type": "string"
           },
+          "lastResult": {
+            "type": "object"
+          },
+          "disabledReason": {
+            "type": "string"
+          },
+          "nextAttemptAt": {
+            "type": "string"
+          },
+          "agentSessionId": {
+            "type": "string"
+          },
+          "workspace": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "object"
+          },
+          "scheduledAt": {
+            "type": "string"
+          },
+          "failures": {
+            "type": "integer"
+          },
+          "nextAt": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
           "payload": {
             "type": "object"
           },
@@ -14201,10 +17049,23 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "updatedAt": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "taskId",
+          "handler",
+          "title",
+          "status",
+          "payload",
+          "timing"
+        ],
+        "additionalProperties": false
       }
     }
-  }
+  },
+  "required": [
+    "tasks"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -14261,6 +17122,36 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "handler": {
       "type": "string"
     },
+    "lastResult": {
+      "type": "object"
+    },
+    "disabledReason": {
+      "type": "string"
+    },
+    "nextAttemptAt": {
+      "type": "string"
+    },
+    "agentSessionId": {
+      "type": "string"
+    },
+    "workspace": {
+      "type": "string"
+    },
+    "rule": {
+      "type": "object"
+    },
+    "scheduledAt": {
+      "type": "string"
+    },
+    "failures": {
+      "type": "integer"
+    },
+    "nextAt": {
+      "type": "string"
+    },
+    "createdAt": {
+      "type": "string"
+    },
     "payload": {
       "type": "object"
     },
@@ -14273,7 +17164,16 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "updatedAt": {
       "type": "string"
     }
-  }
+  },
+  "required": [
+    "taskId",
+    "handler",
+    "title",
+    "status",
+    "payload",
+    "timing"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -14330,6 +17230,36 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "handler": {
       "type": "string"
     },
+    "lastResult": {
+      "type": "object"
+    },
+    "disabledReason": {
+      "type": "string"
+    },
+    "nextAttemptAt": {
+      "type": "string"
+    },
+    "agentSessionId": {
+      "type": "string"
+    },
+    "workspace": {
+      "type": "string"
+    },
+    "rule": {
+      "type": "object"
+    },
+    "scheduledAt": {
+      "type": "string"
+    },
+    "failures": {
+      "type": "integer"
+    },
+    "nextAt": {
+      "type": "string"
+    },
+    "createdAt": {
+      "type": "string"
+    },
     "payload": {
       "type": "object"
     },
@@ -14342,7 +17272,16 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "updatedAt": {
       "type": "string"
     }
-  }
+  },
+  "required": [
+    "taskId",
+    "handler",
+    "title",
+    "status",
+    "payload",
+    "timing"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -14392,16 +17331,37 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "taskId": {
       "type": "string"
     },
-    "status": {
+    "trigger": {
       "type": "string"
+    },
+    "occurrenceAt": {
+      "type": "string"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "durationMs": {
+      "type": "number"
     },
     "startedAt": {
       "type": "string"
     },
     "finishedAt": {
       "type": "string"
+    },
+    "error": {
+      "type": "string"
     }
-  }
+  },
+  "required": [
+    "runId",
+    "taskId",
+    "ok",
+    "trigger",
+    "startedAt",
+    "finishedAt"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -14752,6 +17712,36 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "handler": {
       "type": "string"
     },
+    "lastResult": {
+      "type": "object"
+    },
+    "disabledReason": {
+      "type": "string"
+    },
+    "nextAttemptAt": {
+      "type": "string"
+    },
+    "agentSessionId": {
+      "type": "string"
+    },
+    "workspace": {
+      "type": "string"
+    },
+    "rule": {
+      "type": "object"
+    },
+    "scheduledAt": {
+      "type": "string"
+    },
+    "failures": {
+      "type": "integer"
+    },
+    "nextAt": {
+      "type": "string"
+    },
+    "createdAt": {
+      "type": "string"
+    },
     "payload": {
       "type": "object"
     },
@@ -14764,7 +17754,16 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "updatedAt": {
       "type": "string"
     }
-  }
+  },
+  "required": [
+    "taskId",
+    "handler",
+    "title",
+    "status",
+    "payload",
+    "timing"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -14914,16 +17913,74 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         },
         "rule": {
           "type": "object"
+        },
+        "agentSessionIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
         }
-      }
+      },
+      "required": [
+        "alertId",
+        "rule",
+        "enabled"
+      ],
+      "additionalProperties": false
     },
     "status": {
-      "type": "string"
+      "type": "object",
+      "properties": {
+        "alertId": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "attempts": {
+          "type": "integer"
+        },
+        "transport": {
+          "type": "string"
+        },
+        "lastBarAt": {
+          "type": "string"
+        },
+        "lastClose": {
+          "type": "number"
+        },
+        "lastError": {
+          "type": "string"
+        },
+        "retryAt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "alertId",
+        "state",
+        "attempts"
+      ],
+      "additionalProperties": false
     },
     "lastEvent": {
       "type": "object"
     }
-  }
+  },
+  "required": [
+    "record",
+    "status"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -14980,16 +18037,74 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
             },
             "rule": {
               "type": "object"
+            },
+            "agentSessionIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "createdAt": {
+              "type": "string"
+            },
+            "updatedAt": {
+              "type": "string"
             }
-          }
+          },
+          "required": [
+            "alertId",
+            "rule",
+            "enabled"
+          ],
+          "additionalProperties": false
         },
         "status": {
-          "type": "string"
+          "type": "object",
+          "properties": {
+            "alertId": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string"
+            },
+            "attempts": {
+              "type": "integer"
+            },
+            "transport": {
+              "type": "string"
+            },
+            "lastBarAt": {
+              "type": "string"
+            },
+            "lastClose": {
+              "type": "number"
+            },
+            "lastError": {
+              "type": "string"
+            },
+            "retryAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "alertId",
+            "state",
+            "attempts"
+          ],
+          "additionalProperties": false
         },
         "lastEvent": {
           "type": "object"
         }
-      }
+      },
+      "required": [
+        "record",
+        "status"
+      ],
+      "additionalProperties": false
     },
     "hits": {
       "type": "array",
@@ -14997,7 +18112,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "type": "object"
       }
     }
-  }
+  },
+  "required": [
+    "view",
+    "hits"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -15061,19 +18181,81 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
               },
               "rule": {
                 "type": "object"
+              },
+              "agentSessionIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
               }
-            }
+            },
+            "required": [
+              "alertId",
+              "rule",
+              "enabled"
+            ],
+            "additionalProperties": false
           },
           "status": {
-            "type": "string"
+            "type": "object",
+            "properties": {
+              "alertId": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "attempts": {
+                "type": "integer"
+              },
+              "transport": {
+                "type": "string"
+              },
+              "lastBarAt": {
+                "type": "string"
+              },
+              "lastClose": {
+                "type": "number"
+              },
+              "lastError": {
+                "type": "string"
+              },
+              "retryAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "alertId",
+              "state",
+              "attempts"
+            ],
+            "additionalProperties": false
           },
           "lastEvent": {
             "type": "object"
           }
-        }
+        },
+        "required": [
+          "record",
+          "status"
+        ],
+        "additionalProperties": false
       }
     }
-  }
+  },
+  "required": [
+    "alerts"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -15130,16 +18312,74 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         },
         "rule": {
           "type": "object"
+        },
+        "agentSessionIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
         }
-      }
+      },
+      "required": [
+        "alertId",
+        "rule",
+        "enabled"
+      ],
+      "additionalProperties": false
     },
     "status": {
-      "type": "string"
+      "type": "object",
+      "properties": {
+        "alertId": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "attempts": {
+          "type": "integer"
+        },
+        "transport": {
+          "type": "string"
+        },
+        "lastBarAt": {
+          "type": "string"
+        },
+        "lastClose": {
+          "type": "number"
+        },
+        "lastError": {
+          "type": "string"
+        },
+        "retryAt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "alertId",
+        "state",
+        "attempts"
+      ],
+      "additionalProperties": false
     },
     "lastEvent": {
       "type": "object"
     }
-  }
+  },
+  "required": [
+    "record",
+    "status"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -15185,7 +18425,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "deleted": {
       "type": "boolean"
     }
-  }
+  },
+  "required": [
+    "deleted"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -15242,16 +18486,74 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         },
         "rule": {
           "type": "object"
+        },
+        "agentSessionIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
         }
-      }
+      },
+      "required": [
+        "alertId",
+        "rule",
+        "enabled"
+      ],
+      "additionalProperties": false
     },
     "status": {
-      "type": "string"
+      "type": "object",
+      "properties": {
+        "alertId": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "attempts": {
+          "type": "integer"
+        },
+        "transport": {
+          "type": "string"
+        },
+        "lastBarAt": {
+          "type": "string"
+        },
+        "lastClose": {
+          "type": "number"
+        },
+        "lastError": {
+          "type": "string"
+        },
+        "retryAt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "alertId",
+        "state",
+        "attempts"
+      ],
+      "additionalProperties": false
     },
     "lastEvent": {
       "type": "object"
     }
-  }
+  },
+  "required": [
+    "record",
+    "status"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -15401,16 +18703,74 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         },
         "rule": {
           "type": "object"
+        },
+        "agentSessionIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
         }
-      }
+      },
+      "required": [
+        "alertId",
+        "rule",
+        "enabled"
+      ],
+      "additionalProperties": false
     },
     "status": {
-      "type": "string"
+      "type": "object",
+      "properties": {
+        "alertId": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "attempts": {
+          "type": "integer"
+        },
+        "transport": {
+          "type": "string"
+        },
+        "lastBarAt": {
+          "type": "string"
+        },
+        "lastClose": {
+          "type": "number"
+        },
+        "lastError": {
+          "type": "string"
+        },
+        "retryAt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "alertId",
+        "state",
+        "attempts"
+      ],
+      "additionalProperties": false
     },
     "lastEvent": {
       "type": "object"
     }
-  }
+  },
+  "required": [
+    "record",
+    "status"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -15453,6 +18813,24 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "loggedIn": {
       "type": "boolean"
     },
+    "oauth": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "lastFailure": {
+      "type": "object"
+    },
+    "turnstile": {
+      "type": "boolean"
+    },
+    "error": {
+      "type": "object"
+    },
+    "endpoints": {
+      "type": "object"
+    },
     "user": {
       "type": "object"
     },
@@ -15471,7 +18849,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "key": {
       "type": "object"
     }
-  }
+  },
+  "required": [
+    "loggedIn"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -15528,6 +18910,24 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "loggedIn": {
           "type": "boolean"
         },
+        "oauth": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lastFailure": {
+          "type": "object"
+        },
+        "turnstile": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "object"
+        },
+        "endpoints": {
+          "type": "object"
+        },
         "user": {
           "type": "object"
         },
@@ -15546,7 +18946,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "key": {
           "type": "object"
         }
-      }
+      },
+      "required": [
+        "loggedIn"
+      ],
+      "additionalProperties": false
     },
     {
       "type": "object",
@@ -15566,7 +18970,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "note": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "twoFactor",
+        "flowToken"
+      ],
+      "additionalProperties": false
     }
   ]
 }
@@ -15623,6 +19032,24 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "loggedIn": {
           "type": "boolean"
         },
+        "oauth": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lastFailure": {
+          "type": "object"
+        },
+        "turnstile": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "object"
+        },
+        "endpoints": {
+          "type": "object"
+        },
         "user": {
           "type": "object"
         },
@@ -15641,7 +19068,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "key": {
           "type": "object"
         }
-      }
+      },
+      "required": [
+        "loggedIn"
+      ],
+      "additionalProperties": false
     },
     {
       "type": "object",
@@ -15661,7 +19092,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "note": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "twoFactor",
+        "flowToken"
+      ],
+      "additionalProperties": false
     }
   ]
 }
@@ -15700,6 +19136,24 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "loggedIn": {
       "type": "boolean"
     },
+    "oauth": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "lastFailure": {
+      "type": "object"
+    },
+    "turnstile": {
+      "type": "boolean"
+    },
+    "error": {
+      "type": "object"
+    },
+    "endpoints": {
+      "type": "object"
+    },
     "user": {
       "type": "object"
     },
@@ -15718,7 +19172,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "key": {
       "type": "object"
     }
-  }
+  },
+  "required": [
+    "loggedIn"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -15761,7 +19219,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "count": {
       "type": "integer"
     }
-  }
+  },
+  "required": [
+    "models",
+    "count"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -15801,7 +19264,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "opened": {
       "type": "boolean"
     }
-  }
+  },
+  "required": [
+    "url",
+    "opened"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -15841,7 +19309,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "type": "object"
       }
     }
-  }
+  },
+  "required": [
+    "plans"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -15894,6 +19366,24 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "loggedIn": {
           "type": "boolean"
         },
+        "oauth": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lastFailure": {
+          "type": "object"
+        },
+        "turnstile": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "object"
+        },
+        "endpoints": {
+          "type": "object"
+        },
         "user": {
           "type": "object"
         },
@@ -15912,9 +19402,18 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "key": {
           "type": "object"
         }
-      }
+      },
+      "required": [
+        "loggedIn"
+      ],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "planId",
+    "status"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -15954,7 +19453,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "opened": {
       "type": "boolean"
     }
-  }
+  },
+  "required": [
+    "url",
+    "opened"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -15991,6 +19495,24 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "loggedIn": {
       "type": "boolean"
     },
+    "oauth": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "lastFailure": {
+      "type": "object"
+    },
+    "turnstile": {
+      "type": "boolean"
+    },
+    "error": {
+      "type": "object"
+    },
+    "endpoints": {
+      "type": "object"
+    },
     "user": {
       "type": "object"
     },
@@ -16009,7 +19531,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "key": {
       "type": "object"
     }
-  }
+  },
+  "required": [
+    "loggedIn"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -16065,7 +19591,13 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "at": {
       "type": "integer"
     }
-  }
+  },
+  "required": [
+    "ip",
+    "source",
+    "at"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -16107,6 +19639,10 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "type": "object"
     }
   },
+  "required": [
+    "exists"
+  ],
+  "additionalProperties": false,
   "description": "投资画像"
 }
 ```
@@ -16251,7 +19787,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "profile": {
       "type": "object"
     }
-  }
+  },
+  "required": [
+    "profile"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -16325,8 +19865,32 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "items": {
         "type": "object"
       }
+    },
+    "label": {
+      "type": "object"
+    },
+    "description": {
+      "type": "object"
+    },
+    "plugin": {
+      "type": "string"
+    },
+    "values": {
+      "type": "object"
+    },
+    "secrets": {
+      "type": "object"
+    },
+    "writable": {
+      "type": "boolean"
     }
   },
+  "required": [
+    "providerId",
+    "configured",
+    "fields"
+  ],
+  "additionalProperties": false,
   "description": "配置结果；secret 只写不读"
 }
 ```
@@ -16522,7 +20086,18 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "replay": {
       "type": "object"
     }
-  }
+  },
+  "required": [
+    "schemaVersion",
+    "builtins",
+    "custom",
+    "exchanges",
+    "exchangeSources",
+    "proxy",
+    "general",
+    "replay"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -16869,6 +20444,17 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "type": "object"
     }
   },
+  "required": [
+    "schemaVersion",
+    "builtins",
+    "custom",
+    "exchanges",
+    "exchangeSources",
+    "proxy",
+    "general",
+    "replay"
+  ],
+  "additionalProperties": false,
   "description": "写入后的设置"
 }
 ```
@@ -16965,12 +20551,28 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "replay": {
           "type": "object"
         }
-      }
+      },
+      "required": [
+        "schemaVersion",
+        "builtins",
+        "custom",
+        "exchanges",
+        "exchangeSources",
+        "proxy",
+        "general",
+        "replay"
+      ],
+      "additionalProperties": false
     },
     "source": {
       "type": "object"
     }
   },
+  "required": [
+    "settings",
+    "source"
+  ],
+  "additionalProperties": false,
   "description": "更新后的设置与数据源"
 }
 ```
@@ -17183,7 +20785,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "message": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false
     },
     "channel": {
       "type": "string"
@@ -17195,6 +20801,13 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "type": "boolean"
     }
   },
+  "required": [
+    "check",
+    "channel",
+    "checkedAt",
+    "cached"
+  ],
+  "additionalProperties": false,
   "description": "版本比较结果"
 }
 ```
@@ -17266,8 +20879,54 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "items": {
         "type": "string"
       }
+    },
+    "createdAt": {
+      "type": "number"
+    },
+    "updatedAt": {
+      "type": "number"
+    },
+    "agentSessionId": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "riskRuleConfig": {
+      "type": "object"
+    },
+    "sourceIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "reconcilePolicyId": {
+      "type": "string"
+    },
+    "reconcilePolicyConfig": {
+      "type": "object"
+    },
+    "instrumentLeverage": {
+      "type": "object"
+    },
+    "executorSessionIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "riskRuleId": {
+      "type": "string"
     }
   },
+  "required": [
+    "strategyId",
+    "name",
+    "slug",
+    "revision"
+  ],
+  "additionalProperties": false,
   "description": "挂载结果；同策略二次挂载会被拒"
 }
 ```
@@ -17471,8 +21130,54 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "items": {
         "type": "string"
       }
+    },
+    "createdAt": {
+      "type": "number"
+    },
+    "updatedAt": {
+      "type": "number"
+    },
+    "agentSessionId": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "riskRuleConfig": {
+      "type": "object"
+    },
+    "sourceIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "reconcilePolicyId": {
+      "type": "string"
+    },
+    "reconcilePolicyConfig": {
+      "type": "object"
+    },
+    "instrumentLeverage": {
+      "type": "object"
+    },
+    "executorSessionIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "riskRuleId": {
+      "type": "string"
     }
   },
+  "required": [
+    "strategyId",
+    "name",
+    "slug",
+    "revision"
+  ],
+  "additionalProperties": false,
   "description": "新策略；带 strategyId 与 revision"
 }
 ```
@@ -17537,8 +21242,54 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "items": {
         "type": "string"
       }
+    },
+    "createdAt": {
+      "type": "number"
+    },
+    "updatedAt": {
+      "type": "number"
+    },
+    "agentSessionId": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "riskRuleConfig": {
+      "type": "object"
+    },
+    "sourceIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "reconcilePolicyId": {
+      "type": "string"
+    },
+    "reconcilePolicyConfig": {
+      "type": "object"
+    },
+    "instrumentLeverage": {
+      "type": "object"
+    },
+    "executorSessionIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "riskRuleId": {
+      "type": "string"
     }
-  }
+  },
+  "required": [
+    "strategyId",
+    "name",
+    "slug",
+    "revision"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -17674,6 +21425,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "type": "string"
     }
   },
+  "required": [
+    "strategyId",
+    "path",
+    "absolutePath"
+  ],
+  "additionalProperties": false,
   "description": "写入后的路径"
 }
 ```
@@ -17734,6 +21491,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       }
     }
   },
+  "required": [
+    "path",
+    "absolutePath",
+    "files"
+  ],
+  "additionalProperties": false,
   "description": "目录相对/绝对路径与文件清单(名称、大小、mtime)"
 }
 ```
@@ -17995,7 +21758,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "revision": {
       "type": "integer"
     }
-  }
+  },
+  "required": [
+    "revision"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -18064,6 +21831,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "type": "integer"
     }
   },
+  "required": [
+    "strategyId",
+    "configured"
+  ],
+  "additionalProperties": false,
   "description": "signal.pine 的路径、配置与大小；未配置时 configured=false"
 }
 ```
@@ -18112,7 +21884,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "removed": {
       "type": "boolean"
     }
-  }
+  },
+  "required": [
+    "removed"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -18187,6 +21963,13 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "type": "integer"
     }
   },
+  "required": [
+    "strategyId",
+    "path",
+    "absolutePath",
+    "chars"
+  ],
+  "additionalProperties": false,
   "description": "写入路径、配置与字符数；只影响之后创建的执行会话"
 }
 ```
@@ -18255,6 +22038,12 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
+  "required": [
+    "strategyId",
+    "revision",
+    "sections",
+    "availableSections"
+  ],
   "description": "标的在 positions[].instrument。estimated 为 true 表示存在缺少标记价、按成本估算的仓位。",
   "properties": {
     "strategyId": {
@@ -18472,8 +22261,54 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
       "items": {
         "type": "string"
       }
+    },
+    "createdAt": {
+      "type": "number"
+    },
+    "updatedAt": {
+      "type": "number"
+    },
+    "agentSessionId": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "riskRuleConfig": {
+      "type": "object"
+    },
+    "sourceIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "reconcilePolicyId": {
+      "type": "string"
+    },
+    "reconcilePolicyConfig": {
+      "type": "object"
+    },
+    "instrumentLeverage": {
+      "type": "object"
+    },
+    "executorSessionIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "riskRuleId": {
+      "type": "string"
     }
-  }
+  },
+  "required": [
+    "strategyId",
+    "name",
+    "slug",
+    "revision"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -18600,7 +22435,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "revision": {
       "type": "integer"
     }
-  }
+  },
+  "required": [
+    "revision"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -19649,9 +23488,19 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "order": {
           "type": "integer"
         }
-      }
+      },
+      "required": [
+        "groupId",
+        "name"
+      ],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "revision",
+    "group"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -19716,7 +23565,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "revision": {
       "type": "integer"
     }
-  }
+  },
+  "required": [
+    "revision"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -19791,9 +23644,19 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "order": {
           "type": "integer"
         }
-      }
+      },
+      "required": [
+        "groupId",
+        "name"
+      ],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "revision",
+    "group"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -19939,7 +23802,23 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
             "type": "string"
           },
           "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "顶层分组为 null"
+          },
+          "description": {
+            "type": "string"
+          },
+          "aiColumns": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "views": {
+            "type": "object"
           },
           "order": {
             "type": "integer"
@@ -19983,6 +23862,24 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
                 "type": "string"
               }
             }
+          },
+          "note": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "order": {
+            "type": "integer"
+          },
+          "addedAt": {
+            "type": "number"
+          },
+          "origin": {
+            "type": "string"
           },
           "family": {
             "type": "string"
@@ -20083,7 +23980,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "revision": {
       "type": "integer"
     }
-  }
+  },
+  "required": [
+    "revision"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -20149,7 +24050,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "revision": {
       "type": "integer"
     }
-  }
+  },
+  "required": [
+    "revision"
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -20229,7 +24134,11 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
     "revision": {
       "type": "integer"
     }
-  }
+  },
+  "required": [
+    "revision"
+  ],
+  "additionalProperties": false
 }
 ```
 

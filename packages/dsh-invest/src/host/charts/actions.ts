@@ -609,7 +609,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         type: 'object',
         required: ['chartSlug', 'path', 'revision', 'instrument', 'timeframe', 'counts'],
         properties: {
-          chartSlug: { type: 'string', description: '图的 slug' },
+          chartSlug: { type: 'string', description: '图的 slug' }, name: { type: 'string' },
           path: { type: 'string', description: '图表文件路径，完整内容可传 detail=full 获取' },
           revision: { type: 'integer' },
           instrument: { type: 'object' },
@@ -750,7 +750,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       title: '切到分时(1 分钟 + dsh-intraday 画法)并保存(后台可执行;用户打开图表页即可看到)',
       args: { type: 'object', properties: { chartSlug: CHART_ARG } },
       returns: {
-        type: 'object',
+        type: 'object', required: ['chartSlug', 'revision', 'timeframe', 'instrument'],
         description: '切到分时后的画法、周期与进入前的一对值;close 用它恢复',
         properties: {
           chartSlug: { type: 'string', description: '图 slug' },
@@ -810,7 +810,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       title: '从分时回到进入前的画法与周期(后台可执行;用户打开图表页即可看到)',
       args: { type: 'object', properties: { chartSlug: CHART_ARG } },
       returns: {
-        type: 'object',
+        type: 'object', required: ['chartSlug', 'revision', 'timeframe', 'instrument'],
         description: '恢复后的画法与周期',
         properties: {
           chartSlug: { type: 'string', description: '图 slug' },

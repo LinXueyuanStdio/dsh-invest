@@ -4,10 +4,18 @@ import { it, expect, vi } from 'vitest';
 import { metaActions, referenceErrors, registeredActions } from '../../../scripts/action-registry.ts';
 import { validateArgs } from '../../../src/host/actions/args.ts';
 import { checkGuide } from './guide-examples.ts';
+import { missingResults, returnError } from '../../returns/contract.ts';
 
 vi.mock('../../../../dsh-invest-indicator/src/client/picker/open.ts', () => ({ openIndicatorPicker: () => {} }));
 
 const root = resolve(import.meta.dirname, '../../../../..');
+// 这些输出字段沿用业务对象的真实名称。输入及其他路径仍禁止用有歧义的简称。
+const outputFields = new Map([
+  ['canvas.add_card.returns.card', 'object'],
+  ['read_result.returns.parts[].offset', 'integer'],
+  ['live.detach.returns.sessionId', 'string'],
+  ['data.read_trades.returns.trades[].id', 'string'],
+]);
 const ambiguous = new Set([
   'id', 'ids', 'refs', 'q', 'search', 'offset', 'nextOffset', 'chart', 'canvas', 'card', 'edge',
   'study', 'run', 'tfs', 'dir', 'ops', 'w', 'h', 'z', 'keyId', 'sessionId', 'plot', 'chain', 'node', 'tab', 'template',
@@ -30,11 +38,8 @@ function inspect(schema: unknown, path: string, errors: string[], input: boolean
   }
   for (const [key, child] of Object.entries(fields)) {
     const field = path + '.' + key;
-    // 新增卡片返回的是完整对象，区别于以 cardId 引用已有卡片的输入。
-    const cardObject = field === 'canvas.add_card.returns.card' && (child as { type?: string })?.type === 'object';
-    // 快照片段的起点不是业务查询的分页参数。
-    const partOffset = field === 'read_result.returns.parts[].offset' && (child as { type?: string })?.type === 'integer';
-    if ((!cardObject && !partOffset && ambiguous.has(key)) || !/^[a-z][a-zA-Z0-9]*$/.test(key) || /symbol/i.test(key)) errors.push(field);
+    const known = outputFields.has(field) && outputFields.get(field) === (child as { type?: string })?.type;
+    if ((!known && ambiguous.has(key)) || !/^[a-z][a-zA-Z0-9]*$/.test(key) || /symbol/i.test(key)) errors.push(field);
     inspect(child, field, errors, input, true);
   }
   inspect(shape.items, path + '[]', errors, input, true);
@@ -69,16 +74,39 @@ it('在原文行号报告行内和多行调用中的过期名称、错误参数�
 
 it('缺少示例、参数过期、空返回结构和重复动作都会阻止生成', () => {
   const args = { type: 'object', properties: { limit: { type: 'integer' } } };
-  const returns = { type: 'object', properties: { count: { type: 'integer' } } };
+  const returns = { type: 'object', required: ['count'], properties: { count: { type: 'integer' } } };
   const action = { name: 'sample', args, returns, examples: [{ limit: 5 }] };
   expect(referenceErrors([action])).toEqual([]);
   expect(referenceErrors([action, action])).toHaveLength(1);
   expect(referenceErrors([{ ...action, examples: [] }])).toHaveLength(1);
   expect(referenceErrors([{ ...action, examples: [{ renamed: 5 }] }])[0]).toContain('args.renamed');
   expect(referenceErrors([{ ...action, links: ['removed'] }])).toHaveLength(1);
+  expect(referenceErrors([{ ...action, returns: { ...returns, required: [] } }])).toHaveLength(1);
+  expect(referenceErrors([{ ...action, returns: { ...returns, required: ['removed'] } }])).toHaveLength(1);
   for (const empty of [undefined, {}, { type: 'object' }, { type: 'object', properties: { price: 'number' } }, { type: 'array', items: {} }]) {
     expect(referenceErrors([{ ...action, returns: empty }])).toHaveLength(1);
   }
+});
+
+it('在实际返回路径报告缺失、多余和类型错误的字段，允许可选字段和动态列', () => {
+  const schema = {
+    type: 'object', required: ['rows'], properties: {
+      rows: { type: 'array', items: { type: 'object', required: ['price'], properties: {
+        price: { type: 'number' }, details: { type: 'object', additionalProperties: { type: 'string' } },
+      } } },
+      cursor: { type: ['string', 'null'] },
+    },
+  };
+  const check = (value: unknown) => returnError('demo.read', schema, value);
+  expect(check({ rows: [{ price: 0, details: { venue: 'test' } }], cursor: null })).toBeUndefined();
+  expect(check({ rows: undefined })).toContain('demo.read.returns 缺少 rows');
+  expect(check({ rows: [{ price: 1 }, { price: '1' }] })).toContain('demo.read.returns.rows[1].price');
+  expect(check({ rows: [{ renamed: 1 }] })).toContain('demo.read.returns.rows[0].renamed');
+  expect(check({ rows: [{ price: 1, details: { venue: 2 } }] })).toContain('details.venue');
+  expect(check(undefined)).toContain('demo.read.returns');
+  expect(returnError('demo.read', { anyOf: [schema, { const: null }] }, null)).toBeUndefined();
+  expect(returnError('demo.read', { anyOf: [schema, { const: null }] }, {})).toContain('demo.read.returns');
+  expect(missingResults(['demo.read', 'demo.new'], new Set(['demo.read']))).toEqual(['demo.new']);
 });
 
 it('参考页逐条对应注册表和工具元操作，示例、输入输出与运行时一致', () => {

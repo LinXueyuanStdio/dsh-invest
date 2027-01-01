@@ -15,7 +15,7 @@ import { defineConfig } from 'vitest/config';
  * `@deepseek-ai/dsh-client-ui-primitives/…` 的子路径一起换掉 —— 真身的 `./src/*`
  * 导出面与替身无关,不该被这条 alias 吞掉。
  */
-const primitiveStubAlias = [{
+export const primitiveStubAlias = [{
   find: /^@deepseek-ai\/dsh-client-ui-primitives$/,
   replacement: fileURLToPath(new URL('./tests/client/helpers/primitives-stub.tsx', import.meta.url)),
 }];
@@ -25,7 +25,7 @@ const primitiveStubAlias = [{
  * 取 `dsh-invest/identity` 等子路径、从 `dsh-invest-shared` 取 SheetJS。vitest
  * 还没构建 `lib/`，所以和 provider 自己的 vitest 配置一样把这些路径指向源码。
  */
-const workspaceSourceAlias = [
+export const workspaceSourceAlias = [
   { find: /^dsh-invest\/client$/, replacement: fileURLToPath(new URL('./src/client/index.ts', import.meta.url)) },
   { find: /^dsh-invest\/identity$/, replacement: fileURLToPath(new URL('./src/identity.ts', import.meta.url)) },
   { find: /^dsh-invest\/testing$/, replacement: fileURLToPath(new URL('./src/testing.ts', import.meta.url)) },

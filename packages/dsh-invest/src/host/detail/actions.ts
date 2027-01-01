@@ -339,6 +339,15 @@ async function instrumentView(
     providers: providers.map(({ id, ...info }) => ({ providerId: id, ...info })) };
 }
 
+const INSTRUMENT_RESULT = {
+  type: 'object', required: ['instrument', 'sections', 'availableSections', 'providers'],
+  properties: {
+    instrument: INSTRUMENT_SCHEMA, sections: { type: 'object' },
+    availableSections: { type: 'array', items: { type: 'string' } },
+    providers: { type: 'array', items: { type: 'object' } },
+  },
+};
+
 /** 详情、目录和行情使用同一标的身份。各分区保留自己的来源和失败状态。 */
 export function registerDetailActions(
   registry: ActionRegistry,
@@ -398,14 +407,11 @@ export function registerDetailActions(
       },
     ],
     returns: {
-      type: 'object',
-      description: 'instrument、sections、providers、availableSections。批量返回 items。缺失分区不表示零值。',
-      properties: {
-        instrument: INSTRUMENT_SCHEMA, sections: { type: 'object' },
-        availableSections: { type: 'array', items: { type: 'string' } },
-        providers: { type: 'array', items: { type: 'object' } },
-        items: { type: 'array', items: { type: 'object' } },
-      },
+      description: '单个标的返回分区，批量返回 items。缺失分区不表示零值。',
+      anyOf: [
+        INSTRUMENT_RESULT,
+        { type: 'object', required: ['items'], properties: { items: { type: 'array', items: INSTRUMENT_RESULT } } },
+      ],
     },
     links: [
       'data.search_instrument',

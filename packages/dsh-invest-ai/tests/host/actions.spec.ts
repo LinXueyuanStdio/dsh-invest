@@ -53,6 +53,14 @@ function actionOf(actions: ReturnType<typeof createAiActions>, name: string) {
 }
 
 describe('Token Plan 动作', () => {
+  it('验证登录、状态、套餐与退出', async () => {
+    const actions = createAiActions(account());
+    const run = (name: string, args = {}) => actionOf(actions, 'me.token_plan.' + name).run(args);
+    await run('login_2fa', { flowToken: 'fixture', code: '123456' });
+    await run('status');
+    await run('plans');
+    expect(await run('logout')).toMatchObject({ loggedIn: false });
+  });
   it('动作名都有域前缀,且登录/模型/余额/充值齐全', () => {
     const actions = createAiActions(account());
     const names = actions.map((one) => one.name);

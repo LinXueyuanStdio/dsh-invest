@@ -26,7 +26,13 @@ const int = { type: 'integer' };
 const bool = { type: 'boolean' };
 const obj = { type: 'object' };
 const array = (items: object) => ({ type: 'array', items });
-const fields = (properties: Record<string, object>) => ({ type: 'object', properties });
+// 固定回执默认要求全部字段。分区、来源或执行状态会影响结果时，只列稳定字段。
+function fields<T extends Record<string, object>>(
+  properties: T,
+  required: readonly (keyof T & string)[] = Object.keys(properties),
+) {
+  return { type: 'object', properties, required, additionalProperties: false };
+}
 const strings = array(str);
 const rows = array(obj);
 const revision = fields({ revision: int });
@@ -40,36 +46,136 @@ const intent = { intentId: 'intent_demo' };
 const key = { apiKeyId: str, name: str, suffix: str, createdAt: num };
 const pine = '//@version=6\nindicator("Close")\nplot(close)';
 const chart = { chartSlug: str, revision: int };
-const drawn = fields({ ...chart, drawing: fields({ drawingId: str, drawingType: str, points: rows }) });
+const drawn = fields({
+  ...chart,
+  drawing: fields({ drawingId: str, drawingType: str, points: rows, label: str, style: obj }, [
+    'drawingId',
+    'drawingType',
+    'points',
+  ]),
+});
 const canvas = { canvasSlug: 'research' };
 const card = { ...canvas, cardId: 'card_1' };
-const canvasFields = { canvasSlug: str, document: fields({ name: str, cards: rows, edges: rows }) };
+const canvasFields = {
+  canvasSlug: str,
+  document: fields(
+    {
+      name: str,
+      cards: rows,
+      edges: rows,
+      version: int,
+      createdAt: num,
+      updatedAt: num,
+      revision: int,
+      snap: obj,
+      view: obj,
+    },
+    ['cards', 'edges', 'version', 'revision'],
+  ),
+};
 const edited = fields(canvasFields);
-const home = fields({ board: str, revision: int, status: str, persisted: bool, count: int, views: rows });
-const ai = fields({
-  loggedIn: bool,
-  user: obj,
-  credentials: str,
-  balance: obj,
-  subscription: obj,
-  models: obj,
-  key: obj,
+const home = fields({
+  board: str,
+  surface: str,
+  revision: int,
+  status: str,
+  persisted: bool,
+  count: int,
+  views: rows,
 });
-const login = { anyOf: [ai, fields({ twoFactor: bool, flowToken: str, methods: strings, note: str })] };
+const ai = fields(
+  {
+    loggedIn: bool,
+    oauth: strings,
+    lastFailure: obj,
+    turnstile: bool,
+    error: obj,
+    endpoints: obj,
+    user: obj,
+    credentials: str,
+    balance: obj,
+    subscription: obj,
+    models: obj,
+    key: obj,
+  },
+  ['loggedIn'],
+);
+const login = {
+  anyOf: [
+    ai,
+    fields({ twoFactor: bool, flowToken: str, methods: strings, note: str }, ['twoFactor', 'flowToken']),
+  ],
+};
 const opened = fields({ url: str, opened: bool });
 const task = { taskId: 'task_demo' };
-const taskView = fields({
-  taskId: str,
-  title: str,
-  handler: str,
-  payload: obj,
-  timing: obj,
-  status: str,
-  updatedAt: str,
-});
-const runView = fields({ runId: str, taskId: str, status: str, startedAt: str, finishedAt: str });
+const taskView = fields(
+  {
+    taskId: str,
+    title: str,
+    handler: str,
+    lastResult: obj,
+    disabledReason: str,
+    nextAttemptAt: str,
+    agentSessionId: str,
+    workspace: str,
+    rule: obj,
+    scheduledAt: str,
+    failures: int,
+    nextAt: str,
+    createdAt: str,
+    payload: obj,
+    timing: obj,
+    status: str,
+    updatedAt: str,
+  },
+  ['taskId', 'handler', 'title', 'status', 'payload', 'timing'],
+);
+const runView = fields(
+  {
+    runId: str,
+    taskId: str,
+    trigger: str,
+    occurrenceAt: str,
+    ok: bool,
+    durationMs: num,
+    startedAt: str,
+    finishedAt: str,
+    error: str,
+  },
+  ['runId', 'taskId', 'ok', 'trigger', 'startedAt', 'finishedAt'],
+);
 const alert = { alertId: 'alert_demo' };
-const alertView = fields({ record: fields({ alertId: str, title: str, rule: obj }), status: str, lastEvent: obj });
+const alertView = fields(
+  {
+    record: fields(
+      {
+        alertId: str,
+        title: str,
+        rule: obj,
+        agentSessionIds: strings,
+        enabled: bool,
+        createdAt: str,
+        updatedAt: str,
+      },
+      ['alertId', 'rule', 'enabled'],
+    ),
+    status: fields(
+      {
+        alertId: str,
+        state: str,
+        attempts: int,
+        transport: str,
+        lastBarAt: str,
+        lastClose: num,
+        lastError: str,
+        retryAt: str,
+      },
+      ['alertId', 'state', 'attempts'],
+    ),
+    lastEvent: obj,
+  },
+  ['record', 'status'],
+);
 const settings = fields({
   schemaVersion: int,
   builtins: rows,
@@ -80,20 +186,100 @@ const settings = fields({
   general: obj,
   replay: obj,
 });
-const brokerAccount = fields({ accountId: str, label: str, mode: str, executorId: str, revision: int });
-const strategyView = fields({ strategyId: str, name: str, slug: str, revision: int, tags: strings });
+const brokerAccount = fields(
+  {
+    accountId: str,
+    label: str,
+    mode: str,
+    executorId: str,
+    revision: int,
+    defaultRiskRuleId: str,
+    credentialRef: obj,
+    createdAt: num,
+    updatedAt: num,
+    state: str,
+    leverage: num,
+    marginMode: str,
+    positionMode: str,
+    balance: num,
+  },
+  ['accountId', 'label', 'mode', 'executorId', 'revision'],
+);
+const strategyView = fields(
+  {
+    strategyId: str,
+    name: str,
+    slug: str,
+    revision: int,
+    tags: strings,
+    createdAt: num,
+    updatedAt: num,
+    agentSessionId: str,
+    description: str,
+    riskRuleConfig: obj,
+    sourceIds: strings,
+    reconcilePolicyId: str,
+    reconcilePolicyConfig: obj,
+    instrumentLeverage: obj,
+    executorSessionIds: strings,
+    riskRuleId: str,
+  },
+  ['strategyId', 'name', 'slug', 'revision'],
+);
 const strategyFile = { strategyId: str, ...file };
 const allocations = fields({ revision: int, allocations: rows });
-const sessionView = fields({
-  executorSessionId: str,
-  status: str,
-  asOfSeq: int,
-  accounts: rows,
-  positions: rows,
-  orders: rows,
-  actions: rows,
-  inbox: rows,
-});
+const actionListing = {
+  actionName: str,
+  owner: str,
+  actionId: str,
+  available: bool,
+  target: obj,
+  kind: str,
+  mode: str,
+  pluginId: str,
+  executorId: str,
+  accountId: str,
+  inputSchema: obj,
+  riskClass: str,
+  admission: str,
+  capabilities: obj,
+  returns: obj,
+  examples: rows,
+  errors: strings,
+};
+const sessionView = fields(
+  {
+    executorSessionId: str,
+    status: str,
+    asOfSeq: int,
+    accounts: rows,
+    positions: rows,
+    orders: rows,
+    actions: rows,
+    inbox: rows,
+    executors: rows,
+    title: str,
+    strategyId: str,
+    strategies: rows,
+    strategyReports: rows,
+    clock: obj,
+    portfolio: obj,
+    connectivity: obj,
+    link: obj,
+    policy: obj,
+    activity: rows,
+    turns: rows,
+    history: obj,
+    reconcile: rows,
+    counts: obj,
+    fills: rows,
+    approvals: rows,
+    subscriptions: rows,
+    injects: rows,
+    attention: rows,
+  },
+  ['executorSessionId'],
+);
 const plan = {
   ...session,
   ...account,
@@ -101,32 +287,66 @@ const plan = {
   automationId: '8f8b3ddc-9076-4678-9391-c63497bf1551',
   plan: { kind: 'twap', side: 'buy', qty: 200, count: 2, price: 100, intervalMs: 60000 },
 };
-const automation = fields({
-  automationId: str,
-  accountId: str,
-  status: str,
-  plan: obj,
-  instrument: obj,
-  progress: obj,
-  reason: str,
-});
+const automation = fields(
+  {
+    automationId: str,
+    accountId: str,
+    status: str,
+    plan: obj,
+    instrument: obj,
+    contract: obj,
+    budget: num,
+    progress: obj,
+    reason: str,
+  },
+  ['automationId', 'accountId', 'status', 'plan', 'instrument'],
+);
 const series = fields({ items: rows, nextCursor: { type: ['string', 'null'] }, truncated: bool });
-const intentView = fields({
-  intentId: str,
-  state: str,
-  venue: str,
-  market: str,
-  seriesTotal: int,
-  seriesDone: int,
-  coveragePct: num,
-});
+const lake = { readOnly: bool, writerPid: { type: ['integer', 'null'] }, revision: int, generatedAt: num };
+const intentView = fields(
+  {
+    requestId: str,
+    target: obj,
+    selector: obj,
+    kinds: strings,
+    timeframes: strings,
+    createdAt: num,
+    startedAt: num,
+    finishedAt: num,
+    detail: str,
+    lastAttempt: obj,
+    degraded: bool,
+    revision: int,
+    intentId: str,
+    state: str,
+    venue: str,
+    market: str,
+    seriesTotal: int,
+    seriesDone: int,
+    coveragePct: num,
+  },
+  ['intentId', 'state', 'venue', 'market'],
+);
 const changedIntent = fields({ intent: intentView });
 const group = { baseRevision: 1, groupId: 'group_demo' };
 const membership = { baseRevision: 1, itemIds: ['item_demo'] };
-const groupView = fields({ revision: int, group: fields({ groupId: str, name: str, order: int }) });
+const groupView = fields({
+  revision: int,
+  group: fields({ groupId: str, name: str, order: int }, ['groupId', 'name']),
+});
 const indicator = { indicatorId: 'library_demo' };
 const focus = fields({
-  focus: fields({ country: str, indicatorCode: str, mode: str, year: str, compare: strings }),
+  focus: fields(
+    {
+      country: str,
+      indicatorCode: str,
+      mode: str,
+      lens: str,
+      year: { type: ['string', 'null'] },
+      compare: strings,
+    },
+    [],
+  ),
 });
 
 /** 注册表投影时补齐，动作自己的声明优先。 */
@@ -152,7 +372,10 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'account.remove': { examples: [account], returns: revision, links: ['executor.list_accounts'] },
   'account.test': {
     examples: [account],
-    returns: { ...fields({ ok: bool, state: obj, code: str, message: str }), description: '连通性结果与失败原因' },
+    returns: {
+      ...fields({ ok: bool, state: str, code: str, message: str }, ['ok', 'state']),
+      description: '连通性结果与失败原因',
+    },
     links: ['executor.read_account', 'provider.configure'],
     errors: ['bad-args', 'data-unavailable'],
   },
@@ -181,15 +404,17 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   },
   'risk.list': {
     examples: [{}],
-    returns: array(fields({ riskRuleId: str, label: obj, description: obj, builtin: bool })),
+    returns: array(
+      fields({ riskRuleId: str, label: str, description: str, version: str, builtin: bool }, ['riskRuleId']),
+    ),
   },
   'reconcile.list': {
     examples: [{}],
-    returns: array(fields({ reconcilePolicyId: str, label: obj, description: obj })),
+    returns: array(fields({ reconcilePolicyId: str, label: str, description: str, builtin: bool })),
   },
   'network.egress_ip': {
     examples: [{}],
-    returns: fields({ ip: str, ipv4: str, ipv6: str, source: str, at: int }),
+    returns: fields({ ip: str, ipv4: str, ipv6: str, source: str, at: int }, ['ip', 'source', 'at']),
   },
   'strategy.list': { examples: [{ limit: 10 }], links: ['strategy.status', 'strategy.create'] },
   'strategy.status': { links: ['strategy.update', 'strategy.attach'] },
@@ -235,7 +460,10 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'strategy.signal.get': {
     examples: [strategy],
     returns: {
-      ...fields({ ...strategyFile, configured: bool, config: obj, bytes: int, lines: int }),
+      ...fields({ ...strategyFile, configured: bool, config: obj, bytes: int, lines: int }, [
+        'strategyId',
+        'configured',
+      ]),
       description: 'signal.pine 的路径、配置与大小；未配置时 configured=false',
     },
     links: ['strategy.signal.set'],
@@ -243,7 +471,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'strategy.signal.set': {
     examples: [{ ...strategy, script: pine, timeframe: '1d' }],
     returns: {
-      ...fields({ ...strategyFile, config: obj, chars: int }),
+      ...fields({ ...strategyFile, config: obj, chars: int }, ['strategyId', 'path', 'absolutePath', 'chars']),
       description: '写入路径、配置与字符数；只影响之后创建的执行会话',
     },
     links: ['strategy.signal.get', 'executor.create'],
@@ -266,24 +494,28 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'executor.api_key.list': { examples: [session], returns: fields({ items: array(fields(key)) }) },
   'executor.automation.preview': {
     examples: [plan],
-    returns: fields({
-      accountId: str,
-      instrument: obj,
-      plan: obj,
-      budget: num,
-      notional: num,
-      reserved: num,
-      currency: str,
-      reserveCurrency: str,
-      unit: str,
-    }),
+    returns: fields(
+      {
+        accountId: str,
+        instrument: obj,
+        plan: obj,
+        contract: obj,
+        budget: num,
+        notional: num,
+        reserved: num,
+        currency: str,
+        reserveCurrency: str,
+        unit: str,
+      },
+      ['accountId', 'instrument', 'plan'],
+    ),
   },
   'executor.automation.start': { examples: [plan], returns: automation },
   'executor.automation.stop': { examples: [{ ...session, automationId: plan.automationId }], returns: automation },
   'executor.automation.list': { examples: [session], returns: array(automation) },
   'executor.link': {
     examples: [session],
-    returns: fields({ ok: bool, executorSessionId: str }),
+    returns: fields({ ok: bool, executorSessionId: str, alreadyLinked: bool, title: str }, ['ok']),
     links: ['executor.read_snapshot'],
   },
   'executor.unlink': { examples: [session], returns: ok, links: ['executor.link'] },
@@ -347,20 +579,38 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'executor.list_sessions': {
     examples: [{}],
     returns: array(
-      fields({ executorSessionId: str, status: str, title: str, mode: str, createdAt: num, lastSeq: int }),
+      fields(
+        {
+          executorSessionId: str,
+          status: str,
+          title: str,
+          mode: str,
+          createdAt: num,
+          lastSeq: int,
+          strategyId: str,
+          riskRuleId: str,
+          sessionIds: strings,
+          accountIds: strings,
+          startedAt: num,
+        },
+        ['executorSessionId'],
+      ),
     ),
     links: ['executor.read_snapshot'],
   },
   'executor.list_events': {
     examples: [{ ...session, limit: 20 }],
-    returns: fields({ executorSessionId: str, asOfSeq: int, firstSeq: int, lastSeq: int, events: rows }),
+    returns: fields({ executorSessionId: str, asOfSeq: int, firstSeq: int, lastSeq: int, events: rows }, [
+      'executorSessionId',
+      'events',
+    ]),
   },
   'executor.list_actions': {
     examples: [session],
     returns: {
       anyOf: [
-        array(fields({ actionName: str, argumentNames: strings, required: strings, target: obj, inputSchema: obj })),
-        fields({ actionName: str, inputSchema: obj, target: obj }),
+        array(fields({ ...actionListing, argumentNames: strings, required: strings }, ['actionName'])),
+        fields(actionListing, ['actionName', 'inputSchema']),
       ],
       description: '这条会话能提交的 action（含 inputSchema/target）',
     },
@@ -377,41 +627,64 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   },
   'executor.read_paths': {
     examples: [session],
-    returns: fields({
-      executorSessionId: str,
-      workspace: str,
-      directory: str,
-      sqlite: str,
-      wal: str,
-      shm: str,
-      lock: str,
-      files: strings,
-      schema: obj,
-    }),
+    returns: fields(
+      {
+        executorSessionId: str,
+        workspace: str,
+        directory: str,
+        sqlite: str,
+        wal: str,
+        shm: str,
+        lock: str,
+        files: strings,
+        schema: obj,
+      },
+      ['executorSessionId'],
+    ),
   },
   'executor.read_order_form': {
     examples: [{ ...session, ...account, instrument }],
     returns: fields({ form: { type: ['object', 'null'] } }),
   },
   'executor.read_market': {
-    returns: fields({
-      executorSessionId: str,
-      accountId: str,
-      instrument: obj,
-      executor: obj,
-      price: fields({ last: num, at: num, source: str, open: num, high: num, low: num }),
-      spec: obj,
-      specSource: str,
-      kind: str,
-      time: num,
-      items: rows,
-    }),
+    returns: {
+      anyOf: [
+        fields(
+          {
+            executorSessionId: str,
+            instrument: obj,
+            executor: obj,
+            session: obj,
+            price: fields({ last: num, at: num, source: str, open: num, high: num, low: num }, ['last']),
+            spec: obj,
+            specSource: str,
+          },
+          ['executorSessionId', 'instrument'],
+        ),
+        fields({ executorSessionId: str, accountId: str, kind: { const: 'time' }, time: num }),
+        fields(
+          {
+            executorSessionId: str,
+            accountId: str,
+            instrument: obj,
+            kind: { enum: ['instruments', 'marks', 'fundingIntervals', 'funding', 'bars'] },
+            items: rows,
+          },
+          ['executorSessionId', 'accountId', 'kind', 'items'],
+        ),
+      ],
+    },
   },
-  'live.detach': { examples: [{}], returns: ok },
+  'live.detach': { examples: [{}], returns: fields({ ok: bool, sessionId: str }) },
 
   'backtest.engines': {
     examples: [{}],
-    returns: array(fields({ engineId: str, sourceIds: strings })),
+    returns: array(
+      fields({ engineId: str, sourceIds: strings, label: str, assetClasses: strings, capabilities: obj }, [
+        'engineId',
+        'sourceIds',
+      ]),
+    ),
     links: ['backtest.estimate'],
   },
   'backtest.estimate': {
@@ -423,7 +696,22 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'backtest.run': {
     examples: [{ runName: 'smoke' }],
     returns: {
-      ...fields({ runName: str, chartSlug: str, metrics: obj, reportAppended: bool, warnings: strings }),
+      ...fields(
+        {
+          runName: str,
+          chartSlug: str,
+          metrics: obj,
+          reportAppended: bool,
+          warnings: rows,
+          resultPath: str,
+          mode: str,
+          scriptHash: str,
+          studyId: str,
+          contract: obj,
+          warning: str,
+        },
+        ['runName', 'resultPath', 'mode', 'metrics', 'reportAppended'],
+      ),
       description: '回测结果与统计',
     },
     links: ['strategy.nav'],
@@ -447,48 +735,70 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
       },
       { studyId: 's1', from: '2025-01-01', to: '2025-12-31' },
     ],
-    returns: fields({
-      status: str,
-      chartSlug: str,
-      jobId: str,
-      runName: str,
-      studyId: str,
-      metrics: obj,
-      reportAppended: bool,
-      message: str,
-    }),
+    returns: fields(
+      {
+        status: str,
+        chartSlug: str,
+        jobId: str,
+        runName: str,
+        studyId: str,
+        metrics: obj,
+        reportAppended: bool,
+        mode: str,
+        staged: bool,
+        scriptHash: str,
+        from: num,
+        to: num,
+        warnings: rows,
+        message: str,
+      },
+      ['status', 'chartSlug'],
+    ),
     links: ['chart.backtest.status', 'chart.backtest.result', 'chart.apply_script'],
     errors: ['bad-args', 'engine-missing', 'data-unavailable', 'script-error'],
   },
   'chart.backtest.status': {
     examples: [{ jobId: 'job_demo' }],
     returns: {
-      ...fields({ jobId: str, status: str, chartSlug: str, runName: str, studyId: str, result: obj, error: str }),
+      ...fields({ jobId: str, status: str, chartSlug: str, runName: str, studyId: str, result: obj, error: str }, [
+        'status',
+      ]),
       description: '后台任务状态与结果摘要;或按 run 返回完成摘要',
     },
     links: ['chart.backtest.result', 'chart.backtest.list'],
   },
   'chart.backtest.result': {
     examples: [{ runName: 'main-20261213-120000000', trades: 20, equity: 24 }],
-    returns: fields({
-      runName: str,
-      chartSlug: str,
-      mode: str,
-      metrics: obj,
-      tradeCount: int,
-      trades: rows,
-      equity: rows,
-    }),
+    returns: fields(
+      {
+        runName: str,
+        chartSlug: str,
+        mode: str,
+        metrics: obj,
+        tradeCount: int,
+        initialCash: num,
+        scriptHash: str,
+        studyId: str,
+        from: num,
+        to: num,
+        trades: rows,
+        equity: rows,
+      },
+      ['runName', 'mode', 'metrics'],
+    ),
     links: ['chart.backtest.run', 'chart.apply_script'],
     errors: ['bad-args'],
   },
   'chart.list': {
     examples: [{}],
-    returns: fields({
-      charts: array(fields({ ...chart, name: str, instrument: obj, timeframe: str })),
-      activeChartSlug: str,
-      openChartSlugs: strings,
-    }),
+    returns: fields(
+      {
+        charts: array(fields({ ...chart, name: str, instrument: obj, timeframe: str }, ['chartSlug'])),
+        activeChartSlug: str,
+        openChartSlugs: strings,
+      },
+      ['charts', 'openChartSlugs'],
+    ),
     links: ['chart.bars'],
   },
   'chart.set_instrument': { examples: [{ instrument }], returns: fields({ ...chart, instrument: obj }) },
@@ -504,23 +814,36 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   },
   'chart.run_script': {
     examples: [{ scriptSource: pine, lastBars: 5 }],
-    returns: fields({
-      chartSlug: str,
-      instrument: obj,
-      timeframe: str,
-      bars: int,
-      plots: rows,
-      variables: obj,
-      alerts: rows,
-    }),
+    returns: fields(
+      {
+        chartSlug: str,
+        instrument: obj,
+        timeframe: str,
+        bars: int,
+        series: rows,
+        crossings: rows,
+        warnings: rows,
+        crossingCount: int,
+        alertConditions: rows,
+        drawings: rows,
+        broker: obj,
+        strategy: obj,
+        variables: obj,
+        alerts: rows,
+      },
+      ['chartSlug', 'instrument', 'timeframe', 'bars', 'series', 'crossings', 'crossingCount'],
+    ),
   },
   'chart.apply_script': {
     examples: [{ scriptSource: pine }],
-    returns: fields({ ...chart, studyId: str, projection: obj }),
+    returns: fields({ ...chart, studyId: str, projection: obj }, ['chartSlug', 'studyId', 'revision']),
   },
   'chart.screenshot': {
     examples: [{}],
-    returns: fields({ path: str, bytes: int, error: str }),
+    returns: {
+      anyOf: [fields({ path: str, bytes: int }), fields({ error: str }), fields({ dataUrl: str })],
+      description: '工具将客户端返回的 dataUrl 保存为 PNG，成功返回 path 和 bytes，保存失败返回 error。',
+    },
     links: ['chart.bars'],
     errors: ['client-unavailable', 'ui-not-ready'],
   },
@@ -560,7 +883,10 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   },
   'download.instruments': {
     examples: [{ venue: 'tencent', market: 'stock', query: '600519' }],
-    returns: fields({ tickers: strings, order: str, nextCursor: str, total: int }),
+    returns: fields(
+      { ...lake, tickers: strings, order: str, nextCursor: { type: ['string', 'null'] }, total: int },
+      ['tickers', 'total', 'order'],
+    ),
     links: ['download.create'],
   },
   'download.create': {
@@ -575,7 +901,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
         to: '2026-01-02',
       },
     ],
-    returns: fields({ created: bool, intent: intentView, truncated: bool }),
+    returns: fields({ created: bool, intent: intentView, truncated: bool }, ['created', 'intent']),
     links: ['download.wait', 'download.status', 'download.series'],
     errors: ['bad-args', 'read-only'],
   },
@@ -608,15 +934,18 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'download.progress': {
     examples: [intent],
     returns: {
-      ...fields({
-        intentId: str,
-        state: str,
-        seriesTotal: int,
-        seriesDone: int,
-        coveragePct: int,
-        attemptsPerMinute: num,
-        note: str,
-      }),
+      ...fields(
+        {
+          intentId: str,
+          state: str,
+          seriesTotal: int,
+          seriesDone: int,
+          coveragePct: int,
+          attemptsPerMinute: num,
+          note: str,
+        },
+        ['intentId', 'state', 'seriesTotal', 'seriesDone', 'coveragePct'],
+      ),
       description: '进度与预计剩余',
     },
     links: ['download.status'],
@@ -646,32 +975,42 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'download.storage': {
     examples: [{}],
     returns: {
-      ...fields({
-        bytes: obj,
-        markets: rows,
-        compaction: obj,
-        cache: obj,
-        series: obj,
-        freeBytes: { type: ['number', 'null'] },
-      }),
+      ...fields(
+        {
+          ...lake,
+          bytes: obj,
+          markets: rows,
+          compaction: obj,
+          cache: obj,
+          series: obj,
+          freeBytes: { type: ['number', 'null'] },
+        },
+        ['bytes', 'markets', 'cache'],
+      ),
       description: '占用与配额',
     },
     links: ['download.list'],
   },
   'download.reindex': {
     examples: [{ seriesId: 'series_demo' }],
-    returns: fields({ reindexed: int, done: bool, remaining: int, failed: int }),
+    returns: fields({ ...lake, reindexed: int, done: bool, remaining: int, failed: int }, ['reindexed', 'done']),
     links: ['download.status'],
   },
   'download.compact': {
     examples: [{}],
-    returns: { ...fields({ compacted: int, merged: int }), description: '压缩后状态' },
+    returns: {
+      ...fields({ ...lake, compacted: int, merged: int }, ['compacted', 'merged']),
+      description: '压缩后状态',
+    },
     links: ['download.storage'],
   },
 
   'canvas.list': {
     examples: [{}],
-    returns: fields({ workspace: str, canvases: array(fields({ canvasSlug: str, name: str })) }),
+    returns: fields({
+      workspace: str,
+      canvases: array(fields({ canvasSlug: str, name: str, summary: obj }, ['canvasSlug'])),
+    }),
     links: ['canvas.get'],
   },
   'canvas.create': {
@@ -767,7 +1106,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'world.compare': { examples: [{ countries: ['CHN', 'USA'], indicatorCode: 'NY.GDP.MKTP.CD' }], returns: focus },
   'research.download_pdf': {
     examples: [{ infoCode: 'AP202601010000000001' }],
-    returns: fields({ file: str, bytes: int, url: str, infoCode: str }),
+    returns: fields({ file: str, bytes: int, url: str, infoCode: str }, ['file', 'bytes']),
   },
   'finnhub.download_filing': {
     examples: [{ documentId: 'filing_demo' }],
@@ -833,7 +1172,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   },
   'profile.get': {
     examples: [{}],
-    returns: { ...fields({ exists: bool, profile: obj }), description: '投资画像' },
+    returns: { ...fields({ exists: bool, profile: obj }, ['exists']), description: '投资画像' },
     links: ['profile.set'],
   },
   'profile.set': {
@@ -844,7 +1183,20 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'provider.configure': {
     examples: [{ providerId: 'binance', values: { apiKey: '…', secret: '…' } }],
     returns: {
-      ...fields({ providerId: str, configured: bool, fields: rows }),
+      ...fields(
+        {
+          providerId: str,
+          configured: bool,
+          fields: rows,
+          label: obj,
+          description: obj,
+          plugin: str,
+          values: obj,
+          secrets: obj,
+          writable: bool,
+        },
+        ['providerId', 'configured', 'fields'],
+      ),
       description: '配置结果；secret 只写不读',
     },
     links: ['provider.list', 'account.test'],
@@ -860,8 +1212,10 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     examples: [{ force: false }],
     returns: {
       ...fields({
-        check: fields({ state: str, bundle: obj, latest: str, reason: str, code: str, message: str }),
-        channel: str, checkedAt: num, cached: bool,
+        check: fields({ state: str, bundle: obj, latest: str, reason: str, code: str, message: str }, ['state']),
+        channel: str,
+        checkedAt: num,
+        cached: bool,
       }),
       description: '版本比较结果',
     },

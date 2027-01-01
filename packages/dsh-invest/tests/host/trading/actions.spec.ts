@@ -86,6 +86,37 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
+it('在临时工作区管理策略、归因与规则', async () => {
+  const target = { strategyId: 'strat_b' };
+  const run = (name: string, args = {}) => registry.get(name)!.run(args, { sessionId: 'agent-1' });
+  await run('risk.list');
+  await run('reconcile.list');
+  const { revision } = await run('allocation.list') as { revision: number };
+  await run('allocation.replace', { baseRevision: revision, allocations: [] });
+  await run('strategy.update', { ...target, name: 'New title' });
+  await run('strategy.attach', target);
+  await run('strategy.document.set', { ...target, markdown: '# Test' });
+  await run('strategy.signal.remove', target);
+  await run('strategy.detach', target);
+  expect(await run('strategy.remove', target)).toHaveProperty('revision');
+});
+
+it('用本地探测替身创建、更新、检查和删除测试账户', async () => {
+  const actions = createActionRegistry();
+  registerTradingActions(actions, () => runtime, { fetchImpl: async () => Response.json({ ip: '192.0.2.1' }) });
+  const run = (name: string, args = {}) => actions.get(name)!.run(args);
+  runtime.executors.register({
+    ...runtime.executors.list()[0]!, id: 'testnet:demo:spot', mode: 'testnet', modes: ['testnet'],
+    probe: async () => ({ state: 'connected' }),
+  });
+  await run('network.egress_ip');
+  const target = { accountId: 'acct_sample' };
+  await run('account.create', { ...target, label: 'test', mode: 'testnet', executorId: 'testnet:demo:spot' });
+  await run('account.update', { ...target, label: 'updated' });
+  expect(await run('account.test', target)).toMatchObject({ ok: true });
+  await run('account.remove', target);
+});
+
 describe('strategy.list', () => {
   it('默认只给摘要:不展开风控配置与白名单', async () => {
     const result = await registry.get('strategy.list')!.run({}) as {

@@ -172,12 +172,15 @@ export function registerDataSearch(registry: ActionRegistry, deps: ResourceDeps)
     examples: [{ query: '永续 杠杆 资金费率' }, { query: '财经日历' }],
     links: ['data.search_instrument', 'data.search_scene', 'data.search_dataset', 'data.view_instrument'],
     returns: {
-      type: 'object',
+      type: 'object', required: ['query', 'items', 'total'],
       description: 'items[].next 给出可直接调用的动作。标的候选最多 20 个，更多用 instrumentSearch 翻页。',
       properties: {
         query: { type: 'string' }, total: { type: 'integer' }, nextCursor: { type: 'string' },
         items: { type: 'array', items: { type: 'object', properties: {
           kind: { type: 'string', enum: types }, next: { type: 'object' }, instrument: { type: 'object' },
+          title: { type: ['string', 'object'] }, name: { type: 'string' }, description: { type: 'object' },
+          plugin: { type: 'string' }, required: { type: 'array', items: { type: 'string' } },
+          candidates: { type: 'array', items: { type: 'string' } },
           actionName: { type: 'string' }, datasetId: { type: 'string' }, sceneId: { type: 'string' },
         } } },
         instrumentSearch: { type: 'object' }, hint: { type: 'string' },

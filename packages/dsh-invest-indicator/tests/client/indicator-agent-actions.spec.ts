@@ -7,6 +7,17 @@ import { indicatorChartActions } from '../../src/client/actions.ts';
 import { clearIndicatorCache } from '../../src/client/picker/cache.ts';
 import type { ChartApi, IndicatorHandleView, NativeIndicatorMeta } from 'dsh-invest/client/service';
 
+vi.mock('../../src/client/picker/open.ts', () => ({ openIndicatorPicker: vi.fn() }));
+
+it('打开、收藏与移除指标', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ok: true })));
+  const api = apiOf();
+  await action('chart.indicator_open').run({ tabId: 'all' }, api);
+  await action('chart.indicator_favorite').run({ indicatorId: 'uuid-ema', favorite: true }, api);
+  await action('chart.indicator_remove').run({ handleId: 'h-rsi' }, api);
+  expect(api.indicators.remove).toHaveBeenCalledWith('h-rsi');
+});
+
 const metas: NativeIndicatorMeta[] = [
   { type: 'rsi', title: 'RSI', supported: true, present: false, multiInstance: true, inputs: [] },
   { type: 'macd', title: 'MACD', supported: true, present: false, multiInstance: false, inputs: [] },

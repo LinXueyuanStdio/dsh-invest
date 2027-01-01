@@ -18,6 +18,7 @@ import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { createBuiltinBacktestEngine, type BacktestEngineRegistry } from '../../../src/host/backtest/engines.ts';
 import { apply } from '../../../src/index.ts';
 import {
   createBacktest,
@@ -1062,6 +1063,7 @@ interface CapturedApply {
   readonly ctx: Parameters<typeof apply>[0];
   readonly tools: Array<{ execute(args: unknown, exec?: unknown): Promise<unknown> }>;
   readonly cleanups: Array<() => void>;
+  backtestEngines?: BacktestEngineRegistry;
   scriptEngines?: ReturnType<typeof createScriptEngineRegistry>;
 }
 
@@ -1093,6 +1095,7 @@ function captureApply(): CapturedApply {
         return { dispose() { /* 单条撤销 */ } };
       },
       provide(name, value) {
+        if (name === 'investBacktestEngines') captured.backtestEngines = value as BacktestEngineRegistry;
         if (name === 'investScriptEngines') {
           captured.scriptEngines = value as ReturnType<typeof createScriptEngineRegistry>;
         }
@@ -1131,7 +1134,7 @@ describe('经 apply 注册的宿主动作', () => {
       if (tool === undefined) throw new Error('invest_action 没有注册');
       expect(await actionNames(tool)).toContain('backtest.run');
 
-      const result = await tool.execute({ name: 'backtest.run', args: { name: NAME } }) as ActionResult;
+      const result = await tool.execute({ name: 'backtest.run', args: { runName: NAME } }) as ActionResult;
       expect(result.ok).toBe(true);
       const value = (result as Extract<ActionResult, { ok: true }>).result as BacktestResult;
       expect(value.resultPath).toBe(resultPath(NAME, base));
@@ -1163,7 +1166,7 @@ describe('经 apply 注册的宿主动作', () => {
       // 第二次运行也走同一个根(缓存复用执行体与文档存储),结果仍落在 root。
       for (let run = 0; run < 2; run += 1) {
         const result = await tool.execute(
-          { name: 'backtest.run', args: { name: NAME } },
+          { name: 'backtest.run', args: { runName: NAME } },
           { agent: { session: { header: { cwd: root } } } },
         ) as ActionResult;
         expect(result.ok).toBe(true);
@@ -1185,19 +1188,24 @@ describe('经 apply 注册的宿主动作', () => {
 
     const listed = (await tool.execute({ name: 'backtest.engines' })) as ActionResult;
     if (!listed.ok) throw new Error(listed.message);
-    const engines = listed.result as Array<{ id: string; sources: string[] }>;
+    const engines = listed.result as Array<{ engineId: string; sourceIds: string[] }>;
     // 裸 apply 没有注册任何 provider：内置引擎的来源表为空，不写死 Binance。
-    expect(engines.find((engine) => engine.id === 'builtin:simple')).toMatchObject({ sources: [] });
+    expect(engines.find((engine) => engine.engineId === 'builtin:simple')).toMatchObject({ sourceIds: [] });
+    const engine = createBuiltinBacktestEngine({ sources: () => ['TEST'] });
+    captured.backtestEngines!.register({ ...engine, info: { ...engine.info, id: 'fixture' } });
+    expect(await tool.execute({ name: 'backtest.estimate', args: { sourceIds: ['TEST'] } }))
+      .toMatchObject({ ok: true, result: { engine: { engineId: 'fixture' } } });
+    expect(await tool.execute({ name: 'live.detach' })).toMatchObject({ ok: true });
 
-    const estimated = (await tool.execute({ name: 'backtest.estimate', args: { sources: ['BINANCE'] } })) as ActionResult;
+    const estimated = (await tool.execute({ name: 'backtest.estimate', args: { sourceIds: ['BINANCE'] } })) as ActionResult;
     expect(estimated).toMatchObject({ ok: false, code: 'script-error' });
 
     // 没有引擎覆盖这组数据源时是一句可读的失败，不是空对象。
-    const missing = (await tool.execute({ name: 'backtest.estimate', args: { sources: ['NOPE'] } })) as ActionResult;
+    const missing = (await tool.execute({ name: 'backtest.estimate', args: { sourceIds: ['NOPE'] } })) as ActionResult;
     expect(missing).toMatchObject({ ok: false, code: 'script-error' });
   });
 
-  test('动作元数据:side=host、mutable、args 声明 name/chart/from/to', async () => {
+  test('动作元数据:side=host、mutable、args 声明 runName/chartSlug/from/to', async () => {
     const captured = captureApply();
     apply(captured.ctx);
     const tool = captured.tools[0];
@@ -1212,10 +1220,10 @@ describe('经 apply 注册的宿主动作', () => {
     expect(action).toMatchObject({ side: 'host', idempotency: 'mutable' });
     expect(action?.args).toEqual({
       type: 'object',
-      required: ['name'],
+      required: ['runName'],
       properties: {
-        name: { type: 'string' },
-        chart: { type: 'string' },
+        runName: { type: 'string' },
+        chartSlug: { type: 'string' },
         from: { type: 'number' },
         to: { type: 'number' },
       },
