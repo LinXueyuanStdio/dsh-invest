@@ -285,3 +285,4 @@ node_modules/
 coverage/
 *.tsbuildinfo
 .pnpm-store/
+.codex-attachments
