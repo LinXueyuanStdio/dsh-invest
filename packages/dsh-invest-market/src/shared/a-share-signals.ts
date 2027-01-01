@@ -7,12 +7,36 @@ export const SIGNAL = {
   north: 'market:northbound-turnover',
   fx: 'market:usd-cny-reference',
   futures: 'market:futures-closes',
+  minutes: 'market:signal-minutes',
+  reverseRepo: 'market:reverse-repo-closes',
 } as const;
 
 export interface DailyLine {
   symbol: string;
   points: { date: string; close: number }[];
 }
+export interface MinuteLine {
+  symbol: string;
+  /** Beijing date and time, YYYY-MM-DD HH:mm. Turnover is cumulative yuan. */
+  points: { date: string; value: number }[];
+}
+
+function minuteLine(data: unknown) {
+  if (!isRecord(data) || typeof data.symbol !== 'string'
+    || !['000001', '000016', '399296', 'turnover', 'GC001', 'USDCNY', 'a50', 'ym', 't', 'ts'].includes(data.symbol)
+    || !Array.isArray(data.points) || !data.points.length || data.points.length > 1500) return false;
+  let last = '';
+  let amount = 0;
+  return data.points.every(p => {
+    if (!isRecord(p) || typeof p.date !== 'string' || !day(p.date.slice(0, 10))
+      || !/^ (?:[01]\d|2[0-3]):[0-5]\d$/.test(p.date.slice(10)) || p.date <= last || !isNumber(p.value)
+      || (data.symbol === 'turnover' ? p.value < amount : p.value <= 0)) return false;
+    last = p.date;
+    amount = p.value;
+    return true;
+  });
+}
+
 export interface RepoRates {
   rows: { date: string; r001: number; r007: number }[];
 }
@@ -44,6 +68,12 @@ function priceScene(id: string, zh: string, en: string, symbols: string[]): Scen
 }
 
 export const SIGNAL_SCENES: SceneDeclaration[] = [
+  {
+    id: SIGNAL.minutes, version: 1, budgetMs: 12000,
+    title: scenePath('a-share', { zh: '大盘指标分时', en: 'Market indicators by minute' }),
+    validate: value => minuteLine(value) || 'Invalid minute series',
+  },
+  priceScene(SIGNAL.reverseRepo, '隔夜国债逆回购日线', 'Overnight reverse repo', ['GC001']),
   priceScene(SIGNAL.futures, '股指与国债期货日线', 'Equity and Treasury futures', ['a50', 'ym', 't', 'ts']),
   priceScene(SIGNAL.fx, '美元兑人民币参考汇率', 'USD/CNY reference rates', ['USDCNY']),
   {

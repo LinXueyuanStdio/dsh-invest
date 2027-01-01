@@ -41,6 +41,10 @@ venue:    sina.futures   （期货 / 贵金属的日线；id 与 sina:futures / 
 
 A 股大盘的 `market:futures-closes` 通过 `sina:futures-closes` 复用期货日线。传 `symbol` 为 `a50`、`ym`、`t` 或 `ts`，返回最近最多 270 个交易日的日期和收盘价。最短更新间隔和缓存均为一小时，与详情日线共用出站主机。
 
+`market:signal-minutes` 对应 `sina:signal-minutes`。例如 `{"symbol":"a50"}` 返回 `symbol` 和最新交易时段的 `points`，每点有北京时间 `date`（YYYY-MM-DD HH:mm）与数值 `value`。支持上述四个期货、`USDCNY`、`GC001`、`000001`、`000016`、`399296` 和 `turnover`。两市成交额以元累计，沪深两路按分钟取交集。海外期货沿用上游单场时段，人民币凌晨报价归入前一交易时段。缓存与轮询下限均为 60 秒。
+
+`market:reverse-repo-closes` 绑定 `sina:reverse-repo-closes`，无参数，返回沪市隔夜逆回购 GC001 最近 120 个交易日的收盘利率，缓存和轮询下限为一小时。以上三个数据集在插件内按主机共享请求预算，每 5 秒最多 8 次、最多 5 个在途，超限直接返回限流，遇 HTTP 429 后该主机冷却 60 秒。
+
 行情页的 `market:futures` 场景优先使用 `sina:futures`。快照与目录共用代码表，
 一次请求包含 79 个国内主连和 30 个海外品种。伦敦金银现货只进贵金属快照。
 `gsi` 是广期所工业硅，`si` 是纽约银。纽约铜按新浪原值显示，单位为美分/磅。

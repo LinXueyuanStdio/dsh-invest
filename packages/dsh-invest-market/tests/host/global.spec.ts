@@ -37,6 +37,13 @@ it('股票交易时钟、日频适配和撤销', async () => {
   const fx = { symbol: 'USDCNY', points: [{ date: '2026-01-01', close: 7.12 }] };
   const validate = (id: string, data: unknown) => SIGNAL_SCENES.find(s => s.id === id)!.validate(data);
   expect(validate(SIGNAL.fx, fx)).toBe(true);
+  const minutes = [{ date: '2026-12-31 23:59', value: 2 }, { date: '2027-01-01 00:01', value: 1 }];
+  expect(validate(SIGNAL.minutes, { symbol: 'ym', points: minutes })).toBe(true);
+  expect(validate(SIGNAL.minutes, { symbol: 'turnover', points: minutes })).not.toBe(true);
+  expect(validate(SIGNAL.minutes, { symbol: 'ym', points: minutes.slice().reverse() })).not.toBe(true);
+  expect(validate(SIGNAL.minutes, { symbol: 'ym', points: [{ date: '2026-12-31 24:01', value: 2 }] })).not.toBe(true);
+  expect(validate(SIGNAL.minutes, fx)).not.toBe(true);
+  expect(validate(SIGNAL.reverseRepo, { ...fx, symbol: 'GC001' })).toBe(true);
   expect(validate(SIGNAL.futures, { symbol: 'ym', points: [{ date: '2026-01-01', close: 20 }] })).toBe(true);
   const row = { date: '2026-01-01', r001: 1.1, r007: 1.5 };
   expect(validate(SIGNAL.repo, { kind: 'FR', rows: [row] })).toBe(true);

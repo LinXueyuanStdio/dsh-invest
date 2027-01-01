@@ -227,6 +227,7 @@ describe('AShareTab', () => {
       } },
       'market:northbound-turnover': { date: '2026-12-30', markets: [{ market: 'SSE Northbound', turnover: 15e8 }] },
       'market:repo-fixing': { rows: [{ date: '2026-12-30', r001: 1.42, r007: 1.51 }] },
+      'market:signal-minutes': { symbol: 'USDCNY', points: [{ date: '2026-12-31 09:31', value: 7.1234 }] },
       'market:usd-cny-reference': { symbol: 'USDCNY', points: [{ date: '2026-12-30', close: 7.2123 }] },
     });
     mounted = mountAShare({ fake });
@@ -245,6 +246,15 @@ describe('AShareTab', () => {
     expect(money.textContent).not.toContain('1.42%');
     expect(fake.liveOf('market:repo-fixing')).toBe(0);
     expect(fake.liveOf('market:etf-flow')).toBe(0);
+    expect(fake.liveOf('market:signal-minutes')).toBe(0);
+    const period = money.querySelectorAll<HTMLButtonElement>('button[aria-pressed]');
+    await flush(() => period[3]!.click());
+    expect(money.textContent).toContain('7.1234');
+    expect(fake.liveOf('market:usd-cny-reference')).toBe(0);
+    expect(fake.liveOf('market:signal-minutes')).toBe(1);
+    await flush(() => period[4]!.click());
+    expect(fake.liveOf('market:signal-minutes')).toBe(0);
+    expect(money.textContent).toContain('7.2123');
     await flush(() => money.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
     expect(fake.liveOf('market:usd-cny-reference')).toBe(0);
     await flush(() => (mounted!.query('[data-segment="stocks"]') as HTMLButtonElement).click());

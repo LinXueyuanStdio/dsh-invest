@@ -7,6 +7,15 @@
 import type { DictKey } from './i18nZh.ts';
 
 export const DICT_EN = {
+  'signals.today': 'Intraday',
+  'signals.history': 'History',
+  'signals.minute': 'Latest session, Beijing time.',
+  'signals.intradayHeat': 'Each minute substitutes for the current close in the 14-session momentum estimate.',
+  'signals.intradayAmount': 'Cumulative Shanghai and Shenzhen turnover at minutes available for both markets.',
+  'signals.intradayBond': 'Returns from the first shared minute. Only Treasury futures continue after the SSE closes.',
+  'signals.reverse': 'Reverse repo',
+  'signals.reverseNote': 'GC001 is the annualized rate for overnight reverse repos in Shanghai.',
+  'signals.spot': 'Onshore USD/CNY spot quotes. History uses ECB reference rates.',
   'signals.flows': 'Capital flows',
   'signals.mood': 'Market sentiment',
   'signals.linkage': 'Global futures',

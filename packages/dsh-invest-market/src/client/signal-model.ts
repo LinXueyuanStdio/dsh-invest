@@ -1,4 +1,4 @@
-import type { DailyLine } from '../shared/a-share-signals.ts';
+import type { DailyLine, MinuteLine } from '../shared/a-share-signals.ts';
 import type { Sample } from './components/signal-chart.tsx';
 
 type Prices = DailyLine['points'];
@@ -14,6 +14,15 @@ export function momentum(points: Prices): Sample[] {
     }
     return { date, value: movement ? 100 * gain / movement : 50, compare: close };
   });
+}
+
+// Reprice the last day of the same 14-session window at each minute. Exclude today's daily bar.
+export function intradayMomentum(points: Prices, minutes: MinuteLine['points']): Sample[] {
+  const date = minutes[0]?.date.slice(0, 10);
+  if (!date) return [];
+  const prior = points.filter(p => p.date < date).slice(-14);
+  if (prior.length < 14) return [];
+  return minutes.map(p => momentum([...prior, { date: p.date, close: p.value }])[0]!);
 }
 
 export function relativePrices(points: Prices, benchmark: Prices): Sample[] {

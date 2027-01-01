@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { SIGNAL, type DailyLine, type Northbound, type RepoRates } from '../../shared/a-share-signals.ts';
+import { SIGNAL, type DailyLine, type MinuteLine, type Northbound, type RepoRates } from '../../shared/a-share-signals.ts';
 import { CLOSES, type ClosingPrices } from '../../shared/closing-prices.ts';
 import { FLOW_SCENE, type FlowPanel } from '../../shared/etf-flow.ts';
 import { SCENE_MARKET_TURNOVER } from '../../shared/live-scenes.ts';
@@ -7,7 +7,7 @@ import { SCENE_INDEX_VALUATION } from '../../shared/scenes.ts';
 import type { MarketTabProps } from '../types.ts';
 import type { IndexFundamentalPayload, TurnoverPayload } from '../market-data.ts';
 import type { Translate } from '../i18n.ts';
-import { momentum, relativePrices } from '../signal-model.ts';
+import { intradayMomentum, momentum, relativePrices } from '../signal-model.ts';
 import { hiddenByConfiguration, useDataset } from '../use-dataset.ts';
 import { Section, SectionBody, SkeletonRows, useLocale } from './modules/shared.tsx';
 import { ValuationBody } from './modules/valuation.tsx';
@@ -46,7 +46,20 @@ function Hint({ children }: { children: ReactNode }) {
   return <p className="dsh-invest-market-hint">{children}</p>;
 }
 
+function Period({ t, period, choose }: { t: Translate; period: number; choose: (n: number) => void }) {
+  return <Choices labels={[t('signals.today'), t('signals.history')]} selected={period} choose={choose} />;
+}
+
+function Minutes({ page, t, symbol, children }: Context & {
+  symbol: string; children: (points: MinuteLine['points']) => ReactNode;
+}) {
+  return <Read<MinuteLine> key={symbol} page={page} t={t} scene={SIGNAL.minutes} params={{ symbol }}>
+    {line => line.symbol === symbol ? children(line.points) : <Hint>{t('state.unavailable')}</Hint>}
+  </Read>;
+}
+
 function Flows({ page, t }: Context) {
+  const [period, setPeriod] = useState(1);
   const [choice, set] = useState(0);
   const tabs = [t('signals.etf'), t('signals.north'), t('signals.turnover')];
   const { locale } = useLocale(page.localeSource);
@@ -90,7 +103,14 @@ function Flows({ page, t }: Context) {
         <Hint>{t('signals.northNote')}</Hint>
       </> : <Hint>{t('state.empty')}</Hint>}
     </Read>}
-    {choice === 2 && <Read<TurnoverPayload> page={page} t={t} scene={SCENE_MARKET_TURNOVER} params={{ limit: 60 }}>
+    {choice === 2 && <Period t={t} period={period} choose={setPeriod} />}
+    {choice === 2 && period === 0 && <Minutes page={page} t={t} symbol="turnover">
+      {points => <>
+        <SignalChart t={t} label={tabs[2]!} format={unit} rows={points.map(p => ({ date: p.date, value: p.value / 1e8 }))} />
+        <Hint>{t('signals.intradayAmount')} {t('signals.minute')}</Hint>
+      </>}
+    </Minutes>}
+    {choice === 2 && period === 1 && <Read<TurnoverPayload> page={page} t={t} scene={SCENE_MARKET_TURNOVER} params={{ limit: 60 }}>
       {value => <>
         <SignalChart t={t} label={tabs[2]!} format={unit}
           rows={value.points.map(p => ({ date: p.date, value: p.amount / 1e8 }))} />
@@ -102,55 +122,87 @@ function Flows({ page, t }: Context) {
 
 function Mood({ page, t }: Context) {
   const [choice, set] = useState(0);
+  const [period, setPeriod] = useState(1);
   const ticker = ['000001', '000016', '399296'][choice]!;
   const labels = [t('index.sse'), t('valuation.sse50'), t('signals.growth')];
   return <>
     <Choices labels={labels} selected={choice} choose={set} />
+    <Period t={t} period={period} choose={setPeriod} />
     <Read<ClosingPrices> page={page} t={t} scene={CLOSES.index} params={{ tickers: [ticker] }}>
-      {value => <SignalChart t={t} label={t('signals.heat')} second={labels[choice]!} bands="heat"
-        format={v => v.toFixed(1)} formatSecond={number}
-        rows={momentum(value.series.find(s => s.ticker === ticker)?.points ?? [])} />}
+      {value => {
+        const daily = value.series.find(s => s.ticker === ticker)?.points ?? [];
+        const chart = (rows: ReturnType<typeof momentum>) => <SignalChart t={t} label={t('signals.heat')}
+          second={labels[choice]!} bands="heat" format={v => v.toFixed(1)} formatSecond={number} rows={rows} />;
+        return period === 0 ? <Minutes page={page} t={t} symbol={ticker}>
+          {points => chart(intradayMomentum(daily, points))}
+        </Minutes> : chart(momentum(daily));
+      }}
     </Read>
-    <Hint>{t('signals.heatNote')}</Hint>
+    <Hint>{period === 0 ? <>{t('signals.intradayHeat')} {t('signals.minute')}</> : t('signals.heatNote')}</Hint>
   </>;
 }
 
 function Futures({ page, t, bonds }: Context & { bonds: boolean }) {
   const [choice, set] = useState(0);
-  const [period, setPeriod] = useState(0);
+  const [period, setPeriod] = useState(1);
   const symbol = (bonds ? ['t', 'ts'] : ['a50', 'ym'])[choice]!;
+  const priceFormat = bonds ? (n: number) => n.toFixed(3) : number;
   const labels = bonds ? [t('quote.t'), t('quote.ts')] : [t('quote.a50'), t('signals.ym')];
   return <>
     <Choices labels={labels} selected={choice} choose={set} />
-    <Choices labels={[t('returns.days', { n: 20 }), t('signals.half'), t('signals.year')]} selected={period} choose={setPeriod} />
-    <Read<DailyLine> page={page} t={t} scene={SIGNAL.futures} params={{ symbol }}>
+    <Choices labels={[t('signals.today'), t('returns.days', { n: 20 }), t('signals.half'), t('signals.year')]}
+      selected={period} choose={setPeriod} />
+    {period === 0 ? <Minutes page={page} t={t} symbol={symbol}>
+      {points => {
+        const price = <SignalChart t={t} label={labels[choice]!} format={priceFormat} rows={points} />;
+        if (!bonds) return price;
+        const closes = (rows: MinuteLine['points']) => rows.map(p => ({ date: p.date, close: p.value }));
+        return <Minutes page={page} t={t} symbol="000001">
+          {benchmark => {
+            const rows = relativePrices(closes(points), closes(benchmark));
+            return !rows.length ? price : <>
+              <SignalChart t={t} label={labels[choice]!} second={t('index.sse')} format={percent} zero rows={rows} />
+              <Hint>{t('signals.intradayBond')}</Hint>
+            </>;
+          }}
+        </Minutes>;
+      }}
+    </Minutes> : <Read<DailyLine> page={page} t={t} scene={SIGNAL.futures} params={{ symbol }}>
       {line => {
         if (line.symbol !== symbol) return <Hint>{t('state.unavailable')}</Hint>;
-        const points = line.points.slice(-[21, 121, 251][period]!);
-        if (bonds && !period) return <Read<ClosingPrices> page={page} t={t} scene={CLOSES.index} params={{ tickers: ['000001'] }}>
+        const points = line.points.slice(-[21, 121, 251][period - 1]!);
+        if (bonds && period === 1) return <Read<ClosingPrices> page={page} t={t} scene={CLOSES.index} params={{ tickers: ['000001'] }}>
           {data => <SignalChart t={t} label={labels[choice]!} second={t('index.sse')} format={percent} zero
             rows={relativePrices(points, data.series.find(s => s.ticker === '000001')?.points ?? [])} />}
         </Read>;
-        return <SignalChart key={period} t={t} label={labels[choice]!} format={number}
+        return <SignalChart key={period} t={t} label={labels[choice]!} format={priceFormat}
           rows={points.map(p => ({ date: p.date, value: p.close }))} />;
       }}
-    </Read>
-    <Hint>{t(bonds ? 'signals.bondNote' : 'signals.futuresNote')}</Hint>
+    </Read>}
+    <Hint>{t(period === 0 ? 'signals.minute' : bonds ? 'signals.bondNote' : 'signals.futuresNote')}</Hint>
   </>;
 }
 
 function Money({ page, t }: Context) {
   const [choice, set] = useState(0);
+  const [period, setPeriod] = useState(1);
+  const fx = choice === 1;
+  const label = fx ? 'USD/CNY' : 'GC001';
+  const format = (n: number) => fx ? n.toFixed(4) : n.toFixed(3) + '%';
   return <>
-    <Choices labels={[t('signals.repo'), t('signals.fx')]} selected={choice} choose={set} />
+    <Choices labels={[t('signals.repo'), t('signals.fx'), t('signals.reverse')]} selected={choice} choose={set} />
+    {choice !== 0 && <Period t={t} period={period} choose={setPeriod} />}
     {choice === 0 ? <Read<RepoRates> page={page} t={t} scene={SIGNAL.repo} params={{ kind: 'FR', limit: 120 }}>
       {data => <SignalChart t={t} label="FR001" second="FR007" format={percent}
         rows={data.rows.map(r => ({ date: r.date, value: r.r001, compare: r.r007 }))} />}
-    </Read> : <Read<DailyLine> page={page} t={t} scene={SIGNAL.fx} params={{}}>
-      {data => <SignalChart t={t} label="USD/CNY" format={n => n.toFixed(4)}
+    </Read> : period === 0 ? <Minutes page={page} t={t} symbol={fx ? 'USDCNY' : 'GC001'}>
+      {points => <SignalChart t={t} label={label} format={format} rows={points} />}
+    </Minutes> : <Read<DailyLine> key={choice} page={page} t={t} scene={fx ? SIGNAL.fx : SIGNAL.reverseRepo} params={{}}>
+      {data => <SignalChart t={t} label={label} format={format}
         rows={data.points.map(p => ({ date: p.date, value: p.close }))} />}
     </Read>}
-    <Hint>{t(choice ? 'signals.fxNote' : 'signals.repoNote')}</Hint>
+    <Hint>{t(!choice ? 'signals.repoNote' : !fx ? 'signals.reverseNote' : period ? 'signals.fxNote' : 'signals.spot')}
+      {choice !== 0 && period === 0 && <> {t('signals.minute')}</>}</Hint>
   </>;
 }
 

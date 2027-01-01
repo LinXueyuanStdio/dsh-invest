@@ -7,6 +7,15 @@
  */
 
 export const DICT_ZH = {
+  'signals.today': '当日',
+  'signals.history': '历史',
+  'signals.minute': '最近交易时段，按北京时间显示。',
+  'signals.intradayHeat': '用每分钟指数点位代替当日收盘价，估算 14 日动量温度。',
+  'signals.intradayAmount': '按沪深两市各分钟成交额累计，显示双方均有数据的时点。',
+  'signals.intradayBond': '自首个共同分钟起计算涨跌幅。上证指数收盘后仅显示国债期货。',
+  'signals.reverse': '国债逆回购',
+  'signals.reverseNote': '沪市隔夜国债逆回购 GC001，按年化利率显示。',
+  'signals.spot': '美元兑在岸人民币即期报价。历史图使用欧洲央行参考汇率。',
   'signals.flows': '资金流向',
   'signals.mood': '市场情绪',
   'signals.linkage': '全球市场联动',

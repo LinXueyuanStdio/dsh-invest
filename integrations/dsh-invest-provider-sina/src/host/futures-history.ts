@@ -22,7 +22,7 @@ import { SINA_REFERER, USER_AGENT } from '../shared/datasets.ts';
 import { sinaFuturesHistoryOf } from '../shared/futures.ts';
 
 /** JSONP 端点前缀；`_dsh` 只是回调变量名，上游按最后一个 `/` 之后的路径分发。 */
-const KLINE_BASE = 'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_dsh=/';
+export const KLINE_BASE = 'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_dsh=/';
 
 /** 两条上游服务的方法名。 */
 const SERVICES = {

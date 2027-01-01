@@ -45,6 +45,7 @@ export function SignalChart({ t, rows, label, second, format, formatSecond, band
   const i = Math.min(cursor ?? rows.length - 1, rows.length - 1);
   const current = rows[i]!;
   const x = i * 320 / Math.max(1, rows.length - 1);
+  const axisDate = (date: string) => date.length === 16 ? date.slice(11) : date;
   const firstText = current.value == null ? '—' : format(current.value);
   const secondText = current.compare == null ? '—' : (formatSecond ?? format)(current.compare);
   const sorted = bands === 'valuation' ? [...values].sort((a, b) => a - b) : [];
@@ -84,7 +85,7 @@ export function SignalChart({ t, rows, label, second, format, formatSecond, band
         <path d={'M' + x + ',0v100'} stroke="var(--market-muted)" strokeDasharray="2 2" />
         {current.value != null && <circle cx={x} cy={y(current.value)} r="2.5" fill="var(--market-accent)" />}
       </svg>
-      <div><small>{rows[0]!.date}</small><small>{rows.at(-1)!.date}</small></div>
+      <div><small>{axisDate(rows[0]!.date)}</small><small>{axisDate(rows.at(-1)!.date)}</small></div>
     </div>}
   </>;
 }

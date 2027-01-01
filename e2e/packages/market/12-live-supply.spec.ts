@@ -94,6 +94,11 @@ async function visitTabs(page: Page) {
           await panel.locator('[data-section="' + kind + '"] .dsh-invest-market-signal-options button').nth(1).click();
         }
         await settle(from);
+        const money = panel.locator('[data-section="money"] .dsh-invest-market-signal-options');
+        await money.first().locator('button').nth(2).click();
+        await settle(from);
+        await money.nth(1).locator('button').first().click();
+        await settle(from);
         const heat = panel.locator('[data-module-slot="a-share.heat"]');
         const retry = heat.locator('[data-error-code="upstream-error"] button').first();
         if (await retry.isVisible()) {
