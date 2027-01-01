@@ -47,9 +47,17 @@ export interface QuoteServiceReadOptions {
   readonly fields?: readonly string[];
 }
 
+/** 失败的机器可读原因。只带分类和退避时间，不能携带上游响应。 */
+interface QuoteFailure {
+  readonly code: 'rate-limited' | 'upstream-error';
+  readonly retryAfterMs?: number;
+}
+
+type QuoteResult = WatchlistQuoteResult & { readonly cause?: QuoteFailure };
+
 /** 报价面。 */
 export interface QuoteService {
-  readRows(rows: readonly QuoteRowInput[], options?: QuoteServiceReadOptions): Promise<WatchlistQuoteResult>;
+  readRows(rows: readonly QuoteRowInput[], options?: QuoteServiceReadOptions): Promise<QuoteResult>;
 }
 
 interface Cached {
@@ -117,14 +125,17 @@ function alignRow(row: QuoteRow, index: ReadonlyMap<string, QuoteReadRow>): Quot
  * 只看 provider 自己标的码(`upstream-error` / `rate-limited`);没有码的异常
  * 仍按老路子回退 —— 那可能是这个切面本身不支持批量,换个源还真能出价。
  * @param error - facet 抛出的异常。
- * @returns 暂时性失败时为 true。
+ * @returns 暂时性失败的原因和建议退避时间。
  */
-function isTransientFailure(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
-  const code = (error as { code?: unknown }).code;
+function transientCause(error: unknown): QuoteFailure | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const { code, retryAfterMs } = error as { code?: unknown; retryAfterMs?: unknown };
   // provider 自带的错误码多是 `upstream`(如 Finnhub),与宿主命名空间里的
   // `upstream-error` 同义,都表示上游这次没给出结果。
-  return code === 'upstream-error' || code === 'upstream' || code === 'rate-limited';
+  if (code === 'upstream-error' || code === 'upstream') return { code: 'upstream-error' };
+  if (code !== 'rate-limited') return undefined;
+  return typeof retryAfterMs === 'number' && Number.isFinite(retryAfterMs) && retryAfterMs >= 0
+    ? { code, retryAfterMs: Math.ceil(retryAfterMs) } : { code };
 }
 
 /** 请求字段：行契约 ∪ 请求（缺省基础六字段），去重排序。 */
@@ -262,7 +273,7 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
   const readRows = async (
     input: readonly QuoteRowInput[],
     readOptions: QuoteServiceReadOptions = {},
-  ): Promise<WatchlistQuoteResult> => {
+  ): Promise<QuoteResult> => {
     readOptions.signal?.throwIfAborted();
     if (input.length === 0) return { ok: true, quotes: [] };
     /*
@@ -299,7 +310,7 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
       readonly group: RowGroup;
       readonly rows: readonly QuoteRow[];
       readonly missing: readonly QuoteTarget[];
-      readonly transient: boolean;
+      readonly cause?: QuoteFailure;
       /** 切面抛出的原始失败文案;空行时用来解释「为什么所有源都没出数」。 */
       readonly failure?: string;
     }
@@ -307,13 +318,13 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
     const outcomes = await Promise.all(groupRows(unique, options.marketOf).map(async (group): Promise<GroupRead> => {
       const { venue, market, keys: groupKeys, targets } = group;
       const facet = options.facetOf(venue);
-      if (facet === undefined) return { group, rows: [], missing: [], transient: false };
+      if (facet === undefined) return { group, rows: [], missing: [] };
       const supported = supportedFields(requested, facet.caps.fields);
       // 报价切面只保证返回本次请求的标的。窗口换行后不能复用上一批的结果。
       const cacheKey = JSON.stringify([workspace ?? '', venue, market, supported, [...groupKeys].sort()]);
       const cached = cache.get(cacheKey);
       if (cached !== undefined && now() - cached.at <= ttl) {
-        return { group, rows: pickRows(alignAll(cached.rows), groupKeys), missing: [], transient: false };
+        return { group, rows: pickRows(alignAll(cached.rows), groupKeys), missing: [] };
       }
       try {
         const port = await portOf();
@@ -324,7 +335,7 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
           return row.cells === undefined ? row : { ...row, cells };
         });
         cache.set(cacheKey, { rows: clean, at: now() });
-        return { group, rows: pickRows(alignAll(clean), groupKeys), missing: batch.missing ?? [], transient: false };
+        return { group, rows: pickRows(alignAll(clean), groupKeys), missing: batch.missing ?? [] };
       } catch (error) {
         /*
          * 上游不可用时**不再逐只票兜底**:兜底是 N 次 bar 读(日线 + 分钟线),
@@ -336,14 +347,14 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
           group,
           rows: [],
           missing: [],
-          transient: isTransientFailure(error),
+          cause: transientCause(error),
           failure: error instanceof Error ? error.message : String(error),
         };
       }
     }));
 
     readOptions.signal?.throwIfAborted();
-    let transientFailure: string | undefined;
+    let transientFailure: GroupRead | undefined;
     for (const outcome of outcomes) {
       const { keys: groupKeys } = outcome.group;
       for (const row of outcome.rows) {
@@ -354,9 +365,13 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
         const request = requestByKey.get(instrumentRefKey(ref));
         if (request !== undefined) pending.add(request.key);
       }
-      if (outcome.transient) {
+      if (outcome.cause) {
         for (const key of groupKeys) noFallback.add(key);
-        transientFailure ??= outcome.failure;
+        // 整批重试时遵循最久的限流窗口。
+        if (!transientFailure || (outcome.cause.code === 'rate-limited'
+          && (outcome.cause.retryAfterMs ?? 0) > (transientFailure.cause?.retryAfterMs ?? -1))) {
+          transientFailure = outcome;
+        }
       }
     }
     while (cache.size > cacheMaxEntries) {
@@ -405,8 +420,8 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
         code: 'quote-failed',
         message: transientFailure === undefined
           ? '所有报价源都没有返回这批标的'
-          : `所有报价源都没有返回这批标的:${transientFailure}`,
-        ...(transientFailure === undefined ? {} : { transient: true }),
+          : `所有报价源都没有返回这批标的:${transientFailure.failure}`,
+        ...(transientFailure === undefined ? {} : { transient: true, cause: transientFailure.cause }),
       };
     }
     const at = now();

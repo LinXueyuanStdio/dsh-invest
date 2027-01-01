@@ -92,6 +92,28 @@ describe('data.quote.read', () => {
     expect(JSON.stringify(result)).not.toContain('secret');
   });
 
+  it('多源同时限流时保留最长的退避时间，不暴露上游异常原文', async () => {
+    const service = createQuoteService({
+      facetOf: venue => ({
+        caps: {},
+        quote: async () => {
+          throw Object.assign(new Error('token=secret'), {
+            code: 'rate-limited', retryAfterMs: venue === stock.venue ? 1000 : 3000,
+          });
+        },
+      }),
+      portFor: async () => ({ fetchJson: vi.fn() }),
+      aggregator: { read: async () => ({ rows: [], asOf: 1 }) },
+    });
+    const { dispatch } = setup({}, service.readRows);
+    const result = await dispatch('read', { symbols: [stock, symbol] });
+    expect(result).toMatchObject({
+      ok: false, code: 'data-unavailable', retryable: true,
+      message: expect.stringContaining('rate-limited，retryAfterMs=3000'),
+    });
+    expect(JSON.stringify(result)).not.toContain('secret');
+  });
+
   it('等待 ticker 时取消会停止订阅，不再取兜底 K 线', async () => {
     const controller = new AbortController();
     const stop = vi.fn();

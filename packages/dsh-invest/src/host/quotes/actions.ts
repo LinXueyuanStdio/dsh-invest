@@ -43,8 +43,11 @@ function checkedSymbol(value: unknown, venues?: readonly string[]): SymbolRef {
 
 /** 未知异常和 provider 原文可能含 URL 或凭据，只用错误码分类。 */
 function readError(error: unknown) {
-  const code = recordOf(error)?.code;
+  const { code, retryAfterMs } = recordOf(error) ?? {};
   switch (code) {
+    case 'rate-limited':
+    case 'upstream-error':
+      return Object.assign(new Error('行情源暂时不可用，请稍后重试'), { code, retryAfterMs });
     case 'cancelled': return codedError('superseded', '行情读取已取消');
     case 'bad-args': return codedError('bad-args', '请用 data.search_symbol 核对标的、市场及请求的周期');
     case 'not-covered':
@@ -182,7 +185,7 @@ function quoteAction(service: Pick<QuoteService, 'readRows'>, deps: QuoteActionD
       if (!fields.every(isQuoteFieldId)) throw codedError('bad-args', 'fields 请使用小写字段 id，如 prev-close 或 funding');
       return readOnce(deps, context, async (workspace, signal) => {
         const result = await service.readRows([...symbols.values()], { workspace, fields, signal });
-        if (!result.ok) throw codedError('data-unavailable', '没有取得报价');
+        if (!result.ok) throw result.cause ?? codedError('data-unavailable', '没有取得报价');
         const byKey = new Map(result.quotes.map((quote) => [quote.key, quote]));
         const quotes = [];
         const missing = [];
