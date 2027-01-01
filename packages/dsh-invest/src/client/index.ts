@@ -881,7 +881,7 @@ export function apply(ctx: ClientCtx): void {
   ctx.effect(() => {
     const disposeChart = invest.nav.register({
       id: 'chart',
-      order: 10,
+      order: 22,
       /*
        * 图表页不保活：隐藏的 Vela 不会自己停,实时尾巴与重画都还在跑。之前给它
        * 开了保活,结果在自选页上主线程被图表页的帧处理抢走 —— 切走就卸载。

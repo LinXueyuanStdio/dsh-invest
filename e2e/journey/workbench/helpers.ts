@@ -58,7 +58,7 @@ export async function sendComposer(page: Page): Promise<void> {
 }
 
 /** 投资面板里的七个一级页面（顺序与注册表一致）。 */
-export const NAV_IDS = ['home', 'chart', 'market', 'watchlist', 'assets', 'strategy', 'me'] as const;
+export const NAV_IDS = ['home', 'market', 'watchlist', 'chart', 'assets', 'strategy', 'me'] as const;
 
 /**
  * 打开投资面板，停在首页（安装后第一眼）。

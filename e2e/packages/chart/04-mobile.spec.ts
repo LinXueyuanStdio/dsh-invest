@@ -107,9 +107,9 @@ async function factsOf(page: Page): Promise<MobileFacts> {
  * 一级导航的页面清单与顺序。
  *
  * 随 e2e profile 装了哪些页面插件而变：核心注册图表/策略，home / market /
- * watchlist / asset 各注册自己那页；顺序由各插件的 order 决定。
+ * watchlist / asset / me 各注册自己那页；顺序由各插件的 order 决定。
  */
-const NAV_IDS = ['home', 'chart', 'market', 'watchlist', 'assets', 'strategy', 'me'] as const;
+const NAV_IDS = ['home', 'market', 'watchlist', 'chart', 'assets', 'strategy', 'me'] as const;
 
 test.describe('图表的手机 chrome', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
@@ -130,7 +130,7 @@ test.describe('图表的手机 chrome', () => {
     expect(phone.pageOverflowX).toBe(0);
     expect(phone.rootOverflowX).toBe(0);
 
-    // 一级导航：底部横排、三个按钮、图标上文字下、每个 ≥48px。
+    // 一级导航：底部横排、图标上文字下、每个 ≥48px。
     expect(phone.navLayout).toBe('bottom');
     expect(phone.navDirection).toBe('row');
     expect(phone.navItems.map((one) => one.id)).toEqual(NAV_IDS);

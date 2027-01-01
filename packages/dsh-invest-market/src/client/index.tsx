@@ -3,7 +3,7 @@
  *
  * ## 为什么是一级页面，不是第二个右侧栏 tab
  *
- * 核心的右侧栏 `invest` tab 里已经有一套导航组（首页/图表/自选/策略），
+ * 核心的右侧栏 `invest` tab 里已经有一套导航组，
  * 子插件只需 `ctx.invest.nav.register` 加一项 —— 形状照宿主的
  * `sidebar.panellist`。给行情再开一个固定 tab 会多出一层 tab 条，而页面之间
  * 互相切走后没有常驻入口；所以这里与自选/资产同形。
@@ -48,10 +48,7 @@ export const name = 'dsh-invest-market';
 /** 导航页 id：同时是页面路径。 */
 export const MARKET_NAV_ID = 'market';
 
-/**
- * 导航顺序：home 0、chart/watchlist 20/30，行情放在首页之后、自选之前。
- * 数字只决定同组内的先后；平手保持注册顺序。
- */
+/** 行情默认放在首页之后、自选之前。 */
 export const MARKET_NAV_ORDER = 10;
 
 /** 导航图标（选中时加粗，不换字形）。 */

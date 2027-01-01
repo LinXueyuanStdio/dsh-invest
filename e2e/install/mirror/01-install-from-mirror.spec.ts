@@ -13,7 +13,7 @@ import { addSymbol, openWatchlist, resetWatchlist, rowOf } from '../../support/w
 test.use(DOMESTIC.browser);
 
 /** 一级页面：装上了才会注册这些席位。 */
-const NAV_IDS = ['home', 'chart', 'market', 'watchlist', 'assets', 'strategy', 'me'] as const;
+const NAV_IDS = ['home', 'market', 'watchlist', 'chart', 'assets', 'strategy', 'me'] as const;
 
 test.describe('US-55 从国内镜像装出来的工作台', () => {
   test('装完打开投资：版本、七个内置页面、A 股报价', async ({ page }, testInfo) => {
