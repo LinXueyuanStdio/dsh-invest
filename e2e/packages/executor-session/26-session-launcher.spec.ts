@@ -28,11 +28,9 @@ async function createStrategy(page: import('@playwright/test').Page, name: strin
   await wizard.getByTestId('wizard-prompt').fill('Buy when the 1h close breaks the prior 20-bar high.');
   await wizard.getByTestId('wizard-name').fill(name);
   await wizard.getByTestId('wizard-next').click();
-  const source = wizard.getByTestId('wizard-source-binance');
-  if (!(await source.isVisible().catch(() => false))) {
-    const group = wizard.getByTestId('wizard-source-group-title-public');
-    if (await group.isVisible().catch(() => false)) await group.click();
-  }
+  await wizard.getByTestId('wizard-source-search').fill('binance');
+  const binance = wizard.getByTestId('wizard-source-group-binance');
+  const source = binance.getByTestId('wizard-source-binance:spot');
   await expect(source).toBeVisible();
   await source.check();
   await wizard.getByTestId('wizard-next').click();

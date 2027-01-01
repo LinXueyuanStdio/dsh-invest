@@ -452,13 +452,22 @@ test.describe('Pine 回测面板用例', () => {
       await expect(create.getByRole('button')).toHaveCount(2);
       for (const [id, inputs] of Object.entries(defaults)) {
         await test.step(id, async () => {
-          await create.getByRole('button', { name: /策略模板|Strategy templates/ }).click();
+          const templateButton = create.getByRole('button', { name: /策略模板|Strategy templates/ });
           const menu = page.getByRole('menu').filter({ has: page.locator('[data-vei-id="sma"]') });
-          await expect(menu.getByRole('menuitem')).toHaveCount(Object.keys(defaults).length);
           const item = menu.locator('[data-vei-id="' + id + '"]');
+          // 图还在落稳时 Vela 菜单会被面板重排关掉；没开着就再点一次。
+          await expect(async () => {
+            if (!await menu.isVisible().catch(() => false)) await templateButton.click();
+            await expect(menu).toBeVisible({ timeout: 1_500 });
+          }).toPass({ timeout: 20_000 });
+          await expect(menu.getByRole('menuitem')).toHaveCount(Object.keys(defaults).length);
           await expect(item).toContainText(Object.values(inputs).join(' / '));
           if (!runs.length) await page.screenshot({ path: testInfo.outputPath('pine-templates.png') });
-          await item.click();
+          await expect(async () => {
+            if (!await menu.isVisible().catch(() => false)) await templateButton.click();
+            await expect(menu).toBeVisible({ timeout: 1_500 });
+            await item.click({ timeout: 2_500 });
+          }).toPass({ timeout: 30_000 });
           await expect(tabs).toHaveCount(before + runs.length + 1);
           await expect(tabs.last()).toHaveClass(/is-active/);
           await expect(panel.getByTestId('pine-editor')).toBeVisible();

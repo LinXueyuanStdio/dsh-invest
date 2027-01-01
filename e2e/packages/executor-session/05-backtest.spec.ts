@@ -54,12 +54,10 @@ test.describe('US-7 策略回测', () => {
     await wizard.getByTestId('wizard-next').click();
 
     // 第 2 步只有数据源;账户在执行时选,不绑在策略上。
-    // 公开源分组默认折叠；先展开，否则这个复选框根本不在 DOM 里，check 会被悄悄跳过。
-    const source = wizard.getByTestId('wizard-source-binance');
-    if (!(await source.isVisible().catch(() => false))) {
-      const group = wizard.getByTestId('wizard-source-group-title-public');
-      if (await group.isVisible().catch(() => false)) await group.click();
-    }
+    // binance 按市场分行（现货 / U 本位 / 币本位）；搜索会强制展开分组。
+    await wizard.getByTestId('wizard-source-search').fill('binance');
+    const binance = wizard.getByTestId('wizard-source-group-binance');
+    const source = binance.getByTestId('wizard-source-binance:spot');
     await expect(source).toBeVisible();
     await source.check();
     await expect(wizard.getByTestId('wizard-bindings-summary')).toContainText(/观察|watches/i);

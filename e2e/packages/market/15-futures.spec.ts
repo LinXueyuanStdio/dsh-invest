@@ -34,6 +34,31 @@ test('主力合约排行点价格或按回车打开对应主连', async ({ page 
 
 test('期货按交易所和板块展开，切换宽度后仍能查看合约', async ({ page }, info) => {
   test.setTimeout(150_000);
+  // 衍生品日报由交易所按日发布，属于填充内容；本用例量的是页面结构与宽度。
+  // 固定成确定性数据，避免休市或某家交易所读不到时整块落到错误态。
+  const boardOf = (dailyKind: string, date: string, coverage: string[], rows: unknown[]) => ({
+    date, coverage, rows,
+  });
+  await routeDataset(page, (id, params) => {
+    if (id !== 'market:derivatives-daily') return undefined;
+    const kind = String(params.kind ?? 'futures');
+    if (kind === 'index') {
+      return boardOf('index', '2026-12-31', ['cffex'], [
+        { symbol: 'IO2701-C-4000', product: 'io', close: 120.5, change: 2.1, pct: 1.77, volume: 320, right: 'call', strike: 4000 },
+        { symbol: 'IO2701-P-4000', product: 'io', close: 100.2, change: -1.5, pct: -1.47, volume: 280, right: 'put', strike: 4000 },
+      ]);
+    }
+    if (kind === 'commodity') {
+      return boardOf('commodity', '2026-12-31', ['shfe', 'ine', 'czce', 'gfex'], [
+        { symbol: 'sn2702C220000', product: 'sn', close: 1200, change: 20, pct: 1.7, volume: 90, right: 'call', strike: 220000 },
+        { symbol: 'lc2702-P-80000', product: 'lc', close: 800, change: -15, pct: -1.8, volume: 60, right: 'put', strike: 80000 },
+      ]);
+    }
+    return boardOf('futures', '2026-12-31', ['shfe'], [
+      { symbol: 'cu2702', product: 'cu', close: 98950, change: 20, pct: 0.02, volume: 8 },
+      { symbol: 'sn2702', product: 'sn', close: 210000, change: -500, pct: -0.24, volume: 5 },
+    ]);
+  });
   const sources = new Set<string>();
   page.on('websocket', socket => {
     if (!socket.url().includes('/dsh-invest/mux')) return;
