@@ -2,7 +2,7 @@
  * 浏览器半入口：服务到达时序、导航页注册、语言注册与清理。
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createElement } from 'react';
 import type { InvestDataApi, InvestNavEntry } from 'dsh-invest/client/service';
 import { apply, MARKET_NAV_ID, name } from '../../src/client/index.tsx';
@@ -24,6 +24,7 @@ afterEach(() => {
 
 /** 一个可手动执行注入回调的宿主替身。 */
 function makeHost(options: {
+  readPreferredMarkets?: () => Promise<readonly string[]>;
   omitInvest?: boolean;
   omitDatasets?: boolean;
   omitScene?: boolean;
@@ -134,6 +135,7 @@ function makeHost(options: {
     ],
     data,
     nav: { register: navRegister },
+    onboarding: { readPreferredMarkets: options.readPreferredMarkets },
     ...(detail === undefined ? {} : { instrumentDetail: detail }),
     ...(pages === undefined ? {} : { pages }),
   };
@@ -187,6 +189,19 @@ function makeHost(options: {
   };
 }
 
+async function openMarketWithPreferences(readPreferredMarkets: () => Promise<readonly string[]>) {
+  const host = makeHost({ readPreferredMarkets });
+  apply(host.ctx as never);
+  host.runAll();
+  const view = mount(createElement(host.navEntries[0]!.component, { t: (key: string) => key }));
+  onTestFinished(() => {
+    view.unmount();
+    host.cleanup();
+  });
+  await flush();
+  return view;
+}
+
 describe('apply', () => {
   it('名字与页面 id 稳定', () => {
     expect(name).toBe('dsh-invest-market');
@@ -208,6 +223,33 @@ describe('apply', () => {
     expect(title).toBe('Market');
     expect(host.localeRegistrations.map((one) => one.namespace)).toEqual(['dsh-invest-market']);
     expect(document.getElementById('dsh-invest-market-styles')).not.toBeNull();
+  });
+
+  it.each([
+    [['cn', 'us'], 'a-share'],
+    [['us', 'cn'], 'us'],
+    [['unknown', 'hk'], 'hk'],
+    [['crypto'], 'crypto'],
+    [['prediction'], 'prediction'],
+    [[], 'global'],
+  ] as const)('按常用市场 %j 选中 %s 并显示对应面板', async (markets, expected) => {
+    const view = await openMarketWithPreferences(async () => markets);
+    expect(view.query('[role="tab"][aria-selected="true"]')?.getAttribute('data-category')).toBe(expected);
+    expect(view.query('[role="tabpanel"]:not([aria-hidden])')?.getAttribute('data-category')).toBe(expected);
+  });
+
+  it('读取偏好失败时仍展示全球', async () => {
+    const view = await openMarketWithPreferences(async () => { throw new Error('offline'); });
+    expect(view.query('[role="tab"][aria-selected="true"]')?.getAttribute('data-category')).toBe('global');
+  });
+
+  it('偏好晚到时保留用户手动选择的分类', async () => {
+    let resolve!: (markets: string[]) => void;
+    const markets = new Promise<string[]>((done) => { resolve = done; });
+    const view = await openMarketWithPreferences(() => markets);
+    await flush(() => { (view.query('[role="tab"][data-category="hk"]') as HTMLElement).click(); });
+    await flush(() => { resolve(['cn']); });
+    expect(view.query('[role="tab"][aria-selected="true"]')?.getAttribute('data-category')).toBe('hk');
   });
 
   it('首页服务晚到或撤销时只替换账号入口，保留搜索框和当前分类', async () => {
@@ -334,7 +376,8 @@ describe('apply', () => {
     const cross = all.find((one) => one.id === 'market:cross-quote')!;
     expect(cross.templates).toEqual(['market:index']);
     expect(cross.when({ target: { venue: 'sina.futures', ticker: 'GC' } })).toBe(true);
-    expect(cross.when({ target: { venue: 'yahoo.index', ticker: '^TNX' } })).toBe(true);
+    expect(cross.when({ target: { venue: 'cboe', ticker: 'TNX' } })).toBe(true);
+    expect(cross.when({ target: { venue: 'sina.index.world', ticker: 'DINIW' } })).toBe(true);
     expect(cross.when({ target: { venue: 'yahoo.index', ticker: '^NDX' } })).toBe(false);
 
     const global = all.find((one) => one.id === 'market:global-quote')!;

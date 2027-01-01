@@ -405,7 +405,7 @@ export interface InvestWorkbenchServiceLike {
    * 自选页由 `dsh-invest-watchlist` 注册；图表/策略由核心自己注册。
    */
   readonly nav: InvestNavRegistry;
-  /** 请求重新打开首次引导（首页/自选空态与设置卡片共用）。 */
+  /** 请求重新打开首次引导，或读取常用市场偏好。 */
   readonly onboarding: OnboardingRequest;
   /**
    * 偏好对话框的打开请求面。

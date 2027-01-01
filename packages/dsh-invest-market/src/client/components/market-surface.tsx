@@ -38,7 +38,7 @@ import { Bell, UserRound } from 'lucide-react';
 import { openOutbox, useOutboxUnread } from 'dsh-invest/client';
 import type { InvestDataApi, PageRenderProps } from 'dsh-invest/client/service';
 import { MARKET_CATEGORIES } from '../categories.tsx';
-import { DEFAULT_CATEGORY_ID } from '../category-meta.ts';
+import { defaultCategoryOf } from '../category-meta.ts';
 import type { LocaleSource, Translate } from '../i18n.ts';
 import type { IndexQuotesPayload } from '../market-data.ts';
 import { isMarketStatus, resolveMarketPhase } from '../market-phase.ts';
@@ -60,6 +60,7 @@ import { useLocale } from './modules/shared.tsx';
 
 /** 页面 props。 */
 export interface MarketSurfaceProps {
+  readonly preferredMarkets?: readonly string[];
   readonly predictionPage?: { route: PredictionRoute; back: () => void; coreT: PageRenderProps['t'] };
   readonly onPrediction?: MarketTabProps['onPrediction'];
   /** 首页插件提供的账号入口。 */
@@ -156,7 +157,9 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
   const base = useId().replace(/:/g, '');
 
   const categories: readonly MarketCategory[] = MARKET_CATEGORIES;
-  const [activeId, setActiveId] = useState<MarketCategoryId>(DEFAULT_CATEGORY_ID);
+  // 偏好可能晚于页面到达，手动切页后始终以用户选择为准。
+  const [selectedId, setSelectedId] = useState<MarketCategoryId>();
+  const activeId = selectedId ?? defaultCategoryOf(props.preferredMarkets);
   const [visited, setVisited] = useState<ReadonlySet<MarketCategoryId>>(() => new Set<MarketCategoryId>());
   /*
    * 页头不再提供「刷新」入口：每个分区自己带重试，切回来也会重新订阅。
@@ -220,7 +223,7 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
   }, []);
 
   const selectTab = useCallback((id: MarketCategoryId): void => {
-    setActiveId(id);
+    setSelectedId(id);
     resetScroll();
   }, [resetScroll]);
 

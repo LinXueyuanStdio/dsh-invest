@@ -17,7 +17,7 @@
  * @module dsh-invest-market/client
  */
 
-import { createElement, useSyncExternalStore, type ReactElement } from 'react';
+import { createElement, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { Activity } from 'lucide-react';
 import type { InvestNavPageProps, PageRenderProps } from 'dsh-invest/client/service';
 import { LazyMarketSurface } from './lazy-market-surface.tsx';
@@ -266,9 +266,21 @@ export function apply(ctx: ClientCtx): void {
           icon: (size, selected) => marketIcon(size, selected),
           component: function MarketPage(navProps: InvestNavPageProps) {
             const Account = useSyncExternalStore(account.subscribe, account.getSnapshot, account.getSnapshot);
+            const [preferredMarkets, setPreferredMarkets] = useState<readonly string[]>([]);
+            // 与行情正文并行读取。缺少引导能力或读取失败时仍可直接浏览全球行情。
+            useEffect(() => {
+              const onboarding = invest.onboarding;
+              if (typeof onboarding?.readPreferredMarkets !== 'function') return;
+              let live = true;
+              void onboarding.readPreferredMarkets().then((markets) => {
+                if (live) setPreferredMarkets(markets);
+              }).catch(() => {});
+              return () => { live = false; };
+            }, []);
             ensureStyles();
             return createElement(LazyMarketSurface, {
               data: invest.data,
+              preferredMarkets,
               localeSource,
               symbolT: navProps.t,
               ...(openPrediction && (navProps.seat !== 'main' || pagesCarryMainSeat) && { onPrediction: openPrediction }),
@@ -279,10 +291,7 @@ export function apply(ctx: ClientCtx): void {
                 ...(navProps.workspace === undefined ? {} : { workspace: navProps.workspace }),
               }),
               onOpenInstrument: (target) => { openInstrument(target, navProps.seat); },
-              onRestartGuide: () => {
-                const raw = injected.get('invest') as { onboarding?: { request?: () => void } } | undefined;
-                raw?.onboarding?.request?.();
-              },
+              onRestartGuide: () => { invest.onboarding?.request?.(); },
             });
           },
         });

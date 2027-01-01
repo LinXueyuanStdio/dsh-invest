@@ -35,7 +35,7 @@
 
 import type { VenueInfo } from './shared/invest/index.ts';
 import type { HostGateSnapshot } from './host/feed/host-gate.ts';
-import type { OnboardingState, InvestmentProfile, OnboardingAnswers, OnboardingTemplate } from './shared/onboarding.ts';
+import { preferredMarketsOf, type OnboardingState, type InvestmentProfile, type OnboardingAnswers, type OnboardingTemplate } from './shared/onboarding.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import { readdir, readFile, rm } from 'node:fs/promises';
@@ -6501,7 +6501,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     if (sources.length === 0) return undefined;
     const profile = await onboardingStore.readProfile();
     const onboarding = profile === undefined ? await onboardingStore.readOnboarding() : undefined;
-    const markets = profile?.markets ?? onboarding?.answers?.markets ?? [];
+    const markets = preferredMarketsOf(profile, onboarding?.answers);
     const credentialPlugins = new Set<string>();
     for (const source of sources) {
       if (source.venue?.requiresApiKey === true && source.plugin !== undefined) {

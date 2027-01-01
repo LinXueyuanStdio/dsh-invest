@@ -14,6 +14,7 @@ import type {
   InvestHistoryApi,
   InvestNavEntry,
   InvestPagesApi,
+  InvestWorkbenchServiceLike,
 } from 'dsh-invest/client/service';
 import type { DictKey, LocaleSource } from './i18n.ts';
 
@@ -41,6 +42,7 @@ export interface MarketInvestService {
   readonly features: readonly string[];
   readonly data: InvestDataApi;
   readonly nav: MarketNav;
+  readonly onboarding?: Partial<InvestWorkbenchServiceLike['onboarding']>;
   /** 标的详情面；旧宿主可能没有，缺了只让卡片不可点/没有成分股 tab。 */
   readonly instrumentDetail?: InstrumentDetailFace;
   /** 核心的页面栈（D-18）；旧宿主可能没有，缺了详情退回窗口级浮层。 */

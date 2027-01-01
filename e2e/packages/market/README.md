@@ -2,7 +2,8 @@
 
 | 故事 | 用户轨迹 | 关键断言 | 截图 |
 |---|---|---|---|
-| US-17 | 打开投资 tab → 点导航「行情」 | 十二个分类 tab、默认「全球」，没有独立资讯分类；跨资产条六格 + 26 个指数（三区域）+ 11 个股指期货，至少一条真实报价；已挂载页都离开 loading；`data-scrolled=false` | `market-global.png` |
+| US-17 | 打开投资 tab → 点导航「行情」 | 十二个分类 tab、无市场偏好时默认「全球」，没有独立资讯分类；跨资产条六格 + 26 个指数（三区域）+ 11 个股指期货，至少一条真实报价；已挂载页都离开 loading；`data-scrolled=false` | `market-global.png` |
+| `20-preferred-market` | 首次引导依次选择 A 股、美股，返回后打开行情 | A 股标签选中且大盘可见，仍可手动切换到美股 | `preferred-a-share.png` |
 | 全球报价与汇率详情 | `17-global-details.spec.ts` 悬停、点击 EUR/USD 和 USD/CNH，核对标的、报价并返回 | 默认用汇率夹具。设置 `DSH_E2E_GLOBAL_LIVE=1` 后使用真实工作台和行情，检查 26 个指数、11 个股指期货、加密统计、四个场景的实际来源和 IndexedDB 快照，以及汇率小时线。按需用 `HTTP_PROXY` 指定网络配置 | `fx-hover.png`、`fx-detail.png`、`cny-detail.png`、`crypto.png` |
 | US-17（页头） | 看行情页页头，点搜索按钮；滚到全球页底部点「自定义布局」 | 头像打开账号弹窗，消息按钮打开消息页；中间搜索框轮播搜索提示与 A 股时段，点击打开核心 symbol search 弹窗；每个有模块的分类页底部只有一个「自定义布局」，打开本页设置 | `market-hero-search.png`、`market-search-dialog.png`、`market-layout-footer.png`、`market-layout-dialog.png` |
 | US-17（A 股） | 点「A 股」→ 依次点「大盘/板块/个股」 | 共有六个分段，重点检查其中三段：大盘（指数/脉搏/涨跌分布 13 档/大小盘四格/涨跌停/昨日涨停/资金）、板块（板块热力/热点/热门板块）、个股（涨停池/龙虎榜/排行）。指数价有数字，涨跌分布、大小盘和昨日涨停分别核对内容或可重试状态 | `market-a-share.png`、`market-limit-review.png`、`market-capital.png`、`market-sectors.png`、`market-limit-up.png`、`market-movers.png` |

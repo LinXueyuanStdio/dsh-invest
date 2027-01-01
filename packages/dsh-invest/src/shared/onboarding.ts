@@ -84,6 +84,14 @@ export interface InvestmentProfile {
   readonly notes?: string;
 }
 
+/** 画像可在设置里修改，比首次问卷更能代表当前偏好。保留勾选顺序。 */
+export function preferredMarketsOf(
+  profile: InvestmentProfile | undefined,
+  answers: OnboardingAnswers | undefined,
+): readonly OnboardingMarket[] {
+  return profile?.markets ?? answers?.markets ?? [];
+}
+
 const MARKET_SET = new Set<string>(ONBOARDING_MARKETS);
 const TEMPLATE_SET = new Set<string>(ONBOARDING_TEMPLATES);
 const GOAL_SET = new Set<string>(ONBOARDING_GOALS);

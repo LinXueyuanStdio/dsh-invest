@@ -35,8 +35,16 @@ export const MARKET_CATEGORY_IDS: readonly MarketCategoryId[] = [
   'all',
 ];
 
-/** 首次打开落在哪一页（与 tab 顺序一致）。 */
+/** 没有可匹配的市场偏好时展示全球。 */
 export const DEFAULT_CATEGORY_ID: MarketCategoryId = 'global';
+
+export function defaultCategoryOf(markets: readonly string[] = []): MarketCategoryId {
+  for (const market of markets) {
+    if (market === 'cn') return 'a-share';
+    if (market === 'hk' || market === 'us' || market === 'crypto' || market === 'prediction') return market;
+  }
+  return DEFAULT_CATEGORY_ID;
+}
 
 /** 分类注册表的纯数据部分。 */
 export const CATEGORY_META: readonly CategoryMeta[] = [
