@@ -8,13 +8,17 @@
  * @module dsh-invest/host/trading/executor-actions
  */
 
-import { executorMarketQuery, strategyRef } from 'dsh-invest-executor-api';
+import { accountPage, accountQuery, ExecutorApiError, executorMarketQuery, strategyRef } from 'dsh-invest-executor-api';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ActionCall } from 'dsh-invest-executor';
 import type { ActionView, ExecutorSessionApi, ExecutorSessionView, InboxView, AccountQuery } from 'dsh-invest-executor-api';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
-import type { ActionRunContext } from '../../shared/actions.ts';
+import { codedError, isActionErrorCode, type ActionRunContext, type InvestAction } from '../../shared/actions.ts';
+import { validateArgs } from '../actions/args.ts';
+import { FeedError } from '../feed/index.ts';
+import { optionalInteger, requiredText, recordOf } from '../actions/inputs.ts';
+import { SYMBOL_SCHEMA, symbolOf, type SymbolRef } from '../data/symbol-ref.ts';
 import type { SeedPositionInput, SeedPositionsInput } from '../../shared/trading/index.ts';
 import type { AutomationPreview } from '../../shared/trading/automation-preview.ts';
 import type { AutomationControl } from './automation-host.ts';
@@ -417,14 +421,72 @@ function addAutomationActions(
   });
 }
 
-/** 注册 `executor.*` 动作；返回 disposer。 */
+/** 统一只读动作的取消、失败码和隐私边界，避免将交易所的原始异常回传给模型。 */
+export function tradingRead(action: Omit<InvestAction, 'side' | 'idempotency'>): InvestAction {
+  const schema = { ...action.args, additionalProperties: false };
+  return {
+    ...action, side: 'host', idempotency: 'pure', args: schema,
+    errors: ['bad-args', 'unknown-path', 'not-implemented', 'data-unavailable'],
+    async run(args, context) {
+      context?.signal?.throwIfAborted();
+      try {
+        const invalid = validateArgs(schema, args);
+        if (invalid) throw codedError('bad-args', invalid);
+        const result = await action.run(args, context);
+        context?.signal?.throwIfAborted();
+        return result;
+      } catch (error) {
+        context?.signal?.throwIfAborted();
+        if (!(error instanceof FeedError) && isActionErrorCode(recordOf(error)?.code)) throw error;
+        if (error instanceof ExecutorApiError) {
+          if (error.code === 'not-found') throw codedError('unknown-path', '未找到执行会话，请核对 executorSessionId');
+          if (error.code === 'bad-body') throw codedError('bad-args', error.message);
+        }
+        const failure = codedError('data-unavailable', '暂时无法读取交易数据，请检查执行器或账户连接');
+        // 私有 API 根据 cause 选择 HTTP 状态；不将上游细节写入可序列化的错误。
+        if (error instanceof FeedError) Object.defineProperty(failure, 'cause', { value: error });
+        throw failure;
+      }
+    },
+  };
+}
+
+/** 与会话读取端口共用执行器的市场身份。 */
+export function accountSymbol(view: ExecutorSessionView, accountId: string, ticker: string): SymbolRef {
+  const executor = view.executors.find(item => item.accountId === accountId);
+  if (!executor) throw codedError('bad-args', '执行会话没有该账户的执行器');
+  return { venue: executor.venue, market: executor.marketType ?? executor.kind, ticker };
+}
+
+/** 下游行情与表单端口只接收 ticker，进入端口前必须核对账户的场馆和市场。 */
+async function checkAccountSymbol(
+  api: ExecutorSessionApi, executorSessionId: string, accountId: string, symbol: SymbolRef, signal?: AbortSignal,
+) {
+  const view = await api.snapshot(executorSessionId);
+  signal?.throwIfAborted();
+  const expected = accountSymbol(view, accountId, symbol.ticker);
+  if (view.executorSessionId !== executorSessionId || expected.venue !== symbol.venue || expected.market !== symbol.market) {
+    throw codedError('bad-args', 'symbol 的场馆和市场必须匹配执行会话内的账户');
+  }
+}
+
+const SESSION_ACCOUNT_FIELDS = {
+  executorSessionId: { type: 'string', description: '执行会话 id，从 executor.list_sessions 取' },
+  accountId: { type: 'string', description: '会话内的账户 id，从 executor.list_accounts 取' },
+};
+const RANGE_FIELDS = {
+  from: { type: 'integer', minimum: 0, description: '起始时间，Unix 毫秒（含）' },
+  to: { type: 'integer', minimum: 0, description: '结束时间，Unix 毫秒（含）' },
+};
+
+/** 注册执行会话和会话账户查询动作；返回 disposer。 */
 export function registerExecutorBridgeActions(
   registry: ActionRegistry, apiFor: ExecutorApiFor, options: ExecutorActionOptions = {},
 ): () => void {
   const disposers: Array<() => void> = [];
   disposers.push(registry.describe(
     'executor',
-    '执行会话:executor.*;create/link 后先用 read_snapshot 读状态(默认精简,detail=full 才全量);动作 schema 用 list_actions(name=…),原始事件用 list_events,落盘路径用 read_paths,现价/合约规格用 read_market(instrument)，账户行情用 read_market(accountId,query);复刻已有持仓用 executor.seed_positions(仅新建的空 paper 会话);submit 提交的是执行会话里的 action,不是直接下单;subscribe/unsubscribe 一步开/关会话订阅(kind=alerts 收预警)。',
+    '执行会话用 executor.create/link 后读 executor.read_snapshot。完整视图用 detail=full，动作结构用 executor.list_actions，原始事件用 executor.list_events，落盘路径用 executor.read_paths。账户用 executor.list_accounts 查找，再按 executorSessionId 和 accountId 读 executor.read_account、executor.list_positions。现价和规格用 executor.read_market({executorSessionId,symbol})，账户环境行情加 accountId、kind。仅新建空模拟会话可用 executor.seed_positions。executor.submit 提交会话动作，会话订阅与退订用 executor.subscribe 和 executor.unsubscribe。',
   ));
   const add = (action: Parameters<ActionRegistry['register']>[0]): void => {
     disposers.push(registry.register(action));
@@ -476,31 +538,130 @@ export function registerExecutorBridgeActions(
     run: async (_args, context) => (await apiFor(context)).list?.() ?? [],
   });
 
-  for (const descriptor of [
-    { name: 'executor.list_orders', side: 'host', idempotency: 'pure', title: '按账户查询委托与挂单', key: 'orders' },
-    { name: 'executor.list_fills', side: 'host', idempotency: 'pure', title: '按委托分页查询成交', key: 'fills' },
-    { name: 'executor.list_ledger_entries', side: 'host', idempotency: 'pure', title: '按账户与时间查询资金流水', key: 'ledger' },
+  add(tradingRead({
+    name: 'executor.list_accounts', title: '列出常驻实盘和工作区执行会话中的账户',
+    args: {
+      type: 'object',
+      properties: { executorSessionId: { type: 'string', description: '指定时只看这一条执行会话，常驻实盘用 live' } },
+    },
+    returns: {
+      type: 'object', required: ['scope', 'items', 'complete', 'failures'],
+      properties: {
+        scope: { type: 'string', enum: ['workspace', 'session'] },
+        items: { type: 'array', items: { type: 'object', properties: SESSION_ACCOUNT_FIELDS } },
+        complete: { type: 'boolean', description: '有会话读取失败时为 false，请查看 failures' },
+        failures: { type: 'array', items: { type: 'object' } },
+      },
+    },
+    examples: [{}, { executorSessionId: 'live' }],
+    run: async (args, context) => {
+      const requested = recordOf(args)?.executorSessionId === undefined ? undefined : requiredText(args, 'executorSessionId', 200);
+      const api = await apiFor(context);
+      context?.signal?.throwIfAborted();
+      const sessions = requested ? [{ executorSessionId: requested }] : await api.list?.();
+      if (!sessions) throw codedError('not-implemented', '此部署不提供执行会话列表');
+      const items = [];
+      const failures = [];
+      for (const { executorSessionId } of sessions) {
+        context?.signal?.throwIfAborted();
+        try {
+          const view = await api.snapshot(executorSessionId);
+          if (view.executorSessionId !== executorSessionId) throw codedError('unknown-path', '执行会话不匹配');
+          for (const { accountId, executorId, label, venue, mode, currency, reads } of view.accounts) {
+            const executor = view.executors.find(item => item.accountId === accountId);
+            items.push({
+              executorSessionId, status: view.status, accountId, executorId, label, venue, mode, currency, reads,
+              market: executor?.marketType ?? executor?.kind,
+            });
+          }
+        } catch (error) {
+          context?.signal?.throwIfAborted();
+          if (requested) throw error;
+          failures.push({ executorSessionId, code: 'data-unavailable' });
+        }
+      }
+      return {
+        scope: requested ? 'session' : 'workspace',
+        scopeHint: requested ? '仅指定执行会话' : '常驻实盘与当前工作区的执行会话，账户由 executorSessionId 和 accountId 共同标识。',
+        items, failures, complete: failures.length === 0,
+      };
+    },
+  }));
+
+  for (const { name, title, key } of [
+    { name: 'executor.read_account', title: '读执行会话内的账户资料、余额、权益与盈亏', key: 'account' },
+    { name: 'executor.list_positions', title: '分页查询执行会话内一个账户的持仓', key: 'positions' },
   ] as const) {
-    const { key, ...action } = descriptor;
-    add({
-      ...action,
+    add(tradingRead({
+      name, title,
       args: {
         type: 'object', required: ['executorSessionId', 'accountId'],
         properties: {
-          executorSessionId: { type: 'string' }, accountId: { type: 'string' },
-          instrument: { type: 'object' }, scope: { type: 'string', enum: ['session', 'account'] },
-          clientOrderId: { type: 'string' }, orderId: { type: 'string' }, openOnly: { type: 'boolean' },
-          from: { type: 'number' }, to: { type: 'number' }, cursor: { type: 'string' }, limit: { type: 'integer' },
+          ...SESSION_ACCOUNT_FIELDS,
+          ...(key === 'positions' ? {
+            limit: { type: 'integer', minimum: 1, maximum: 200, description: '默认 20 条' },
+            cursor: { type: 'string', description: '上一页的 nextCursor，保持账户和会话不变' },
+          } : {}),
         },
       },
+      examples: [{ executorSessionId: 'es_1', accountId: 'a1' }],
       run: async (args, context) => {
-        const value = objectOf(args, 'args');
-        const executorSessionId = text(value['executorSessionId'], 'executorSessionId');
+        const executorSessionId = requiredText(args, 'executorSessionId', 200);
+        const accountId = requiredText(args, 'accountId', 200);
         const api = await apiFor(context);
-        if (!api[key]) throw new Error('unsupported: ' + key);
-        return api[key](executorSessionId, value as unknown as AccountQuery);
+        context?.signal?.throwIfAborted();
+        const view = await api.snapshot(executorSessionId);
+        const account = view.accounts.find(item => item.accountId === accountId);
+        if (view.executorSessionId !== executorSessionId || !account) {
+          throw codedError('unknown-path', '本会话不存在该账户，请用 executor.list_accounts 核对会话和账户');
+        }
+        const scope = {
+          scope: 'session', executorSessionId, accountId, asOfSeq: view.asOfSeq, positionsComplete: account.positionsComplete,
+          scopeHint: '仅此执行会话的快照。positionsComplete 表示快照持仓是否齐全，分页请看 nextCursor。',
+        };
+        if (key === 'account') return { ...scope, ...account };
+        const positions = view.positions.filter(item => item.accountId === accountId);
+        const limit = optionalInteger(args, 'limit', 1, 200) ?? 20;
+        const cursor = recordOf(args)?.cursor as string | undefined;
+        const page = accountPage(positions, { accountId, limit, cursor }, view.asOfSeq, 'session');
+        return { ...scope, ...page, total: positions.length };
       },
-    });
+    }));
+  }
+
+  for (const { name, key, title } of [
+    { name: 'executor.list_orders', title: '按账户查询委托与挂单', key: 'orders' },
+    { name: 'executor.list_fills', title: '按账户或委托分页查询成交', key: 'fills' },
+    { name: 'executor.list_ledger_entries', title: '按账户与时间查询资金流水', key: 'ledger' },
+  ] as const) {
+    add(tradingRead({
+      name, title,
+      args: {
+        type: 'object', required: ['executorSessionId', 'accountId'],
+        properties: {
+          ...SESSION_ACCOUNT_FIELDS, ...RANGE_FIELDS, symbol: SYMBOL_SCHEMA,
+          scope: { type: 'string', enum: ['session', 'account'], description: '默认 session 只看本会话。account 需要执行器支持全账户读取，实际范围以结果 scope 为准。' },
+          ...(key === 'ledger' ? {} : { clientOrderId: { type: 'string' }, orderId: { type: 'string' } }),
+          ...(key === 'orders' ? { openOnly: { type: 'boolean' } } : {}),
+          cursor: { type: 'string', description: '沿用上页 nextCursor，保持筛选条件不变' },
+          limit: { type: 'integer', minimum: 1, maximum: 200 },
+        },
+      },
+      returns: { type: 'object', description: '实际读取范围 scope、快照序号 asOfSeq、记录 items、分页完成标记 complete 及可选 nextCursor。' },
+      examples: [{ executorSessionId: 'es_1', accountId: 'a1', limit: 20 }],
+      links: ['executor.list_accounts', 'executor.read_account'],
+      run: async (args, context) => {
+        const executorSessionId = requiredText(args, 'executorSessionId', 200);
+        const accountId = requiredText(args, 'accountId', 200);
+        const { executorSessionId: _, symbol, ...filters } = args as AccountQuery & { executorSessionId: string; symbol?: unknown };
+        const query = accountQuery({ ...filters, accountId, ...(symbol === undefined ? {} : { instrument: symbolOf(symbol) }) });
+        const api = await apiFor(context);
+        context?.signal?.throwIfAborted();
+        if (!api[key]) throw codedError('not-implemented', '执行器未提供 ' + key);
+        const page = await api[key](executorSessionId, query);
+        return { executorSessionId, accountId, ...page };
+      },
+    }));
   }
 
   add({
@@ -509,10 +670,10 @@ export function registerExecutorBridgeActions(
       type: 'object', required: ['executorSessionId'],
       properties: {
         executorSessionId: { type: 'string' },
-        detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 与旧版一致的全量视图' },
+        detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 全量视图' },
         include: {
-          type: 'array', items: { type: 'string', enum: ['strategyReports', 'actions', 'activity', 'turns'] },
-          description: '默认省略大段数据，strategyReports 为策略主动上报的最近记录',
+          type: 'array', items: { type: 'string', enum: SNAPSHOT_INCLUDES },
+          description: 'positions 展开全部持仓，strategyReports 为策略主动上报的最近记录',
         },
         limit: { type: 'number', description: 'orders/fills/inbox 的尾页条数；缺省 20，上限 200' },
       },
@@ -639,78 +800,70 @@ export function registerExecutorBridgeActions(
     },
   });
 
-  add({
-    name: 'executor.read_market', side: 'host', title: '读取标的报价和规格，或按账户查询执行器公开行情', idempotency: 'pure',
+  add(tradingRead({
+    name: 'executor.read_market', title: '读会话标的报价与规格，或按账户环境查询执行器行情',
+    examples: [
+      { executorSessionId: 'es_1', symbol: { venue: 'binance', market: 'linear-usdt', ticker: 'BTCUSDT' } },
+      { executorSessionId: 'es_1', accountId: 'a1', kind: 'time' },
+    ],
+    links: ['executor.list_accounts', 'data.search_symbol', 'executor.read_order_form'],
     args: {
       type: 'object', required: ['executorSessionId'],
       properties: {
-        executorSessionId: { type: 'string' },
-        accountId: { type: 'string', description: '与 query 一起提供，使用会话内该账户的执行器和环境' },
-        query: {
-          type: 'object', required: ['kind'], description: '与 instrument 二选一。bars 和 funding 需要 ticker，bars 还需要 timeframe。',
-          properties: {
-            kind: { type: 'string', enum: ['time', 'instruments', 'marks', 'fundingIntervals', 'bars', 'funding'] },
-            ticker: { type: 'string' }, timeframe: { type: 'string' },
-            from: { type: 'integer', description: '起始时间，Unix 毫秒（含）' },
-            to: { type: 'integer', description: '结束时间，Unix 毫秒（含）' },
-            limit: { type: 'integer', description: '每页 1–1000 条，默认 500' },
-          },
+        ...SESSION_ACCOUNT_FIELDS, ...RANGE_FIELDS, symbol: SYMBOL_SCHEMA,
+        kind: {
+          type: 'string', enum: ['time', 'instruments', 'marks', 'fundingIntervals', 'bars', 'funding'],
+          description: '省略时只传 executorSessionId 和 symbol 查报价与规格。指定时须带 accountId，bars 和 funding 还要 symbol，bars 还要 timeframe。',
         },
-        instrument: {
-          type: 'object', required: ['venue', 'ticker'],
-          properties: {
-            venue: { type: 'string', description: '行情 venue，例如 binance' },
-            ticker: { type: 'string', description: '交易面 ticker，例如 BTC/USDT' },
-            market: { type: 'string', description: '规范市场键，例如 linear-usdt；多市场会话必填' },
-          },
-        },
+        timeframe: { type: 'string' },
+        limit: { type: 'integer', minimum: 1, maximum: 1000, description: 'bars 和 funding 每页条数，默认 500' },
       },
     },
     run: async (args, context) => {
-      const value = objectOf(args, 'args');
-      const executorSessionId = text(value['executorSessionId'], 'executorSessionId');
-      const api = await apiFor(context);
-      if (value['query'] !== undefined || value['accountId'] !== undefined) {
-        if (value['instrument'] !== undefined) throw new Error('choose instrument or accountId + query');
-        if (!api.readMarket) throw new Error('unsupported market query');
-        return api.readMarket(executorSessionId, {
-          accountId: text(value['accountId'], 'accountId'), query: executorMarketQuery(value['query']),
-        });
+      const executorSessionId = requiredText(args, 'executorSessionId', 200);
+      const { executorSessionId: _, accountId, symbol: rawSymbol, ...fields } = recordOf(args)!;
+      const symbol = rawSymbol === undefined ? undefined : symbolOf(rawSymbol);
+      if (fields.kind === undefined) {
+        if (!symbol || accountId !== undefined || Object.keys(fields).length) {
+          throw codedError('bad-args', '查报价与规格请只传 executorSessionId 和 symbol，查账户行情还需 accountId 和 kind');
+        }
+        const api = await apiFor(context);
+        context?.signal?.throwIfAborted();
+        if (!api.inspectMarket) throw codedError('not-implemented', '执行器不支持读取报价与规格');
+        const inspection = recordOf(await api.inspectMarket(executorSessionId, { instrument: symbol }));
+        if (!inspection) throw codedError('data-unavailable', '未能读取标的报价和规格');
+        const { instrument: _instrument, ...result } = inspection;
+        return { ...result, executorSessionId, symbol };
       }
-      const instrument = objectOf(value['instrument'], 'instrument');
-      if (api.inspectMarket === undefined) throw new Error('this deployment cannot read executor market data');
-      return api.inspectMarket(executorSessionId, {
-        instrument: {
-          venue: text(instrument['venue'], 'instrument.venue'),
-          ticker: text(instrument['ticker'], 'instrument.ticker'),
-          ...(typeof instrument['market'] === 'string' && instrument['market'] !== ''
-            ? { market: instrument['market'] }
-            : {}),
-        },
-      });
+      const id = requiredText(args, 'accountId', 200);
+      const query = executorMarketQuery({ ...fields, ...(symbol ? { ticker: symbol.ticker } : {}) });
+      const api = await apiFor(context);
+      context?.signal?.throwIfAborted();
+      if (!api.readMarket) throw codedError('not-implemented', '执行器不支持账户行情');
+      if (symbol) await checkAccountSymbol(api, executorSessionId, id, symbol, context?.signal);
+      const result = await api.readMarket(executorSessionId, { accountId: id, query });
+      return { executorSessionId, accountId: id, ...(symbol ? { symbol } : {}), ...result };
     },
-  });
+  }));
 
-  add({
-    name: 'executor.read_order_form', side: 'host', title: '读一个账户与标的的下单表单（只读）', idempotency: 'pure',
+  add(tradingRead({
+    name: 'executor.read_order_form', title: '读一个账户与标的的下单表单（只读）',
+    links: ['executor.list_accounts', 'executor.read_market', 'executor.list_actions'],
     args: {
-      type: 'object', required: ['executorSessionId', 'accountId', 'ticker'],
-      properties: {
-        executorSessionId: { type: 'string' },
-        accountId: { type: 'string' },
-        ticker: { type: 'string' },
-      },
+      type: 'object', required: ['executorSessionId', 'accountId', 'symbol'],
+      properties: { ...SESSION_ACCOUNT_FIELDS, symbol: SYMBOL_SCHEMA },
     },
     run: async (args, context) => {
-      const value = objectOf(args, 'args');
-      const id = text(value['executorSessionId'], 'executorSessionId');
-      const accountId = text(value['accountId'], 'accountId');
-      const ticker = text(value['ticker'], 'ticker');
+      const id = requiredText(args, 'executorSessionId', 200);
+      const accountId = requiredText(args, 'accountId', 200);
+      const symbol = symbolOf(recordOf(args)?.symbol);
       const api = await apiFor(context);
-      if (api.orderForm === undefined) throw new Error('this deployment cannot read executor order forms');
-      return api.orderForm(id, { accountId, ticker });
+      context?.signal?.throwIfAborted();
+      if (!api.orderForm) throw codedError('not-implemented', '执行器不支持读取下单表单');
+      await checkAccountSymbol(api, id, accountId, symbol, context?.signal);
+      return api.orderForm(id, { accountId, ticker: symbol.ticker });
     },
-  });
+  }));
 
   add({
     name: 'executor.create', side: 'host', title: '创建一个新的执行会话', idempotency: 'mutable', class: 'display',
@@ -848,72 +1001,6 @@ export function registerExecutorBridgeActions(
         args: value['args'] ?? {},
         ...(agentSessionId === undefined || agentSessionId === '' ? {} : { agentSessionId }),
         ...(typeof value['rationale'] === 'string' ? { rationale: value['rationale'] } : {}),
-      };
-      return (await apiFor(context)).submit(id, call);
-    },
-  });
-
-  add({
-    name: 'executor.subscribe', side: 'host', title: '订阅执行会话数据', idempotency: 'mutable',
-    args: {
-      type: 'object', required: ['executorSessionId', 'kind'],
-      properties: {
-        executorSessionId: { type: 'string' },
-        kind: { type: 'string', minLength: 1, description: '订阅 kind，例如 alerts / bars / quotes' },
-        key: { type: 'object', description: 'kind 的结构化 key；alerts 用 { alertId? }' },
-        agentSessionId: { type: 'string' },
-      },
-    },
-    run: async (args, context) => {
-      const value = objectOf(args, 'args');
-      const id = text(value['executorSessionId'], 'executorSessionId');
-      const kind = text(value['kind'], 'kind');
-      if (value['strategy'] !== undefined) throw new Error('strategy-key-required');
-      const explicit = value['agentSessionId'];
-      const agentSessionId = typeof explicit === 'string' && explicit !== '' ? explicit : context?.sessionId;
-      if (agentSessionId === undefined || agentSessionId === '') {
-        throw new Error('agentSessionId is required: this caller has no session id');
-      }
-      const call: ActionCall = {
-        actionId: randomUUID(),
-        name: 'subscribe',
-        actor: 'agent',
-        admission: 'next-step',
-        target: { kind: 'compose' },
-        args: { kind, key: value['key'] ?? {} },
-        agentSessionId,
-      };
-      return (await apiFor(context)).submit(id, call);
-    },
-  });
-
-  add({
-    name: 'executor.unsubscribe', side: 'host', title: '退订执行会话数据', idempotency: 'mutable',
-    args: {
-      type: 'object', required: ['executorSessionId', 'subscriptionId'],
-      properties: {
-        executorSessionId: { type: 'string' },
-        subscriptionId: { type: 'string', minLength: 1 },
-        agentSessionId: { type: 'string' },
-      },
-    },
-    run: async (args, context) => {
-      const value = objectOf(args, 'args');
-      const id = text(value['executorSessionId'], 'executorSessionId');
-      const subscriptionId = text(value['subscriptionId'], 'subscriptionId');
-      const explicit = value['agentSessionId'];
-      const agentSessionId = typeof explicit === 'string' && explicit !== '' ? explicit : context?.sessionId;
-      if (agentSessionId === undefined || agentSessionId === '') {
-        throw new Error('agentSessionId is required: this caller has no session id');
-      }
-      const call: ActionCall = {
-        actionId: randomUUID(),
-        name: 'unsubscribe',
-        actor: 'agent',
-        admission: 'next-step',
-        target: { kind: 'compose' },
-        args: { subscriptionId },
-        agentSessionId,
       };
       return (await apiFor(context)).submit(id, call);
     },

@@ -135,44 +135,33 @@ describe('executor.list', () => {
   });
 });
 
-describe('account.positions', () => {
-  it('分页给 total / hasMore;默认 20 条', async () => {
-    const all = await registry.get('account.positions')!.run({ accountId: 'a1' }) as {
-      positions: unknown[]; total: number; hasMore: boolean;
-    };
-    expect(all.total).toBe(3);
-    expect(all.positions).toHaveLength(3);
-    expect(all.hasMore).toBe(false);
+describe('data.portfolio', () => {
+  const portfolioId = 'strat:strat_a';
 
-    const page = await registry.get('account.positions')!.run({ accountId: 'a1', limit: 2 }) as {
-      positions: Array<{ instrument: { ticker: string } }>; total: number; hasMore: boolean;
-    };
-    expect(page.total).toBe(3);
-    expect(page.positions).toHaveLength(2);
-    expect(page.hasMore).toBe(true);
-
-    const offset = await registry.get('account.positions')!.run({ accountId: 'a1', limit: 2, offset: 2 }) as {
-      positions: Array<{ instrument: { ticker: string } }>;
-    };
-    expect(offset.positions.map((one) => one.instrument.ticker)).toEqual(['T2/USDT']);
-  });
-});
-
-describe('portfolio.list', () => {
-  it('默认摘要:给持仓数而不是持仓明细;detail:"full" 才展开', async () => {
-    const compact = await registry.get('portfolio.list')!.run({}) as {
+  it('默认摘要，只在 full 详情或单个组合中展开持仓', async () => {
+    const compact = await registry.get('data.portfolio.list')!.run({}) as {
       portfolios: Array<Record<string, unknown>>;
     };
-    // 账户切片要读非 paper 账户的场所快照;这里用策略切片钉住摘要/放大两档。
-    const slice = compact.portfolios.find((one) => one['id'] === 'strat:strat_a');
+    const slice = compact.portfolios.find(one => one.portfolioId === portfolioId);
     expect(slice).toMatchObject({ label: 'Alpha', positionCount: 1, unrealizedPnl: expect.any(Number) });
     expect(slice).not.toHaveProperty('positions');
-
-    const full = await registry.get('portfolio.list')!.run({ detail: 'full' }) as {
+    const full = await registry.get('data.portfolio.list')!.run({ detail: 'full' }) as {
       portfolios: Array<Record<string, unknown>>;
     };
-    const fullSlice = full.portfolios.find((one) => one['id'] === 'strat:strat_a');
-    expect((fullSlice?.['positions'] as unknown[])).toHaveLength(1);
+    const fullSlice = full.portfolios.find(one => one.portfolioId === portfolioId);
+    expect(fullSlice).toHaveProperty('positions.length', 1);
+    expect(await registry.get('data.portfolio.status')!.run({ portfolioId })).toEqual(fullSlice);
+  });
+
+  it('敞口和盈亏按同一切片返回，未找到的切片返回明确失败码', async () => {
+    const exposure = await registry.get('data.portfolio.exposure')!.run({ portfolioId });
+    expect(exposure).toMatchObject({
+      portfolioId, exposure: { net: 100, gross: 100 }, positions: [{ symbol: { ticker: 'BTC/USDT' }, weight: 1 }],
+    });
+    expect(await registry.get('data.portfolio.performance')!.run({ portfolioId })).toMatchObject({
+      portfolioId, scope: { kind: 'strategy' }, realizedPnl: 0, unrealizedPnl: 0, totalPnl: 0,
+    });
+    await expect(registry.get('data.portfolio.status')!.run({ portfolioId: 'strat:missing' })).rejects.toMatchObject({ code: 'unknown-path' });
   });
 });
 

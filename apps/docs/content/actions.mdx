@@ -15,17 +15,11 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 | 动作 | 执行侧 | 类别 | 幂等性 | 说明 |
 | --- | --- | --- | --- | --- |
 | `account.create` | host | display | mutable | 创建交易账户 |
-| `account.list` | host | headless | pure | 列出交易账户 |
-| `account.positions` | host | headless | pure | 一个账户的持仓(分页;默认 20 条) |
 | `account.remove` | host | display | mutable | 移除一个交易账户（连它的密钥） |
-| `account.status` | host | headless | pure | 读一个交易账户 |
-| `account.summary` | host | headless | pure | 一个账户的余额与权益摘要 |
 | `account.test` | host | display | pure | 测一个账户的连接 |
 | `account.update` | host | display | mutable | 改一个交易账户 |
 | `allocation.list` | host | headless | pure | 读归因表 |
 | `allocation.replace` | host | display | mutable | 整表替换归因 |
-| `portfolio.list` | host | headless | pure | 列出组合切片(摘要;持仓明细用 portfolio.status) |
-| `portfolio.status` | host | headless | pure | 读一个组合切片 |
 | `reconcile.list` | host | headless | pure | 列出对账解决策略 |
 | `risk.list` | host | headless | pure | 列出已注册风控规则 |
 
@@ -126,22 +120,15 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 | `executor.list` | host | headless | pure | 列出已注册执行器:默认只给摘要,建账户要的凭据字段用 id 或 detail:"full" |
 | `executor.list_actions` | host | headless | pure | 列出执行会话里的 action（默认摘要） |
 | `executor.list_events` | host | headless | pure | 读执行会话的原始事件（已脱敏） |
-| `executor.list_fills` | host | headless | pure | 按委托分页查询成交 |
 | `executor.list_inbox` | host | headless | pure | 列出执行会话的 action 回执(默认 pending,tail 20) |
-| `executor.list_ledger_entries` | host | headless | pure | 按账户与时间查询资金流水 |
-| `executor.list_orders` | host | headless | pure | 按账户查询委托与挂单 |
 | `executor.list_sessions` | host | headless | pure | 列出新的执行会话 |
-| `executor.read_market` | host | headless | pure | 读取标的报价和规格，或按账户查询执行器公开行情 |
-| `executor.read_order_form` | host | headless | pure | 读一个账户与标的的下单表单（只读） |
 | `executor.read_paths` | host | headless | pure | 读执行会话的落盘路径（sqlite/锁） |
 | `executor.read_snapshot` | host | headless | pure | 读执行会话视图（默认精简） |
 | `executor.reconcile` | host | display | pure | 与 venue 对账一个执行会话 |
 | `executor.seed_positions` | host | display | mutable | 把纸面执行会话设成一份持仓快照（复刻持仓） |
 | `executor.stop` | host | display | mutable | 停止一个执行会话 |
 | `executor.submit` | host | display | mutable | 提交一个执行会话 action |
-| `executor.subscribe` | host | headless | mutable | 订阅执行会话数据 |
 | `executor.unlink` | host | display | mutable | 解除 Agent 或策略实例关联 |
-| `executor.unsubscribe` | host | headless | mutable | 退订执行会话数据 |
 | `live.detach` | host | headless | mutable | 释放实盘执行会话的写锁（让另一个 DSH 实例接管） |
 | `strategy.attach` | host | display | mutable | 把策略挂到一个会话（默认调用方会话） |
 | `strategy.create` | host | display | mutable | 创建策略 |

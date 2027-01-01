@@ -1,5 +1,5 @@
 /**
- * 交易动作：`account.*` / `strategy.*` / `portfolio.*` / `allocation.*` / `risk.*`。
+ * 交易动作：`account.*` / `strategy.*` / `data.portfolio.*` / `allocation.*` / `risk.*`。
  * 执行会话与下单走 `executor.*`（见 `executor-actions.ts`）。
  *
  * 全部动作进同一个 `invest_action` 工具，**没有人类专属动作**：界面能做的，agent
@@ -11,9 +11,10 @@
 
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
-import type { ActionRunContext } from '../../shared/actions.ts';
+import { codedError, type ActionRunContext } from '../../shared/actions.ts';
+import { tradingRead } from './executor-actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
-import { optionalEnum, optionalInteger, optionalText } from '../actions/inputs.ts';
+import { optionalEnum, optionalInteger, optionalText, requiredText } from '../actions/inputs.ts';
 import {
   parseAccount,
   parseAllocation,
@@ -187,10 +188,10 @@ function executorFullOf(executor: ExecutorInfo): Record<string, unknown> {
   };
 }
 
-/** 组合切片摘要:持仓明细走 `portfolio.status`。 */
+/** 组合切片摘要，持仓明细走 data.portfolio.status。 */
 function portfolioSummaryOf(portfolio: PortfolioView): Record<string, unknown> {
   return {
-    id: portfolio.id,
+    portfolioId: portfolio.id,
     scope: portfolio.scope,
     label: portfolio.label,
     asOf: portfolio.asOf,
@@ -206,6 +207,10 @@ function portfolioSummaryOf(portfolio: PortfolioView): Record<string, unknown> {
   };
 }
 
+function portfolioDetail({ id, ...view }: PortfolioView) {
+  return { portfolioId: id, ...view };
+}
+
 /** 文件内容的字节数与行数。 */
 function sizeOf(text: string): { bytes: number; lines: number } {
   return { bytes: new TextEncoder().encode(text).length, lines: text.split('\n').length };
@@ -216,7 +221,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   const disposers: Array<() => void> = [];
   disposers.push(registry.describe(
     'trading',
-    '交易:account.* / strategy.* / order.* / portfolio.* / allocation.* / risk.* / reconcile.* / network.egress_ip;先读账户、策略与风控再下单。',
+    '交易前用 executor.list_accounts 查询账户，再按 executorSessionId 和 accountId 调 executor.read_account 或 executor.list_positions。组合查询用 data.portfolio.*。账户管理用 account.*，策略与风控用 strategy.* / allocation.* / risk.* / reconcile.*。',
   ));
   const add = (
     action: Parameters<ActionRegistry['register']>[0],
@@ -289,27 +294,6 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     }
   };
 
-  add({
-    name: 'account.list', side: 'host', title: '列出交易账户', args: { type: 'object' },
-    idempotency: 'pure',
-    run: async (_args, context) => {
-      const snapshot = await (await runtime(context)).accounts.read();
-      // paper 是每条 Executor Session 的内部账，不出现在账户列表/动作里。
-      return { ...snapshot, items: snapshot.items.filter((account) => account.mode !== 'paper') };
-    },
-  });
-  add({
-    name: 'account.status', side: 'host', title: '读一个交易账户', idempotency: 'pure',
-    args: { type: 'object', required: ['accountId'], properties: { accountId: { type: 'string' } } },
-    run: async (args, context) => {
-      const rt = await runtime(context);
-      const snapshot = await rt.accounts.read();
-      const account = snapshot.items.find((item) => item.id === (args as { accountId: string }).accountId);
-      // per-Executor Session 纸面账户不属于可查询的账户面；Executor Session 自己的视图走 accountSummary(accountId, executorSessionId)。
-      if (account === undefined || account.mode === 'paper') return null;
-      return { ...account, summary: await rt.accountSummary(account.id), positions: await rt.accountPositions(account.id) };
-    },
-  });
   add({
     name: 'account.create', side: 'host', title: '创建交易账户',
     idempotency: 'mutable', class: 'display',
@@ -863,70 +847,9 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     args: { type: 'object', required: ['accountId'], properties: { accountId: { type: 'string' } } },
     run: async (args, context) => (await runtime(context)).testAccount((args as { accountId: string }).accountId),
   });
-  add({
-    name: 'account.positions', side: 'host', title: '一个账户的持仓(分页;默认 20 条)', idempotency: 'pure',
-    args: {
-      type: 'object', required: ['accountId'],
-      properties: {
-        accountId: { type: 'string' },
-        limit: { type: 'integer', minimum: 1, description: '每页条数,默认 20,最大 200' },
-        offset: { type: 'integer', minimum: 0 },
-      },
-    },
-    returns: {
-      type: 'object',
-      required: ['accountId', 'positions', 'total'],
-      properties: {
-        accountId: { type: 'string' },
-        total: { type: 'integer' },
-        offset: { type: 'integer' },
-        limit: { type: 'integer' },
-        hasMore: { type: 'boolean' },
-        positions: { type: 'array', items: { type: 'object' } },
-      },
-    },
-    examples: [{ accountId: 'binance-live-xxxx-spot' }],
-    run: async (args, context) => {
-      const accountId = (args as { accountId: string }).accountId;
-      const limit = optionalInteger(args, 'limit', 1, 200) ?? 20;
-      const offset = optionalInteger(args, 'offset', 0, 100_000) ?? 0;
-      const all = await (await runtime(context)).accountPositions(accountId);
-      const page = all.slice(offset, offset + limit);
-      return {
-        accountId,
-        total: all.length,
-        offset,
-        limit,
-        hasMore: offset + page.length < all.length,
-        positions: page,
-      };
-    },
-  });
-  add({
-    name: 'account.summary', side: 'host', title: '一个账户的余额与权益摘要', idempotency: 'pure',
-    args: { type: 'object', required: ['accountId'], properties: { accountId: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).accountSummary((args as { accountId: string }).accountId),
-  });
-
-  /*
-   * ── Executor Session 的「总闸 / 文件 / journal / 汇总 / 未知单」────────────────────
-   * 总闸以前只有界面上那个开关。agent 是最需要能自己停手的一方（它比人更早
-   * 看到失控），所以它必须能拉闸，也必须能读到拉闸后的事实。
-   */
-
-  /*
-   * ── 审批：能看、能撤，不能批。
-   *
-   * 批准/拒绝**刻意不是动作**。风控配置要求人类审批时，结论只能由人在 `ctx.approval`
-   * 的对话里给；把 decide 开成动作，等于让 agent 自己盖章，这道门就不再是门。
-   * 撤销（cancel）方向相反：它只会让一张单不发生，撤不回任何已经给出的同意。
-   */
-
-  /* ── 保护单 ───────────────────────────────────────────────────────── */
-
-  /* ── 组合（只读视图） / 归因 ───────────────────────────────────────── */
-  add({
-    name: 'portfolio.list', side: 'host', title: '列出组合切片(摘要;持仓明细用 portfolio.status)', idempotency: 'pure',
+  add(tradingRead({
+    name: 'data.portfolio.list', title: '列出账户与策略组合切片，含净敞口、总敞口和盈亏',
+    links: ['data.portfolio.status', 'data.portfolio.exposure', 'data.portfolio.performance'],
     args: {
       type: 'object',
       properties: {
@@ -934,10 +857,9 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       },
     },
     returns: {
-      type: 'object',
-      required: ['portfolios'],
+      type: 'object', required: ['portfolios', 'failures'],
       properties: {
-        portfolios: { type: 'array', items: { type: 'object' } },
+        portfolios: { type: 'array', items: { type: 'object', properties: { portfolioId: { type: 'string' } } } },
         failures: { type: 'array', items: { type: 'object' } },
       },
     },
@@ -945,21 +867,43 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     run: async (args, context) => {
       const detail = optionalEnum(args, 'detail', ['compact', 'full'] as const);
       const view = await (await runtime(context)).portfolioViews();
-      if (detail === 'full') return view;
-      return { portfolios: view.portfolios.map(portfolioSummaryOf), failures: view.failures };
+      return {
+        portfolios: view.portfolios.map(detail === 'full' ? portfolioDetail : portfolioSummaryOf),
+        failures: view.failures.map(({ id }) => ({ portfolioId: id, code: 'data-unavailable' })),
+      };
     },
-  });
-  add({
-    name: 'portfolio.status', side: 'host', title: '读一个组合切片', idempotency: 'pure',
-    args: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
-    run: async (args, context) => {
-      const view = await (await runtime(context)).portfolioViews();
-      const found = view.portfolios.find((item) => item.id === (args as { id: string }).id);
-      if (found !== undefined) return found;
-      const failureEntry = view.failures.find((item) => item.id === (args as { id: string }).id);
-      return failureEntry === undefined ? null : { error: failureEntry.message };
-    },
-  });
+  }));
+  for (const { name, title, key } of [
+    { name: 'data.portfolio.status', title: '读一个组合切片的持仓、盈亏与对账明细', key: 'status' },
+    { name: 'data.portfolio.exposure', title: '读组合净敞口、总敞口和各持仓权重', key: 'exposure' },
+    { name: 'data.portfolio.performance', title: '读组合当前权益与盈亏，已实现盈亏仅含本系统记录的成交', key: 'performance' },
+  ] as const) {
+    add(tradingRead({
+      name, title,
+      examples: [{ portfolioId: 'strat:strat_a' }],
+      links: key === 'status' ? ['data.portfolio.list', 'allocation.list'] : ['data.portfolio.list', 'data.portfolio.status'],
+      args: {
+        type: 'object', required: ['portfolioId'],
+        properties: { portfolioId: { type: 'string', description: '取自 data.portfolio.list 的 portfolios[].portfolioId' } },
+      },
+      run: async (args, context) => {
+        const portfolioId = requiredText(args, 'portfolioId', 210);
+        const view = await (await runtime(context)).portfolioViews();
+        const found = view.portfolios.find(item => item.id === portfolioId);
+        if (!found) {
+          if (view.failures.some(item => item.id === portfolioId)) throw codedError('data-unavailable', '账户快照暂不可用');
+          throw codedError('unknown-path', '未找到组合，请用 data.portfolio.list 核对 portfolioId');
+        }
+        if (key === 'status') return portfolioDetail(found);
+        const { scope, label, asOf, exposure, positions, cash, equity, realizedPnl, unrealizedPnl } = found;
+        const base = { portfolioId, scope, label, asOf, currency: found.executor?.currency };
+        if (key === 'exposure') {
+          return { ...base, exposure, positions: positions.map(({ instrument, notional, weight }) => ({ symbol: instrument, notional, weight })) };
+        }
+        return { ...base, cash, equity, realizedPnl, unrealizedPnl, totalPnl: realizedPnl + unrealizedPnl };
+      },
+    }));
+  }
   add({
     name: 'allocation.list', side: 'host', title: '读归因表', idempotency: 'pure', args: { type: 'object' },
     run: async (_args, context) => (await runtime(context)).allocations.read(),

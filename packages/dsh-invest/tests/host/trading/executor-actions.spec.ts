@@ -1,4 +1,6 @@
 import { expect, it, vi } from 'vitest';
+import { FeedError } from '../../../src/host/feed/index.ts';
+import { validateArgs } from '../../../src/host/actions/args.ts';
 import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
 import type { ActionCall } from 'dsh-invest-executor';
 import type { ExecutorParticipant, ExecutorSessionApi } from 'dsh-invest-executor-api';
@@ -13,7 +15,13 @@ function apiOf() {
     async snapshot(id) {
       calls.push(`snapshot:${id}`);
       return {
-        executorSessionId: id,
+        executorSessionId: id, asOfSeq: id === 'live' ? 2 : 10,
+        accounts: [{
+          accountId: 'a1', executorId: 'ex', venue: 'binance', mode: id === 'live' ? 'live' : 'paper',
+          positionsComplete: false, equity: id === 'live' ? '1000.50' : '100.00', cash: '5.00',
+        }],
+        executors: [{ executorId: 'ex', accountId: 'a1', venue: 'binance', kind: 'perp', marketType: 'linear-usdt' }],
+        positions: ['a1', 'a2', 'a1'].map((accountId, index) => ({ accountId, instrument: { ticker: 'T' + index } })),
         actions: [{
           name: 'order.place', owner: 'executor', actionId: 'order.place:x',
           target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a1' },
@@ -42,9 +50,10 @@ it('exposes list/actions/inbox/create/submit/control through the same API', asyn
   const dispose = registerExecutorBridgeActions(registry, async () => api);
   expect(registry.list().map((action) => action.name)).toEqual([
     'executor.api_key.create', 'executor.api_key.list', 'executor.api_key.delete',
-    'executor.list_sessions', 'executor.list_orders', 'executor.list_fills', 'executor.list_ledger_entries', 'executor.read_snapshot', 'executor.list_actions', 'executor.list_inbox',
+    'executor.list_sessions', 'executor.list_accounts', 'executor.read_account', 'executor.list_positions',
+    'executor.list_orders', 'executor.list_fills', 'executor.list_ledger_entries', 'executor.read_snapshot', 'executor.list_actions', 'executor.list_inbox',
     'executor.list_events', 'executor.read_paths', 'executor.read_market', 'executor.read_order_form', 'executor.create', 'executor.seed_positions', 'executor.submit',
-    'executor.subscribe', 'executor.unsubscribe', 'executor.link', 'executor.unlink', 'executor.reconcile', 'executor.stop',
+    'executor.link', 'executor.unlink', 'executor.reconcile', 'executor.stop',
   ]);
 
   expect(await registry.get('executor.list_sessions')!.run({})).toEqual([{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 2 }]);
@@ -106,30 +115,124 @@ it('carries the calling agent session when it declares a subscription', async ()
   })).rejects.toThrow('agentSessionId is required for actor agent');
 });
 
-it('subscribes / unsubscribes through the compose action in one call', async () => {
-  const { api, submitted } = apiOf();
+it('列出常驻实盘和模拟账户，按会话隔离同名账户及其余额', async () => {
+  const { api } = apiOf();
+  const registry = createActionRegistry();
+  registerExecutorBridgeActions(registry, async () => ({
+    ...api,
+    async list() {
+      return ['live', 'es_1', 'unavailable'].map(executorSessionId => ({ executorSessionId, lastSeq: 1, createdAt: 1 }));
+    },
+    async snapshot(id) {
+      if (id === 'unavailable') throw new Error('private-provider-message');
+      return api.snapshot(id);
+    },
+  }));
+  const list = await registry.get('executor.list_accounts')!.run({});
+  expect(list).toMatchObject({
+    scope: 'workspace', complete: false, failures: [{ executorSessionId: 'unavailable', code: 'data-unavailable' }],
+    items: [
+      { executorSessionId: 'live', accountId: 'a1', mode: 'live', market: 'linear-usdt' },
+      { executorSessionId: 'es_1', accountId: 'a1', mode: 'paper' },
+    ],
+  });
+  expect(JSON.stringify(list)).not.toContain('private-provider-message');
+  expect(await registry.get('executor.list_accounts')!.run({ executorSessionId: 'live' })).toMatchObject({
+    scope: 'session', complete: true, items: [{ accountId: 'a1', mode: 'live' }],
+  });
+  const read = registry.get('executor.read_account')!;
+  expect(await read.run({ executorSessionId: 'live', accountId: 'a1' })).toMatchObject({ equity: '1000.50' });
+  expect(await read.run({ executorSessionId: 'es_1', accountId: 'a1' })).toMatchObject({ equity: '100.00', cash: '5.00' });
+  await expect(read.run({ executorSessionId: 'es_1', accountId: 'missing' })).rejects.toMatchObject({ code: 'unknown-path' });
+  await expect(read.run({ executorSessionId: 'unavailable', accountId: 'a1' })).rejects.toMatchObject({
+    code: 'data-unavailable', message: expect.not.stringContaining('private-provider-message'),
+  });
+});
+
+it('按账户分页持仓，保留快照完整性，快照更新后需重新获取游标', async () => {
+  const { api } = apiOf();
   const registry = createActionRegistry();
   registerExecutorBridgeActions(registry, async () => api);
-  await registry.get('executor.subscribe')!.run({
-    executorSessionId: 'es_1',
-    kind: 'alerts',
-    key: { alertId: 'alert-1' },
-  }, { sessionId: 'agent-1' });
-  expect(submitted[0]).toMatchObject({
-    name: 'subscribe', actor: 'agent', agentSessionId: 'agent-1', target: { kind: 'compose' },
-    args: { kind: 'alerts', key: { alertId: 'alert-1' } },
+  const read = registry.get('executor.list_positions')!;
+  const target = { executorSessionId: 'es_1', accountId: 'a1' };
+  const page = await read.run({ ...target, limit: 1 }) as { nextCursor: string };
+  expect(page).toMatchObject({ ...target, positionsComplete: false, total: 2, complete: false, items: [{ instrument: { ticker: 'T0' } }] });
+  expect(await read.run({ ...target, cursor: page.nextCursor })).toMatchObject({
+    positionsComplete: false, complete: true, items: [{ instrument: { ticker: 'T2' } }],
   });
-  await registry.get('executor.unsubscribe')!.run({
-    executorSessionId: 'es_1',
-    subscriptionId: 'sub_1',
-  }, { sessionId: 'agent-1' });
-  expect(submitted[1]).toMatchObject({
-    name: 'unsubscribe', actor: 'agent', agentSessionId: 'agent-1', target: { kind: 'compose' },
-    args: { subscriptionId: 'sub_1' },
-  });
-  await expect(registry.get('executor.subscribe')!.run({
-    executorSessionId: 'es_1', kind: 'alerts', key: {},
-  })).rejects.toThrow('agentSessionId is required');
+  await expect(read.run({ ...target, executorSessionId: 'live', cursor: page.nextCursor })).rejects.toMatchObject({ code: 'bad-args' });
+});
+
+const sessionAccount = { executorSessionId: 'es_1', accountId: 'a1' };
+const symbol = { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' };
+
+it('委托、成交与流水使用结构化标的和独立筛选项，原样保留执行器的读取范围与分页', async () => {
+  const { api } = apiOf();
+  const registry = createActionRegistry();
+  const page = { scope: 'account' as const, asOfSeq: 10, complete: false, nextCursor: '10:1', items: [] };
+  const query = vi.fn(async () => page);
+  registerExecutorBridgeActions(registry, async () => ({ ...api, orders: query, fills: query, ledger: query }));
+  for (const [name, filters] of [
+    ['executor.list_orders', { openOnly: true, clientOrderId: 'client' }],
+    ['executor.list_fills', { orderId: 'order' }],
+    ['executor.list_ledger_entries', { from: 1, to: 3 }],
+  ] as const) {
+    const params = { ...filters, limit: 3, scope: 'account' };
+    const result = await registry.get(name)!.run({ ...sessionAccount, ...params, symbol });
+    expect(result).toMatchObject({ ...sessionAccount, ...page });
+    expect(query).toHaveBeenLastCalledWith('es_1', { ...params, accountId: 'a1', instrument: symbol });
+  }
+  await expect(registry.get('executor.list_ledger_entries')!.run({ ...sessionAccount, openOnly: true }))
+    .rejects.toMatchObject({ code: 'bad-args' });
+  await expect(registry.get('executor.list_orders')!.run({ ...sessionAccount, from: 30, to: 1 }))
+    .rejects.toMatchObject({ code: 'bad-args' });
+  expect(query).toHaveBeenCalledTimes(3);
+});
+
+it('账户环境行情与下单表单先核对场馆和市场，再向执行器传入代码', async () => {
+  const { api } = apiOf();
+  const registry = createActionRegistry();
+  const readMarket = vi.fn(async () => ({ kind: 'bars' as const, items: [] }));
+  const orderForm = vi.fn(async () => ({ form: null }));
+  registerExecutorBridgeActions(registry, async () => ({ ...api, readMarket, orderForm }));
+  const params = { kind: 'bars', timeframe: '1m', from: 0, to: 123, limit: 5 };
+  const market = registry.get('executor.read_market')!;
+  expect(await market.run({ ...sessionAccount, ...params, symbol })).toMatchObject({ kind: 'bars', items: [], symbol });
+  expect(readMarket).toHaveBeenCalledWith('es_1', { accountId: 'a1', query: { ...params, ticker: symbol.ticker } });
+  const form = registry.get('executor.read_order_form')!;
+  await form.run({ ...sessionAccount, symbol });
+  expect(orderForm).toHaveBeenCalledWith('es_1', { accountId: 'a1', ticker: symbol.ticker });
+  await expect(form.run({ ...sessionAccount, symbol: { ...symbol, venue: 'other' } })).rejects.toMatchObject({ code: 'bad-args' });
+  await expect(market.run({ ...sessionAccount, ...params, symbol: { ...symbol, market: 'spot' } })).rejects.toMatchObject({ code: 'bad-args' });
+  await expect(market.run({ ...sessionAccount, ...params, symbol, unexpected: true })).rejects.toMatchObject({ code: 'bad-args' });
+  await expect(market.run({ ...sessionAccount, symbol, kind: 'funding', timeframe: '1m' })).rejects.toMatchObject({ code: 'bad-args' });
+  expect(readMarket).toHaveBeenCalledTimes(1);
+  expect(orderForm).toHaveBeenCalledTimes(1);
+});
+
+it('无标的的会话行情按账户查询，限流原因只留给私有 HTTP 层', async () => {
+  const { api } = apiOf();
+  const registry = createActionRegistry();
+  const cause = new FeedError('rate-limited', 'private-provider-message');
+  const readMarket = vi.fn(async () => ({ kind: 'time' as const, time: 123 })).mockRejectedValueOnce(cause);
+  registerExecutorBridgeActions(registry, async () => ({ ...api, readMarket }));
+  const action = registry.get('executor.read_market')!;
+  const params = { ...sessionAccount, kind: 'time' };
+  const failure = await action.run(params).catch((error: unknown) => error);
+  expect(failure).toMatchObject({ code: 'data-unavailable', cause });
+  expect(JSON.stringify(failure)).not.toContain('private-provider-message');
+  expect(await action.run(params)).toMatchObject({ kind: 'time', time: 123 });
+  expect(readMarket).toHaveBeenCalledWith('es_1', { accountId: 'a1', query: { kind: 'time' } });
+});
+
+it('取消后不再向执行器发读取请求', async () => {
+  const { api, calls } = apiOf();
+  const registry = createActionRegistry();
+  registerExecutorBridgeActions(registry, async () => api);
+  const controller = new AbortController();
+  controller.abort(new Error('cancel-read'));
+  await expect(registry.get('executor.read_account')!.run(sessionAccount, { signal: controller.signal })).rejects.toThrow('cancel-read');
+  expect(calls).toEqual([]);
 });
 
 it('links the calling session by default and brings its page to the front', async () => {
@@ -222,7 +325,7 @@ it('默认精简视图，按 include/detail 渐进放大', async () => {
   expect(compact.actions).toBeUndefined();
   expect(compact.activity).toBeUndefined();
   expect(compact.turns).toBeUndefined();
-  expect(compact.counts).toMatchObject({ actions: 1, inbox: 2, accounts: 0, executors: 0, positions: 0 });
+  expect(compact.counts).toMatchObject({ actions: 1, inbox: 2, accounts: 1, executors: 1, positions: 3 });
 
   const withActions = await registry.get('executor.read_snapshot')!.run({
     executorSessionId: 'es_1', include: ['actions'],
@@ -264,6 +367,7 @@ it('执行会话视图:positions 也按 limit 取尾页,include 才给全量', a
   expect((page['positions'] as unknown[])).toHaveLength(2);
   expect((page['counts'] as Record<string, number>)['positions']).toBe(3);
 
+  expect(validateArgs(registry.get('executor.read_snapshot')!.args, { executorSessionId: 'es_1', include: ['positions'] })).toBeUndefined();
   const all = await registry.get('executor.read_snapshot')!.run({
     executorSessionId: 'es_1', limit: 2, include: ['positions'],
   }) as Record<string, unknown>;
@@ -343,13 +447,11 @@ it('读诊断事件、落盘路径与市场规格', async () => {
   expect(await registry.get('executor.read_paths')!.run({ executorSessionId: 'es_1' }))
     .toMatchObject({ sqlite: '/tmp/es_1/session.sqlite' });
 
-  expect(await registry.get('executor.read_market')!.run({
-    executorSessionId: 'es_1',
-    instrument: { venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
-  })).toMatchObject({ price: { last: 47_000 }, spec: { minNotional: 50 } });
+  expect(await registry.get('executor.read_market')!.run({ executorSessionId: 'es_1', symbol }))
+    .toMatchObject({ symbol, price: { last: 47_000 }, spec: { minNotional: 50 }, input: { instrument: symbol } });
   await expect(registry.get('executor.read_market')!.run({
-    executorSessionId: 'es_1', instrument: { venue: 'binance' },
-  })).rejects.toThrow('instrument.ticker');
+    executorSessionId: 'es_1', symbol: { venue: 'binance' },
+  })).rejects.toMatchObject({ code: 'bad-args' });
 });
 
 it('executor.create 的 accounts 带完整的账户字段 schema', () => {
