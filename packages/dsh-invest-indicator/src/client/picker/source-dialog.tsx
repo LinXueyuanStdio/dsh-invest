@@ -46,7 +46,8 @@ function hostOf(url: string): string {
 
 /** 同步失败只显示状态，不把后端校验原文丢给用户。 */
 function statusOf(source: LibrarySource, t: Translate): string {
-  return source.lastError === undefined ? t('indicatorPicker.source.status.ready') : t('indicatorPicker.source.status.failed');
+  if (source.lastError !== undefined) return t('indicatorPicker.source.status.failed');
+  return source.kind === 'official' ? t('indicatorPicker.source.status.offline') : t('indicatorPicker.source.status.ready');
 }
 
 /** 来源管理弹窗。 */
@@ -63,6 +64,7 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
   const [previewSource, setPreviewSource] = useState<LibrarySource | undefined>();
   const [updatePreview, setUpdatePreview] = useState<LibrarySourcePreview | undefined>();
   const [previewBusy, setPreviewBusy] = useState(false);
+  const [offlineNotice, setOfflineNotice] = useState(false);
   const official = sources.filter((source) => source.kind === 'official');
   const thirdparty = sources.filter((source) => source.kind === 'thirdparty');
 
@@ -125,7 +127,6 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
     try {
       await rollback(source.id, revision);
       setHistorySource(undefined);
-      await refresh(source.id);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -138,13 +139,16 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
       setPreviewSource(undefined);
       return;
     }
+    setError(undefined);
+    setOfflineNotice(false);
     setPreviewSource(source);
     setUpdatePreview(undefined);
     setPreviewBusy(true);
     try {
       setUpdatePreview(await preview(source.id));
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      if (source.kind === 'official' && source.count > 0) setOfflineNotice(true);
+      else setError(reason instanceof Error ? reason.message : String(reason));
       setPreviewSource(undefined);
     } finally {
       setPreviewBusy(false);
@@ -154,12 +158,14 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
   const applyUpdate = async (source: LibrarySource): Promise<void> => {
     setPreviewBusy(true);
     setError(undefined);
+    setOfflineNotice(false);
     try {
       await refresh(source.id);
       setPreviewSource(undefined);
       setUpdatePreview(undefined);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      if (source.kind === 'official' && source.count > 0) setOfflineNotice(true);
+      else setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       setPreviewBusy(false);
     }
@@ -167,8 +173,9 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
 
   const previewPanel = (source: LibrarySource): ReactElement | null => {
     if (previewSource?.id !== source.id) return null;
-    const changed = updatePreview !== undefined
-      && (updatePreview.inserted > 0 || updatePreview.updated > 0 || updatePreview.removed > 0 || updatePreview.revision !== updatePreview.currentRevision);
+    const changed = updatePreview !== undefined && (source.kind === 'official'
+      ? updatePreview.revision > updatePreview.currentRevision
+      : updatePreview.inserted > 0 || updatePreview.updated > 0 || updatePreview.removed > 0 || updatePreview.revision !== updatePreview.currentRevision);
     return (
       <div className="dsh-invest-source-preview" role="group" aria-label={t('indicatorPicker.source.preview')}>
         <div className="dsh-invest-source-preview-head">
@@ -269,6 +276,7 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
             ))}
           </ul>
           {official.map((source) => <div key={`preview-${source.id}`}>{previewPanel(source)}</div>)}
+          {offlineNotice ? <p className="dsh-invest-source-error-text" role="alert">{t('indicatorPicker.source.updateFailed')}</p> : null}
           {official.map((source) => <div key={`history-${source.id}`}>{historyPanel(source)}</div>)}
         </section>
 

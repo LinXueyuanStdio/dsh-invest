@@ -6,7 +6,6 @@ import { Readable } from 'node:stream';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createIndicatorStore } from '../../src/host/store.ts';
 import {
@@ -16,8 +15,7 @@ import {
 } from '../../src/host/routes.ts';
 
 const ROOT = new URL('../fixtures/official/', import.meta.url);
-const OFFICIAL = new URL('index.json', ROOT).pathname;
-const OPENMARKET = pathToFileURL(new URL('openmarket/index.json', ROOT).pathname).toString();
+const OPENMARKET = new URL('openmarket/index.json', ROOT).href;
 const dirs: string[] = [];
 const stores: ReturnType<typeof createIndicatorStore>[] = [];
 
@@ -71,7 +69,6 @@ async function setup(): Promise<{ handler: ReturnType<typeof createIndicatorHand
   dirs.push(dir);
   const env = {
     DSH_E2E_ALLOW_LOOPBACK_SOURCES: '1',
-    DSH_INVEST_INDICATOR_OFFICIAL_INDEX: OFFICIAL,
   } as NodeJS.ProcessEnv;
   const storesByWorkspace = new Map<string, ReturnType<typeof createIndicatorStore>>();
   const storeFor = (workspace?: string) => {
@@ -97,7 +94,7 @@ describe('指标库路由', () => {
     expect(sent.status).toBe(403);
   });
 
-  it('搜索自动同步官方源并返回分页字段', async () => {
+  it('搜索加载内置官方源并返回分页字段', async () => {
     const { handler } = await setup();
     const sent = await call(handler, '/search?q=ema&limit=5');
     expect(sent.status).toBe(200);

@@ -3,7 +3,6 @@
  */
 
 import { mkdtemp, rm } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -24,7 +23,6 @@ async function setup(): Promise<{ registry: IndicatorActionRegistry; store: Retu
   dirs.push(dir);
   const store = createIndicatorStore({
     file: join(dir, 'indicators.sqlite'),
-    env: { DSH_E2E_ALLOW_LOOPBACK_SOURCES: '1', DSH_INVEST_INDICATOR_OFFICIAL_INDEX: fileURLToPath(new URL('../fixtures/official/index.json', import.meta.url)) } as NodeJS.ProcessEnv,
   });
   stores.push(store);
   const actions = new Map<string, CandidateAction>();

@@ -3,7 +3,7 @@
   "formatVersion": 1,
   "slug": "dsh-invest-official-indicators",
   "version": "1.0.0",
-  "revision": 1,
+  "revision": 2,
   "title": {
     "zh": "官方指标库",
     "en": "Official indicators"
@@ -12,8 +12,8 @@
     "zh": "dsh-invest 官方 Pine 指标库",
     "en": "Official Pine indicator library for dsh-invest"
   },
-  "homepage": "https://github.com/LinXueyuanStdio/dsh-invest-official-indicators",
-  "repository": "https://github.com/LinXueyuanStdio/dsh-invest-official-indicators",
+  "homepage": "https://github.com/LinXueyuanStdio/dsh-invest/tree/main/assets/indicators",
+  "repository": "https://github.com/LinXueyuanStdio/dsh-invest",
   "author": "mihakralj",
   "license": "MIT",
   "publishedAt": "2026-12-10T00:00:00Z",

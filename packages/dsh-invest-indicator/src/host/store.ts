@@ -9,7 +9,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -23,7 +23,9 @@ import {
   type LocalizedText,
 } from './schema.ts';
 import {
-  fileSourceUrl,
+  bundledManifest,
+  loadBundledIndex,
+  previewIndex,
   loadIndex,
   type LoadedIndex,
   type LoadedIndicator,
@@ -36,7 +38,8 @@ function globalInvestDir(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 /** 官方仓库的索引地址。 */
-export const OFFICIAL_SOURCE_URL = 'https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest-official-indicators/main/index.json';
+export const OFFICIAL_SOURCE_URL = 'https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/indicators/index.json';
+const OFFICIAL_INPUT = { url: OFFICIAL_SOURCE_URL, official: true, trusted: true } as const;
 
 /** 来源种类。 */
 export type IndicatorSourceKind = 'official' | 'thirdparty' | 'my';
@@ -180,7 +183,7 @@ export interface SaveMyInput {
 
 /** 存储面。 */
 export interface IndicatorStore {
-  importSource(input: SourceInput, options?: { trusted?: boolean; official?: boolean; force?: boolean }): Promise<ImportResult>;
+  importSource(input: SourceInput, options?: { trusted?: boolean; force?: boolean }): Promise<ImportResult>;
   removeSource(id: string): void;
   listSources(): readonly IndicatorSourceRecord[];
   search(query?: IndicatorSearchQuery): IndicatorSearchResult;
@@ -213,23 +216,6 @@ export function uuidv7(now = Date.now()): string {
   bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
   const hex = bytes.toString('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
-/** 本地官方 fixture：仓库根 / 包上一级 / 环境变量。 */
-export function officialSourceInput(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): SourceInput | undefined {
-  const explicit = env['DSH_INVEST_INDICATOR_OFFICIAL_INDEX'];
-  const candidates = [
-    ...(explicit === undefined ? [] : [explicit]),
-    join(cwd, 'docs', 'indicators', 'index.json'),
-    join(cwd, '..', '..', 'docs', 'indicators', 'index.json'),
-    join(cwd, '..', 'docs', 'indicators', 'index.json'),
-  ];
-  for (const candidate of candidates) {
-    if (!existsSync(candidate)) continue;
-    const url = fileSourceUrl(candidate);
-    if (url !== undefined) return { url, official: true, trusted: true };
-  }
-  return { url: OFFICIAL_SOURCE_URL, official: true, trusted: true };
 }
 
 /** 语义化版本比较；只认识数字段，预发布按字符串兜底。 */
@@ -461,11 +447,22 @@ export function createIndicatorStore(options: {
     );
   };
 
-  const importSource = async (
+  const updateInput = (row: Row): SourceInput => {
+    if (row['kind'] === 'official') return OFFICIAL_INPUT;
+    if (row['kind'] === 'my') throw new IndicatorIndexError('我的脚本没有来源索引');
+    return {
+      url: String(row['url']),
+      ...(typeof row['git_path'] === 'string' ? { path: row['git_path'] } : {}),
+      ...(typeof row['git_ref'] === 'string' ? { ref: row['git_ref'] } : {}),
+      trusted: Number(row['trusted']) === 1,
+    };
+  };
+
+  const saveIndex = (
     input: SourceInput,
-    importOptions: { trusted?: boolean; official?: boolean; force?: boolean } = {},
-  ): Promise<ImportResult> => {
-    const loaded = await loadIndex(input, env);
+    loaded: LoadedIndex,
+    importOptions: { trusted?: boolean; force?: boolean } = {},
+  ): ImportResult => {
     const existing = sourceByUrl(input.url) ?? (input.official === true ? sourceBySlug(OFFICIAL_SOURCE_SLUG) : undefined);
     if (existing !== undefined && importOptions.force !== true) {
       const revision = Number(existing['revision']);
@@ -488,7 +485,7 @@ export function createIndicatorStore(options: {
       }
     }
     const trusted = importOptions.trusted ?? input.trusted ?? existing?.['trusted'] === 1;
-    const kind: IndicatorSourceKind = importOptions.official === true ? 'official' : 'thirdparty';
+    const kind: IndicatorSourceKind = input.official === true ? 'official' : 'thirdparty';
     const transport: 'https' | 'git' | 'local' = input.url.startsWith('git+https://')
       ? 'git'
       : input.url.startsWith('file:') ? 'local' : 'https';
@@ -612,7 +609,7 @@ export function createIndicatorStore(options: {
       db.exec('COMMIT');
     } catch (error) {
       db.exec('ROLLBACK');
-      recordFailure(input, error);
+      if (!input.official) recordFailure(input, error);
       throw error;
     }
     // 保留最近 20 个来源快照、每个指标最近 10 个版本。
@@ -645,10 +642,19 @@ export function createIndicatorStore(options: {
    */
   const ensureOfficial = (): Promise<void> => {
     officialAttempt ??= (async () => {
-      const input = officialSourceInput(env);
-      if (input === undefined) return;
+      const input = OFFICIAL_INPUT;
       try {
-        await importSource(input, { official: true, trusted: true });
+        const manifest = bundledManifest();
+        const existing = sourceBySlug(OFFICIAL_SOURCE_SLUG);
+        if (existing !== undefined && Number(existing['revision']) >= manifest.revision) {
+          // 保留已安装的更新。旧安装可能还指向已失效的 GitHub 仓库。
+          if (existing['url'] !== input.url || existing['last_error'] !== null) {
+            db.prepare("UPDATE sources SET url = ?, transport = 'https', last_error = NULL WHERE id = ?")
+              .run(input.url, String(existing['id']));
+          }
+          return;
+        }
+        saveIndex(input, await loadBundledIndex(manifest, input.url));
       } catch (error) {
         recordFailure(input, error);
         warn(`[dsh-invest] 官方指标源不可用:${error instanceof Error ? error.message : String(error)}`);
@@ -778,28 +784,29 @@ export function createIndicatorStore(options: {
   };
 
   return {
-    importSource,
+    async importSource(input, options) {
+      return saveIndex(input, await loadIndex(input, env), options);
+    },
     listSources,
     search,
     ensureOfficial,
     async refresh(id?: string) {
       const rows = id === undefined
-        ? db.prepare('SELECT * FROM sources ORDER BY id').all() as Row[]
+        ? db.prepare("SELECT * FROM sources WHERE kind != 'my' ORDER BY id").all() as Row[]
         : [sourceById(id)].filter((row): row is Row => row !== undefined);
       if (id !== undefined && rows.length === 0) throw new IndicatorIndexError('指标库不存在');
       const out: ImportResult[] = [];
       for (const row of rows) {
-        const input: SourceInput = {
-          url: String(row['url']),
-          ...(typeof row['git_path'] === 'string' ? { path: row['git_path'] } : {}),
-          ...(typeof row['git_ref'] === 'string' ? { ref: row['git_ref'] } : {}),
-          trusted: Number(row['trusted']) === 1,
-          ...(row['kind'] === 'official' ? { official: true } : {}),
-        };
+        const input = updateInput(row);
         try {
-          out.push(await importSource(input, { official: row['kind'] === 'official', force: true }));
+          // 官方库只下载新增或变更的 Pine。复用前仍按远端索引校验源码。
+          const cached = input.official ? new Map(
+            (db.prepare('SELECT source_hash, pine FROM indicators WHERE source_id = ?').all(String(row['id'])) as Row[])
+              .map((item) => [String(item['source_hash']), String(item['pine'])]),
+          ) : undefined;
+          out.push(saveIndex(input, await loadIndex(input, env, cached), { force: !input.official }));
         } catch (error) {
-          recordFailure(input, error);
+          if (!input.official || Number(row['revision']) === 0) recordFailure(input, error);
           throw error;
         }
       }
@@ -819,16 +826,7 @@ export function createIndicatorStore(options: {
     async previewSource(id) {
       const source = sourceById(id);
       if (source === undefined) throw new IndicatorIndexError('指标库不存在');
-      const kind = String(source['kind']);
-      if (kind === 'my') throw new IndicatorIndexError('我的脚本没有来源索引');
-      const input: SourceInput = {
-        url: String(source['url']),
-        ...(typeof source['git_path'] === 'string' ? { path: source['git_path'] } : {}),
-        ...(typeof source['git_ref'] === 'string' ? { ref: source['git_ref'] } : {}),
-        trusted: Number(source['trusted']) === 1,
-        ...(kind === 'official' ? { official: true } : {}),
-      };
-      const loaded = await loadIndex(input, env);
+      const loaded = await previewIndex(updateInput(source), env);
       const rows = db.prepare(
         "SELECT external_key, source_hash FROM indicators WHERE source_id = ? AND scope = 'global' AND workspace_id = ''",
       ).all(id) as Row[];
@@ -839,8 +837,9 @@ export function createIndicatorStore(options: {
       for (const indicator of loaded.indicators) {
         seen.add(indicator.key);
         const hash = current.get(indicator.key);
+        const nextHash = indicator.source.type === 'file' ? indicator.source.sha256 : sha256Hex(indicator.source.pine);
         if (hash === undefined) inserted += 1;
-        else if (hash !== indicator.sourceHash) updated += 1;
+        else if (hash !== nextHash) updated += 1;
       }
       let removed = 0;
       for (const key of current.keys()) if (!seen.has(key)) removed += 1;

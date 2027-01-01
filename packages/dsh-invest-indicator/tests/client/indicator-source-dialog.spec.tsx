@@ -13,7 +13,7 @@ const t = translatorFor('zh');
 
 const source = (over: Partial<LibrarySource>): LibrarySource => ({
   id: 'official', slug: 'dsh-invest-official-indicators', kind: 'official',
-  url: 'https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest-official-indicators/main/index.json',
+  url: 'https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/indicators/index.json',
   title: { zh: '官方指标库', en: 'Official indicators' }, version: '1.0.0', revision: 1,
   trusted: true, fetchedAt: '', count: 143, ...over,
 });
@@ -58,6 +58,20 @@ describe('指标库管理', () => {
     view.unmount();
   });
 
+  it('检查失败保留离线可用状态，不把错误挂在第三方表单上', async () => {
+    const view = mount(createElement(SourceDialog, {
+      sources: [source({})], loading: false, locale: 'zh', t, close: () => {},
+      add: async () => {}, remove: async () => {}, refresh: async () => {},
+      revisions: async () => [], rollback: async () => {},
+      preview: async () => { throw new Error('HTTP 404'); },
+    }));
+    await flush(() => { document.querySelector<HTMLButtonElement>('[aria-label="检查更新"]')?.click(); });
+    expect(document.querySelector('.dsh-invest-source-status')?.textContent).toBe('离线可用');
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('仍可离线使用');
+    expect(document.querySelector('.dsh-invest-source-form [role="alert"]')).toBeNull();
+    view.unmount();
+  });
+
   it('检查更新先显示差异，确认后才刷新来源', async () => {
     const refreshed: (string | undefined)[] = [];
     const view = mount(createElement(SourceDialog, {
@@ -69,6 +83,7 @@ describe('指标库管理', () => {
       preview: async () => ({ currentRevision: 1, revision: 2, version: '1.1.0', inserted: 2, updated: 1, removed: 0 }),
     }));
     await flush(() => {});
+    expect(document.body.textContent).toContain('离线可用');
     const check = document.querySelector<HTMLButtonElement>('[aria-label="检查更新"]');
     await flush(() => { check?.click(); });
     await flush(() => new Promise((resolve) => setTimeout(resolve, 10)));
@@ -84,9 +99,10 @@ describe('指标库管理', () => {
 
   it('历史版本可以回退到旧 revision', async () => {
     const rolled: [string, number][] = [];
+    const refreshed: (string | undefined)[] = [];
     const view = mount(createElement(SourceDialog, {
       sources: [source({ revision: 2 })], loading: false, locale: 'zh', t, close: () => {},
-      add: async () => {}, remove: async () => {}, refresh: async () => {},
+      add: async () => {}, remove: async () => {}, refresh: async (id) => { refreshed.push(id); },
       revisions: async () => [
         { revision: 2, version: '1.0.1', fetchedAt: '' },
         { revision: 1, version: '1.0.0', fetchedAt: '' },
@@ -103,6 +119,7 @@ describe('指标库管理', () => {
       .find((button) => button.textContent === '回退');
     await flush(() => { restore?.click(); });
     expect(rolled).toEqual([['official', 1]]);
+    expect(refreshed).toEqual([]);
     view.unmount();
   });
 

@@ -14,6 +14,7 @@ import {
 } from '../../src/host/schema.ts';
 import { loadIndex } from '../../src/host/fetch.ts';
 
+const OFFICIAL = new URL('../../../../assets/indicators/index.json', import.meta.url);
 const ROOT = new URL('../fixtures/official/', import.meta.url);
 const E2E = { DSH_E2E_ALLOW_LOOPBACK_SOURCES: '1' } as NodeJS.ProcessEnv;
 const dirs: string[] = [];
@@ -47,7 +48,7 @@ function minimal(overrides: Record<string, unknown> = {}): Record<string, unknow
 
 describe('指标库索引校验', () => {
   it('接受本地官方与第三方 fixture', async () => {
-    const official = parseIndicatorIndex(await readFile(new URL('index.json', ROOT), 'utf8'), { allowOfficialSlug: true });
+    const official = parseIndicatorIndex(await readFile(OFFICIAL, 'utf8'), { allowOfficialSlug: true });
     expect(official.slug).toBe('dsh-invest-official-indicators');
     expect(official.indicators).toHaveLength(143);
     const openmarket = parseIndicatorIndex(await readFile(new URL('openmarket/index.json', ROOT), 'utf8'));
@@ -80,9 +81,9 @@ describe('指标库索引校验', () => {
 });
 
 describe('指标库读取', () => {
-  it('读取官方 fixture 的全部外置 Pine', async () => {
+  it('读取官方指标库 的全部外置 Pine', async () => {
     const loaded = await loadIndex({
-      url: pathToFileURL(new URL('index.json', ROOT).pathname).toString(),
+      url: OFFICIAL.href,
       official: true,
     }, E2E);
     expect(loaded.indicators).toHaveLength(143);
@@ -92,7 +93,7 @@ describe('指标库读取', () => {
 
   it('读取第三方 fixture 并保留来源信息', async () => {
     const loaded = await loadIndex({
-      url: pathToFileURL(new URL('openmarket/index.json', ROOT).pathname).toString(),
+      url: new URL('openmarket/index.json', ROOT).href,
     }, E2E);
     expect(loaded.slug).toBe('openmarket-indicators');
     expect(loaded.indicators).toHaveLength(28);
@@ -124,7 +125,7 @@ describe('指标库读取', () => {
 
   it('接受 inline 源码并算 hash', async () => {
     const loaded = await loadIndex({
-      url: pathToFileURL(new URL('openmarket/index.json', ROOT).pathname).toString(),
+      url: new URL('openmarket/index.json', ROOT).href,
     }, E2E);
     const inline = loaded.indicators.find((entry) => entry.source.type === 'inline');
     if (inline !== undefined) expect(inline.sourceHash).toBe(sha256Hex(inline.pine));
