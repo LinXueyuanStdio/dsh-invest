@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { unzipSingle } from '../../../integrations/dsh-invest-provider-binance/src/host/binance-archive.ts';
 import { hostAction } from '../../support/host-action.ts';
-import { openChartSlug, seedPlainChart } from '../../support/chart.ts';
+import { openChartSlug, openChartTabs, seedPlainChart } from '../../support/chart.ts';
+import { restorePreferences, useChinese } from '../../support/watchlist.ts';
 
 let caseSeq = 0;
 
@@ -81,7 +82,7 @@ async function replaceSource(page: Page, panel: Locator, source: string): Promis
   // 用脚本的显示名校验「整段替换真的发生了」：默认脚本也含 strategy(，只查关键字会被
   // 选择/替换失败骗过去，随后 run 用半截脚本跑不出历史。
   const marker = source.match(/"([^"]+)"/)?.[1] ?? 'plot(';
-  const defaultMarker = '双均线示例';
+  const defaultMarker = /双均线示例|SMA crossover/;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     await content.click();
     await page.keyboard.press('ControlOrMeta+a');
@@ -89,7 +90,7 @@ async function replaceSource(page: Page, panel: Locator, source: string): Promis
     await page.keyboard.insertText(source);
     await page.waitForTimeout(300);
     const text = (await content.textContent()) ?? '';
-    if (text.includes(marker) && !text.includes(defaultMarker)) break;
+    if (text.includes(marker) && !defaultMarker.test(text)) break;
   }
   await expect(content).toContainText(marker);
   await expect(content).not.toContainText(defaultMarker);
@@ -255,7 +256,7 @@ test.describe('Pine 回测面板用例', () => {
     const panel = await openCase(page);
     await replaceSource(page, panel, INPUT_STRATEGY);
     await panel.locator('.dsh-invest-pine-dtab').filter({ hasText: /Run|运行/ }).click();
-    const field = panel.locator('.dsh-invest-pine-field').filter({ hasText: 'Length' }).locator('input');
+    const field = panel.locator('[data-pp-input="length"]');
     await expect(field).toBeVisible({ timeout: 20_000 });
 
     await field.fill('40');
@@ -421,6 +422,68 @@ test.describe('Pine 回测面板用例', () => {
     { market: 'linear-usdt', ticker: 'BTC/USDT:USDT', symbol: 'BTCUSDT', service: 'linearData', api: 'https://fapi.binance.com/fapi/v1' },
     { market: 'inverse-btc', ticker: 'BTC/USD:BTC', symbol: 'BTCUSD_PERP', service: 'inverseData', api: 'https://dapi.binance.com/dapi/v1' },
   ] as const) {
+    test('Binance 模板菜单逐个直接运行 ' + spec.market, async ({ page }, testInfo) => {
+      test.setTimeout(300_000);
+      if (!(await requireServices(spec.service))) return;
+      const { ticker, market } = spec;
+      const chart = 'pine-templates-' + market + '-' + Date.now();
+      const panel = await openCase(page, { chart, ticker, timeframe: '60', market });
+      const defaults = {
+        sma: { fastLength: 10, slowLength: 30 },
+        ema: { fastLength: 20, slowLength: 50 },
+        macd: { fastLength: 12, slowLength: 26, signalLength: 9 },
+        rsi: { length: 14, oversold: 30, target: 55 },
+        stoch: { length: 14, smoothK: 3, smoothD: 3 },
+        bollinger: { length: 20, mult: 2 },
+        donchian: { entryLength: 20, exitLength: 10 },
+        keltner: { length: 20, atrLength: 10, mult: 1.5 },
+        volume: { length: 20, volumeMult: 1.5 },
+      };
+      const runs: { id: string; title: string; inputs: Record<string, number>; trades: number; from: number; to: number }[] = [];
+      const tabs = panel.getByTestId('pine-tabs').getByRole('tab');
+      const before = await tabs.count();
+      const create = panel.getByRole('group', { name: /新建脚本与策略模板|New script and strategy templates/ });
+      await expect(create.getByRole('button')).toHaveCount(2);
+      for (const [id, inputs] of Object.entries(defaults)) {
+        await test.step(id, async () => {
+          await create.getByRole('button', { name: /策略模板|Strategy templates/ }).click();
+          const menu = page.getByRole('menu').filter({ has: page.locator('[data-vei-id="sma"]') });
+          await expect(menu.getByRole('menuitem')).toHaveCount(Object.keys(defaults).length);
+          const item = menu.locator('[data-vei-id="' + id + '"]');
+          await expect(item).toContainText(Object.values(inputs).join(' / '));
+          if (!runs.length) await page.screenshot({ path: testInfo.outputPath('pine-templates.png') });
+          await item.click();
+          await expect(tabs).toHaveCount(before + runs.length + 1);
+          await expect(tabs.last()).toHaveClass(/is-active/);
+          await expect(panel.getByTestId('pine-editor')).toBeVisible();
+          await expect(panel.getByTestId('pine-status')).toContainText(/Ready|就绪/);
+          const stage = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/backtests'));
+          const history = await runForHistory(page, panel);
+          const request = (await stage).postDataJSON();
+          expect(request.inputs).toEqual(inputs);
+          expect(request.fillMode).toBe('bars');
+          for (const key of ['from', 'to', 'margin']) expect(request).not.toHaveProperty(key);
+          const name = await history.first().getAttribute('data-name');
+          const dir = join(process.env.DSH_E2E_WORKSPACE!, '.dsh', 'invest', 'backtest', name!);
+          const read = async (file: string) => JSON.parse(await readFile(join(dir, file), 'utf8'));
+          const meta = await read('request.json');
+          expect(meta).toMatchObject({ venue: 'binance', ticker, market, timeframe: '60', bars: 1000 });
+          const result = await read('result.json');
+          expect(result.equity).toHaveLength(1000);
+          expect(result.equity.every((p: { value: number }) => Number.isFinite(p.value))).toBe(true);
+          expect(result.source.to + 3_600_000).toBeLessThanOrEqual(meta.createdAt);
+          expect(result.trades.length).toBeGreaterThan(0);
+          await history.first().click();
+          const title = request.source.match(/strategy\("([^"]+)"/)[1];
+          await expect(panel.locator('.dsh-invest-pine-result-title')).toHaveText(title);
+          await expect(panel.getByTestId('pine-result')).toContainText(/K 线模拟|Bar simulation/);
+          runs.push({ id, title, inputs, trades: result.trades.length, from: result.source.from, to: result.source.to });
+        });
+      }
+      await writeFile(testInfo.outputPath('pine-template-runs.json'), JSON.stringify(runs, null, 2));
+      await page.screenshot({ path: testInfo.outputPath('pine-template-result.png') });
+    });
+
     test('Binance 双均线默认参数与最近 1000 根已收盘小时线 ' + spec.market, async ({ page }, testInfo) => {
       test.setTimeout(180_000);
       if (!(await requireServices(spec.service))) return;
@@ -463,6 +526,43 @@ test.describe('Pine 回测面板用例', () => {
       }
     });
   }
+
+  test('中文策略模板保留旧草稿和逐笔设置，独立使用默认参数', async ({ page }, testInfo) => {
+    if (!(await requireServices('linearData'))) return;
+    const slug = 'pine-template-zh-' + Date.now();
+    // 工作区可能会恢复上一次打开的面板。先切换语言，再挂载新图的编辑器。
+    await openChartTabs(page);
+    try {
+      await useChinese(page);
+      await seedPlainChart(slug, 'BTC/USDT:USDT', '60', 'linear-usdt');
+      // seedPlainChart 直接写盘，重新加载图库才能发现新布局。
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await openChartSlug(page, slug);
+      await expect(page.locator('.dsh-invest-chart-canvas [lang="zh-Hans"]').first()).toBeAttached();
+      const panel = await openPinePanel(page);
+      await expect(panel.getByTestId('pine-status')).toContainText('就绪');
+      await replaceSource(page, panel, INPUT_STRATEGY);
+      await panel.locator('.dsh-invest-pine-dtab[data-tab="run"]').click();
+      await panel.locator('[data-fill-mode="trades"]').click();
+      await panel.getByRole('button', { name: '策略模板' }).click();
+      const menu = page.getByRole('menu').filter({ hasText: '放量突破' });
+      await expect(menu.getByRole('menuitem')).toHaveCount(9);
+      await page.screenshot({ path: testInfo.outputPath('pine-templates-zh.png') });
+      await menu.getByRole('menuitem', { name: /RSI 超卖反弹/ }).click();
+      await expect(panel.getByTestId('pine-status')).toContainText('就绪');
+      const stage = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/backtests'));
+      await runForHistory(page, panel);
+      const request = (await stage).postDataJSON();
+      expect(request).toMatchObject({ fillMode: 'bars', inputs: { length: 14, oversold: 30, target: 55 } });
+      expect(request).not.toHaveProperty('from');
+      await panel.getByRole('tab', { name: /Input Case/ }).click();
+      await expect(panel.locator('[data-fill-mode="trades"]')).toHaveAttribute('aria-pressed', 'true');
+      await panel.locator('[data-pp="toggle-drawer"]').click();
+      await expect(panel.locator('.cm-content')).toContainText('Input Case');
+    } finally {
+      await restorePreferences(page, { languageOnly: true });
+    }
+  });
 
   test('Binance 数值选项、布尔值和价格源保留 Pine 类型，提交值与成交一致', async ({ page }, testInfo) => {
     test.setTimeout(180_000);

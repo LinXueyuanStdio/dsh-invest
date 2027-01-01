@@ -442,6 +442,8 @@ export async function restorePreferences(page: Page, options: { languageOnly?: b
 export async function useChinese(page: Page): Promise<void> {
   await openSettings(page);
   const dialog = page.getByRole('dialog');
+  // 对话框先挂载，语言按钮稍后才出现。先等它就绪，再判断是否需要切换。
+  await dialog.getByRole('button', { name: /中文|英语|English/ }).first().waitFor({ state: 'visible', timeout: 10_000 });
   const english = dialog.getByRole('button', { name: /英语|English/ }).first();
   if (await english.count() > 0) {
     await english.click();

@@ -7,11 +7,13 @@
 import { marketOfKey } from '../../../shared/invest/identity.ts';
 import type { ContractReport } from '../../../shared/indicator/contract.ts';
 import type { WidgetContext } from '@luxalgo/vela/plugin';
+import { createDropdownMenu } from '@luxalgo/vela-ui/dropdown-menu';
 import { PINE_PANEL_SYNC_EVENT, type PinePanelSyncDetail } from './events.ts';
 import type { Report, Study } from '../../../shared/document.ts';
 import { EditorView } from '@codemirror/view';
 import type { EditorState } from '@codemirror/state';
-import { pineEditorState, DEFAULT_PINE } from './editor.ts';
+import { pineEditorState } from './editor.ts';
+import { pineTemplates } from './templates.ts';
 import { PINE_PANEL_CSS } from './styles.ts';
 import {
   bestWorstOf,
@@ -61,6 +63,7 @@ interface LogEntry {
 const SOURCE_EVENT = 'dsh-invest:pine-source';
 
 const ICON = {
+  plus: '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M2 6h8M6 2v8"/></svg>',
   play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
   spinner: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.2-8.56" stroke-linecap="round"/></svg>',
   chevron: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
@@ -147,6 +150,8 @@ function dateOf(ms: number | undefined): string {
 export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   const { body, host, locale } = deps;
   const copy = (zh: string, en: string): string => (locale === 'en' ? en : zh);
+  const templates = pineTemplates(locale);
+  const defaultSource = templates[0]!.source;
   ensureStyles();
 
   const panelState: PinePanelState = {
@@ -197,17 +202,28 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   const tabsBar = el('div', 'dsh-invest-pine-tabs');
   tabsBar.dataset.testid = 'pine-tabs';
   const tabScroll = el('div', 'dsh-invest-pine-tabscroll');
-  const addButton = el('button', 'dsh-invest-pine-add', '+');
+  const createGroup = el('div', 'dsh-invest-pine-create');
+  createGroup.setAttribute('role', 'group');
+  createGroup.setAttribute('aria-label', copy('新建脚本与策略模板', 'New script and strategy templates'));
+  const addButton = el('button', 'dsh-invest-pine-add');
+  addButton.innerHTML = ICON.plus;
   addButton.type = 'button';
   addButton.dataset.pp = 'new';
   addButton.title = copy('新建脚本', 'New script');
   addButton.setAttribute('aria-label', copy('新建脚本', 'New script'));
+  const templateButton = el('button', 'dsh-invest-pine-templates');
+  templateButton.type = 'button';
+  templateButton.dataset.testid = 'pine-templates';
+  templateButton.setAttribute('aria-label', copy('策略模板', 'Strategy templates'));
+  templateButton.title = copy('在新标签中打开策略模板', 'Open a strategy template in a new tab');
+  templateButton.innerHTML = ICON.chevron;
+  createGroup.append(addButton, templateButton);
   const spacer = el('span', 'dsh-invest-pine-spacer');
   const topRun = el('button', 'dsh-invest-pine-run');
   topRun.dataset.testid = 'pine-run-top';
   topRun.type = 'button';
   topRun.dataset.pp = 'run';
-  tabsBar.append(tabScroll, addButton, spacer, topRun);
+  tabsBar.append(tabScroll, createGroup, spacer, topRun);
   const editorHost = el('div', 'dsh-invest-pine-editor');
   editorHost.dataset.testid = 'pine-editor';
   const status = el('div', 'dsh-invest-pine-status');
@@ -230,6 +246,19 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   const headerSlot = panelHeader?.querySelector<HTMLElement>('.vela-panel-header-slot') ?? null;
   if (headerSlot === null) root.prepend(tabsBar);
   else headerSlot.append(tabsBar);
+  const templateMenu = createDropdownMenu({
+    host: deps.ctx.host,
+    trigger: templateButton,
+    align: 'start',
+    items: templates.map(({ id, title, hint, rule }) => ({
+      id, label: title, hint, title: rule, separatorBefore: id === 'rsi' || id === 'donchian',
+    })),
+    onSelect(id) {
+      const selected = templates.find(item => item.id === id);
+      if (!initialized || disposed || !selected) return;
+      newTab(selected.source);
+    },
+  });
   const panelHandle = el('button', 'dsh-invest-pine-panel-resizer');
   panelHandle.type = 'button';
   panelHandle.title = copy('拖动调整面板高度', 'Drag to resize the panel');
@@ -244,7 +273,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
 
   const editor = new EditorView({ parent: editorHost });
   editorHost.inert = true;
-  topRun.disabled = addButton.disabled = true;
+  topRun.disabled = addButton.disabled = templateButton.disabled = true;
   function onEditorChange(): void {
     if (disposed) return;
     const tab = activeTab();
@@ -316,7 +345,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const base = baselineOf(tab);
     if (base === undefined) {
       const defaultInputs = inputDefaults.get(tab);
-      return tab.source !== DEFAULT_PINE || Object.entries(tab.inputs).some(([key, value]) => defaultInputs?.[key] !== value);
+      return !templates.some(template => template.source === tab.source)
+        || Object.entries(tab.inputs).some(([key, value]) => defaultInputs?.[key] !== value);
     }
     return base.source !== tab.source || JSON.stringify(base.inputs) !== JSON.stringify(tab.inputs);
   }
@@ -1731,14 +1761,17 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     scheduleSave();
   }
 
-  function newTab(): void {
+  function newTab(source = defaultSource): void {
     const tab: PineTab = {
       id: `draft_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e4).toString(36)}`,
-      source: DEFAULT_PINE,
+      source,
       inputs: {},
       updatedAt: Date.now(),
     };
     tabs = [...tabs, tab];
+    historyScope = 'current';
+    panelState.drawer.tab = 'run';
+    panelState.drawer.open = false;
     selectTab(tab.id);
     editor.focus();
   }
@@ -1922,7 +1955,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       }
     }
     if (next.length === 0) {
-      next.push({ id: `draft_${Date.now().toString(36)}`, source: snapshot.panel.tabs[0]?.source ?? DEFAULT_PINE, inputs: {}, updatedAt: Date.now() });
+      next.push({ id: `draft_${Date.now().toString(36)}`, source: snapshot.panel.tabs[0]?.source ?? defaultSource, inputs: {}, updatedAt: Date.now() });
     }
     tabs = next;
     activeId = snapshot.panel.activeId !== undefined && next.some((tab) => tab.id === snapshot.panel.activeId)
@@ -2104,7 +2137,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       const tab: PineTab = {
         id: `study_${detail.id}`,
         studyId: detail.id,
-        source: typeof detail.source === 'string' ? detail.source : study?.source ?? DEFAULT_PINE,
+        source: typeof detail.source === 'string' ? detail.source : study?.source ?? defaultSource,
         inputs: cloneInputs(study?.inputs),
         title: study?.title,
         updatedAt: Date.now(),
@@ -2132,7 +2165,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       syncFromSnapshot(snapshot);
       initialized = true;
       editorHost.inert = false;
-      addButton.disabled = false;
+      addButton.disabled = templateButton.disabled = false;
       schedulePrepare(0);
       loadSource(tabs.find((tab) => tab.id === activeId)!);
       bindEvents();
@@ -2174,6 +2207,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       cleanupEscape?.();
       cleanupPineSync?.();
       if (closeNoticeTimer !== undefined) clearTimeout(closeNoticeTimer);
+      templateMenu.destroy();
       tabsBar.remove();
       editor.destroy();
       root.remove();

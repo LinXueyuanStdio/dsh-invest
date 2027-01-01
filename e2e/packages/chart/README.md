@@ -33,6 +33,7 @@
 | **Pine 标记与编译诊断** | 运行带 `plotshape` 的指标 → 查看标记 → 将脚本改成调用未定义函数 → 重看历史 | 结果保留一个布尔标记，错误草稿禁止运行，原有记录仍可打开。见 `23-pine-backtest-cases.spec.ts` 和 `pine-shape-result.png` |
 | **Binance 真实逐笔回测** | 在 `23-pine-backtest-cases.spec.ts` 选择连续 5 根已收盘分钟线，按 UTC 设置起止时间，在 Pine 面板运行 `request.footprint(1)` 策略 | 独立读取现货逐笔，按主动方向计算每分钟净成交量，核对两笔模拟交易的方向、数量、价格、时间、盈亏与净值时间轴。保存 `footprint-script.png`、`footprint-overview.png`、`footprint-trades.png` 和 `binance-trades.json`。 |
 | **Pine 宿主动作** | 通过隔离 DSH 的动作接口运行、上图、读取图表文档和回测 | 验证按名筛选、变量、告警、绘图、策略初始资金和跨标的四小时对齐。二级行情或订单流不可用时不落报告。见 `30-pine-host.spec.ts` |
+| **Pine 新建与模板菜单** | 点「＋」新建脚本，点相邻「⌄」选择模板。在 Binance BTC 现货、U 本位和币本位小时图上，依次用 9 个模板的默认值直接运行 | 核对参数、实际市场、1000 根已收盘 K 线、成交和净值。中文场景验证旧草稿和逐笔设置独立，320 像素宽度下用触摸展开菜单并选中 MACD。见 `pine-templates.png`、`pine-templates-zh.png`、`pine-templates-320.png` 和 `pine-template-runs.json` |
 | **Pine 默认策略与混合输入** | 在 `23-pine-backtest-cases.spec.ts` 直接运行 BTC 现货、U 本位、币本位双均线，再换入带数值选项、开关与价格源的脚本 | 核对 10/30 默认值、Binance 最近 1000 根已收盘小时线的时间和开高低收、净值时间轴及下拉选项对应的成交数量。见 `pine-bars-result.png` 与 `pine-typed-inputs.png` |
 | **Pine 回测历史** | 在 `23-pine-backtest-cases.spec.ts` 中改参数运行两次，切换区间与全部策略历史 | 各次结果快照分开，历史可以跨脚本查看。指标脚本无交易账本，语法错误时禁用运行且不写历史 |
 | **分时（Vela 原生）** | seed 一张 `sina.cn:sh600519` → 打开图表 → 点顶栏「分时」 | 图表在 Vela workspace 内切到 `priceStyle=dsh-intraday` + 1m；右轴涨跌幅、左轴价格、均价/昨收/量柱/事实条由 layer 画；K 线动作出现，等交互锁挂载后用滚轮及拖动检查输入在捕获阶段被拦截，实时像素变化不能单独证明滚动；截图 `us31-intraday-vela.png` |

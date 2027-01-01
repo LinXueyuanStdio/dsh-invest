@@ -121,21 +121,42 @@ export const PINE_PANEL_CSS = `
 }
 .dsh-invest-pine-tab .close svg { width: 10px; height: 10px; }
 .dsh-invest-pine-tab .close:hover { background: var(--dsh-pine-line); color: var(--dsh-pine-ink); }
-.dsh-invest-pine-add {
+.dsh-invest-pine-create {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  border: 1px solid var(--dsh-pine-line);
+  border-radius: 6px;
+  color: var(--dsh-pine-ink-2);
+  background: var(--dsh-pine-bg);
+}
+.dsh-invest-pine-create button {
   display: inline-grid;
   place-items: center;
-  flex: none;
-  width: 26px;
-  height: 26px;
+  height: 22px;
+  padding: 0;
   border: 0;
-  border-radius: 6px;
   background: transparent;
-  color: var(--dsh-pine-muted);
+  color: inherit;
   cursor: pointer;
-  font-size: 16px;
   line-height: 1;
 }
-.dsh-invest-pine-add:hover { background: var(--dsh-pine-bg-2); color: var(--dsh-pine-ink); }
+.dsh-invest-pine-create .dsh-invest-pine-add {
+  width: 23px;
+  border-radius: 5px 0 0 5px;
+}
+.dsh-invest-pine-create .dsh-invest-pine-templates {
+  width: 19px;
+  border-left: 1px solid var(--dsh-pine-line);
+  border-radius: 0 5px 5px 0;
+}
+.dsh-invest-pine-create button:hover, .dsh-invest-pine-create button[aria-expanded="true"] {
+  background: var(--dsh-pine-bg-2);
+  color: var(--dsh-pine-ink);
+}
+@media (pointer: coarse) {
+  .dsh-invest-pine-create button { min-width: 28px; min-height: 28px; }
+}
 .dsh-invest-pine-spacer { flex: 1 1 auto; min-width: 0; }
 .dsh-invest-pine-run {
   display: inline-flex;
@@ -221,11 +242,6 @@ export const PINE_PANEL_CSS = `
   padding: 0 6px 0 7px;
   border-radius: 6px 6px 0 0;
   font-size: 10.5px;
-}
-.dsh-invest-pine-panel-header .dsh-invest-pine-add {
-  width: 22px;
-  height: 22px;
-  font-size: 14px;
 }
 .dsh-invest-pine-panel-header .dsh-invest-pine-run {
   height: 24px;
