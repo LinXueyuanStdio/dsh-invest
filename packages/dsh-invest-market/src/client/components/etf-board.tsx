@@ -17,6 +17,7 @@
 
 import { ModuleGrid, ModuleTile } from './module-slot.tsx';
 import type { ModulePrefsView } from '../module-prefs.ts';
+import { useDatasetSources } from './card-sources.tsx';
 import { ModuleHandle } from './module-handle.tsx';
 import { PriceBars } from './rank-bars.tsx';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -26,7 +27,7 @@ import type { LocaleSource, Translate } from '../i18n.ts';
 import type { DatasetState } from '../use-dataset.ts';
 import type { EtfQuoteRow, EtfQuotesPayload } from '../market-data.ts';
 import {
-  Chip,
+  CardMeta,
   EmptyState,
   SectionBody,
   SkeletonRows,
@@ -126,11 +127,13 @@ function Lane(props: {
 }): ReactNode {
   const { lane, active, locale, t, onOpen } = props;
   const tone = laneTone(lane.id);
+  const sources = useDatasetSources([lane.state], t);
   const chip = dataChip(t, lane.state, locale);
   const retry = retryActionOf(t, lane.state);
   return (
     <section
       className="dsh-invest-market-etf-lane"
+      {...sources.events}
       data-lane={lane.id}
       data-module={lane.module}
       data-active={active ? 'true' : 'false'}
@@ -140,14 +143,8 @@ function Lane(props: {
       <header className="dsh-invest-market-etf-lane-head">
         <span className={`dsh-invest-market-etf-lane-mark ${toneClass(tone)}`} aria-hidden="true" />
         <h4 className="dsh-invest-market-etf-lane-title">{lane.title}</h4>
-        <span className="dsh-invest-market-etf-lane-tools">
-          {chip === undefined ? null : <Chip spec={chip} />}
-          {retry === undefined ? null : (
-            <button type="button" className="dsh-invest-market-chip is-action" onClick={retry.onClick}>
-              {retry.label}
-            </button>
-          )}
-        </span>
+        <CardMeta source={sources.label} chips={chip ? [chip] : []} retry={retry} />
+        {sources.menu}
         <ModuleHandle title={lane.title} />
       </header>
       <PriceBars rows={rowsOf(lane.state)} t={t} locale={locale} turnover={lane.id === 'amount'} />

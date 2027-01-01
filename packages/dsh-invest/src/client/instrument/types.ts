@@ -121,6 +121,8 @@ export interface InstrumentDetailCreateOptions {
   readonly downColor?: string;
   /** 嵌入页把「容器在不在视口」交给 observePanelVisibility 用。 */
   readonly visibilityRoot?: () => HTMLElement | null;
+  /** 打开方在该详情实例标题栏右侧提供的补充操作。 */
+  readonly headerAccessory?: ReactNode;
   /** dock 变体：tab 条 portal 到这个宿主（Vela panel header）。 */
   readonly headerSlot?: HTMLElement;
 }
@@ -345,6 +347,7 @@ export interface DetailTabFilter extends DetailContributionBase {
 
 /** header 的可复用部件；替换者可以只组合自己需要的。 */
 export interface DetailHeaderParts {
+  readonly accessory?: ReactNode;
   back(): ReactNode;
   identity(): ReactNode;
   /** header 里那一行紧凑价格；不是滚动区里的大报价块。 */

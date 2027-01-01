@@ -249,11 +249,27 @@ function BodyContents<T>(props: SectionBodyProps<T> & {
   return children(state.value);
 }
 
+/** 状态层不参与测量，切换缓存、重试和最新帧时标题栏保持原位。 */
+export function CardMeta({ source, chips, retry }: {
+  source: ReactNode;
+  chips?: readonly ChipSpec[] | undefined;
+  retry?: { label: string; onClick: () => void } | undefined;
+}) {
+  return <div className="dsh-invest-market-card-meta">
+    {!!(chips?.length || retry) && <span className="dsh-invest-market-chips">
+      {chips?.map(chip => <Chip key={chip.tone + ':' + chip.label} spec={chip} />)}
+      {retry && <button type="button" className="dsh-invest-market-chip is-action" onClick={retry.onClick}>
+        {retry.label}
+      </button>}
+    </span>}
+    {source}
+  </div>;
+}
+
 /**
  * 一个顶层分区。
  *
- * 标题后面拖一条细线到状态条：它把「这一节叫什么」和「这一节的状态」拉成一行，
- * 代替原来每节一张带边框的卡片 —— 分区之间的分隔靠留白与细线，不靠叠盒子。
+ * 正文上报当前可见的来源，悬停时在同一位置显示数据状态。
  */
 export function Section(props: {
   readonly more?: ReactNode;
@@ -264,7 +280,7 @@ export function Section(props: {
   readonly children: ReactNode;
 }): ReactNode {
   const sources = useSourceHeader();
-  const chips = props.chips ?? [];
+  const chips = props.chips ?? maybeChip(sources.status?.chip);
   return (
     <section
       className="dsh-invest-market-section"
@@ -276,17 +292,7 @@ export function Section(props: {
       <div className="dsh-invest-market-section-head">
         <h3 className="dsh-invest-market-section-title">{props.title}</h3>
         <span className="dsh-invest-market-section-rule" aria-hidden="true" />
-        {chips.length === 0 && props.retry === undefined ? null : (
-          <span className="dsh-invest-market-chips">
-            {chips.map((chip) => <Chip key={`${chip.tone}:${chip.label}`} spec={chip} />)}
-            {props.retry === undefined ? null : (
-              <button type="button" className="dsh-invest-market-chip is-action" onClick={props.retry.onClick}>
-                {props.retry.label}
-              </button>
-            )}
-          </span>
-        )}
-        {sources.label}
+        <CardMeta source={sources.label} chips={chips} retry={props.retry ?? sources.status?.retry} />
         {sources.menu}
         {props.more}
         <ModuleHandle title={props.title} />
@@ -329,17 +335,10 @@ export function Card(props: {
           {props.tone === undefined ? null : (
             <span className={`dsh-invest-market-card-dot ${toneClass(props.tone)}`} aria-hidden="true" />
           )}
-          {props.title}
+          <span>{props.title}</span>
         </h4>
-        <span className="dsh-invest-market-chips">
-          {props.chips?.map((chip) => <Chip key={`${chip.tone}:${chip.label}`} spec={chip} />)}
-          {props.retry === undefined ? null : (
-            <button type="button" className="dsh-invest-market-chip is-action" onClick={props.retry}>
-              {props.t('state.retry')}
-            </button>
-          )}
-        </span>
-        {sources.label}
+        <CardMeta source={sources.label} chips={props.chips}
+          retry={props.retry && { label: props.t('state.retry'), onClick: props.retry }} />
         {sources.menu}
         <ModuleHandle title={props.title} />
       </div>

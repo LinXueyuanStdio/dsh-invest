@@ -31,7 +31,11 @@ test('卡片选源支持点击、右键、触摸长按及直达缺 Key 的提供
   const auto = page.getByRole('menuitem', { name: /自动选择|Automatic/ });
   const key = page.getByRole('menuitem', { name: /TuShare.*Key/i });
   const mood = panel.locator('[data-section="mood"]');
-  await mood.evaluate(node => node.scrollIntoView({ block: 'center' }));
+  // 上方行情逐块到达时布局会位移，确保情绪卡进入订阅视野。
+  await expect(async () => {
+    await mood.evaluate(node => node.scrollIntoView({ block: 'center' }));
+    await expect(mood.locator('button[data-source="tencent:index-closes"]')).toBeVisible({ timeout: 1200 });
+  }).toPass({ timeout: 20_000 });
   const request = page.waitForRequest(req => req.url().endsWith('index-closes/choices'));
   await mood.locator('button[data-source="tencent:index-closes"]').click();
   expect((await request).postDataJSON()).toEqual({ queries: [{ tickers: ['000001'] }] });

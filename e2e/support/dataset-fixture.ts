@@ -43,23 +43,23 @@ export async function readSceneSnapshot<T>(
 /** 只替换命中的 dataset 订阅，其他消息交给真实宿主。返回 Promise 可延迟首帧，push 可模拟换源后的推送。 */
 export async function routeDataset(
   page: Page,
-  lookup: (id: string, params: Record<string, unknown>, push: (payload: unknown, source: string) => void) => unknown,
+  lookup: (id: string, params: Record<string, unknown>, push: (payload: unknown, source: string, stale?: true) => void) => unknown,
   sources: Readonly<Record<string, string>> = {},
 ): Promise<void> {
   await page.routeWebSocket(/\/dsh-invest\/mux(?:\?|$)/, socket => {
     const server = socket.connectToServer();
     const frames = new Map<string, { payload: unknown; source: string | undefined }>();
     let seq = 0;
-    function sendFrame(id: string, payload: unknown, source: string | undefined) {
-      socket.send(JSON.stringify({ ch: 'frame', id, seq: ++seq, payload, source, asOf: Date.now() }));
+    function sendFrame(id: string, payload: unknown, source: string | undefined, stale?: true) {
+      socket.send(JSON.stringify({ ch: 'frame', id, seq: ++seq, payload, source, stale, asOf: Date.now() }));
     }
     socket.onMessage(async message => {
       let decoded;
       try { decoded = JSON.parse(message.toString()); } catch { return server.send(message); }
       const { ch, id, kind, key } = decoded;
       if (ch === 'sub' && kind === 'dataset' && typeof key?.dataset === 'string') {
-        const payload = lookup(key.dataset, key.params ?? {}, (payload, source) => {
-          if (frames.has(id)) sendFrame(id, payload, source);
+        const payload = lookup(key.dataset, key.params ?? {}, (payload, source, stale) => {
+          if (frames.has(id)) sendFrame(id, payload, source, stale);
         });
         if (payload !== undefined) {
           frames.set(id, { payload, source: sources[key.dataset] });

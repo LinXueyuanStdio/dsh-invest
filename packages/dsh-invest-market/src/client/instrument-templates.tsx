@@ -6,7 +6,7 @@
  * @module dsh-invest-market/client/instrument-templates
  */
 
-import { createElement, type ReactNode } from 'react';
+import { createElement, useContext, type ReactNode } from 'react';
 import type {
   InstrumentDetailTemplateProps,
   InstrumentDetailTemplateRegistry,
@@ -21,7 +21,7 @@ import { formatAmount, formatPct, toneOf } from './format.ts';
 import type { MarketHotspotRow } from '../shared/live-scenes.ts';
 import { boardCodeOfInstrument, fxIdOf, tickerOfConstituent } from './instrument-link.ts';
 import { GLOBAL } from '../shared/global-scenes.ts';
-import { useDataset } from './use-dataset.ts';
+import { DetailDatasetContext, useDataset } from './use-dataset.ts';
 import type { OverseasPayload } from './market-data.ts';
 import { crossAssetOf } from './cross-asset.ts';
 
@@ -135,6 +135,7 @@ function SinaBoardQuote({ props, board, deps, source }: {
   const { t, locale } = useDetailLocale(source);
   const state = useDataset<MarketHotspotRow>(deps.data, SCENE_BOARD_QUOTE, { board }, 0, { visible: ctx.visible });
   const row = state.status === 'ready' && state.value.code === board ? state.value : undefined;
+  const hasHeader = useContext(DetailDatasetContext) !== null;
   const change = row?.changePct ?? ctx.quoteHint?.changePct;
   const leader = row?.leader;
   const ticker = row?.leaderTicker;
@@ -142,7 +143,7 @@ function SinaBoardQuote({ props, board, deps, source }: {
     <div><small>{t('board.meanPrice')}</small>
       <strong>{priceText(row?.price ?? ctx.quoteHint?.price, locale)}</strong>
       <b data-tone={toneOf(change)}>{pctText(change)}</b>
-      <small>{t('source.sina')}</small>
+      {!hasHeader && <small>{t('source.sina')}</small>}
     </div>
     <div>
       {row?.amount != null && <span>{t('board.turnover')} {formatAmount(row.amount, locale)}</span>}

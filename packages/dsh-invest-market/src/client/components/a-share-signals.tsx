@@ -37,10 +37,6 @@ function Read<T>({ page, t, scene, params, children }: Context & {
   });
   return <>
     {isNotCovered(state) && <small role="status">{t('error.not-covered')}</small>}
-    {state.status === 'ready' && (state.stale || state.cached) && <small className="dsh-invest-market-signal-readout" role="status">
-      {t(state.stale ? 'state.stale' : 'state.cached')}
-      <button type="button" className="dsh-invest-market-text-button" onClick={state.retry}>{t('state.retry')}</button>
-    </small>}
     <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>{children}</SectionBody>
   </>;
 }

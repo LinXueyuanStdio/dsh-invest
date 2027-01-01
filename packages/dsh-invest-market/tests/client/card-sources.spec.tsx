@@ -174,3 +174,26 @@ it('缺凭据时合并同源配置入口，仅列出覆盖当前参数的来源�
     expect(view.text()).toContain('Value 2');
   } finally { view.unmount(); }
 });
+
+it('多组旧数据只在标题栏显示一次状态，重试覆盖所有失效订阅并保留来源', async () => {
+  const retryFirst = vi.fn();
+  const retrySecond = vi.fn();
+  const frame = (retry: () => void, key: string) => ({
+    ...cached, retry, requests: [{ scene: 'market:index-closes', key, source: cached.source! }],
+  });
+  const view = mount(<CardMenuContext.Provider value={{ t: tZh, locale: 'zh' }}>
+    <Section kind="test" title="Test">
+      <SectionBody state={frame(retryFirst, '{}')} t={tZh} closed={false}>{() => null}</SectionBody>
+      <SectionBody state={frame(retrySecond, '{"limit":2}')} t={tZh} closed={false}>{() => null}</SectionBody>
+    </Section>
+  </CardMenuContext.Provider>);
+  try {
+    expect(view.queryAll('.dsh-invest-market-card-meta .is-cached')).toHaveLength(1);
+    expect(view.query('.dsh-invest-market-chips + [data-source]')?.textContent).toBe('腾讯财经');
+    await flush(() => (view.query('.dsh-invest-market-chips button') as HTMLButtonElement).click());
+    expect(retryFirst).toHaveBeenCalledTimes(1);
+    expect(retrySecond).toHaveBeenCalledTimes(1);
+  } finally {
+    view.unmount();
+  }
+});

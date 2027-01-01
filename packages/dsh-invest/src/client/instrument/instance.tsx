@@ -365,6 +365,7 @@ export function createInstrumentDetailInstance(
         },
       }),
       actions: headerActions,
+      accessory: options.headerAccessory,
     };
 
     const tabLabel = (tabId: string, fallback: string): string => {

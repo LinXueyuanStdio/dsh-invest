@@ -19,7 +19,7 @@
  * @module dsh-invest-market/client/use-dataset
  */
 
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import { MARKET_SCENES } from '../shared/scenes.ts';
 import { MarketVisibilityContext } from './visibility.ts';
@@ -68,13 +68,16 @@ export type DatasetState<T> =
     /** 页面合并多个场景后保留各自的实际来源。 */
     readonly sources?: readonly string[];
   } & Retryable)
-  | ({ readonly status: 'empty' } & Retryable)
+  | ({ readonly status: 'empty'; readonly source?: string } & Retryable)
   | ({ readonly status: 'unconfigured' } & Retryable)
   | ({
     readonly status: 'error';
     readonly code: string;
     readonly message: string;
   } & Retryable);
+
+/** 仅标的详情页收集当前可见的场景，复用已经订阅的帧。 */
+export const DetailDatasetContext = createContext<((state: DatasetState<unknown>) => () => void) | null>(null);
 
 /** 只合并有数据的帧，包含已在页面上合并过的报价板。 */
 export function frameSources(states: readonly DatasetState<unknown>[]): string[] {
@@ -97,7 +100,7 @@ interface Frame {
 
 /** 把一帧折成 ready/empty。 */
 function frameState<T>(frame: Frame, cached: boolean): InnerState<T> {
-  if (frame.data === null || frame.data === undefined) return { status: 'empty' };
+  if (frame.data === null || frame.data === undefined) return { status: 'empty', ...(frame.source ? { source: frame.source } : {}) };
   const asOf = typeof frame.asOf === 'number' && Number.isFinite(frame.asOf) ? frame.asOf : Date.now();
   return {
     status: 'ready',
@@ -430,10 +433,15 @@ export function useDataset<T>(
 
   // `retry` 每次渲染都是同一个 callback；把它挂到每个状态上，分区就能在任何
   // 非实时态（cached / stale）给出重试入口，error 态只是其中之一。
-  return useMemo(() => ({
+  const report = useContext(DetailDatasetContext);
+  const result = useMemo(() => ({
     ...state, retry,
-    requests: enabled ? [{ scene: id, key, source: state.status === 'ready' ? state.source : undefined }] : [],
+    requests: enabled ? [{ scene: id, key, source: state.status === 'ready' || state.status === 'empty' ? state.source : undefined }] : [],
   }), [state, retry, enabled, id, key]);
+  useLayoutEffect(() => {
+    if (enabled && live) return report?.(result);
+  }, [report, result, enabled, live]);
+  return result;
 }
 
 /** 没有来源覆盖这组参数。缺少凭据的来源仍可配置，保留卡片。 */

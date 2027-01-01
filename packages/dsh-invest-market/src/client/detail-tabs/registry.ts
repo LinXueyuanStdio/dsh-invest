@@ -9,6 +9,7 @@
 import type { InstrumentDetailFace } from 'dsh-invest/client/service';
 import { createElement } from 'react';
 import { translateWith } from '../i18n.ts';
+import { DetailDatasetContext } from '../use-dataset.ts';
 import { MarketVisibilityContext } from '../visibility.ts';
 import { ConstituentsTab } from './index-constituents.tsx';
 import { SectorsTab } from './sectors.tsx';
@@ -210,7 +211,10 @@ export function registerDetailTabs(
         render: (ctx) => createElement(
           MarketVisibilityContext.Provider,
           { value: ctx.visible },
-          spec.render(ctx, deps),
+          // 相邻页签会离屏预热，保留预取，但不把它们的来源放进当前页的菜单。
+          ctx.warm
+            ? createElement(DetailDatasetContext.Provider, { value: null }, spec.render(ctx, deps))
+            : spec.render(ctx, deps),
         ),
       }));
     } catch (error) {

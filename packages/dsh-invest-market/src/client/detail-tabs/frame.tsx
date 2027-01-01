@@ -8,6 +8,7 @@
  */
 
 import type { ReactNode } from 'react';
+import { SourceSetup } from '../components/source-setup.tsx';
 import type { Translate } from '../i18n.ts';
 import type { DatasetState } from '../use-dataset.ts';
 
@@ -75,10 +76,7 @@ export function DetailTabFrame(props: DetailTabFrameProps): ReactNode {
     // 弹窗风暴：说清要配置，配置补上后下一帧会自己到。
     return (
       <div className="dsh-invest-market-detail-tab" data-testid={testId}>
-        <p className="dsh-invest-market-empty">
-          <strong className="dsh-invest-market-empty-title">{t('state.unconfigured')}</strong>
-          <span className="dsh-invest-market-empty-detail">{t('state.unconfiguredHint')}</span>
-        </p>
+        <SourceSetup states={[state]} t={t} />
       </div>
     );
   }

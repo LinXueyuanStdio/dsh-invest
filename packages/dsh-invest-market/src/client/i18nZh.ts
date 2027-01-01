@@ -57,6 +57,7 @@ export const DICT_ZH = {
   'source.szse': '深交所',
   'source.worldbank': '世界银行',
   'source.yahoo': '雅虎财经',
+  'source.select': '选择数据源',
   'source.pickScene': '选择数据场景',
   'source.scope': '当前工作区',
   'source.failed': '操作失败，重新加载来源',

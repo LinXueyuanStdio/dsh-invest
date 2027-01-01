@@ -8,21 +8,19 @@ import type { MarketTabProps } from '../../types.ts';
 import type { Translate } from '../../i18n.ts';
 import type { OverseasPayload } from '../../market-data.ts';
 import { isNotCovered, type DatasetState } from '../../use-dataset.ts';
-import { Chip, SectionBody, SkeletonRows, dataChip, toneClass } from './shared.tsx';
+import { SectionBody, SkeletonRows, toneClass } from './shared.tsx';
 
 interface Copy { t: Translate; locale: string }
 
 // 卡内各组独立恢复，避免单源失败遮掉同卡的其它报价。
-export function Part<T>({ state, t, locale, children, label }: Copy & {
+export function Part<T>({ state, t, children, label }: Copy & {
   label?: string; state: DatasetState<T>; children: (data: T) => ReactNode;
 }) {
-  const chip = dataChip(t, state, locale);
   const missing = isNotCovered(state);
   return <>
     {label && state.status !== 'ready' && <small>{label}</small>}
     {missing && <span role="status">{t('error.not-covered')}</span>}
-    {state.status === 'ready' && chip && <Chip spec={chip} />}
-    {(missing || state.status === 'ready' && (state.stale || state.cached)) &&
+    {missing &&
       <button type="button" className="dsh-invest-market-text-button" onClick={state.retry}>{t('state.retry')}</button>}
     <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={2} />}>{children}</SectionBody>
   </>;

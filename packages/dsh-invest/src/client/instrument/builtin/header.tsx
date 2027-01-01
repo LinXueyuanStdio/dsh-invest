@@ -99,5 +99,5 @@ export function CoreHeader(props: {
     'data-testid': 'instrument-detail-header-price',
   }, parts.price()),
   ctx.chrome.search || Children.toArray(actions).length === 0 ? parts.search() : null,
-  actions);
+  actions, parts.accessory);
 }

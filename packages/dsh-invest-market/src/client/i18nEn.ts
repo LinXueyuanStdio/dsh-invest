@@ -57,6 +57,7 @@ export const DICT_EN = {
   'source.szse': 'SZSE',
   'source.worldbank': 'World Bank',
   'source.yahoo': 'Yahoo Finance',
+  'source.select': 'Select source',
   'source.pickScene': 'Choose a scene',
   'source.scope': 'This workspace',
   'source.failed': 'Failed. Reload sources',

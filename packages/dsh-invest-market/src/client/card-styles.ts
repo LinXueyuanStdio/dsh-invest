@@ -133,7 +133,9 @@ ${FRAME}:focus-within {
   color: var(--market-text-soft);
   font-size: 11px;
   text-align: end;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .dsh-invest-market-signal-source:is(button) {
   padding: 3px 0;
@@ -154,13 +156,75 @@ ${FRAME}:focus-within {
   .dsh-invest-market-signal-source:is(button) { min-height: 40px; min-width: 40px; margin-block: -8px; }
   .dsh-invest-market-section, .dsh-invest-market-card { -webkit-touch-callout: none; }
 }
-.dsh-invest-market-section-head:has(> .dsh-invest-market-signal-source),
-.dsh-invest-market-card-head:has(> .dsh-invest-market-signal-source) {
-  flex-wrap: wrap;
-  row-gap: 4px;
+.dsh-invest-market-card-meta {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  justify-content: flex-end;
+  align-items: center;
+  min-width: min(28%, 90px);
+  height: 24px;
 }
-.dsh-invest-market-section-head > .dsh-invest-market-signal-source { margin-inline-start: auto; }
-
+.dsh-invest-market-card-meta > .dsh-invest-market-signal-source {
+  max-width: 100%;
+  min-width: 0;
+}
+.dsh-invest-market-card-meta .dsh-invest-market-chip:not(button) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dsh-invest-market-card-meta .is-action {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  order: -1;
+  pointer-events: var(--market-retry-events, none);
+}
+.dsh-invest-market-card-meta > .dsh-invest-market-chips + .dsh-invest-market-signal-source {
+  opacity: calc(1 - var(--market-status-opacity, 0));
+}
+.dsh-invest-market-card-meta:has(.dsh-invest-market-chip:focus-visible) {
+  --market-status-opacity: 1;
+  --market-retry-events: auto;
+}
+@media (hover: hover) {
+  :is(.dsh-invest-market-section, .dsh-invest-market-card, .dsh-invest-market-etf-lane):hover
+    > :is(.dsh-invest-market-section-head, .dsh-invest-market-card-head, .dsh-invest-market-etf-lane-head)
+    > .dsh-invest-market-card-meta:not(:has(:focus-visible, [aria-expanded="true"])) {
+    --market-status-opacity: 1;
+    --market-retry-events: auto;
+  }
+}
+.dsh-invest-market-root .dsh-invest-page-actions:has(.dsh-invest-market-detail-sources) {
+  min-width: 0;
+  max-width: 60%;
+}
+.dsh-invest-market-detail-sources {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  gap: 5px;
+}
+.dsh-invest-market-detail-sources:empty { display: none; }
+.dsh-invest-market-detail-sources > .dsh-invest-market-signal-source { max-width: 100%; }
+.dsh-invest-market-detail-page .dsh-invest-market-detail-sources {
+  max-width: 42%;
+  margin-inline-start: auto;
+}
+.dsh-invest-market-detail-sources .dsh-invest-market-chip { flex: none; }
+.dsh-invest-market-detail-page .dsh-invest-market-detail-sources .dsh-invest-market-signal-source { min-width: 0; }
+.dsh-invest-market-section-head > :is(button, small) { white-space: nowrap; }
+.dsh-invest-market-detail-page .dsh-invest-instrument-header:has(.dsh-invest-market-detail-sources) .dsh-invest-instrument-identity {
+  max-width: 100%;
+}
+.dsh-invest-market-detail-sources .is-action > svg { display: none; }
+@container dsh-invest-instrument (max-width: 480px) {
+  .dsh-invest-market-detail-sources .is-action > svg { display: block; }
+  .dsh-invest-market-detail-sources .is-action > span { display: none; }
+  .dsh-invest-market-detail-sources .is-action { padding: 5px; }
+}
 .dsh-invest-market-module-grid .dsh-invest-market-section-head {
   padding-block: 7px;
   border-bottom: 1px solid var(--market-border);
@@ -168,11 +232,7 @@ ${FRAME}:focus-within {
 }
 
 .dsh-invest-market-module-grid .dsh-invest-market-section-title { font-size: 13px; }
-.dsh-invest-market-module-grid .dsh-invest-market-section-rule { background: transparent; }
-.dsh-invest-market-etf-lane-head:has(> .dsh-invest-market-module-handle) .dsh-invest-market-etf-lane-tools {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
+.dsh-invest-market-module-grid .dsh-invest-market-section-rule { display: none; }
 .dsh-invest-market-module-handle {
   display: inline-flex;
   flex: none;
@@ -191,9 +251,6 @@ ${FRAME}:focus-within {
   user-select: none;
 }
 .dsh-invest-market-etf-lane-head > .dsh-invest-market-module-handle { margin-inline-end: 0; }
-.dsh-invest-market-card-head:has(> .dsh-invest-market-module-handle) > .dsh-invest-market-chips {
-  margin-inline-start: auto;
-}
 .dsh-invest-market-module-handle:focus-visible {
   outline: 2px solid var(--market-accent);
   outline-offset: 1px;

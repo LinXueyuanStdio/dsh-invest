@@ -7,7 +7,8 @@ import { usePredictionPages, type SavedPages } from '../components/prediction-pa
 import { Turnover } from '../components/prediction-pulse.tsx';
 import { groupTopics } from '../components/prediction-topics.ts';
 import { TopicShelf } from '../components/topic-shelf.tsx';
-import { Chip, dataChip, SectionBody, useLocale } from '../components/modules/shared.tsx';
+import { DetailSources } from './detail-sources.tsx';
+import { dataChip, retryActionOf, SectionBody, useLocale } from '../components/modules/shared.tsx';
 import { useDataset, isNotCovered } from '../use-dataset.ts';
 import { useDocumentVisible, useElementVisible } from '../visibility.ts';
 
@@ -43,7 +44,7 @@ export function PredictionPage(props: Props) {
   const valid = PREDICTION_VENUES.includes(venue);
   return <div ref={root} className="dsh-invest-market-root" data-prediction-page={venue}>
     <PageHeader title={t(valid ? 'prediction.' + venue : 'category.prediction')} back={back} t={coreT}
-      actions={chip && <Chip spec={chip} />} />
+      actions={valid && <DetailSources states={[state]} t={t} chip={chip} retry={retryActionOf(t, state)} />} />
     <div className="dsh-invest-market-page dsh-invest-market-venue">
       {!valid || isNotCovered(state)
         ? <div role="status">{t('prediction.missing')}</div>

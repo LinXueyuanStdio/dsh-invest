@@ -156,7 +156,9 @@ export function apply(ctx: ClientCtx): void {
         try {
           detailDisposers.push(pages.register({
             kind: MARKET_INSTRUMENT_PAGE,
-            component: createMarketInstrumentPage(detail),
+            component: createMarketInstrumentPage(detail, localeSource, () => ({
+              sceneSelection: invest.sceneSelection, preferences: invest.preferences, seat: pages.seat(),
+            })),
           }));
           pageOpenable = true;
         } catch (error) {

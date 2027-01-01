@@ -167,7 +167,7 @@ it('成交额板块展示新浪来源和交易日，打开新浪行业详情，�
   }));
   await flush();
   expect(page.query('.dsh-invest-market-section')?.textContent).toContain('2026-12-25');
-  expect(page.query('.dsh-invest-market-section > small')?.textContent).toContain('Sina Finance');
+  expect(page.query('.dsh-invest-page-actions .dsh-invest-market-signal-source')?.textContent).toBe('Sina Finance');
   expect(page.query('.dsh-invest-market-tree')?.textContent).toContain('-2.00%');
   (page.query('[data-board="new_a"]') as HTMLButtonElement).click();
   expect(onOpenInstrument).toHaveBeenCalledWith(expect.objectContaining({ venue: 'sina.board', ticker: 'new_a' }));

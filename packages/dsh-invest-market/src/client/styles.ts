@@ -165,6 +165,7 @@ ${ETF_FLOW_CSS}
  */
 .dsh-invest-market-root,
 .dsh-invest-market-board-quote,
+.dsh-invest-market-detail-page,
 .dsh-invest-market-detail-tab,
 .dsh-invest-market-empty,
 .dsh-invest-market-notice,
@@ -988,7 +989,9 @@ ${ETF_FLOW_CSS}
 
 .dsh-invest-market-section-title {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   margin: 0;
   color: var(--market-text);
   font-size: 14px;
@@ -1004,12 +1007,16 @@ ${ETF_FLOW_CSS}
 }
 
 .dsh-invest-market-chips {
+  position: absolute;
+  inset-inline-end: 0;
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
-  flex-wrap: wrap;
-  min-width: 0;
+  white-space: nowrap;
+  max-width: 100%;
+  opacity: var(--market-status-opacity, 0);
+  pointer-events: none;
 }
 
 .dsh-invest-market-chip {
@@ -1079,6 +1086,7 @@ ${ETF_FLOW_CSS}
 }
 
 .dsh-invest-market-card-title {
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1086,7 +1094,12 @@ ${ETF_FLOW_CSS}
   color: var(--market-text-soft);
   font-size: 12px;
   font-weight: 500;
-  overflow-wrap: anywhere;
+}
+
+.dsh-invest-market-card-title > span:last-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .dsh-invest-market-card-dot {
@@ -1891,18 +1904,14 @@ ${ETF_FLOW_CSS}
 }
 
 .dsh-invest-market-etf-lane-title {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   margin: 0;
   color: var(--market-text);
   font-size: 12px;
   font-weight: 500;
-}
-
-.dsh-invest-market-etf-lane-tools {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-  min-width: 0;
 }
 
 /* 表头与行共用同一套列宽：数字列才真的对齐，而不是各自右浮动。 */
@@ -4109,7 +4118,7 @@ ${ETF_FLOW_CSS}
     padding-block: 8px;
   }
 
-  .dsh-invest-market-etf-lane-tools .dsh-invest-market-chip.is-action {
+  .dsh-invest-market-card-meta .dsh-invest-market-chip.is-action {
     min-height: 40px;
     padding-inline: 10px;
   }

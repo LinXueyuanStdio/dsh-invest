@@ -3,6 +3,7 @@ import { readSceneSnapshot, routeDataset } from '../../support/dataset-fixture.t
 import { openMarket, openMarketTab, skipUnavailableBoards } from '../../support/market.ts';
 
 async function expectCompactTopics(shelf: Locator) {
+  await expect(shelf.locator('button').nth(1)).toBeVisible();
   const cards = await shelf.locator('button').evaluateAll(buttons => buttons.map(button => {
     const art = button.querySelector('svg')!.getBoundingClientRect();
     const label = button.querySelector('span')!.getBoundingClientRect();
@@ -80,7 +81,7 @@ test('预测市场按平台浏览、切换排序并打开结果详情', async ({
   await expect(panel.locator('[data-section="prediction-flow"] strong')).toHaveText('62.5%');
   await expect(panel.locator('.dsh-invest-market-pulse-grid .dsh-invest-market-section-head [data-source]'))
     .toHaveText(['Polymarket', 'Polymarket', 'Polymarket']);
-  await expect(panel.locator('[data-section="prediction-moves"] button').first()).toContainText('Bitcoin');
+  await expect(panel.locator('[data-section="prediction-moves"] .dsh-invest-market-preview button').first()).toContainText('Bitcoin');
   await expect(first).toContainText('%');
   await expect(panel.locator('.dsh-invest-market-loading')).toHaveCount(0);
   await root.screenshot({ path: testInfo.outputPath('sidebar.png') });
@@ -108,6 +109,7 @@ test('预测市场按平台浏览、切换排序并打开结果详情', async ({
   await root.screenshot({ path: testInfo.outputPath('wide.png') });
   const platform = page.locator('[data-prediction-page="polymarket"]');
   await poly.locator('[data-venue="polymarket"]').click();
+  await expect(platform.locator('.dsh-invest-page-actions button[data-source]')).toHaveText('Polymarket');
   await expect(platform.locator('.dsh-invest-market-bins')).toBeVisible();
   const sort = platform.locator('.dsh-invest-market-segment').nth(1);
   await sort.click();
