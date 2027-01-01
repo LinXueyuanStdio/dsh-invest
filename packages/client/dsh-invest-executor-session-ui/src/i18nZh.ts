@@ -159,7 +159,7 @@ export const DICT_ZH = {
   'executor.strategy.linkedCheck': '已绑定 {instance}，等待首次上报。',
   'executor.strategy.latestCheck': '{instance} 最近一次上报于 {time}',
   'executor.strategy.nextSteps': '接入后如何读取行情、交易和联系 Agent？',
-  'executor.strategy.readMarket': '用 instrument 读取报价和规格。也可传快照中的 accountId 和 query，按执行器能力读取时间、合约、标记价、K 线及资金费。GET 请求将 query 编码为 JSON。时间为 Unix 毫秒，每页最多 1000 条。',
+  'executor.strategy.readMarket': '传 executorSessionId 和 symbol 读取报价和规格。查账户行情时指定 accountId 和 kind。GET 请求把 executorSessionId 放在路径里，将 symbol 编码为 JSON。时间为 Unix 毫秒，每页最多 1000 条。',
   'executor.strategy.submitAction': '从快照 actions 取完整 target，提交 name、args 和唯一 actionId。入队后用 actionId 查 executor.list_inbox，成交以 executor.list_fills 为准。',
   'executor.strategy.notify': '用 executor.submit 发送 message.send，目标为 compose。多 Agent 时指定收件人或显式广播。读回复时用 executor.list_events 并设置 includeData 为 true。',
   'executor.strategy.reportKinds': '用 status、decision、signal、metric 或 log 上报。summary 最多 400 个字符。metric 需要 1–8 个数值指标，每项含 name、value 和可选的 unit。不要上报密钥。',

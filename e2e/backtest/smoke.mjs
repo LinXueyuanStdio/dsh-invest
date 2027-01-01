@@ -127,8 +127,8 @@ try {
   assert.equal(page.items[0].quoteVolume, 600);
   assert.equal(page.items[0].takerBuyQuoteVolume, 0);
   const accountId = 'paper-a';
-  assert.equal((await cli('read_market', { accountId, query: { kind: 'instruments' } })).items[0].minNotional, 5);
-  assert.equal((await call('read_market', { accountId, query: { kind: 'marks' } })).items[0].price, 60000);
+  assert.equal((await cli('read_market', { accountId, kind: 'instruments' })).items[0].minNotional, 5);
+  assert.equal((await call('read_market', { accountId, kind: 'marks' })).items[0].price, 60000);
   assert.equal((await request(marketPath({ kind: 'fundingIntervals' }))).items[0].intervalMs, 28800000);
   assert.equal((await request(marketPath({ kind: 'funding', ticker: 'BTCUSDT' }))).items[0].rate, -0.0001);
   assert((await request(marketPath({ kind: 'time' }))).time > 0);

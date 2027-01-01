@@ -13,13 +13,13 @@ function action(
 }
 
 it('只投影宿主动作:客户端动作不在这台机器上执行', () => {
-  const actions = [action('account.list'), action('chart.render', undefined, 'client')];
-  expect(hostActions(actions).map((one) => one.name)).toEqual(['account.list']);
+  const actions = [action('executor.list_accounts'), action('chart.render', undefined, 'client')];
+  expect(hostActions(actions).map((one) => one.name)).toEqual(['executor.list_accounts']);
 });
 
 it('多点号动作投影成「组 + 剩下的原样」', () => {
   expect(commandOf(action('session.unknown.resolve'))).toEqual({ group: 'session', verb: 'unknown.resolve' });
-  expect(commandOf(action('account.list'))).toEqual({ group: 'account', verb: 'list' });
+  expect(commandOf(action('executor.list_accounts'))).toEqual({ group: 'executor', verb: 'list_accounts' });
   expect(commandOf(action('strategy.signal.remove'))).toEqual({ group: 'strategy', verb: 'signal.remove' });
 });
 
@@ -28,9 +28,9 @@ it('无点号动作没有命令投影（只能走 call，免得撞内置命令�
 });
 
 it('findAction 按投影匹配，不按动作原名', () => {
-  const actions = [action('session.unknown.resolve'), action('account.list'), action('pause')];
+  const actions = [action('session.unknown.resolve'), action('executor.list_accounts'), action('pause')];
   expect(findAction(actions, 'session', 'unknown.resolve')?.name).toBe('session.unknown.resolve');
-  expect(findAction(actions, 'account', 'list')?.name).toBe('account.list');
+  expect(findAction(actions, 'executor', 'list_accounts')?.name).toBe('executor.list_accounts');
   expect(findAction(actions, 'session', 'unknown')).toBeUndefined();
 });
 

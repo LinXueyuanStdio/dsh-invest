@@ -56,7 +56,7 @@ detail: {
 
 **`live` 的语义与清理**：`DetailLivePorts.connect` 一定存在（没有就回 `undefined`），
 provider 抛错或返回 `undefined` 就试下一个，全都不成时面板回退 REST 轮询。
-**生产里目前没有调用点**：mux 的 `detail` kind 只轮询 `read`，`detail.read` 动作也只走
+**生产里目前没有调用点**：mux 的 `detail` kind 只轮询 `read`，`data.view_symbol` 读取详情时也只走
 `read`。写 `live` 之前先确认谁调；清理责任在拿到 handle 的人 —— `close()` 之后不许再
 回调 `onResult`，这条是义务，代码不替你兜。
 

@@ -59,22 +59,22 @@ it('缺省值：profile=web、start-timeout=30s、布尔全关', () => {
 });
 
 it('全局开关可以出现在动作参数前后，动作参数保持顺序', () => {
-  const parsed = parseGlobal(['account', 'list', '--json', '--limit', '5', '--verbose']);
-  expect(parsed).toMatchObject({ command: ['account', 'list'], raw: ['--limit', '5'] });
+  const parsed = parseGlobal(['data', 'search_symbol', '--json', '--limit', '5', '--verbose']);
+  expect(parsed).toMatchObject({ command: ['data', 'search_symbol'], raw: ['--limit', '5'] });
   expect(globalsOf(parsed).json).toBe(true);
   expect(globalsOf(parsed).verbose).toBe(true);
 });
 
 it('全局开关也能出现在命令路径之前', () => {
-  const parsed = parseGlobal(['--json', '--profile', 'dev', 'account', 'list']);
-  expect(parsed).toMatchObject({ command: ['account', 'list'], raw: [] });
+  const parsed = parseGlobal(['--json', '--profile', 'dev', 'data', 'search_symbol']);
+  expect(parsed).toMatchObject({ command: ['data', 'search_symbol'], raw: [] });
   expect(globalsOf(parsed)).toMatchObject({ json: true, profile: 'dev' });
 });
 
 it('-- 之后一律进 raw，连全局开关也不认', () => {
-  const parsed = parseGlobal(['account', 'list', '--', '--json', '--limit', '5']);
+  const parsed = parseGlobal(['data', 'search_symbol', '--', '--json', '--limit', '5']);
   expect(parsed).toMatchObject({
-    command: ['account', 'list'],
+    command: ['data', 'search_symbol'],
     raw: ['--json', '--limit', '5'],
   });
   expect(globalsOf(parsed).json).toBe(false);

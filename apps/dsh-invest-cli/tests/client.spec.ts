@@ -18,7 +18,7 @@ function manifest(apiVersion: number = CLI_API_MAJOR): Record<string, unknown> {
     host: { version: '0.2.0', build: '2026-11-06T00:00:00Z' },
     actions: [
       {
-        name: 'account.list',
+        name: 'executor.list_accounts',
         side: 'host',
         title: '列出账户',
         args: { type: 'object', properties: {} },
@@ -58,7 +58,7 @@ it('每个请求都带令牌与 JSON 头', async () => {
   );
 
   await client.listActions();
-  await client.dispatch('account.list', { a: 1 }, { cwd: '/tmp/ws' });
+  await client.dispatch('executor.list_accounts', {}, { cwd: '/tmp/ws' });
 
   expect(requests).toHaveLength(2);
   expect(requests[0]?.url).toBe(`${ORIGIN}/dsh-invest/actions`);
@@ -216,7 +216,7 @@ it('--timeout：动作请求永不落地时按状态未知收场，而不是把�
     },
   );
   const started = Date.now();
-  const error = await failureOf(() => client.dispatch('account.list', {}, { cwd: '/tmp/ws' }));
+  const error = await failureOf(() => client.dispatch('executor.list_accounts', {}, { cwd: '/tmp/ws' }));
   expect(error.kind).toBe('action-timeout');
   expect(error.message).toContain('超时');
   // 预算 + 调度宽限,远小于默认的 30s。

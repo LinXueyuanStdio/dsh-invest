@@ -27,7 +27,7 @@ interface Post {
 
 const ACTIONS: readonly InvestActionInfo[] = [
   {
-    name: 'account.list',
+    name: 'executor.list_accounts',
     side: 'host',
     title: '列出账户',
     args: { type: 'object', properties: {} },
@@ -42,13 +42,13 @@ const ACTIONS: readonly InvestActionInfo[] = [
     idempotency: 'pure',
   },
   {
-    name: 'quote.read',
+    name: 'data.quote.read',
     side: 'host',
     title: '批量读行情',
     args: {
       type: 'object',
-      required: ['targets'],
-      properties: { targets: { type: 'array' }, fields: { type: 'array' } },
+      required: ['symbols'],
+      properties: { symbols: { type: 'array' }, fields: { type: 'array' } },
     },
     idempotency: 'pure',
   },
@@ -110,7 +110,7 @@ const fetchImpl: typeof fetch = async (url, init) => {
   }
   if (init?.method === 'POST') {
     posts.push({ path, body: JSON.parse(String(init.body)) as Post['body'] });
-    return new Response(JSON.stringify({ ok: true, result: { id: 'a1', name: '主账户' } }), {
+    return new Response(JSON.stringify({ ok: true, result: { scope: 'workspace', items: [{ executorSessionId: 'es_1', accountId: 'a1', label: '主账户' }] } }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
     });
@@ -227,11 +227,11 @@ it('sessionId 参数不在「与全局开关同名」的拒绝里（它由 flags
 it('T8 缺口：3 段以上的命令是用法错误，不猜前两段去派发', async () => {
   const { io, err, out } = capture();
 
-  const code = await main(['account', 'list', 'typo'], io);
+  const code = await main(['executor', 'list_accounts', 'typo'], io);
 
   expect(code).toBe(2);
   expect(out).toEqual([]);
-  expect(err.join('')).toContain('account list typo');
+  expect(err.join('')).toContain('executor list_accounts typo');
   // 连发现都不该发生：拼错子命令不该顺手起一个宿主。
   expect(getCalls).toBe(0);
   expect(posts).toEqual([]);
@@ -240,18 +240,18 @@ it('T8 缺口：3 段以上的命令是用法错误，不猜前两段去派发',
 it('--fields 只留指定字段（两种输出模式之外，默认文本）', async () => {
   const { io, out } = capture();
 
-  const code = await main(['account', 'list', '--fields', 'id'], io);
+  const code = await main(['executor', 'list_accounts', '--fields', 'items'], io);
 
   expect(code).toBe(0);
   expect(out.join('')).toContain('a1');
-  expect(out.join('')).not.toContain('主账户');
+  expect(out.join('')).not.toContain('workspace');
 });
 
 it('--workspace 同时决定发现用的 workspace 与派发的 cwd', async () => {
   const { io } = capture();
 
   const code = await main(
-    ['--workspace', '/tmp/other-workspace', 'call', 'account.list', '--args', '{}'],
+    ['--workspace', '/tmp/other-workspace', 'call', 'executor.list_accounts', '--args', '{}'],
     io,
   );
 
@@ -278,7 +278,7 @@ it('wire 失败在 --json 下把失败信封写 stderr，stdout 为空', async (
     },
   });
 
-  const code = await main(['--json', 'call', 'account.list', '--args', '{}'], io);
+  const code = await main(['--json', 'call', 'executor.list_accounts', '--args', '{}'], io);
 
   expect(code).toBe(3);
   expect(out).toEqual([]);
@@ -310,7 +310,7 @@ it('结果里的业务拒绝：--json 原样打印那个对象（spec §8），�
     },
   });
 
-  const code = await main(['--json', 'call', 'account.list', '--args', '{}'], io);
+  const code = await main(['--json', 'call', 'executor.list_accounts', '--args', '{}'], io);
 
   expect(code).toBe(3);
   expect(err).toEqual([]);
@@ -553,7 +553,7 @@ it('--json + 宿主不可达：HostError(unreachable) 也走同一个失败信�
 it('--json + 用法错误：也走同一个信封（code 2）', async () => {
   const { io, out, err } = capture();
 
-  const code = await main(['--json', 'account', 'list', 'typo'], io);
+  const code = await main(['--json', 'executor', 'list_accounts', 'typo'], io);
 
   expect(code).toBe(2);
   expect(out).toEqual([]);
@@ -577,15 +577,15 @@ it('没有参数 = list（spec §5）', async () => {
 
   expect(code).toBe(0);
   expect(err).toEqual([]);
-  expect(out.join('')).toContain('account');
+  expect(out.join('')).toContain('executor');
 });
 
-it('quote.read 的可选 fields 不影响只传 targets，显式冲突时拒绝派发', async () => {
+it('data.quote.read 的可选 fields 不影响只传 symbols，显式冲突时拒绝派发', async () => {
   const { io, err } = capture();
-  const targets = [{ venue: 'tencent', ticker: '600519' }];
-  const argv = ['quote', 'read', '--targets', JSON.stringify(targets)];
+  const symbols = [{ venue: 'tencent', market: 'stock', ticker: '600519' }];
+  const argv = ['data', 'quote.read', '--symbols', JSON.stringify(symbols)];
   expect(await main([...argv, '--json'], io)).toBe(0);
-  expect(posts[0]?.body.args).toEqual({ targets });
+  expect(posts[0]?.body.args).toEqual({ symbols });
   expect(await main([...argv, '--fields', 'amount'], io)).toBe(2);
   expect(err.join('')).toContain('--args');
   expect(posts).toHaveLength(1);
@@ -611,7 +611,7 @@ it('动作响应体停滞时退出 4，状态未知，不自动重发', async ()
       return new Response(new ReadableStream());
     },
   });
-  expect(await main(['--json', '--timeout', '50', 'account', 'list'], io)).toBe(4);
+  expect(await main(['--json', '--timeout', '50', 'executor', 'list_accounts'], io)).toBe(4);
   expect(out).toEqual([]);
   expect(JSON.parse(err.join(''))).toMatchObject({ code: 4, retryable: false });
   expect(calls).toBe(1);

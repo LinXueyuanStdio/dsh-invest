@@ -107,8 +107,8 @@ ctx.inject(['investActions'], (injected) => {
 
 ## 5 · 五条经验
 
-1. **动作不是数据面。** 读 K 线、读详情不要做成动作 —— 那些有专门的切面，`detail.read` /
-   `detail.providers` 仍是宿主动作；报价面（`quote`）**没有**动作。动作是「执行一件事」。
+1. **用数据切面提供行情与详情。** 宿主用 `data.view_symbol` 读取标的详情及来源，
+   用 `data.quote.read` 和 `data.quote.bars` 读取报价与 K 线。提供商无需重复注册查询动作。
 2. **`mutable` 要真 mutable**：会改状态的动作标成 `pure`，重试时会把状态改两次。
 3. **`render` 要克制**：这一类只能在那张画着本会话的页面上执行，后台会话直接失败；能落盘
    的就不要标 `render`（标 `display`）。

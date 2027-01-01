@@ -169,13 +169,13 @@ v1 一条预警一条规则，周期只做 `1m / 5m / 15m / 30m / 1h`。
 
 core 提供 mux kind `alerts`（journal，key `{ alertId? }`）与
 `ctx.investAlertStream`。schedule 在 `hit` / `changed` / `status` 时 publish；
-agent 用 `executor.subscribe`（`{ kind:'alerts', key:{alertId?} }`）或 executor session 的
-`subscribe` action 收命中，用 `executor.unsubscribe` / `unsubscribe` 退订；浏览器用
+执行会话用 `executor.subscribe` 传 `executorSessionId` 和 `kind: "alerts"`，用 `executor.unsubscribe` 传 `executorSessionId` 和 `subscriptionId` 退订。
+独立研究用 `data.subscribe` 和 `data.unsubscribe`，省略 `executorSessionId`。两种订阅均可加 `alertId` 限定预警。浏览器用
 `ctx.invest.alerts`。`agentSessionIds` 决定命中是否直接写进 agent 会话：
 空数组只写 `price_hits` 并发布 mux 事件；非空时逐个目标 `agent.followup`。
 离线与已归档会话只跳过，不激活、不唤醒；子 agent 会话同样只在活着时投递。
 agent 订阅是独立通道，收不收 mux 事件与投递目标无关。订阅目前不按 owner
-过滤（有 executor session 的 agent 可按 alertId 或空 key 订阅）。页面收到事件后
+过滤（省略 alertId 会接收所有预警）。页面收到事件后
 合并 `refresh()`，10 秒轮询保留为断线兜底。
 
 ### 全局 outbox 与消息中心

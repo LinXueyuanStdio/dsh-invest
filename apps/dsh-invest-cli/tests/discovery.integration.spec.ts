@@ -20,7 +20,7 @@ const SESSION = 'session-42';
 
 const ACTIONS: readonly InvestActionInfo[] = [
   {
-    name: 'account.list',
+    name: 'executor.list_accounts',
     side: 'host',
     title: '列出账户',
     args: { type: 'object', properties: {} },
@@ -85,8 +85,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     seen.push({ path: route, token, body: envelope });
     if (token !== SECRET) return sendJson(res, 403, { code: 'forbidden', message: 'CLI 令牌不对。' });
     const name = route.slice('/actions/'.length);
-    if (name === 'account.list') {
-      return sendJson(res, 200, { ok: true, result: [{ id: 'a1', name: '主账户' }] });
+    if (name === 'executor.list_accounts') {
+      return sendJson(res, 200, { ok: true, result: { items: [{ executorSessionId: 'es_1', accountId: 'a1', label: '主账户' }] } });
     }
     return sendJson(res, 200, {
       ok: false,
@@ -168,7 +168,7 @@ it('list：argv → 发现端点记录 → GET /actions → 按组，一行一�
   expect(code).toBe(0);
   expect(err).toEqual([]);
   expect(out.join('')).toBe(
-    'account\n' + '  list  列出账户\n' + 'trade\n' + '  place  下单\n',
+    'executor\n' + '  list_accounts  列出账户\n' + 'trade\n' + '  place  下单\n',
   );
   const listing = seen.filter((one) => one.path === '/actions').at(-1);
   expect(listing?.token).toBe(SECRET);
@@ -187,26 +187,26 @@ it('list --json：输出原始 manifest（不套信封、不裁剪）', async ()
   };
   expect(parsed.apiVersion).toBe(1);
   expect(parsed.host).toEqual({ version: '0.2.0', build: 'test' });
-  expect(parsed.actions.map((one) => one.name)).toEqual(['account.list', 'trade.place']);
+  expect(parsed.actions.map((one) => one.name)).toEqual(['executor.list_accounts', 'trade.place']);
 });
 
-it('call account.list --args：派发并把 cwd/sessionId 送到宿主', async () => {
+it('call executor.list_accounts --args：派发并把 cwd/sessionId 送到宿主', async () => {
   const { io, out, err } = capture();
 
-  const code = await main(['call', 'account.list', '--args', '{}'], io);
+  const code = await main(['call', 'executor.list_accounts', '--args', '{}'], io);
 
   expect(code).toBe(0);
   expect(err).toEqual([]);
   expect(out.join('')).toContain('主账户');
-  const post = seen.filter((one) => one.path === '/actions/account.list').at(-1);
+  const post = seen.filter((one) => one.path === '/actions/executor.list_accounts').at(-1);
   expect(post?.token).toBe(SECRET);
   expect(post?.body).toEqual({ args: {}, cwd: workspace, sessionId: SESSION });
 });
 
-it('投影命令 account list 走同一条 HTTP 路（token 不带点）', async () => {
+it('投影命令 executor list_accounts 走同一条 HTTP 路', async () => {
   const { io, out } = capture();
 
-  const code = await main(['account', 'list'], io);
+  const code = await main(['executor', 'list_accounts'], io);
 
   expect(code).toBe(0);
   expect(out.join('')).toContain('主账户');

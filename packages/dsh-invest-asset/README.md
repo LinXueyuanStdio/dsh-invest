@@ -132,5 +132,5 @@ ctx.inject(['investAsset'], (injected) => {
 - 对核心只有**类型**依赖（`dsh-invest/client/service`），运行期产物里没有核心代码。
 - 风格与自选插件一致：样式作用域 `.dsh-invest-asset-*`、容器查询、主题令牌带
   fallback。不注册右侧栏 tab，不 value-import 宿主 UI 原语。
-- 不注册 `asset.*` 宿主动作：核心已有 `portfolio.list` / `portfolio.status`，重复
+- 不注册 `asset.*` 宿主动作：核心已有 `data.portfolio.list` / `data.portfolio.status`，重复
   注册只会让 agent 在两张表里看到同一个东西。

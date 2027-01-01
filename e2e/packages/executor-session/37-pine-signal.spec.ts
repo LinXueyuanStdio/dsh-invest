@@ -240,9 +240,7 @@ test.describe('US-PINE 策略种子 → 会话脚本 → market.pine 信号', ()
 
     const subscribed = await action<{ actionId?: string }>(page, token, workspace, sessionId, 'executor.subscribe', {
       executorSessionId,
-      agentSessionId: sessionId,
-      kind: 'dataset',
-      key: { dataset: 'dsh-invest:session-signals', params: { sessionId: executorSessionId } },
+      datasetId: 'dsh-invest:session-signals',
     });
     if (!subscribed.ok) throw new Error(`executor.subscribe ${subscribed.code ?? ''}: ${subscribed.message ?? ''}`);
     const subscribeActionId = subscribed.ok ? subscribed.result?.actionId : undefined;

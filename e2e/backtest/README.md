@@ -71,30 +71,32 @@ HTTP 请求使用 `Authorization: Bearer <EXECUTOR_SESSION_API_KEY>` 和 `X-Stra
 
 ## 从执行会话读取行情
 
-完成绑定后，REST、WS、CLI 和 Agent 的 `invest_action` 共用 `executor.read_market`。单标的现价和规格仍传 `instrument`。查询执行器行情时传快照里的 `accountId` 和 `query`。账户决定 Provider 和交易环境，客户端不能指定上游地址或凭据。
+完成绑定后，WS、CLI 和 Agent 的 `invest_action` 用 `executor.read_market`。查现价和规格传 `executorSessionId` 和 `symbol`。查执行器行情时传 `executorSessionId`、快照里的 `accountId` 和 `kind`，按需附上标的、周期与时间范围。账户决定 Provider 和交易环境，客户端不能指定上游地址或凭据。
 
 ```sh
-dsh-invest call executor.read_market --json --args '{"executorSessionId":"es_demo","accountId":"paper-a","query":{"kind":"bars","ticker":"BTC/USDT:USDT","timeframe":"15m","limit":100}}'
+dsh-invest call executor.read_market --json --args '{"executorSessionId":"es_demo","accountId":"paper-a","kind":"bars","symbol":{"venue":"binance","market":"linear-usdt","ticker":"BTC/USDT:USDT"},"timeframe":"15m","limit":100}'
 ```
 
-REST 用 `GET /dsh-invest/executor-sessions/{executorSessionId}/market`，将 `accountId` 和 JSON 序列化的 `query` 交给 URL 参数编码器。WS 的 `call` 帧和 Agent 直接传上面的参数对象。未实现该接口的执行器返回 `unsupported`。
+REST 用 `GET /dsh-invest/executor-sessions/{executorSessionId}/market`，将示例中的其他字段交给 URL 参数编码器，`symbol` 先序列化为 JSON。WS 的 `call` 帧和 Agent 直接传上面的参数对象。未实现该接口的执行器返回 `unsupported`。
 
-| query.kind | 结果 |
+| kind | 结果 |
 | --- | --- |
 | `time` | 交易所的 `time`，Unix 毫秒 |
 | `instruments` | 合约列表、交易状态、计价资产与数量和价格约束 |
 | `marks` | 各标的的标记价和观测时间 |
 | `fundingIntervals` | 交易所公布的资金费结算间隔，单位为毫秒 |
-| `funding` | 指定 `ticker` 已结算的资金费率及时间 |
-| `bars` | 指定 `ticker` 和 `timeframe` 的 OHLCV、计价成交额、成交笔数和主动买入量额 |
+| `funding` | 指定 `symbol` 已结算的资金费率及时间 |
+| `bars` | 指定 `symbol` 和 `timeframe` 的 OHLCV、计价成交额、成交笔数和主动买入量额 |
 
 各响应携带 `kind`，列表在 `items`。后两项可传含端点的 `from`、`to`（Unix 毫秒）和 `limit`（默认 500，最多 1000）。前向翻页从上页最后一条的 `time + 1` 开始。最新一根 K 线可能尚未收盘，策略按自己的时钟决定可用字段。推送继续使用 `executor.subscribe` 和 `executor.list_events`。
 
 行情走已有 Provider 服务。K 线走 HostFeed 和 venue 的 history。时间、产品规则、标记价与资金费率走共享 DatasetReader，由市场声明的 `publicDataset` 提供。Testnet 按 `testnetVenue` 选测试网，缺失时拒绝读取。执行器插件无需另写行情客户端。
 
-实时行情用 `executor.subscribe`，例如 `{"kind":"bars","key":{"venue":"binance","family":"perp","contract":{"margin":"linear","settle":"USDT"},"symbol":"BTCUSDT","timeframe":"15m","closedOnly":true}}`。策略提交时携带唯一的 `actionId`，按返回的 `subscriptionId` 在 `executor.list_events` 中筛选 `plugin:strategy-market`，结束后调用 `executor.unsubscribe`。先用 `executor.list_inbox` 按 `actionId` 查到最终的 `accepted`，入队时的 ID 仅用于关联。只在当前订阅下游过滤未收线帧，其他消费者仍可接收盘中更新。上游确认收线时为 `meta.closed`，轮询源跨入下一根后投递上一根最后快照时为 `meta.inferredClose`。订阅随宿主停止，重启后需重新订阅。
+Agent 用 `executor.subscribe` 订阅会话行情，例如 `{"executorSessionId":"es_demo","kind":"bars","symbol":{"venue":"binance","market":"linear-usdt","ticker":"BTC/USDT:USDT"},"timeframe":"15m"}`。退订时向 `executor.unsubscribe` 传入 `executorSessionId` 和 `subscriptionId`。
 
-JointQuant 的 `scripts/dsh_invest_trading.py` 从配置和市场状态选出全部可交易标的，用 `executor.subscribe` 持续订阅。按工作区和行情身份复用 MuxBroker、InvestHub 和 Provider 连接。完整轮次只读订阅事件和账户快照。`executor.read_market` 仅用于启动预热和修补缺失数据。
+持执行会话密钥的外部策略通过 REST `POST /subscribe` 订阅实时行情，例如 `{"kind":"bars","key":{"venue":"binance","family":"perp","contract":{"margin":"linear","settle":"USDT"},"symbol":"BTCUSDT","timeframe":"15m","closedOnly":true}}`。策略提交时携带唯一的 `actionId`，按返回的 `subscriptionId` 在 `executor.list_events` 中筛选 `plugin:strategy-market`，结束后调用 `POST /unsubscribe`。先用 `executor.list_inbox` 按 `actionId` 查到最终的 `accepted`，入队时的 ID 仅用于关联。只在当前订阅下游过滤未收线帧，其他消费者仍可接收盘中更新。上游确认收线时为 `meta.closed`，轮询源跨入下一根后投递上一根最后快照时为 `meta.inferredClose`。订阅随宿主停止，重启后需重新订阅。
+
+JointQuant 的 `scripts/dsh_invest_trading.py` 从配置和市场状态选出全部可交易标的，用 `POST /subscribe` 持续订阅。按工作区和行情身份复用 MuxBroker、InvestHub 和 Provider 连接。完整轮次只读订阅事件和账户快照。`executor.read_market` 仅用于启动预热和修补缺失数据。
 
 ```json
 {"kind":"bars","key":{"venue":"binance","family":"perp","contract":{"margin":"linear","settle":"USDT"},"symbols":["BTCUSDT","ETHUSDT"],"timeframe":"15m","boundariesOnly":true}}

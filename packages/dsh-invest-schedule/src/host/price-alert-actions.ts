@@ -148,7 +148,7 @@ export function registerPriceAlertActions(registry: ActionRegistry, service: Pri
   const disposers: Array<() => void> = [];
   const face = registry as { describe?: (id: string, text: string) => () => void };
   if (typeof face.describe === 'function') {
-    disposers.push(face.describe('me.schedule.price-alert', '价格预警:me.schedule.price-alert.*;规则是已收盘 K 线 close 穿线;命中直接写进绑定的 agent 会话(agentSessionIds,空数组只记录);都会写 hits 并发布 mux 事件。收命中用 executor.subscribe {kind:"alerts", key:{alertId?}}(或 executor session 的 subscribe action),不是轮询。'));
+    disposers.push(face.describe('me.schedule.price-alert', '价格预警:me.schedule.price-alert.*;规则是已收盘 K 线 close 穿线;命中直接写进绑定的 agent 会话(agentSessionIds,空数组只记录);都会写 hits 并发布 mux 事件。执行会话用 executor.subscribe {executorSessionId,kind:"alerts"} 接收命中，用 executor.unsubscribe {executorSessionId,subscriptionId} 退订。独立研究用 data.subscribe 和 data.unsubscribe，省略 executorSessionId。订阅可加 alertId 限定预警。'));
   }
   const add = (action: InvestAction): void => { disposers.push(registry.register(action)); };
 
