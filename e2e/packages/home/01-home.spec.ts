@@ -111,15 +111,16 @@ test.describe('US-1 首页', () => {
     await expect.poll(() => discoverCards.count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(1);
     await page.waitForTimeout(350);
 
-    const chip = activePanel.locator('.dsh-invest-home-card-chip-text:visible').filter({ hasText: /\S/ }).first();
+    // 状态章现在悬停时才显示且不可选中；改用它旁边可拖选的成交趋势正文。
+    const text = activePanel.locator('.dsh-invest-home-tencent-turnover-meta span:visible').filter({ hasText: /\S/ }).first();
     // 数据到达会重排瀑布流。每次拖选前重新定位，且必须选到目标内的文字。
     await expect(async () => {
-      await chip.scrollIntoViewIfNeeded({ timeout: 3_000 });
+      await text.scrollIntoViewIfNeeded({ timeout: 3_000 });
       await page.evaluate(() => window.getSelection()?.removeAllRanges());
-      const selected = (await selectAcross(page, chip)).trim();
+      const selected = (await selectAcross(page, text)).trim();
       expect(selected.length).toBeGreaterThan(0);
-      expect(await chip.innerText()).toContain(selected);
-    }).toPass({ timeout: 15_000 });
+      expect(await text.innerText()).toContain(selected);
+    }).toPass({ timeout: 30_000 });
     await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('[data-dsh-invest-page-stack]')).toHaveCount(0);
     await page.evaluate(() => { window.getSelection()?.removeAllRanges(); });

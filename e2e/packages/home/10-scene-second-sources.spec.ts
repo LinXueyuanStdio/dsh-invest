@@ -252,6 +252,22 @@ async function expectPrimaryValues(panel: Locator): Promise<void> {
 }
 
 /**
+ * 榜单错误态的重试入口：桌面悬停时行内按钮会隐藏，改由标题状态条上的按钮承接。
+ * 两者任一存在都算页面提供了可操作的重试。
+ */
+function retryLocator(panel: Locator): Locator {
+  return panel.locator(
+    '.dsh-invest-home-ranking-sources .dsh-invest-home-card-retry, '
+    + '.dsh-invest-home-ranking-state .dsh-invest-home-ranking-retry');
+}
+
+/** 当前是否已有可用的重试入口；不等待，供轮询使用。 */
+async function retryable(panel: Locator): Promise<boolean> {
+  const retry = retryLocator(panel);
+  return await retry.count() > 0 && await retry.first().isEnabled().catch(() => false);
+}
+
+/**
  * 出数/出帧失败时收集证据：只有「页面已按场景选中钉住的源，且该源本轮确实报
  * rate-limited/upstream-error」才返回受限说明；否则返回 undefined 让调用方照常失败。
  */
@@ -270,7 +286,6 @@ async function pinnedUpstreamFailure(
   if ((candidate?.lastSampleAt ?? 0) <= sampleAt) {
     // 同一 dataset 的涨跌榜共享负缓存。命中时不重复记一次上游失败，
     // 必须同时验证当前场景的错误帧、来源和界面的同一条错误。
-    const retry = panel.getByRole('alert').getByRole('button', { name: /重试|Retry/i });
     let confirmed: string | undefined;
     await expect.poll(async () => {
       candidate = await sample();
@@ -278,7 +293,7 @@ async function pinnedUpstreamFailure(
       const message = (await panel.getByRole('alert').allTextContents()).join(' ').trim();
       const code = watched.errorCode(message.replace(/(?:重试|Retry)$/i, '').trim());
       const proof = upstreamEvidence(message) ?? readTimeoutEvidence(message);
-      if (proof && message.startsWith(one.source + ':') && code && await retry.isEnabled()) {
+      if (proof && message.startsWith(one.source + ':') && code && await retryable(panel)) {
         confirmed = `${one.source} 本轮订阅 ${code}，可重试，${proof}`;
         return true;
       }
@@ -291,8 +306,7 @@ async function pinnedUpstreamFailure(
   const alertProof = visibleAlert === '' ? undefined
     : upstreamEvidence(visibleAlert)
       ?? (visibleAlert.startsWith(one.source + ':') ? readTimeoutEvidence(visibleAlert) : undefined);
-  if (alertProof && visibleAlert.includes(one.source + ':')
-    && await panel.getByRole('alert').getByRole('button', { name: /重试|Retry/i }).isEnabled().catch(() => false)) {
+  if (alertProof && visibleAlert.includes(one.source + ':') && await retryable(panel)) {
     return `${one.source} 已显示可重试的上游限制，${alertProof}`;
   }
   const usedPinned = (candidate?.lastSampleAt ?? 0) > sampleAt;
@@ -304,7 +318,9 @@ async function pinnedUpstreamFailure(
   const reason = alert.join(' ').trim();
   // 不能仅凭一次失败采样跳过。必须看见可操作的错误态，或旧数据仍可读。
   if (reason) {
-    await expect(panel.getByRole('alert').getByRole('button', { name: /重试|Retry/i })).toBeEnabled();
+    const retry = retryLocator(panel);
+    expect(await retry.count()).toBeGreaterThan(0);
+    await expect(retry.first()).toBeEnabled();
   } else {
     await expectPrimaryValues(panel);
   }

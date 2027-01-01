@@ -108,7 +108,7 @@ test.describe('US-5 每张卡的详情', () => {
       await shotDetail(page, testInfo, `card-${index + 1}-${name}`, stackBody(page));
 
       // 用页面 header 的返回键退栈;焦点回到刚点过的标题。
-      await stack.getByRole('button', { name: /返回|Back/ }).click();
+      await stack.getByRole('button', { name: /^(返回|Back)$/ }).click();
       await expect(page.locator('[data-dsh-invest-page-stack]')).toHaveCount(0);
       await expect(root).toBeVisible();
     }
@@ -131,7 +131,7 @@ test.describe('US-5 每张卡的详情', () => {
     await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
     await page.waitForTimeout(800);
     await shot(page, testInfo, 'card-9-eastmoney-calendar-dark');
-    await page.locator('[data-dsh-invest-page-stack]').getByRole('button', { name: /返回|Back/ }).click();
+      await page.locator('[data-dsh-invest-page-stack]').getByRole('button', { name: /^(返回|Back)$/ }).click();
     await expect(page.locator('[data-dsh-invest-page-stack]')).toHaveCount(0);
     await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
   });
