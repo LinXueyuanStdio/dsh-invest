@@ -11,6 +11,7 @@
 - 重组 `invest_action`：`catalog.*`、`quote.read`、`detail.*` 合并为 `data.*`（搜索、报价、标的档案与场景）；账户与持仓改从执行会话读取（`executor.list_accounts` / `executor.read_account` / `executor.list_positions`），策略归因归入 `strategy.*`。旧动作名不再提供，迁移表见 v1.0.0 发布说明。
 - 新增研究数据订阅动作 `data.subscribe` / `data.list_subscriptions` / `data.unsubscribe`，与执行会话订阅分开，并按工作区隔离。
 - 行情与首页共用按场景的数据源选择与凭据配置；缺少凭据时保留卡片并在保存后恢复。
+- 整理动作命名空间：数据源与凭据统一走 `settings.*`，风控与对账目录迁入 `executor.*`，`token_plan.*` 取代 `me.token_plan.*`，图表指标动作改为 `chart.add_indicator` 等。手工持仓归因表移除，策略盈亏归因看 `strategy.status` / `strategy.nav`。
 
 ## [0.22.0] - 2026-12-31
 
