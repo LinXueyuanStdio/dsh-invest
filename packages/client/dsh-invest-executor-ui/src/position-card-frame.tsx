@@ -178,12 +178,13 @@ function ModeTag({ mode, copy }: { readonly mode: string; readonly copy: Positio
  * 投影缺字段时一律画占位符，不用 0 或开仓价推算「看起来像真的」的数。
  */
 function PositionCardFrameComponent({
-  t, venue, provider, executor, variant, position, account, onAction, onOpenInstrument, readOnly, canProtect, quantityUnit, symbolIdentity,
+  t, venue, provider, executor, variant, position, account, onAction, onOpenInstrument, readOnly, strategyWeight, canProtect, quantityUnit, symbolIdentity,
 }: PositionCardFrameProps): ReactElement {
   if (typeof document !== 'undefined') ensurePositionCardStyles(document);
   const locale = t?.locale === 'en' ? 'en-US' : 'zh-CN';
   const copy = copyOf(t?.locale);
-  const side = sideOf(position, executor.kind);
+  const strategy = strategyWeight !== undefined;
+  const side = strategy && Number(position.qty) < 0 ? 'short' : sideOf(position, executor.kind);
   const symbol = resolveSymbolIdentity(symbolIdentity, {
     ticker: position.instrument.ticker,
     ...(position.instrument.name === undefined ? {} : { name: position.instrument.name }),
@@ -220,6 +221,7 @@ function PositionCardFrameComponent({
   const { leverage, marginMode, margin, availableMargin, estimatedAvailable } = positionMarginFacts({ position, account, executor });
   const liquidation = numberOf(position.liquidationPrice);
   const isPerp = executor.kind === 'perp';
+  const showMargin = isPerp && !strategy;
   const cashEquity = !isPerp && sellable !== undefined;
   const marginHint = position.margin !== undefined ? undefined : inverse ? copy.marginHintInverse : copy.marginHint;
   /*
@@ -238,11 +240,11 @@ function PositionCardFrameComponent({
   const availableText = `${estimatedAvailable ? '≈ ' : ''}${marginText(availableMargin)}`;
   const qtyUnit = quantityUnit === 'shares' ? copy.shares : undefined;
   /*
-   * 持仓占比 = 名义价值 / 权益。反向合约的两边不同量纲（名义 USD、权益结算币），
+   * 策略占比直接取组合权重，方向由标签表示。账户持仓占比 = 名义价值 / 权益。反向合约的两边不同量纲（名义 USD、权益结算币），
    * 没有一个能在卡片里拿到的换算价（权益是 BTC 计价，而仓位可能是 ETH 的），
    * 所以这里只对线性/现货算；反向画占位符，不画一个假的 100%。
    */
-  const ratio = inverse
+  const ratio = strategy ? Math.abs(strategyWeight) * 100 : inverse
     ? undefined
     : notional !== undefined && equity !== undefined && equity > 0 ? Math.min(100, (notional / equity) * 100) : undefined;
   // 反向合约的「成本」= 价格 × 张数不是同一个量纲；宁可不画，也不画错。
@@ -345,7 +347,7 @@ function PositionCardFrameComponent({
         {instrument}
         <span className="dsh-invest-executor-pos-side" data-pos-side={side}>{sideLabel(copy, side)}</span>
         <MarginTag copy={copy} leverage={isPerp ? leverage : undefined} marginMode={isPerp ? marginMode : undefined} />
-        <ModeTag mode={position.mode} copy={copy} />
+        {strategy ? null : <ModeTag mode={position.mode} copy={copy} />}
       </header>
       <div className="dsh-invest-executor-pos-hero">
         <span className="dsh-invest-executor-pos-pnl">
@@ -362,7 +364,7 @@ function PositionCardFrameComponent({
           <small className="dsh-invest-executor-pos-label">{withUnit(isPerp ? copy.notional : copy.value, valueUnit)}</small>
         </span>
       </div>
-      <div className="dsh-invest-executor-pos-facts" data-cols={isPerp || cashEquity ? '3' : '2'}>
+      <div className="dsh-invest-executor-pos-facts" data-cols={showMargin || cashEquity ? '3' : '2'}>
         <div className="dsh-invest-executor-pos-cell">
           <span className="dsh-invest-executor-pos-label">{copy.qty}</span>
           <b>
@@ -388,25 +390,25 @@ function PositionCardFrameComponent({
             </b>
           </div>
         ) : null}
-        {isPerp ? (
+        {showMargin ? (
           <div className="dsh-invest-executor-pos-cell">
             <span className="dsh-invest-executor-pos-label">{withUnit(copy.margin, marginUnit)}</span>
             <b title={marginHint}>{marginText(margin)}</b>
           </div>
         ) : null}
         <div className={cashEquity ? 'dsh-invest-executor-pos-cell' : 'dsh-invest-executor-pos-cell dsh-invest-executor-pos-end'}>
-          <span className="dsh-invest-executor-pos-label">{isPerp ? withUnit(copy.availableMargin, settleUnit) : copy.share}</span>
-          <b>{isPerp ? availableText : ratio === undefined ? copy.dash : `${ratio.toFixed(1)}%`}</b>
+          <span className="dsh-invest-executor-pos-label">{showMargin ? withUnit(copy.availableMargin, settleUnit) : copy.share}</span>
+          <b>{showMargin ? availableText : ratio === undefined ? copy.dash : `${ratio.toFixed(1)}%`}</b>
         </div>
         <div className="dsh-invest-executor-pos-cell">
           <span className="dsh-invest-executor-pos-label">{withUnit(copy.avg, priceUnit)}</span>
           <b title={position.avg}>{avg === undefined ? position.avg || copy.dash : formatNumberText(avg, locale)}</b>
         </div>
-        <div className={isPerp ? 'dsh-invest-executor-pos-cell' : 'dsh-invest-executor-pos-cell dsh-invest-executor-pos-end'}>
+        <div className={showMargin ? 'dsh-invest-executor-pos-cell' : 'dsh-invest-executor-pos-cell dsh-invest-executor-pos-end'}>
           <span className="dsh-invest-executor-pos-label">{withUnit(copy.mark, priceUnit)}</span>
           <b>{mark === undefined ? copy.dash : formatNumberText(mark, locale)}</b>
         </div>
-        {isPerp ? (
+        {showMargin ? (
           <div className="dsh-invest-executor-pos-cell dsh-invest-executor-pos-end">
             <span className="dsh-invest-executor-pos-label">{withUnit(copy.liquidation, priceUnit)}</span>
             <b>{liquidation === undefined ? copy.dash : formatNumberText(liquidation, locale)}</b>
@@ -419,7 +421,7 @@ function PositionCardFrameComponent({
             <span className="dsh-invest-executor-pos-account" title={copy.cost}>
               {copy.cost} {cost === undefined ? copy.dash : amountText(cost, locale)}
               {cost === undefined || currency === undefined ? null : ` ${currency}`}
-              {isPerp && ratio !== undefined ? ` · ${copy.share} ${ratio.toFixed(1)}%` : null}
+              {showMargin && ratio !== undefined ? ` · ${copy.share} ${ratio.toFixed(1)}%` : null}
             </span>
           ) : null}
           {actions}
@@ -466,6 +468,7 @@ function sameFrame(prev: PositionCardFrameProps, next: PositionCardFrameProps): 
     && prev.executor.marketType === next.executor.marketType
     && prev.executor.kind === next.executor.kind
     && prev.variant === next.variant
+    && prev.strategyWeight === next.strategyWeight
     && prev.readOnly === next.readOnly
     && prev.canProtect === next.canProtect
     && prev.quantityUnit === next.quantityUnit

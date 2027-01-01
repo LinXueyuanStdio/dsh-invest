@@ -138,6 +138,8 @@ export interface TicketUiProps {
 }
 
 export interface PositionCardUiProps {
+  /** 跨账户策略的有符号持仓权重（名义价值 / 毛敞口）。此时不展示账户模式与保证金。 */
+  readonly strategyWeight?: number;
   /** 下单面板中的可展开持仓行。 */
   readonly variant?: 'dock';
   /** 当前语言的翻译函数；缺席时 provider 用自己的缺省文案。 */

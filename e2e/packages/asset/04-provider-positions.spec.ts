@@ -1,8 +1,8 @@
 /**
- * 用户故事 4：账户切片的持仓由 provider 的持仓卡渲染。
+ * 用户故事 4：账户和策略共用 provider 只读持仓卡。
  *
  * 现货与合约的字段、单位、动作各不相同，通用四列表列不出这些差异，所以账户切片
- * 交给 `resolveExecutorUi` 选出的 provider 卡；策略切片跨账户合并，仍走通用表。
+ * 交给 `resolveExecutorUi` 选出的 provider 卡；策略切片按每条持仓的场所和市场选卡。
  * 资产页是只读概览，卡片不能画平仓/保护单按钮。
  *
  * 数据由 mux 替身固定；e2e 的临时 profile 会装 Binance provider，卡片是真注册的。
@@ -11,7 +11,7 @@
 import { expect, test } from '@playwright/test';
 import { assetsSurface, mockPortfolios, openAssets } from './helpers.ts';
 
-/** 一个 Binance 永续账户、一个策略（策略没有执行器身份，回退通用表）。 */
+/** 一个 Binance 永续账户、一个策略（策略只有逐仓的市场身份）。 */
 const BODY = {
   portfolios: [
     {
@@ -55,8 +55,8 @@ const BODY = {
 };
 
 test.describe('US-4 provider 持仓卡', () => {
-  test('账户切片用 Binance 卡且只读，策略切片回退通用表', async ({ page }, testInfo) => {
-    await mockPortfolios(page, BODY);
+  test('账户和策略共用 Binance 只读卡，策略占比按毛敞口计算', async ({ page }, testInfo) => {
+    await mockPortfolios(page, BODY, { holdQuotes: true });
 
     await openAssets(page);
     const surface = assetsSurface(page);
@@ -90,14 +90,21 @@ test.describe('US-4 provider 持仓卡', () => {
     await page.screenshot({ path: testInfo.outputPath('asset-provider-cards-dark.png'), fullPage: true });
     await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
 
-    // 策略切片没有单一执行器身份：仍是四列表。
+    // 策略没有单一执行器，仍按标的匹配永续卡。
     await surface.getByRole('tab', { name: /Strateg|策略/ }).click();
-    await expect(surface.locator('.dsh-invest-asset-position')).toHaveCount(1);
-    await expect(surface.locator('.dsh-invest-asset-position-cards')).toHaveCount(0);
+    await expect(cards).toHaveCount(1);
+    await expect(cards.first()).toHaveAttribute('data-executor-ui', 'binance');
+    await expect(cards.first()).toContainText('SOL/USDT:USDT');
+    await expect(cards.first()).toContainText('100.0%');
+    await expect(surface.locator('[data-pos-action], .dsh-invest-asset-table')).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('asset-strategy-cards.png'), fullPage: true });
 
     // 390 下卡片单列、整页不横向溢出。
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(300);
+    await expect(cards.first()).toBeVisible();
+    expect((await cards.first().boundingBox())?.width ?? 0).toBeGreaterThan(260);
+    expect(await surface.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath('asset-strategy-cards-390.png'), fullPage: true, animations: 'disabled' });
     await surface.getByRole('tab', { name: /Account|账户/ }).click();
     await expect(cards).toHaveCount(2);
     const firstBox = await cards.first().boundingBox();

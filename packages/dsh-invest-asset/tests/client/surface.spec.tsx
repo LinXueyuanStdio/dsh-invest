@@ -507,6 +507,59 @@ describe('账户 / 策略切换', () => {
     expect(text).not.toContain(DICT_EN['asset.hero.equity']);
   });
 
+  it('策略逐仓选择与账户相同的卡片，保留排序、筛选、权重和详情入口', async () => {
+    const open = vi.fn();
+    const dispose = registerExecutorUi({
+      pluginId: 'test',
+      kind: 'perp',
+      PositionCard: (props) => createElement(PositionCardFrame, {
+        ...props, provider: 'test', venue: { mark: 'T', name: 'Test', accent: '#5b9dff' },
+      }),
+    });
+    try {
+      const instrument = { venue: 'test', ticker: 'ETH/USDT:USDT', market: 'linear-usdt' };
+      const strategy = {
+        ...STRATEGY_WIRE,
+        positions: [
+          { ...STRATEGY_WIRE.positions[0], weight: 0.25, unrealizedPnl: 100 },
+          { instrument, qty: -1, avgPrice: 3200, markPrice: 3300, notional: -3300, unrealizedPnl: -100, weight: -0.75 },
+        ],
+        exposure: { net: -2200, gross: 4400 }, unrealizedPnl: 0,
+      };
+      const source = fakeApi({ portfolios: [strategy], failures: [] });
+      mounted = mount(createElement(AssetSurface, {
+        localeSource: createLocaleSource(), settings: readySettings(), visible: true,
+        portfolios: source.api, onOpenInstrument: open,
+      }));
+      await settle();
+      const view = mounted;
+      const cards = () => view.queryAll('[data-executor-ui-slot="position"]');
+      expect(cards()).toHaveLength(2);
+      expect(cards()[0]?.getAttribute('data-executor-ui')).toBe('test');
+      expect(cards()[0]?.getAttribute('data-pos-side')).toBe('short');
+      expect(cards()[0]?.textContent).toContain('75.0%');
+      expect(cards()[0]?.textContent).toContain('USDT');
+      expect(cards()[0]?.textContent).not.toContain('Available margin');
+      expect(cards()[1]?.textContent).toContain('SOL/USDT');
+      expect(view.query('[data-pos-action], [data-mode], .dsh-invest-asset-table')).toBeNull();
+      await flush(() => (cards()[0] as HTMLElement).click());
+      expect(open).toHaveBeenCalledExactlyOnceWith(instrument);
+      const click = (label: string) => flush(() => {
+        (view.queryAll('button').find((node) => node.textContent === label) as HTMLElement).click();
+      });
+      await click(DICT_EN['asset.positions.sortPnl']);
+      expect(cards()[0]?.textContent).toContain('SOL/USDT');
+      await click(DICT_EN['asset.side.short']);
+      expect(cards()).toHaveLength(1);
+      expect(cards()[0]?.textContent).toContain('ETH/USDT:USDT');
+      expect(view.text()).toContain('1 / 2');
+      await flush(() => source.emit({ portfolios: [{
+        ...strategy, positions: [{ ...strategy.positions[1]!, weight: -1 }],
+      }], failures: [] }));
+      expect(cards()[0]?.textContent).toContain('100.0%');
+    } finally { dispose(); }
+  });
+
   it('空分类给可断言的空态,而不是一块空白', async () => {
     const view = render(fakeApi({ portfolios: [ACCOUNT_WIRE], failures: [] }));
     await settle();
@@ -533,7 +586,8 @@ describe('默认切片', () => {
     const text = view.text();
     expect(text).toContain('BTC 动量');
     expect(text).toContain(DICT_EN['asset.empty.switchedToStrategy']);
-    expect(view.queryAll('.dsh-invest-asset-position')).toHaveLength(1);
+    expect(view.queryAll('[data-executor-ui-slot="position"]')).toHaveLength(1);
+    expect(view.query('.dsh-invest-asset-table')).toBeNull();
   });
 
   it('偏好策略时即使账户有数据也落在策略', async () => {

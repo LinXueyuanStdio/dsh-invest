@@ -5,7 +5,7 @@
 | US-1 | [`01-open-assets.spec.ts`](./01-open-assets.spec.ts) | 从交易页回到投资导航组，打开「资产」；默认落到有数据的策略切片、账户空态与「看策略」出口 |
 | US-2 | [`02-asset-layout.spec.ts`](./02-asset-layout.spec.ts) | 默认栏宽下的 hero/构成带/六格数字行/折叠账目/对账,以及 390 与深色下的可读性 |
 | US-3 | [`03-asset-sort-filter.spec.ts`](./03-asset-sort-filter.spec.ts) | 持仓按敞口/盈亏排序、按多空筛选、计数与恢复；两种排序给不同顺序才看得出来 |
-| US-4 | [`04-provider-positions.spec.ts`](./04-provider-positions.spec.ts) | 账户切片用 provider 的只读持仓卡（Binance 永续），策略切片回退通用表；390 下卡片单列 |
+| US-4 | [`04-provider-positions.spec.ts`](./04-provider-positions.spec.ts) | 账户与策略共用 provider 的只读持仓卡（Binance 永续），策略按毛敞口显示占比；390 下卡片单列 |
 | US-5 | [`05-asset-notices.spec.ts`](./05-asset-notices.spec.ts) | 读取失败、逐条 failures 与对账残差共用一套页边批注；亮/暗/390 都成立 |
 | US-6 | [`06-asset-push.spec.ts`](./06-asset-push.spec.ts) | 订阅推送到达即更新，不需要手动刷新；全程没有 `/trading/portfolios` 的 HTTP 请求 |
 | US-7 | [`07-live-session.spec.ts`](./07-live-session.spec.ts) | 右上角「实盘」按钮；没有 live 连接时点击弹出宿主弹窗（标题 + 服务端说明 + 重试/关闭），关掉后按钮回到可点状态；锁被另一个实例持有时弹窗给「强制接管」，点击带 `force` 再请求并压页 |
@@ -19,7 +19,7 @@ paper 账户是 Executor Session 的内部账，不出现在账户切片里；�
 
 US-2 / US-3 / US-4 / US-5 / US-6 用 [`helpers.ts`](./helpers.ts) 的 `mockPortfolios` 替掉 mux 上的
 `portfolios` 订阅（多空持仓、多个账户、对账差额；US-3 的三行仓位让敞口序与盈亏序不同），
-`02-asset-layout` 另传 `holdQuotes: true`，报价订阅只确认、不推新帧，避免实时价格改变持仓的 markPrice 和布局。其他请求继续交给宿主。
+`02-asset-layout` 与 `04-provider-positions` 另传 `holdQuotes: true`，报价订阅只确认、不推新帧，避免实时价格改变持仓的 markPrice 和布局。其他请求继续交给宿主。
 `06-asset-push` 还会主动推送新组合，验证界面不经手动刷新就能更新。
 
 ## 跑
