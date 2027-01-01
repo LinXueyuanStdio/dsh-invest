@@ -1,9 +1,10 @@
+import { pageOf, pagination } from './pagination.ts';
 import { codedError, type ActionRunContext } from '../../shared/actions.ts';
 import { DETAIL_DATASET_IDS, DETAIL_SCENES } from '../../shared/detail.ts';
 import { canonicalParams, datasetTopicKey, type DatasetInfo } from '../../shared/invest/dataset.ts';
 import { redactString } from '../../shared/log.ts';
 import { validateArgs } from '../actions/args.ts';
-import { optionalInteger, optionalText, recordOf, requiredText, stringsOf } from '../actions/inputs.ts';
+import { optionalText, recordOf, requiredText, stringsOf } from '../actions/inputs.ts';
 import type { ActionRegistry } from '../actions/registry.ts';
 import type { DatasetReader } from '../invest/datasets/read.ts';
 import { validatePayload } from '../invest/datasets/schema.ts';
@@ -151,25 +152,6 @@ async function viewResource(
     minIntervalMs: scenes.floorMs(id), configured, candidates,
     next: report?.next, reason: report?.reason, pinned: report?.pinned,
   };
-}
-
-const pagination = {
-  limit: { type: 'integer', minimum: 1, maximum: 500, default: 50 },
-  cursor: { type: 'string', description: '上次返回的 nextCursor' },
-};
-
-function pageOf(args: Record<string, unknown>) {
-  const limit = optionalInteger(args, 'limit', 1, 500) ?? 50;
-  const cursor = args.cursor ?? '0';
-  if (typeof cursor !== 'string' || !/^(0|[1-9]\d*)$/.test(cursor) || !Number.isSafeInteger(Number(cursor))) {
-    throw codedError('bad-args', 'cursor 应为上次返回的 nextCursor');
-  }
-  const start = Number(cursor);
-  return <T>(rows: readonly T[]) => ({
-    items: rows.slice(start, start + limit),
-    total: rows.length,
-    ...(start + limit < rows.length && { nextCursor: String(start + limit) }),
-  });
 }
 
 function project(data: unknown, fields: string[] | undefined, page: ReturnType<typeof pageOf>) {

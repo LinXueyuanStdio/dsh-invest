@@ -118,7 +118,7 @@ export const TOOL_NAME = 'invest_action';
 export const TOOL_DESCRIPTION =
   '调用 dsh-invest 的一个动作或元操作。参数只有 name 与 args。\n'
   + '1) 元操作(发现动作或续读结果):\n'
-  + '· list_actions —— 不带 query 只回动作名索引。args.query 按不区分大小写的正则匹配动作名与标题(如 {"query":"^data[.]quote[.]"})。命中项带参数 schema，超预算时仅列摘要，请缩小 query 或用 view_action。只有显式给的 args.auto_open_path 才会动窗口,把面板停在 chart / watchlist / strategy 或插件页。客户端动作只在画着本会话的页面 ready 后出现,需要它们时带 auto_open_path。\n'
+  + '· list_actions —— 不带 query 只回动作名索引。args.query 按不区分大小写的正则匹配动作名与标题(如 {"query":"^data[.]read_"})。命中项带参数 schema，超预算时仅列摘要，请缩小 query 或用 view_action。只有显式给的 args.auto_open_path 才会动窗口,把面板停在 chart / watchlist / strategy 或插件页。客户端动作只在画着本会话的页面 ready 后出现,需要它们时带 auto_open_path。\n'
   + '· view_action —— args.name 是动作名(如 data.search_symbol)，返回参数 schema 和可用示例。数据查询用 query，拒绝未声明的顶层参数。\n'
   + '· read_result —— 大结果按 json-parts 分页。用返回的 next 原样续读，直到 next 为 null。parts 中 path 是原始路径，数字为数组下标，value 是内容，offset 为数组或字符串起始位置。快照仅本会话和工作区可读，最多保留 10 分钟。业务 cursor 仍传给原查询动作。\n'
   + '2) 其余 name 都是正常动作调用:args 按该动作的 schema 填;先 list_actions / view_action 查清楚,不要猜参数名。\n'
@@ -355,7 +355,7 @@ interface ActionGroup {
 /** 裸调用返回的索引提示。写成一句话,agent 不用从字段名反推下一步。 */
 const INDEX_HINT =
   '这是动作索引(只有动作名,没有参数 schema)。'
-  + '用 {"name":"list_actions","args":{"query":"^data[.]quote[.]"}} 读某组定义。'
+  + '用 {"name":"list_actions","args":{"query":"^data[.]read_"}} 读某组定义。'
   + 'query 按不区分大小写的正则匹配动作名与标题，超预算时仅列摘要。'
   + '单条完整定义用 {"name":"view_action","args":{"name":"<动作名>"}}。'
   + '大结果按 next 调用 read_result 续读。';
@@ -371,8 +371,7 @@ const INDEX_HINT =
 function indexManifest(manifest: ActionManifest): Record<string, unknown> {
   const groups = new Map<string, string[]>();
   for (const action of manifest.actions) {
-    const secondDot = action.name.startsWith('data.') ? action.name.indexOf('.', 5) : -1;
-    const dot = secondDot > 0 ? secondDot : action.name.indexOf('.');
+    const dot = action.name.indexOf('.');
     const prefix = dot <= 0 ? action.name : action.name.slice(0, dot);
     const names = groups.get(prefix);
     if (names === undefined) groups.set(prefix, [action.name]);

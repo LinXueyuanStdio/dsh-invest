@@ -132,14 +132,14 @@ function expectCode(result: ActionResult, code: ActionErrorCode): Extract<Action
 }
 
 describe('list_actions 与合并清单', () => {
-  test('数据动作按二级前缀分组，裸索引说明降级和续读方式', async () => {
+  test('数据动作统一在 data 下分组，裸索引说明降级和续读方式', async () => {
     const broker = makeBroker({ host: [
-      hostAction('data.search'), hostAction('data.quote.read'), hostAction('data.quote.history'),
-      hostAction('data.catalog.list'),
+      hostAction('data.search'), hostAction('data.read_quotes'), hostAction('data.read_bars'),
+      hostAction('data.list_catalogs'),
     ] });
     const index = indexOf(await invoke(broker, { name: 'list_actions' }));
     expect(index.groups.map(({ prefix, count }) => [prefix, count]))
-      .toEqual([['data', 1], ['data.quote', 2], ['data.catalog', 1]]);
+      .toEqual([['data', 4]]);
     expect(index.hint).toContain('超预算');
     expect(index.hint).toContain('read_result');
     expect(expectCode(await invoke(broker, { name: 'list_actions', args: { q: 'data' } }), 'bad-args').message)
@@ -338,7 +338,7 @@ describe('dispatch', () => {
   });
 
   test.each(['rate-limited', 'upstream-error'] as const)('行情 %s 失败可重试，保留原因与退避时间', async code => {
-    const name = 'data.quote.read';
+    const name = 'data.read_quotes';
     const broker = makeBroker({ host: [hostAction(name, {
       run: async () => { throw new FeedError(code, 'busy ?token=sensitive', { retryAfterMs: 500 }); },
     })] });
@@ -765,8 +765,8 @@ describe('工具结果续读', () => {
   test('快照按会话和工作区隔离，到期或撤销工具后失效', async () => {
     vi.useFakeTimers();
     try {
-      const { tool, dispose } = fixture('data.quote.read');
-      const start = async () => resultOf(await tool.execute({ name: 'data.quote.read' }, context))['next'];
+      const { tool, dispose } = fixture('data.read_quotes');
+      const start = async () => resultOf(await tool.execute({ name: 'data.read_quotes' }, context))['next'];
       const next = await start();
       const { id, header } = context.agent.session;
       for (const session of [{ id: 'agent-b', header }, { id, header: { cwd: '/work/b' } }, {}, { id }]) {
@@ -786,8 +786,8 @@ describe('工具结果续读', () => {
   });
 
   test('淘汰旧快照时保留新快照，无法用错误页码或业务游标续读', async () => {
-    const { tool } = fixture('data.quote.read');
-    const start = async () => resultOf(await tool.execute({ name: 'data.quote.read' }, context))['next'];
+    const { tool } = fixture('data.read_quotes');
+    const start = async () => resultOf(await tool.execute({ name: 'data.read_quotes' }, context))['next'];
     const first = await start();
     for (let i = 0; i < 31; i++) await start();
     const last = await start() as { args: Record<string, unknown> };
@@ -799,10 +799,10 @@ describe('工具结果续读', () => {
   });
 
   test('没有会话或签发密钥时不创建续读快照，降级预览仍是 JSON', async () => {
-    for (const name of ['data.quote.read', 'executor.api_key.create']) {
+    for (const name of ['data.read_quotes', 'executor.api_key.create']) {
       const { tool } = fixture(name);
       const call = { name };
-      const result = await tool.execute(call, name === 'data.quote.read' ? undefined : context);
+      const result = await tool.execute(call, name === 'data.read_quotes' ? undefined : context);
       expect(resultOf(result)).not.toHaveProperty('next');
       const text = tool.output.render(call, result)[0]!.text;
       expect(JSON.parse(text.slice(3, -1)).hint).toContain('无可续读快照');
@@ -1251,9 +1251,10 @@ describe('apply 的接线', () => {
     expect(names).toEqual(expect.arrayContaining([
       'executor.list_accounts', 'executor.read_account', 'account.create', 'strategy.list', 'strategy.status',
       'strategy.create', 'strategy.update', 'strategy.attach', 'strategy.detach',
-      'executor.list', 'risk.list', 'reconcile.list', 'data.portfolio.list', 'data.portfolio.status',
+      'executor.list', 'risk.list', 'reconcile.list', 'data.list_portfolios', 'data.view_portfolio',
       'allocation.list', 'allocation.replace', 'network.egress_ip', 'backtest.run',
-      'data.view_symbol', 'data.search_symbol',
+      'data.view_symbol', 'data.search_symbol', 'data.list_catalogs', 'data.refresh_catalog', 'data.screen_symbols',
+      'data.read_quotes', 'data.read_bars', 'data.read_trades', 'data.read_orderbook',
     ]));
     expect(index.client).toEqual({ connected: false, paths: [] });
     expect(index.scriptEngines).toEqual([]);

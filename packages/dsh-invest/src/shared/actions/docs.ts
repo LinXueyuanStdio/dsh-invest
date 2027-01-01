@@ -91,11 +91,11 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'strategy.files': { returns: { type: 'object', description: '目录相对/绝对路径与文件清单(名称、大小、mtime)' }, links: ['strategy.document.get'] },
   'strategy.attach': { returns: { type: 'object', description: '挂载结果；同策略二次挂载会被拒' }, links: ['executor.create', 'executor.read_snapshot'], errors: ['strategy-in-use', 'blocked-session'] },
   'strategy.detach': { returns: RECEIPT, links: ['strategy.attach'] },
-  'strategy.nav': { returns: { type: 'object', description: '降采样后的净值点(默认 30,detail:"full" 到 1000)' }, links: ['data.portfolio.status'] },
+  'strategy.nav': { returns: { type: 'object', description: '降采样后的净值点(默认 30,detail:"full" 到 1000)' }, links: ['data.view_portfolio'] },
 
   /* ---- 组合 / 资金 ---- */
-  'data.portfolio.list': { returns: { type: 'object', description: '组合切片摘要(含持仓数);持仓明细用 data.portfolio.status 或 detail:"full"' }, links: ['data.portfolio.status'] },
-  'data.portfolio.status': { returns: { type: 'object', description: '组合快照与盈亏' }, links: ['allocation.list'] },
+  'data.list_portfolios': { returns: { type: 'object', description: '组合列表与分页游标。sections 默认只含 summary，可指定 positions 等分区' }, links: ['data.view_portfolio'] },
+  'data.view_portfolio': { returns: { type: 'object', description: '同一快照的 sections 与 availableSections' }, links: ['allocation.list'] },
   'allocation.list': { returns: { type: 'object', description: '分配项与 revision' }, links: ['allocation.replace'] },
   'allocation.replace': {
     examples: [{

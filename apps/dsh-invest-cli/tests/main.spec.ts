@@ -42,7 +42,7 @@ const ACTIONS: readonly InvestActionInfo[] = [
     idempotency: 'pure',
   },
   {
-    name: 'data.quote.read',
+    name: 'data.read_quotes',
     side: 'host',
     title: '批量读行情',
     args: {
@@ -580,10 +580,10 @@ it('没有参数 = list（spec §5）', async () => {
   expect(out.join('')).toContain('executor');
 });
 
-it('data.quote.read 的可选 fields 不影响只传 symbols，显式冲突时拒绝派发', async () => {
+it('data.read_quotes 的可选 fields 不影响只传 symbols，显式冲突时拒绝派发', async () => {
   const { io, err } = capture();
   const symbols = [{ venue: 'tencent', market: 'stock', ticker: '600519' }];
-  const argv = ['data', 'quote.read', '--symbols', JSON.stringify(symbols)];
+  const argv = ['data', 'read_quotes', '--symbols', JSON.stringify(symbols)];
   expect(await main([...argv, '--json'], io)).toBe(0);
   expect(posts[0]?.body.args).toEqual({ symbols });
   expect(await main([...argv, '--fields', 'amount'], io)).toBe(2);

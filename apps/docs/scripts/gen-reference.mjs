@@ -752,7 +752,7 @@ const manifestBody = [
 writePage("provider-manifest-fields.mdx", "title: VenueManifest 字段\ndescription: 查阅 VenueManifest 的必填项和可选字段，核对来源标识、市场键、默认标的、资产类别和能力声明，了解仓库契约测试的额外要求。", manifestBody);
 
 function actionSection({ name }) {
-  if (name.startsWith("data.portfolio.")) return "账户、组合与风控";
+  if (name === "data.list_portfolios" || name === "data.view_portfolio") return "账户、组合与风控";
   switch (name.split(".")[0]) {
     case "account": case "allocation": case "portfolio": case "reconcile": case "risk": return "账户、组合与风控";
     case "data": case "detail": case "research": case "finnhub": return "目录、行情与研究";

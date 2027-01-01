@@ -35,12 +35,12 @@
 
 ```bash
 dsh-invest list --search 行情
-dsh-invest help data.quote.read
+dsh-invest help data.read_quotes
 dsh-invest source list --query tencent
 dsh-invest data search_symbol --query 茅台 --limit 3
 # 已安装对应数据源时
 dsh-invest data view_symbol --symbol '{"venue":"tencent","market":"stock","ticker":"600519"}' --sections '["profile","news"]'
-dsh-invest data quote.read --symbols '[{"venue":"tencent","market":"stock","ticker":"600519"}]' --json
+dsh-invest data read_quotes --symbols '[{"venue":"tencent","market":"stock","ticker":"600519"}]' --json
 ```
 
 `--search` 对动作全名和标题做不区分大小写的子串匹配，可与 `--group` 组合。
@@ -48,11 +48,11 @@ dsh-invest data quote.read --symbols '[{"venue":"tencent","market":"stock","tick
 
 行情查询使用目录返回的 `venue`、`ticker` 和 `market`。同一标的在不同源的代码可能不同，
 例如腾讯 A 股使用 `600519`，新浪 A 股使用 `sh600519`。刚启动宿主时目录在后台更新，
-可以运行 `dsh-invest data catalog.slots` 查看覆盖情况和上游错误。
+可以运行 `dsh-invest data list_catalogs` 查看覆盖情况和上游错误。
 
 ```bash
-dsh-invest list --group data --search quote.read --json
-dsh-invest call data.quote.read --help --json --fields args,examples
+dsh-invest list --group data --search read_quotes --json
+dsh-invest call data.read_quotes --help --json --fields args,examples
 dsh-invest doctor --json --fields workspace,lake,plugins
 ```
 
@@ -98,7 +98,7 @@ dsh-invest executor list_positions --executor-session-id es_1 --account-id a1 --
 `me.schedule.event-alert.list` 的命令就是 `dsh-invest me schedule.event-alert.list`；没有 `.` 的动作只能走 `call`。
 
 `help` **从不 spawn**：打印帮助不该拿一把湖写锁。没有宿主时退出 5，提示先打开 DSH 或运行 `dsh-invest list --keep`。
-`dsh-invest data quote.read --help` 和 `dsh-invest call data.quote.read --help` 都只读清单，不执行动作。
+`dsh-invest data read_quotes --help` 和 `dsh-invest call data.read_quotes --help` 都只读清单，不执行动作。
 `help <组> --json` 和 `list --group <组> --json` 返回相同的清单，单个动作的帮助在
 `--json` 下直接返回该动作的元数据。
 
@@ -109,7 +109,7 @@ dsh-invest executor list_positions --executor-session-id es_1 --account-id a1 --
 参数来自动作的 `args` schema（`camelCase` → `--kebab-case`）；`required`、`enum`、
 `boolean`（`--flag` / `--no-flag` / `--flag=false`）、`array`、`object`（内联 JSON 或 `@file`）
 都在本地校验。要传复杂对象，可以把整份动作参数写进 JSON 文件，用
-`dsh-invest call data.quote.read --args @symbols.json` 调用。文件内容示例如下。
+`dsh-invest call data.read_quotes --args @symbols.json` 调用。文件内容示例如下。
 
 ```json
 {"symbols":[{"venue":"tencent","market":"stock","ticker":"600519"}],"fields":["amount","volume"]}
@@ -117,7 +117,7 @@ dsh-invest executor list_positions --executor-session-id es_1 --account-id a1 --
 
 `--args` 只接受一个 JSON 对象，不能重复或与逐字段开关混用。对象的字段由宿主校验。
 动作参数与全局开关同名时，帮助会标记「请用 --args 传」。省略可选的同名字段时仍可逐字段传参。
-例如 `data.quote.read` 声明了 `fields`，调用时若要指定该字段或用全局 `--fields` 裁剪输出，需将动作参数整体放进 `--args`。
+例如 `data.read_quotes` 声明了 `fields`，调用时若要指定该字段或用全局 `--fields` 裁剪输出，需将动作参数整体放进 `--args`。
 
 `sessionId` 没有命令行开关。会话身份由 `DSH_SESSION_ID` 决定，`--args` 对象里的
 `sessionId` 必须与它一致。

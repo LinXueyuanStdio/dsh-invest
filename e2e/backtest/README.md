@@ -4,7 +4,7 @@
 
 构建 dsh-invest 和 Binance provider 后运行 `node e2e/backtest/financial-context.mjs`。
 隔离宿主用脚本驱动真实 Agent 与 invest_action，并用公开样本替换网络数据。
-用例覆盖股票永续发现、杠杆与费率、数据集、研究订阅和模拟账户读取，不发订单。
+用例覆盖市场目录、股票永续发现、批量报价、杠杆与费率、数据集、研究订阅、组合分区和模拟账户读取，不发订单。
 
 ## 直接启动 JointQuant 实时 Paper
 

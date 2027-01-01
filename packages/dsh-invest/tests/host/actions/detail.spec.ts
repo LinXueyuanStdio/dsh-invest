@@ -97,7 +97,7 @@ describe('data.view_symbol', () => {
     });
   });
 
-  it('news:默认 10 条、默认不带摘要;include:["summary"] 才带', async () => {
+  it('news:默认 10 条、默认不带摘要;fields:["summary"] 才带', async () => {
     const many = {
       items: Array.from({ length: 12 }, (_, index) => ({
         id: `n${index}`, title: `标题 ${index}`, summary: `摘要 ${index}`, source: '测试', publishedAt: index,
@@ -123,7 +123,7 @@ describe('data.view_symbol', () => {
     expect(data.returned).toBe(10);
     expect(data.items[0]).not.toHaveProperty('summary');
 
-    const withSummary = await dispatch(broker, { venue: 'test', ticker: '600519', section: 'news', include: ['summary'] });
+    const withSummary = await dispatch(broker, { venue: 'test', ticker: '600519', section: 'news', fields: ['summary'] });
     if (!withSummary.ok) throw new Error(withSummary.message);
     expect((withSummary.result as { data: { items: Array<Record<string, unknown>> } }).data.items[0]?.['summary'])
       .toBe('摘要 0');
@@ -174,7 +174,7 @@ describe('data.view_symbol', () => {
     }));
   });
 
-  it('profile:不传 sectionIds 只回目录 + hint', async () => {
+  it('profile:不传 profileSectionIds 只回目录 + hint', async () => {
     const { broker } = setup([testProvider()]);
     const result = await dispatch(broker, { venue: 'test', ticker: '600519', section: 'profile' });
     expect(result).toMatchObject({
@@ -189,7 +189,7 @@ describe('data.view_symbol', () => {
             { id: 'overview', title: '公司概况', kind: 'facts' },
             { id: 'financials', title: '财务', kind: 'table' },
           ],
-          hint: expect.stringContaining('sectionIds'),
+          hint: expect.stringContaining('profileSectionIds'),
         },
       },
     });
@@ -197,10 +197,10 @@ describe('data.view_symbol', () => {
     expect(data['sections']).toBeUndefined();
   });
 
-  it('profile:传 sectionIds 只回选中正文;未知 id 进 missing', async () => {
+  it('profile:传 profileSectionIds 只回选中正文;未知 id 进 missing', async () => {
     const { broker } = setup([testProvider()]);
     const result = await dispatch(broker, {
-      venue: 'test', ticker: '600519', section: 'profile', sectionIds: ['overview', 'nope'],
+      venue: 'test', ticker: '600519', section: 'profile', profileSectionIds: ['overview', 'nope'],
     });
     const data = (result as { result: { data: Record<string, unknown> } }).result.data;
     expect(data['sections']).toEqual([PROFILE.sections[0]]);
@@ -227,7 +227,7 @@ describe('data.view_symbol', () => {
       .resolves.toMatchObject({ ok: false, code: 'bad-args' });
     await expect(dispatch(broker, { venue: 'test', ticker: '600519', section: 'news', limit: 51 }))
       .resolves.toMatchObject({ ok: false, code: 'bad-args' });
-    await expect(dispatch(broker, { venue: 'test', ticker: '600519', section: 'profile', sectionIds: [] }))
+    await expect(dispatch(broker, { venue: 'test', ticker: '600519', section: 'profile', profileSectionIds: [] }))
       .resolves.toMatchObject({ ok: false, code: 'bad-args' });
   });
 

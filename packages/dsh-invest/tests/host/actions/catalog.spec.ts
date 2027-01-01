@@ -61,7 +61,7 @@ describe('action catalog module', () => {
 
   test('only schema-valid explicit examples are offered as calls', () => {
     const fixture: InvestActionInfo = {
-      name: 'data.quote.read', side: 'host', title: 'quote', idempotency: 'pure',
+      name: 'data.read_quotes', side: 'host', title: 'quote', idempotency: 'pure',
       args: {
         type: 'object', required: ['symbols'],
         properties: { symbols: { type: 'array', minItems: 1 } },

@@ -138,7 +138,7 @@ function rowView(quote: WatchlistQuote, symbol: SymbolRef, fields: readonly stri
 function quoteAction(service: Pick<QuoteService, 'readRows'>, deps: QuoteActionDeps): InvestAction {
   return {
     ...COMMON,
-    name: 'data.quote.read',
+    name: 'data.read_quotes',
     title: '批量读取最新价、涨跌和指定行情字段，列明缺失的标的和字段',
     args: {
       type: 'object', additionalProperties: false, required: ['symbols'],
@@ -212,7 +212,7 @@ function seriesAction(kind: 'bars' | 'trades' | 'orderbook', deps: QuoteActionDe
   };
   return {
     ...COMMON,
-    name: `data.quote.${kind}`,
+    name: `data.read_${kind}`,
     title: titles[kind],
     args: {
       type: 'object', additionalProperties: false, required: isBars ? ['symbol', 'timeframe'] : ['symbol'],
@@ -278,7 +278,7 @@ export function registerQuoteActions(
   deps: QuoteActionDeps = {},
 ): () => void {
   const disposers = [
-    registry.describe('data.quote', '公开行情用 data.quote.read、data.quote.bars、data.quote.trades、data.quote.orderbook，无需交易账户。'),
+    registry.describe('data.read_quotes', '公开行情用 data.read_quotes、data.read_bars、data.read_trades、data.read_orderbook，无需交易账户。'),
     ...createQuoteActions(service, deps).map((action) => registry.register(action)),
   ];
   return () => {

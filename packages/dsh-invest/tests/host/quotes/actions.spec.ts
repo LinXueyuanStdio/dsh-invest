@@ -26,15 +26,15 @@ function setup(deps: QuoteActionDeps = {}, readRows: QuoteService['readRows'] = 
   const dispose = registerQuoteActions(registry, { readRows }, { workspaceOf: async () => '/ws', ...deps });
   const broker = createBroker({ hostActions: registry, clientActions: () => [] });
   const dispatch = (kind: string, args: unknown, signal?: AbortSignal) =>
-    broker.dispatch(`data.quote.${kind}`, args, { ...context, signal });
+    broker.dispatch(`data.read_${kind}`, args, { ...context, signal });
   return { broker, dispose, dispatch };
 }
 
-describe('data.quote.read', () => {
+describe('data.read_quotes', () => {
   it('在后台注册四个动作，卸载后清理注册表', () => {
     const { broker, dispose } = setup();
     expect(broker.manifest().actions.map((action) => action.name)).toEqual([
-      'data.quote.read', 'data.quote.bars', 'data.quote.trades', 'data.quote.orderbook',
+      'data.read_quotes', 'data.read_bars', 'data.read_trades', 'data.read_orderbook',
     ]);
     dispose();
     expect(broker.manifest().actions).toEqual([]);
@@ -50,7 +50,7 @@ describe('data.quote.read', () => {
     }));
     const { dispatch } = setup({}, readRows);
     const fields = ['funding', 'demo:pe'];
-    const result = await dispatch('read', { symbols: [symbol, stock, symbol, other], fields });
+    const result = await dispatch('quotes', { symbols: [symbol, stock, symbol, other], fields });
     expect(readRows).toHaveBeenCalledWith([symbol, stock, other], { workspace: '/ws', fields, signal: expect.any(AbortSignal) });
     expect(result).toMatchObject({ ok: true, result: {
       quotes: [
@@ -76,7 +76,7 @@ describe('data.quote.read', () => {
       aggregator: createTickerAggregator({ hub: { subscribe } }),
     });
     const { dispatch } = setup({}, service.readRows);
-    const result = await dispatch('read', { symbols: [symbol], fields: ['price'] });
+    const result = await dispatch('quotes', { symbols: [symbol], fields: ['price'] });
     expect(subscribe.mock.calls[0]?.[1]).toMatchObject({ workspace: '/ws', series: { symbol: symbol.ticker } });
     expect(result).toMatchObject({ ok: true, result: { quotes: [{
       symbol, price: 10, missingFields: [{ field: 'prev-close' }, { field: 'pct' }, { field: 'chg' }],
@@ -87,7 +87,7 @@ describe('data.quote.read', () => {
 
   it('上游失败可重试，原文不进入模型', async () => {
     const { dispatch } = setup({}, async () => ({ ok: false, code: 'quote-failed', message: 'token=secret' }));
-    const result = await dispatch('read', { symbols: [stock] });
+    const result = await dispatch('quotes', { symbols: [stock] });
     expect(result).toMatchObject({ ok: false, code: 'data-unavailable', retryable: true });
     expect(JSON.stringify(result)).not.toContain('secret');
   });
@@ -106,7 +106,7 @@ describe('data.quote.read', () => {
       aggregator: { read: async () => ({ rows: [], asOf: 1 }) },
     });
     const { dispatch } = setup({}, service.readRows);
-    const result = await dispatch('read', { symbols: [stock, symbol] });
+    const result = await dispatch('quotes', { symbols: [stock, symbol] });
     expect(result).toMatchObject({
       ok: false, code: 'data-unavailable', retryable: true,
       message: expect.stringContaining('rate-limited，retryAfterMs=3000'),
@@ -130,7 +130,7 @@ describe('data.quote.read', () => {
       }),
     });
     const { dispatch } = setup({}, service.readRows);
-    expect(await dispatch('read', { symbols: [symbol] }, controller.signal)).toMatchObject({ code: 'superseded' });
+    expect(await dispatch('quotes', { symbols: [symbol] }, controller.signal)).toMatchObject({ code: 'superseded' });
     expect(stop).toHaveBeenCalledTimes(1);
     expect(bars).not.toHaveBeenCalled();
   });
@@ -140,11 +140,11 @@ describe('data.quote.read', () => {
     { symbols: [symbol] }, { symbols: [stock], fields: ['Not A Field'] }, { symbols: [stock], accountId: 'x' },
   ])('拒绝不完整、未知或多余参数 %o', async (args) => {
     const { dispatch } = setup({ venues: () => ['tencent'] });
-    expect(await dispatch('read', args)).toMatchObject({ ok: false, code: 'bad-args' });
+    expect(await dispatch('quotes', args)).toMatchObject({ ok: false, code: 'bad-args' });
   });
 });
 
-describe('data.quote.bars', () => {
+describe('data.read_bars', () => {
   it('按调用工作区读一次 feed，保留时间边界、过期和截断信息', async () => {
     const bar = { time: 2, open: 3, high: 5, low: 3, close: 4 };
     const bars = vi.fn(async () => ({ bars: [{ ...bar, time: 1 }, bar], stale: true, asOf: 7 }));

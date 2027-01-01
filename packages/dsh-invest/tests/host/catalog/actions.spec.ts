@@ -1,5 +1,5 @@
 /**
- * `data.catalog.*` 宿主动作：查询透传、命中/未命中分档、刷新目标解析与只读 SQL。
+ * `data.list_catalogs` 宿主动作：查询透传、命中/未命中分档、刷新目标解析与只读 SQL。
  *
  * 这里用真的动作注册表 + 真的 `handleCatalogRoute`，只把 `CatalogService` 换成
  * 不让 SQLite 参与的替身 —— 动作的价值在「参数怎么折成目录请求、结果怎么投影」，
@@ -9,8 +9,10 @@
 import { describe, expect, it } from 'vitest';
 import { createBroker } from '../../../src/host/actions/broker.ts';
 import { createActionRegistry } from '../../../src/host/actions/registry.ts';
+import { registerDetailActions } from '../../../src/host/detail/actions.ts';
+import { createTestDetails } from '../../helpers/detail-catalog.ts';
+import { createDetailService } from '../../../src/host/detail/service.ts';
 import {
-  readCatalogInstrument,
   registerCatalogActions,
   type ReadUnderlyings,
 } from '../../../src/host/catalog/actions.ts';
@@ -147,6 +149,16 @@ function setup(overrides: Partial<CatalogService> = {}, readUnderlyings?: ReadUn
   return { capture, registry, broker, dispose, deps };
 }
 
+function symbolSetup(overrides: Partial<CatalogService> = {}) {
+  const env = setup(overrides);
+  const details = createTestDetails();
+  const service = createDetailService({ registry: details, fetchJsonFor: async () => async () => {
+    throw new Error('unexpected upstream request');
+  } });
+  registerDetailActions(env.registry, service, details, { catalog: () => env.deps });
+  return env;
+}
+
 type Dispatch = ReturnType<typeof createBroker>['dispatch'];
 
 function dispatch(broker: { dispatch: Dispatch }, name: string, args: unknown) {
@@ -154,15 +166,13 @@ function dispatch(broker: { dispatch: Dispatch }, name: string, args: unknown) {
 }
 
 describe('catalog 动作的注册面', () => {
-  it('六条动作都自描述：参数、成功形状、示例与失败码都在动作面上', () => {
+  it('四条动作都自描述：参数、成功形状、示例与失败码都在动作面上', () => {
     const { registry } = setup();
     const infos = registry.list();
     expect(infos.map((info) => info.name).sort()).toEqual([
-      'data.catalog.alternatives',
-      'data.catalog.event',
-      'data.catalog.refresh',
-      'data.catalog.screen',
-      'data.catalog.slots',
+      'data.list_catalogs',
+      'data.refresh_catalog',
+      'data.screen_symbols',
       'data.search_symbol',
     ]);
     for (const info of infos) {
@@ -191,7 +201,7 @@ describe('data.search_symbol', () => {
     const result = await dispatch(broker, 'data.search_symbol', {
       query: 'BTC',
       venues: ['binance', 'ccxt.okx', 'binance'],
-      classes: ['crypto'],
+      assetClasses: ['crypto'],
       market: 'spot',
       limit: 5,
       cursor,
@@ -223,24 +233,25 @@ describe('data.search_symbol', () => {
     expect(capture.searches[0]?.cursor).toBeUndefined();
   });
 
-  it('单个 venue 也能筛选，命中的 symbol 可原样交给换源动作', async () => {
-    const { broker, capture } = setup();
+  it('单个 venue 也能筛选，命中的 symbol 可原样交给换源分区', async () => {
+    const { broker, capture } = symbolSetup();
     const result = await dispatch(broker, 'data.search_symbol', { venue: 'sse', query: '50ETF' });
     expect(capture.searches[0]).toMatchObject({ q: '50ETF', venues: ['sse'] });
     const body = result.ok ? result.result as { rows: { symbol: unknown }[] } : undefined;
-    const alternatives = await dispatch(broker, 'data.catalog.alternatives', { symbol: body?.rows[0]?.symbol });
-    expect(alternatives.ok && alternatives.result).toEqual({ name: '50ETF', candidates: [] });
+    const alternatives = await dispatch(broker, 'data.view_symbol', { symbol: body?.rows[0]?.symbol, sections: ['alternatives'] });
+    expect(alternatives.ok && alternatives.result).toMatchObject({ sections: { alternatives: { name: '50ETF', candidates: [] } } });
   });
 
   it.each([
     { venue: 'sse', venues: ['binance'] },
+    { assetClass: 'etf', assetClasses: ['crypto'] },
     { venue: 'sse,binance' },
     { venue: ' ' },
     { venue: 'binance', underlyingType: ' ' },
     { venues: ['sse,binance'] },
     { underlyingType: 'EQUITY' },
     { underlyingType: 'EQUITY', venues: ['binance', 'ccxt.okx'] },
-    { underlyingType: 'EQUITY', venue: 'binance', classes: ['crypto'] },
+    { underlyingType: 'EQUITY', venue: 'binance', assetClass: 'crypto' },
     { unknown: 'value' },
   ])('拒绝冲突、隐含多源或不认识的筛选项 %o', async (args) => {
     const { broker, capture } = setup();
@@ -250,7 +261,7 @@ describe('data.search_symbol', () => {
 
   it('枚举外的品种在派发前就被拒成 bad-args', async () => {
     const { broker, capture } = setup();
-    const result = await dispatch(broker, 'data.search_symbol', { classes: ['not-an-asset-class'] });
+    const result = await dispatch(broker, 'data.search_symbol', { assetClasses: ['not-an-asset-class'] });
     expect(result).toMatchObject({ ok: false, code: 'bad-args' });
     expect(capture.searches).toHaveLength(0);
   });
@@ -307,35 +318,40 @@ describe('data.search_symbol 按来源的合约标的类型筛选', () => {
   });
 });
 
-describe('data.view_symbol 的目录分区和 data.catalog.event', () => {
+describe('data.view_symbol 的目录分区', () => {
   const symbol = { venue: 'sse', market: 'etf', ticker: '510050' };
 
   it('命中时回目录行与时间语义', async () => {
-    const { deps } = setup();
-    expect(await readCatalogInstrument(deps, symbol)).toEqual({
+    const { broker } = symbolSetup();
+    const hit = await dispatch(broker, 'data.view_symbol', { symbol });
+    expect(hit.ok && hit.result).toMatchObject({ sections: { identity: {
       row: { symbol, assetClass: 'etf', name: '50ETF' },
       asOf: 11,
       stale: false,
       generation: 3,
-    });
+    } } });
   });
 
   it('未命中是业务拒绝，并指路 data.search_symbol', async () => {
-    const { deps } = setup();
-    const result = await readCatalogInstrument(deps, { ...symbol, ticker: 'NOPE' });
-    expect(result).toMatchObject({ ok: false, code: 'not-found' });
-    expect(result.message).toContain('data.search_symbol');
+    const { broker } = symbolSetup();
+    const miss = await dispatch(broker, 'data.view_symbol', { symbol: { ...symbol, ticker: 'NOPE' } });
+    expect(miss.ok && miss.result).toMatchObject({ sections: {
+      identity: { ok: false, code: 'not-found', message: expect.stringContaining('data.search_symbol') },
+    } });
   });
 
   it('event 回同事件各 outcome 的完整身份，缺失的 venue 取自本次查询', async () => {
-    const { broker } = setup();
+    const { broker } = symbolSetup();
     const input = { venue: 'polymarket', ticker: '1', market: 'prediction' };
-    const hit = await dispatch(broker, 'data.catalog.event', { symbol: input });
-    expect(hit.ok && hit.result).toMatchObject({
-      rows: [{ symbol: input }, { symbol: { ...input, ticker: '2' } }],
+    const hit = await dispatch(broker, 'data.view_symbol', {
+      symbols: [input, { ...input, ticker: 'nope' }], sections: ['identity', 'outcomes'],
     });
-    const miss = await dispatch(broker, 'data.catalog.event', { symbol: { ...input, ticker: 'nope' } });
-    expect(miss.ok && miss.result).toMatchObject({ ok: false, code: 'not-found' });
+    expect(hit.ok && hit.result).toMatchObject({ items: [
+      { sections: { identity: { code: 'not-found' }, outcomes: {
+        rows: [{ symbol: input }, { symbol: { ...input, ticker: '2' } }],
+      } } },
+      { sections: { outcomes: { ok: false, code: 'not-found' } } },
+    ] });
   });
 
   it.each([
@@ -344,13 +360,13 @@ describe('data.view_symbol 的目录分区和 data.catalog.event', () => {
     { ...symbol, venue: 'bad venue' },
     { ...symbol, unknown: true },
   ])('拒绝不完整或错误的 symbol %o', async (value) => {
-    const { broker } = setup();
-    const result = await dispatch(broker, 'data.catalog.event', { symbol: value });
+    const { broker } = symbolSetup();
+    const result = await dispatch(broker, 'data.view_symbol', { symbol: value, sections: ['outcomes'] });
     expect(result).toMatchObject({ ok: false, code: 'bad-args' });
   });
 });
 
-describe('data.catalog.slots', () => {
+describe('data.list_catalogs', () => {
   const twoSlots = () => [
     slotState(),
     slotState({
@@ -363,11 +379,11 @@ describe('data.catalog.slots', () => {
 
   it('按 venue/品种过滤，只留 agent 决策要用的字段', async () => {
     const { broker } = setup({ slots: twoSlots });
-    const result = await dispatch(broker, 'data.catalog.slots', { venue: 'sse' });
+    const result = await dispatch(broker, 'data.list_catalogs', { venue: 'sse' });
     expect(result.ok).toBe(true);
     const body = result.ok ? result.result as Record<string, unknown> : {};
-    expect(body).toMatchObject({ available: true, revision: 7, total: 2, truncated: false });
-    const slots = body['slots'] as Record<string, unknown>[];
+    expect(body).toMatchObject({ available: true, revision: 7, total: 2 });
+    const slots = body['catalogs'] as Record<string, unknown>[];
     expect(slots).toHaveLength(2);
     expect(slots[0]).not.toHaveProperty('contributors');
     expect(slots[0]).not.toHaveProperty('digest');
@@ -381,19 +397,22 @@ describe('data.catalog.slots', () => {
     });
   });
 
-  it('超出行数上限时截断但仍报告过滤后的总数', async () => {
+  it('按过滤后的总数与游标继续读目录', async () => {
     const { broker } = setup({ slots: twoSlots });
-    const result = await dispatch(broker, 'data.catalog.slots', { venue: 'sse', limit: 1 });
+    const result = await dispatch(broker, 'data.list_catalogs', { venue: 'sse', limit: 1 });
     const body = result.ok ? result.result as Record<string, unknown> : {};
-    expect(body).toMatchObject({ total: 2, truncated: true });
-    expect(body['slots']).toHaveLength(1);
+    expect(body).toMatchObject({ total: 2, nextCursor: '1', catalogs: [{ id: 'sse:etf' }] });
+    const next = await dispatch(broker, 'data.list_catalogs', { venues: ['sse'], limit: 1, cursor: body.nextCursor });
+    expect(next.ok && next.result).toMatchObject({ total: 2, catalogs: [{ id: 'sse:stock' }] });
+    const filtered = await dispatch(broker, 'data.list_catalogs', { assetClasses: ['crypto'] });
+    expect(filtered.ok && filtered.result).toMatchObject({ total: 1, catalogs: [{ market: 'spot' }] });
   });
 });
 
-describe('data.catalog.refresh', () => {
+describe('data.refresh_catalog', () => {
   it('用结构化身份解析 slot，不拼 slot id；force 原样下传', async () => {
     const { broker, capture } = setup();
-    const result = await dispatch(broker, 'data.catalog.refresh', {
+    const result = await dispatch(broker, 'data.refresh_catalog', {
       venue: 'sse', market: 'etf', assetClass: 'etf', force: true,
     });
     expect(result.ok).toBe(true);
@@ -404,18 +423,18 @@ describe('data.catalog.refresh', () => {
     });
   });
 
-  it('一个 slot 都没命中时是 bad-args，并指路 data.catalog.slots', async () => {
+  it('一个 slot 都没命中时是 bad-args，并指路 data.list_catalogs', async () => {
     const { broker, capture } = setup();
-    const result = await dispatch(broker, 'data.catalog.refresh', { venue: 'nope' });
+    const result = await dispatch(broker, 'data.refresh_catalog', { venue: 'nope' });
     expect(result).toMatchObject({ ok: false, code: 'bad-args' });
-    expect(result.ok ? '' : result.message).toContain('data.catalog.slots');
+    expect(result.ok ? '' : result.message).toContain('data.list_catalogs');
     expect(capture.refreshed).toHaveLength(0);
   });
 });
 
-describe('data.catalog.alternatives', () => {
+describe('data.view_symbol 的 alternatives 分区', () => {
   it('按名称与类型找其它 venue 的等价代码', async () => {
-    const { broker } = setup({
+    const { broker } = symbolSetup({
       get: () => ({
         row: { venue: 'sse', ticker: '510050', market: 'etf', assetClass: 'etf', name: '50ETF', type: 'etf' },
         asOf: 1,
@@ -433,20 +452,22 @@ describe('data.catalog.alternatives', () => {
         staleSlots: [],
       }),
     });
-    const result = await dispatch(broker, 'data.catalog.alternatives', {
-      symbol: { venue: 'sse', market: 'etf', ticker: '510050' },
+    const result = await dispatch(broker, 'data.view_symbol', {
+      sections: ['alternatives'], symbol: { venue: 'sse', market: 'etf', ticker: '510050' },
     });
     expect(result.ok && result.result).toMatchObject({
-      name: '50ETF',
-      candidates: [{ symbol: { venue: 'tencent', market: 'etf', ticker: '510050' } }],
+      sections: { alternatives: {
+        name: '50ETF',
+        candidates: [{ symbol: { venue: 'tencent', market: 'etf', ticker: '510050' } }],
+      } },
     });
   });
 });
 
-describe('data.catalog.screen', () => {
+describe('data.screen_symbols', () => {
   it('只读 SQL 与行数上限原样交给目录服务', async () => {
     const { broker, capture } = setup();
-    const result = await dispatch(broker, 'data.catalog.screen', {
+    const result = await dispatch(broker, 'data.screen_symbols', {
       sql: 'SELECT * FROM screen_instrument LIMIT 5',
       limit: 50,
     });
@@ -462,7 +483,7 @@ describe('data.catalog.screen', () => {
     const { broker } = setup({
       screen: () => { throw new CatalogScreenError('invalid-sql', '只允许 SELECT 查询，收到 update'); },
     });
-    const result = await dispatch(broker, 'data.catalog.screen', { sql: 'UPDATE screen_instrument SET price = 0' });
+    const result = await dispatch(broker, 'data.screen_symbols', { sql: 'UPDATE screen_instrument SET price = 0' });
     expect(result).toMatchObject({ ok: false, code: 'bad-args' });
     expect(result.ok ? '' : result.message).toContain('只允许 SELECT 查询');
   });
@@ -474,19 +495,19 @@ describe('data.catalog.screen', () => {
         truncated: false,
       }),
     });
-    const result = await dispatch(broker, 'data.catalog.screen', { sql: 'SELECT venue, ticker FROM screen_instrument' });
+    const result = await dispatch(broker, 'data.screen_symbols', { sql: 'SELECT venue, ticker FROM screen_instrument' });
     expect(result).toMatchObject({ ok: false, code: 'bad-args' });
   });
 
   it('索引没打开时是 not-implemented，而不是空结果', async () => {
     const { broker } = setup({ available: () => false });
-    const result = await dispatch(broker, 'data.catalog.screen', { sql: 'SELECT * FROM screen_instrument' });
+    const result = await dispatch(broker, 'data.screen_symbols', { sql: 'SELECT * FROM screen_instrument' });
     expect(result).toMatchObject({ ok: false, code: 'not-implemented' });
   });
 
   it('缺 sql 在派发前就被拒', async () => {
     const { broker, capture } = setup();
-    const result = await dispatch(broker, 'data.catalog.screen', {});
+    const result = await dispatch(broker, 'data.screen_symbols', {});
     expect(result).toMatchObject({ ok: false, code: 'bad-args' });
     expect(capture.screens).toHaveLength(0);
   });

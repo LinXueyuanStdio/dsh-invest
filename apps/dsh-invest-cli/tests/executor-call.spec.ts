@@ -45,7 +45,7 @@ it.each([
   } as unknown as IO;
   const raw = ['--args', JSON.stringify(input)];
   await callExecutor(name, raw, {} as GlobalFlags, io);
-  await expect(callExecutor('data.quote.read', raw, {} as GlobalFlags, io)).rejects.toThrow();
+  await expect(callExecutor('data.read_quotes', raw, {} as GlobalFlags, io)).rejects.toThrow();
   expect(requests).toHaveLength(1);
   expect(requests[0]!.pathname).toBe('/dsh-invest/executor-sessions/es_1/' + resource);
   expect(Object.fromEntries(requests[0]!.searchParams)).toEqual({

@@ -58,7 +58,7 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | Use indicators | Chart extension APIs | `dsh-invest-indicator` for the library and `dsh-invest-pine` for Pine scripts |
 | Follow markets | Watchlist files, quote services and data subscriptions | `dsh-invest-home`, `dsh-invest-market` and `dsh-invest-watchlist` for their respective pages |
 | Test and run strategies | Strategy documents, backtests, paper trading, executor sessions and risk checks | A trading-enabled broker or exchange plugin for live orders and `dsh-invest-asset` for Assets |
-| Work in DSH chat | The `invest_action` tool and actions such as `data.quote.read` and `data.catalog.*` | `dsh-invest-schedule` for scheduled tasks |
+| Work in DSH chat | The `invest_action` tool and actions such as `data.read_quotes` and `data.list_catalogs` | `dsh-invest-schedule` for scheduled tasks |
 
 The host registers `/dsh-invest/*` routes. The browser provides the workbench and manages its windows. Plugins register providers, executors and UI components through `ctx.invest`. The host selects data sources for subscriptions from the UI. See the [core source](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/packages/dsh-invest/src) and the [CLI](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/apps/dsh-invest-cli).
 
@@ -201,7 +201,7 @@ timers.
 |---|---|---|
 | `render` | `chart.screenshot` | fails with `client-unavailable` |
 | `display` | `chart.set_symbol` / `set_timeframe` / `apply_script` | runs and persists; the page catches up |
-| `headless` | accounts / strategies / executor sessions / trading / `data.quote.read` / `data.catalog.*` | runs without a page |
+| `headless` | accounts / strategies / executor sessions / trading / `data.read_quotes` / `data.list_catalogs` | runs without a page |
 
 Background sessions therefore do not need the panel open. `list_actions` may open the panel
 as a display suggestion; failing to do so never blocks an action.

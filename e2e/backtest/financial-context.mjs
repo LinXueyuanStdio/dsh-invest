@@ -22,18 +22,27 @@ try {
   }
   const market = 'linear-usdt';
   const venue = 'binance';
+  const catalogs = await read('data.list_catalogs', { venue, limit: 1 });
+  assert.equal(catalogs.catalogs[0].venue, venue);
   const list = await read('data.search_symbol', { venue, market, underlyingType: 'EQUITY' });
   const { symbol } = list.rows[0];
   assert.equal(symbol.ticker, 'TSLA/USDT:USDT');
+  const { quotes } = await read('data.read_quotes', { symbols: [symbol], fields: ['amount', 'funding'] });
+  assert.equal(quotes[0].price, 388.59);
+  assert.equal(quotes[0].amount, 1234567);
+  const next = quotes[0].missingFields.find(item => item.field === 'funding').next;
+  assert.equal(next.name, 'data.view_symbol');
+  assert.deepEqual(next.args.symbol, symbol);
   const { sections } = await read('data.view_symbol', {
-    symbol, sections: ['specification', 'themes', 'margin', 'leverage'], notional: 5000, leverage: 25, side: 'sell',
+    symbol, sections: ['specification', 'themes', 'margin', 'leverage', 'alternatives', 'outcomes'], notional: 5000, leverage: 25, side: 'sell',
   });
+  assert.ok(sections.alternatives && sections.outcomes);
   assert.equal(sections.themes.code, 'not-covered');
   assert.equal(sections.specification.data.stepSize, 0.01);
   assert.equal(sections.leverage.data.selectedTier.maxLeverage, 25);
   assert.equal(sections.margin.data.initialMargin, 200);
   assert.equal(sections.margin.data.liquidationPrice.available, false);
-  const { sections: { funding } } = await read('data.view_symbol', { symbol, sections: ['funding'], limit: 2 });
+  const { sections: { funding } } = await read(next.name, { ...next.args, limit: 2 });
   assert.equal(funding.data.reference.rate, 0);
   assert.equal(funding.data.settlements.items.length, 2);
   const full = await read('data.view_symbol', {
@@ -62,7 +71,20 @@ try {
   assert.ok((await read('data.list_subscriptions', {})).subscriptions.some(s => s.subscriptionId === subscriptionId));
   assert.equal((await read('data.unsubscribe', { subscriptionId })).status, 'closed');
   const executorSessionId = 'es_context';
-  await invoke('executor.create', paperOptions(executorSessionId));
+  const strategyId = 'strat_context';
+  await invoke('strategy.create', {
+    id: strategyId, slug: 'context', name: '验收组合', riskRuleId: 'full-access', sourceIds: [venue],
+    document: '仅在隔离模拟环境中验证组合读取，不下单。',
+  });
+  await invoke('executor.create', { ...paperOptions(executorSessionId), strategyId });
+  const { portfolios } = await read('data.list_portfolios', {});
+  const { portfolioId } = portfolios.find(item => item.scope.strategyId === strategyId);
+  const portfolio = await read('data.view_portfolio', {
+    portfolioId, sections: ['positions', 'exposure', 'performance'],
+  });
+  assert.deepEqual(portfolio.sections.positions, []);
+  assert.equal(portfolio.sections.exposure.gross, 0);
+  assert.equal(portfolio.sections.performance.totalPnl, 0);
   const accounts = await read('executor.list_accounts', {});
   const { accountId } = accounts.items.find(item => item.executorSessionId === executorSessionId);
   assert.equal(accountId, 'paper-a');

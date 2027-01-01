@@ -20,10 +20,8 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 | `account.update` | host | display | mutable | 改一个交易账户 |
 | `allocation.list` | host | headless | pure | 读归因表 |
 | `allocation.replace` | host | display | mutable | 整表替换归因 |
-| `data.portfolio.exposure` | host | headless | pure | 读组合净敞口、总敞口和各持仓权重 |
-| `data.portfolio.list` | host | headless | pure | 列出账户与策略组合切片，含净敞口、总敞口和盈亏 |
-| `data.portfolio.performance` | host | headless | pure | 读组合当前权益与盈亏，已实现盈亏仅含本系统记录的成交 |
-| `data.portfolio.status` | host | headless | pure | 读一个组合切片的持仓、盈亏与对账明细 |
+| `data.list_portfolios` | host | headless | pure | 分页列出账户和策略组合，默认只返回摘要，可按 sections 展开 |
+| `data.view_portfolio` | host | headless | pure | 查看同一组合快照的摘要、持仓、敞口、盈亏和对账明细 |
 | `reconcile.list` | host | headless | pure | 列出对账解决策略 |
 | `risk.list` | host | headless | pure | 列出已注册风控规则 |
 
@@ -56,18 +54,16 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 
 | 动作 | 执行侧 | 类别 | 幂等性 | 说明 |
 | --- | --- | --- | --- | --- |
-| `data.catalog.alternatives` | host | headless | pure | 查同一个标的在其它 venue 的等价代码（换源、跨源对照时用） |
-| `data.catalog.event` | host | headless | pure | 读同一事件（或同一问句）的其它 outcome；预测市场画 Yes/No 时用 |
-| `data.catalog.refresh` | host | headless | mutable | 显式刷新一个目录 slot（venue + 可选市场/品种；force 忽略冷却） |
-| `data.catalog.screen` | host | headless | pure | 对当前目录快照跑一条只读 SQL（筛选/排序/取前 N；表只有 screen_instrument） |
-| `data.catalog.slots` | host | headless | pure | 列出目录 slot 的覆盖与状态（行数 / active / stale / 最近错误 / 下次刷新），回答「哪个市场有标的」 |
+| `data.list_catalogs` | host | headless | pure | 列出市场目录的覆盖与状态（行数 / active / stale / 最近错误 / 下次刷新），回答「哪个市场有标的」 |
 | `data.list_subscriptions` | host | headless | pure | 列出当前 Agent 的研究订阅。传 executorSessionId 则仅列该执行会话内自己的订阅 |
-| `data.quote.bars` | host | headless | pure | 按标的、周期和可选时间范围读取 K 线 |
-| `data.quote.orderbook` | host | headless | pure | 读取公开盘口快照，买卖两侧分别限制档数 |
-| `data.quote.read` | host | headless | pure | 批量读取最新价、涨跌和指定行情字段，列明缺失的标的和字段 |
-| `data.quote.trades` | host | headless | pure | 读取公开成交的首帧，单笔推送源只返回一笔 |
+| `data.read_bars` | host | headless | pure | 按标的、周期和可选时间范围读取 K 线 |
 | `data.read_dataset` | host | headless | pure | 读取一次数据集，返回实际来源、时间和缓存状态 |
+| `data.read_orderbook` | host | headless | pure | 读取公开盘口快照，买卖两侧分别限制档数 |
+| `data.read_quotes` | host | headless | pure | 批量读取最新价、涨跌和指定行情字段，列明缺失的标的和字段 |
 | `data.read_scene` | host | headless | pure | 读取一次场景，返回实际来源、时间和缓存状态 |
+| `data.read_trades` | host | headless | pure | 读取公开成交的首帧，单笔推送源只返回一笔 |
+| `data.refresh_catalog` | host | headless | mutable | 显式刷新一个市场目录（venue + 可选市场/品种；force 忽略冷却） |
+| `data.screen_symbols` | host | headless | pure | 对当前目录快照跑一条只读 SQL（筛选/排序/取前 N；表只有 screen_instrument） |
 | `data.search` | host | headless | pure | 按关键词查标的、场景、数据集和金融动作，返回下一步调用。venue/market 过滤标的，venue 提升相关数据源排序。 |
 | `data.search_dataset` | host | headless | pure | 按名称、来源或字段搜索数据集，留空列目录 |
 | `data.search_scene` | host | headless | pure | 按名称、来源或字段搜索场景，留空列目录 |
@@ -76,7 +72,7 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 | `data.unsubscribe` | host | headless | mutable | 退订当前 Agent 的研究订阅。执行会话请用 executor.unsubscribe |
 | `data.view_dataset` | host | headless | pure | 查看数据集定义、参数和来源 |
 | `data.view_scene` | host | headless | pure | 查看场景定义、参数和来源 |
-| `data.view_symbol` | host | headless | pure | 标的档案与可用分区。按需查公司、新闻、公告、研报、主题、财务、合约规格、杠杆档位、保证金和资金费率 |
+| `data.view_symbol` | host | headless | pure | 标的档案与可用分区。按需查跨市场候选、同事件选项、公司、新闻、公告、研报、主题、财务、合约规格、杠杆档位、保证金和资金费率 |
 | `detail.chart.get_state` | client | render | pure | 读详情页当前图表的 VelaWorkspace 状态(指标/画线/图表设置/可视窗口) |
 | `detail.chart.screenshot` | client | render | pure | 截取详情页当前 K 线(PNG,供 agent 查看) |
 | `detail.chart.set_symbol` | client | render | mutable | 切换详情页的标的;详情页/自选跟随选中 |

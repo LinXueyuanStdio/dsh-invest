@@ -58,7 +58,7 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | 使用指标 | 图表的指标扩展接口 | `dsh-invest-indicator` 提供指标库，`dsh-invest-pine` 执行 Pine 脚本 |
 | 跟踪市场和自选 | 自选文件、报价服务、数据订阅 | `dsh-invest-home`、`dsh-invest-market`、`dsh-invest-watchlist` 提供对应页面 |
 | 验证与执行策略 | 策略文档、回测、模拟执行器、执行会话和风控 | 实盘需要支持交易的券商或交易所插件，`dsh-invest-asset` 提供资产页 |
-| 接入 DSH 对话 | `invest_action` 工具以及 `data.quote.read`、`data.catalog.*` 等动作 | 需要定时执行任务时添加 `dsh-invest-schedule` |
+| 接入 DSH 对话 | `invest_action` 工具以及 `data.read_quotes`、`data.list_catalogs` 等动作 | 需要定时执行任务时添加 `dsh-invest-schedule` |
 
 宿主端注册 `/dsh-invest/*` 路由，浏览器端提供工作台和窗口管理。插件通过 `ctx.invest` 注册数据源、交易执行器和界面组件。宿主端负责选择数据源，界面订阅所需数据。详见[插件源码](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/packages/dsh-invest/src)与[命令行工具](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/apps/dsh-invest-cli)。
 

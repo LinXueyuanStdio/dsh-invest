@@ -1,5 +1,5 @@
 /**
- * 交易动作：`account.*` / `strategy.*` / `data.portfolio.*` / `allocation.*` / `risk.*`。
+ * 交易动作：`account.*` / `strategy.*` / `data.list_portfolios / data.view_portfolio` / `allocation.*` / `risk.*`。
  * 执行会话与下单走 `executor.*`（见 `executor-actions.ts`）。
  *
  * 全部动作进同一个 `invest_action` 工具，**没有人类专属动作**：界面能做的，agent
@@ -14,7 +14,8 @@ import { resolve } from 'node:path';
 import { codedError, type ActionRunContext } from '../../shared/actions.ts';
 import { tradingRead } from './executor-actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
-import { optionalEnum, optionalInteger, optionalText, requiredText } from '../actions/inputs.ts';
+import { pageOf, pagination } from '../data/pagination.ts';
+import { optionalEnum, optionalInteger, optionalText, requiredText, stringsOf } from '../actions/inputs.ts';
 import {
   parseAccount,
   parseAllocation,
@@ -188,27 +189,58 @@ function executorFullOf(executor: ExecutorInfo): Record<string, unknown> {
   };
 }
 
-/** 组合切片摘要，持仓明细走 data.portfolio.status。 */
-function portfolioSummaryOf(portfolio: PortfolioView): Record<string, unknown> {
-  return {
-    portfolioId: portfolio.id,
-    scope: portfolio.scope,
-    label: portfolio.label,
-    asOf: portfolio.asOf,
-    ...(portfolio.cash === undefined ? {} : { cash: portfolio.cash }),
-    ...(portfolio.equity === undefined ? {} : { equity: portfolio.equity }),
-    exposure: portfolio.exposure,
-    realizedPnl: portfolio.realizedPnl,
-    unrealizedPnl: portfolio.unrealizedPnl,
-    positionCount: portfolio.positions.length,
-    ...(portfolio.reconciliation === undefined
-      ? {}
-      : { reconciliationCount: portfolio.reconciliation.length }),
-  };
+const PORTFOLIO_SECTIONS = ['summary', 'positions', 'exposure', 'performance', 'reconciliation'] as const;
+const portfolioSections = {
+  type: 'array', minItems: 1, maxItems: PORTFOLIO_SECTIONS.length,
+  items: { type: 'string', enum: PORTFOLIO_SECTIONS },
+  description: '默认 summary。positions 为持仓，exposure 含净敞口、总敞口和各标的权重，performance 含权益和盈亏，reconciliation 为账户对账差额。已实现盈亏仅含本系统记录的成交。',
+} as const;
+
+function portfolioSectionsOf(args: unknown) {
+  return new Set(stringsOf(args, 'sections', PORTFOLIO_SECTIONS.length) ?? ['summary']);
 }
 
-function portfolioDetail({ id, ...view }: PortfolioView) {
-  return { portfolioId: id, ...view };
+/** 分区来自同一次组合快照，策略组合不拥有账户现金或对账记录。 */
+function portfolioView(portfolio: PortfolioView, requested: ReadonlySet<string>) {
+  const { id, scope, label, asOf, executor, positions, cash, availableCash, equity, exposure,
+    realizedPnl, unrealizedPnl, reconciliation } = portfolio;
+  const sections: Record<string, unknown> = {};
+  const { marketType, ...executorInfo } = executor ?? {};
+  function symbolOf({ venue, ticker, market }: PortfolioView['positions'][number]['instrument']) {
+    return { venue, ticker, market: market ?? (venue === executor?.venue ? marketType : undefined) };
+  }
+  const performance = {
+    ...(cash === undefined ? {} : { cash }),
+    ...(availableCash === undefined ? {} : { availableCash }),
+    ...(equity === undefined ? {} : { equity }),
+    realizedPnl, unrealizedPnl, totalPnl: realizedPnl + unrealizedPnl,
+  };
+  if (requested.has('summary')) sections.summary = {
+    ...performance, exposure, positionCount: positions.length,
+    ...(reconciliation === undefined ? {} : { reconciliationCount: reconciliation.length }),
+  };
+  if (requested.has('positions')) {
+    sections.positions = positions.map(({ instrument, ...position }) => ({
+      symbol: symbolOf(instrument), ...(instrument.name === undefined ? {} : { name: instrument.name }), ...position,
+    }));
+  }
+  if (requested.has('exposure')) sections.exposure = {
+    ...exposure,
+    positions: positions.map(({ instrument, notional, weight }) => ({
+      symbol: symbolOf(instrument), notional, weight,
+    })),
+  };
+  if (requested.has('performance')) sections.performance = performance;
+  if (requested.has('reconciliation')) {
+    sections.reconciliation = reconciliation?.map(({ instrument, ...row }) => ({ symbol: symbolOf(instrument), ...row }))
+      ?? { ok: false, code: 'not-covered' };
+  }
+  return {
+    portfolioId: id, scope, label, asOf,
+    ...(executor && { executor: { ...executorInfo, market: marketType }, currency: executor.currency }),
+    sections,
+    availableSections: PORTFOLIO_SECTIONS.filter(key => key !== 'reconciliation' || reconciliation !== undefined),
+  };
 }
 
 /** 文件内容的字节数与行数。 */
@@ -221,7 +253,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   const disposers: Array<() => void> = [];
   disposers.push(registry.describe(
     'trading',
-    '交易前用 executor.list_accounts 查询账户，再按 executorSessionId 和 accountId 调 executor.read_account 或 executor.list_positions。组合查询用 data.portfolio.*。账户管理用 account.*，策略与风控用 strategy.* / allocation.* / risk.* / reconcile.*。',
+    '交易前用 executor.list_accounts 查询账户，再按 executorSessionId 和 accountId 调 executor.read_account 或 executor.list_positions。组合先 data.list_portfolios，再用 data.view_portfolio 选择分区。账户管理用 account.*，策略与风控用 strategy.* / allocation.* / risk.* / reconcile.*。',
   ));
   const add = (
     action: Parameters<ActionRegistry['register']>[0],
@@ -850,62 +882,55 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     run: async (args, context) => (await runtime(context)).testAccount((args as { accountId: string }).accountId),
   });
   add(tradingRead({
-    name: 'data.portfolio.list', title: '列出账户与策略组合切片，含净敞口、总敞口和盈亏',
-    links: ['data.portfolio.status', 'data.portfolio.exposure', 'data.portfolio.performance'],
-    args: {
-      type: 'object',
-      properties: {
-        detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 每个切片都带持仓与对账明细' },
-      },
-    },
+    name: 'data.list_portfolios', title: '分页列出账户和策略组合，默认只返回摘要，可按 sections 展开',
+    links: ['data.view_portfolio'],
+    args: { type: 'object', properties: { ...pagination, sections: portfolioSections } },
     returns: {
-      type: 'object', required: ['portfolios', 'failures'],
+      type: 'object', required: ['portfolios', 'failures', 'total'],
+      description: 'portfolios 每项与 data.view_portfolio 同形。total 为可读数量，failures 列出快照不可用的组合。',
       properties: {
         portfolios: { type: 'array', items: { type: 'object', properties: { portfolioId: { type: 'string' } } } },
         failures: { type: 'array', items: { type: 'object' } },
+        total: { type: 'integer' }, nextCursor: { type: 'string' },
       },
     },
-    examples: [{}, { detail: 'full' }],
+    examples: [{}, { sections: ['summary', 'positions'], limit: 10 }],
     run: async (args, context) => {
-      const detail = optionalEnum(args, 'detail', ['compact', 'full'] as const);
+      const page = pageOf(args);
+      const sections = portfolioSectionsOf(args);
       const view = await (await runtime(context)).portfolioViews();
+      const { items, ...meta } = page(view.portfolios);
       return {
-        portfolios: view.portfolios.map(detail === 'full' ? portfolioDetail : portfolioSummaryOf),
+        ...meta,
+        portfolios: items.map(item => portfolioView(item, sections)),
         failures: view.failures.map(({ id }) => ({ portfolioId: id, code: 'data-unavailable' })),
       };
     },
   }));
-  for (const { name, title, key } of [
-    { name: 'data.portfolio.status', title: '读一个组合切片的持仓、盈亏与对账明细', key: 'status' },
-    { name: 'data.portfolio.exposure', title: '读组合净敞口、总敞口和各持仓权重', key: 'exposure' },
-    { name: 'data.portfolio.performance', title: '读组合当前权益与盈亏，已实现盈亏仅含本系统记录的成交', key: 'performance' },
-  ] as const) {
-    add(tradingRead({
-      name, title,
-      examples: [{ portfolioId: 'strat:strat_a' }],
-      links: key === 'status' ? ['data.portfolio.list', 'allocation.list'] : ['data.portfolio.list', 'data.portfolio.status'],
-      args: {
-        type: 'object', required: ['portfolioId'],
-        properties: { portfolioId: { type: 'string', description: '取自 data.portfolio.list 的 portfolios[].portfolioId' } },
+  add(tradingRead({
+    name: 'data.view_portfolio', title: '查看同一组合快照的摘要、持仓、敞口、盈亏和对账明细',
+    examples: [{ portfolioId: 'strat:strat_a', sections: ['positions', 'exposure', 'performance'] }],
+    links: ['data.list_portfolios', 'data.read_quotes', 'allocation.list'],
+    args: {
+      type: 'object', required: ['portfolioId'],
+      properties: {
+        portfolioId: { type: 'string', description: '取自 data.list_portfolios 的 portfolios[].portfolioId' },
+        sections: portfolioSections,
       },
-      run: async (args, context) => {
-        const portfolioId = requiredText(args, 'portfolioId', 210);
-        const view = await (await runtime(context)).portfolioViews();
-        const found = view.portfolios.find(item => item.id === portfolioId);
-        if (!found) {
-          if (view.failures.some(item => item.id === portfolioId)) throw codedError('data-unavailable', '账户快照暂不可用');
-          throw codedError('unknown-path', '未找到组合，请用 data.portfolio.list 核对 portfolioId');
-        }
-        if (key === 'status') return portfolioDetail(found);
-        const { scope, label, asOf, exposure, positions, cash, equity, realizedPnl, unrealizedPnl } = found;
-        const base = { portfolioId, scope, label, asOf, currency: found.executor?.currency };
-        if (key === 'exposure') {
-          return { ...base, exposure, positions: positions.map(({ instrument, notional, weight }) => ({ symbol: instrument, notional, weight })) };
-        }
-        return { ...base, cash, equity, realizedPnl, unrealizedPnl, totalPnl: realizedPnl + unrealizedPnl };
-      },
-    }));
-  }
+    },
+    returns: { type: 'object', description: 'portfolioId、scope、label、asOf、availableSections 与所选 sections。持仓标的见 sections.positions[].symbol。' },
+    run: async (args, context) => {
+      const portfolioId = requiredText(args, 'portfolioId', 210);
+      const sections = portfolioSectionsOf(args);
+      const view = await (await runtime(context)).portfolioViews();
+      const found = view.portfolios.find(item => item.id === portfolioId);
+      if (!found) {
+        if (view.failures.some(item => item.id === portfolioId)) throw codedError('data-unavailable', '账户快照暂不可用');
+        throw codedError('unknown-path', '未找到组合，请用 data.list_portfolios 核对 portfolioId');
+      }
+      return portfolioView(found, sections);
+    },
+  }));
   add({
     name: 'allocation.list', side: 'host', title: '读归因表', idempotency: 'pure', args: { type: 'object' },
     run: async (_args, context) => (await runtime(context)).allocations.read(),

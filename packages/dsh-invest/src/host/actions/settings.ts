@@ -65,7 +65,7 @@ export function registerSettingsActions(
   disposers.push(registry.describe(
     'settings',
     '设置与凭据:settings.* / source.* / provider.* / update.check;'
-    + 'provider.configure 的 secret 只写不读;provider.list 的 fields[].env 可对照 .env,secrets[].source 说明来源层;写后用 data.quote.read 验证。',
+    + 'provider.configure 的 secret 只写不读;provider.list 的 fields[].env 可对照 .env,secrets[].source 说明来源层;写后用 data.read_quotes 验证。',
   ));
   const add = (action: Parameters<ActionRegistry['register']>[0]): void => {
     disposers.push(registry.register(action));

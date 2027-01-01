@@ -7,10 +7,17 @@ import { searchResources, type ResourceDeps } from './resources.ts';
 type Row = Record<string, unknown>;
 const keywords: Record<string, string> = {
   'data.view_symbol':
-    '合约信息 标的 公司 简况 新闻 资讯 公告 研报 主题 行业 估值 财务 合约 规格 永续 股票 杠杆 档位 保证金 强平 资金费率 funding leverage margin risk',
+    '换源 跨市场 等价代码 同一事件 预测市场 选项 alternatives outcomes 合约信息 标的 公司 简况 新闻 资讯 公告 研报 主题 行业 估值 财务 合约 规格 永续 股票 杠杆 档位 保证金 强平 资金费率 funding leverage margin risk',
   'data.search_symbol': '代码 股票 永续 底层资产 underlyingType equity tradfi ticker',
-  'data.quote.read': '报价 价格 行情 最新价 成交额 快照',
-  'data.quote.bars': '历史 k线 蜡烛图 走势',
+  'data.list_catalogs': '目录 覆盖 市场 数据源 状态',
+  'data.refresh_catalog': '刷新 更新目录',
+  'data.screen_symbols': '筛选 选股 排行 市值 成交额 sql',
+  'data.list_portfolios': '组合 列表 资产 组合清单',
+  'data.view_portfolio': '组合 持仓 敞口 权重 业绩 盈亏 收益 对账 exposure performance reconciliation',
+  'data.read_orderbook': '盘口 深度 买卖盘 orderbook',
+  'data.read_trades': '公开成交 逐笔成交 分笔 trades',
+  'data.read_quotes': '报价 价格 行情 最新价 成交额 快照',
+  'data.read_bars': '历史 k线 蜡烛图 走势',
   'data.subscribe': '研究 订阅 提醒',
   'executor.list_accounts': '账户 资金余额 资产 实盘 持仓 订单 成交 交易流水 account',
   'executor.read_account': '账户 余额 权益 资产 实盘 盈亏 balance',
@@ -31,8 +38,8 @@ export function registerDataSearch(registry: ActionRegistry, deps: ResourceDeps)
   const describe = registry.describe(
     'data.discovery',
     '金融研究先 data.search({query}) 找数据和动作；已知资源用 data.search_symbol / search_dataset / search_scene。' +
-      '完整传递 rows[].symbol 给 data.view_symbol（含公司、主题、合约规格、杠杆、费率、保证金分区）或 data.quote.read 的 symbols。' +
-      '公开数据无需交易账户。研究订阅用 data.subscribe，交易跟踪、持仓成交、策略信号优先 executor.subscribe。账户先 executor.list_accounts（常驻实盘 live）。' +
+      '完整传递 rows[].symbol 给 data.view_symbol（含公司、主题、合约规格、杠杆、费率、保证金分区）或 data.read_quotes 的 symbols。' +
+      '组合用 data.list_portfolios 和 data.view_portfolio，sections 选分区，fields 选字段。公开数据无需交易账户。研究订阅用 data.subscribe，交易跟踪、持仓成交、策略信号优先 executor.subscribe。账户先 executor.list_accounts（常驻实盘 live）。' +
       '先等 view_action 返回再调用。缺字段请查来源与覆盖，不要推断为零或自行请求 HTTP。',
   );
   async function search(args: unknown, context?: ActionRunContext) {

@@ -12,7 +12,8 @@ import {
   type NewsItem,
   type ProfileDocument,
 } from '../../shared/detail.ts';
-import { includeOf, optionalText, recordOf, stringsOf } from '../actions/inputs.ts';
+import { readCatalogSection, type CatalogDepsFor } from '../catalog/actions.ts';
+import { optionalText, recordOf, stringsOf } from '../actions/inputs.ts';
 import type { ActionRegistry } from '../actions/registry.ts';
 import type { DetailService } from './service.ts';
 
@@ -35,22 +36,22 @@ function limitOf(args: unknown): number {
 }
 
 /** profile 要读正文的段落 id;缺省 = 只读目录。 */
-function sectionIdsOf(args: unknown): string[] | undefined {
-  const value = recordOf(args)?.['sectionIds'];
+function profileSectionIdsOf(args: unknown): string[] | undefined {
+  const value = recordOf(args)?.['profileSectionIds'];
   if (value === undefined) return undefined;
   if (!Array.isArray(value) || value.length === 0) {
-    throw codedError('bad-args', 'sectionIds 必须是非空字符串数组');
+    throw codedError('bad-args', 'profileSectionIds 必须是非空字符串数组');
   }
   const ids: string[] = [];
   for (const entry of value) {
     if (typeof entry !== 'string' || entry.trim() === '') {
-      throw codedError('bad-args', 'sectionIds 的每一项都必须是非空字符串');
+      throw codedError('bad-args', 'profileSectionIds 的每一项都必须是非空字符串');
     }
     const id = entry.trim();
-    if (id.length > 64) throw codedError('bad-args', 'sectionIds 的单项不能超过 64 个字符');
+    if (id.length > 64) throw codedError('bad-args', 'profileSectionIds 的单项不能超过 64 个字符');
     if (!ids.includes(id)) ids.push(id);
   }
-  if (ids.length > 32) throw codedError('bad-args', 'sectionIds 一次最多 32 项');
+  if (ids.length > 32) throw codedError('bad-args', 'profileSectionIds 一次最多 32 项');
   return ids;
 }
 
@@ -60,10 +61,10 @@ function sectionIdsOf(args: unknown): string[] | undefined {
  * 目录永远给(便宜、能回答「有哪些段」);正文只在被点名时给,避免一次把整份
  * F10 塞进上下文后被工具层截断成半段 JSON。
  * @param document - provider 返回的简况。
- * @param sectionIds - 要读正文的段落;undefined = 只要目录。
+ * @param profileSectionIds - 要读正文的段落;undefined = 只要目录。
  * @returns 动作结果里的 `data`。
  */
-function profileView(document: ProfileDocument, sectionIds: string[] | undefined): Record<string, unknown> {
+function profileView(document: ProfileDocument, profileSectionIds: string[] | undefined): Record<string, unknown> {
   const outline = document.sections.map((section) => ({
     id: section.id,
     title: section.title,
@@ -76,15 +77,15 @@ function profileView(document: ProfileDocument, sectionIds: string[] | undefined
     ...(document.warnings === undefined ? {} : { warnings: document.warnings }),
     outline,
   };
-  if (sectionIds === undefined) {
+  if (profileSectionIds === undefined) {
     return {
       ...base,
-      hint: '这是段落目录;传 sectionIds(可多选)读正文。',
+      hint: '这是段落目录;传 profileSectionIds(可多选)读正文。',
     };
   }
-  const wanted = new Set(sectionIds);
+  const wanted = new Set(profileSectionIds);
   const sections = document.sections.filter((section) => wanted.has(section.id));
-  const missing = sectionIds.filter((id) => !document.sections.some((section) => section.id === id));
+  const missing = profileSectionIds.filter((id) => !document.sections.some((section) => section.id === id));
   return {
     ...base,
     sections,
@@ -93,16 +94,16 @@ function profileView(document: ProfileDocument, sectionIds: string[] | undefined
 }
 
 /**
- * 资讯/公告的默认视图:标题与来源是辨识信息,摘要是正文——按需 include。
+ * 资讯/公告的默认视图:标题与来源是辨识信息,摘要是正文——按需 fields。
  *
  * 服务返回的条数可能大于 `limit`(不是每个 provider 都支持 limit);这时只切到
  * `limit` 条并**丢掉 nextCursor** —— 拿原来那页的游标去翻会跳过被切掉的条目。
  * @param feed - provider 返回的一页。
- * @param include - 放大开关(目前只有 summary)。
+ * @param fields - 放大开关(目前只有 summary)。
  * @param limit - 本页最多几条。
  * @returns 可序列化的 data。
  */
-function feedView(feed: NewsFeed, include: ReadonlySet<string>, limit: number): Record<string, unknown> {
+function feedView(feed: NewsFeed, fields: ReadonlySet<string>, limit: number): Record<string, unknown> {
   const items: Array<Record<string, unknown>> = feed.items.slice(0, limit).map((item: NewsItem) => ({
     id: item.id,
     title: item.title,
@@ -110,7 +111,7 @@ function feedView(feed: NewsFeed, include: ReadonlySet<string>, limit: number): 
     publishedAt: item.publishedAt,
     ...(item.url === undefined ? {} : { url: item.url }),
     ...(item.kind === undefined ? {} : { kind: item.kind }),
-    ...(include.has('summary') && item.summary !== undefined ? { summary: item.summary } : {}),
+    ...(fields.has('summary') && item.summary !== undefined ? { summary: item.summary } : {}),
   }));
   const truncated = feed.items.length > items.length;
   return {
@@ -121,13 +122,14 @@ function feedView(feed: NewsFeed, include: ReadonlySet<string>, limit: number): 
       : feed.nextCursor === undefined
         ? {}
         : { nextCursor: feed.nextCursor }),
-    ...(include.has('summary') ? {} : { hint: '摘要默认不带;要摘要加 include:["summary"]。' }),
+    ...(fields.has('summary') ? {} : { hint: '摘要默认不带;要摘要加 fields:["summary"]。' }),
   };
 }
 
 type Row = Record<string, unknown>;
-interface SymbolDeps extends ResourceDeps {
-  identity(symbol: SymbolRef, context?: ActionRunContext): Promise<Row>;
+interface SymbolDeps {
+  catalog?: CatalogDepsFor;
+  resources?: ResourceDeps;
 }
 
 const SECTION_TERMS: Record<string, string> = {
@@ -141,6 +143,8 @@ const SECTION_TERMS: Record<string, string> = {
 const CONTRACT = ['underlying', 'specification', 'leverage', 'funding', 'margin'];
 const SECTIONS = [
   'identity',
+  'alternatives',
+  'outcomes',
   'news',
   'profile',
   'announcements',
@@ -187,8 +191,8 @@ function readOptions(args: unknown) {
     cursor,
     locale: localeOf(args),
     limit: limitOf(args),
-    sectionIds: sectionIdsOf(args),
-    include: includeOf(args, ['summary']),
+    profileSectionIds: profileSectionIdsOf(args),
+    fields: new Set(stringsOf(args, 'fields', 1)),
   };
 }
 
@@ -210,12 +214,12 @@ async function detailSection(
   if (!result.ok) return result;
   const data =
     section === 'profile'
-      ? profileView(result.data as ProfileDocument, opts.sectionIds)
-      : feedView(result.data as NewsFeed, opts.include, limit);
+      ? profileView(result.data as ProfileDocument, opts.profileSectionIds)
+      : feedView(result.data as NewsFeed, opts.fields, limit);
   return { ...result, data };
 }
 
-function sceneSections(deps: SymbolDeps | undefined, symbol: SymbolRef, limit: number) {
+function sceneSections(deps: ResourceDeps | undefined, symbol: SymbolRef, limit: number) {
   const found = new Map<string, { sceneId: string; params: Row }>();
   if (deps) {
     const registry = deps.runtime.sceneRegistry();
@@ -236,7 +240,7 @@ async function symbolView(
   registry: ActionRegistry,
   service: DetailService,
   details: InvestDetailsCatalog,
-  deps: SymbolDeps | undefined,
+  sources: SymbolDeps | undefined,
   symbol: SymbolRef,
   opts: Options,
   context?: ActionRunContext,
@@ -246,6 +250,7 @@ async function symbolView(
     .providers(symbol)
     .map((provider) => all.get(provider.id))
     .filter((info): info is DetailProviderInfo => info !== undefined);
+  const deps = sources?.resources;
   const scenes = sceneSections(deps, symbol, opts.limit);
   const provider = deps?.runtime.datasetOf(symbol.venue + ':symbol-context');
   const contractSections = provider && deps && !restrictedDataset(deps.runtime, provider.id)
@@ -253,11 +258,11 @@ async function symbolView(
     : [];
   const dataset = contractSections.length ? provider : undefined;
   const supported = new Set([
-    'identity',
+    ...(sources?.catalog ? ['identity', 'alternatives', 'outcomes'] : []),
     ...providers.flatMap((info) => info.sections),
     ...scenes.keys(),
     ...contractSections,
-    ...(registry.get('data.quote.read') ? ['quote'] : []),
+    ...(registry.get('data.read_quotes') ? ['quote'] : []),
   ]);
   const sections: Row = {};
   const options = { signal: context?.signal, workspace: context?.cwd };
@@ -289,12 +294,12 @@ async function symbolView(
     if (context?.signal?.aborted) throw codedError('superseded', '标的查询已取消');
     const scene = scenes.get(key);
     try {
-      if (key === 'identity' && deps) {
-        sections[key] = await deps.identity(symbol, context);
+      if (sources?.catalog && (key === 'identity' || key === 'alternatives' || key === 'outcomes')) {
+        sections[key] = await readCatalogSection(sources.catalog(context), symbol, key);
       } else if (key === 'profile' || key === 'news' || key === 'announcements') {
         sections[key] = await detailSection(service, key, symbol, opts, context);
-      } else if (key === 'quote' && registry.get('data.quote.read')) {
-        sections[key] = await registry.get('data.quote.read')!.run({ symbols: [symbol] }, context);
+      } else if (key === 'quote' && registry.get('data.read_quotes')) {
+        sections[key] = await registry.get('data.read_quotes')!.run({ symbols: [symbol] }, context);
       } else if (scene && deps) {
         const { sceneId, params } = scene;
         const page = await deps.scenes.read(sceneId, params, {
@@ -342,7 +347,7 @@ export function registerDetailActions(
     idempotency: 'pure',
     timeoutMs: 60_000,
     title:
-      '标的档案与可用分区。按需查公司、新闻、公告、研报、主题、财务、合约规格、杠杆档位、保证金和资金费率',
+      '标的档案与可用分区。按需查跨市场候选、同事件选项、公司、新闻、公告、研报、主题、财务、合约规格、杠杆档位、保证金和资金费率',
     args: {
       type: 'object',
       additionalProperties: false,
@@ -356,7 +361,7 @@ export function registerDetailActions(
           minItems: 1,
           maxItems: SECTIONS.length,
           description:
-            '缺省仅查 identity 和可用能力。合约按需读取 underlying/specification/leverage/funding/margin；参考费率与已结算费率分开。',
+            '缺省仅查 identity 和可用能力。alternatives 按名称与类型匹配其他场所的候选，outcomes 列出预测市场同一事件的选项。合约按需读取 underlying/specification/leverage/funding/margin；参考费率与已结算费率分开。',
         },
         notional: { type: 'number', minimum: 0, description: '标的计价币名义金额，选择适用杠杆档位和保证金' },
         leverage: { type: 'integer', minimum: 1, description: '测算保证金时指定杠杆倍数' },
@@ -364,8 +369,9 @@ export function registerDetailActions(
         locale: { type: 'string', enum: ['zh', 'en'] },
         limit: { type: 'integer', minimum: 1, maximum: 50 },
         cursor: { type: 'string' },
-        include: { type: 'array', items: { type: 'string', enum: ['summary'] } },
-        sectionIds: {
+        fields: { type: 'array', minItems: 1, maxItems: 1, items: { type: 'string', enum: ['summary'] },
+          description: '新闻和公告按需返回摘要' },
+        profileSectionIds: {
           type: 'array',
           items: { type: 'string' },
           minItems: 1,
@@ -377,7 +383,7 @@ export function registerDetailActions(
     examples: [
       {
         symbol: { venue: 'tencent', ticker: '600519', market: 'stock' },
-        sections: ['profile', 'news', 'reports'],
+        sections: ['identity', 'alternatives', 'profile', 'news', 'reports'],
       },
       {
         symbol: { venue: 'binance', market: 'linear-usdt', ticker: 'TSLA/USDT:USDT' },
@@ -392,7 +398,7 @@ export function registerDetailActions(
     },
     links: [
       'data.search_symbol',
-      'data.quote.read',
+      'data.read_quotes',
       'data.view_scene',
       'data.view_dataset',
       'executor.read_account',

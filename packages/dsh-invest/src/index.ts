@@ -141,7 +141,7 @@ import {
 import { createRuntimeSources } from './host/sources/runtime.ts';
 import { createMergedDetailRegistry } from './host/detail/merged.ts';
 import { registerDetailActions } from './host/detail/actions.ts';
-import { readCatalogInstrument, registerCatalogActions } from './host/catalog/actions.ts';
+import { registerCatalogActions } from './host/catalog/actions.ts';
 import { registerDataSearch } from './host/data/search.ts';
 import { registerResourceActions } from './host/data/resources.ts';
 import { readUnderlyings } from './host/data/underlyings.ts';
@@ -6888,7 +6888,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   ctx.effect(() => {
     const disposeActions = registerDetailActions(hostActions, detailService, detailRegistry, {
-      ...resources, identity: (symbol, context) => readCatalogInstrument(catalogDeps(context), symbol),
+      resources, catalog: catalogDeps,
     });
     /*
      * 详情内容 section 也收进 dataset：目录/版本/组合订阅走同一条面；

@@ -43,10 +43,7 @@ function setup() {
   runtime.provideDatasets(symbolDatasets().map(createDatasetGate()));
   const details = createTestDetails();
   const service = createDetailService({ registry: details, fetchJsonFor: async () => fetchJson });
-  registerDetailActions(registry, service, details, {
-    ...deps,
-    identity: async (symbol) => ({ row: { symbol } }),
-  });
+  registerDetailActions(registry, service, details, { resources: deps });
   registerCatalogActions(
     registry,
     () => {
@@ -117,7 +114,7 @@ it('股票永续研究从搜索到合约、报价与费用，无交易会话，�
   });
   if (!result.ok) throw new Error(result.message);
   const symbol = (result.result as { rows: { symbol: typeof tsla }[] }).rows[0]!.symbol;
-  await expect(call('data.quote.read', { symbols: [symbol], fields: ['funding'] })).resolves.toMatchObject({
+  await expect(call('data.read_quotes', { symbols: [symbol], fields: ['funding'] })).resolves.toMatchObject({
     ok: true,
     result: {
       quotes: [
@@ -229,5 +226,24 @@ it('档案仅展示当前市场和公开场景可读的分区', async () => {
       } },
     });
   expect(read).not.toHaveBeenCalled();
+  expect(fetchJson).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['跨市场换源', 'data.view_symbol'],
+  ['市场目录覆盖', 'data.list_catalogs'],
+  ['按市值筛选', 'data.screen_symbols'],
+  ['最新报价', 'data.read_quotes'],
+  ['历史K线', 'data.read_bars'],
+  ['公开逐笔成交', 'data.read_trades'],
+  ['盘口深度', 'data.read_orderbook'],
+])('金融搜索“%s”给出可展开的 %s 定义', async (query, name) => {
+  const { call, fetchJson } = setup();
+  await expect(call('data.search', { query, types: ['action'] })).resolves.toMatchObject({
+    ok: true,
+    result: { items: expect.arrayContaining([
+      expect.objectContaining({ name, next: { name: 'view_action', args: { name } } }),
+    ]) },
+  });
   expect(fetchJson).not.toHaveBeenCalled();
 });

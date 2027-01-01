@@ -41,15 +41,16 @@ export const SKILL_CONTENT = `# 用 invest_action 走完一次交易
   选定资源后用 data.search_scene、data.view_scene、data.read_scene，指定来源时用对应的
   data.search_dataset、data.view_dataset、data.read_dataset。按定义传 sceneId 或 datasetId 和 params。
 - 用 data.search_symbol({query,venue,market}) 找代码。股票永续可按 venue、underlyingType 筛选。
-  将 rows[].symbol 原样传给 data.view_symbol 或将多项组为 symbols 传给 data.quote.read。
+  用 data.list_catalogs 查覆盖，data.screen_symbols 用 sql 结构化筛选。将 rows[].symbol 原样传给 data.view_symbol 或将多项组为 symbols 传给 data.read_quotes。
   data.view_symbol 的 sections 可选 profile、reports、news、announcements、themes、underlying、
-  specification、leverage、funding、margin 等。比较合约时给 symbols 和 notional 看适用档位。
+  alternatives（跨市场候选）、outcomes（同一事件选项）、specification、leverage、funding、margin 等。比较合约时给 symbols 和 notional 看适用档位。
   区分参考费率与结算时间、公开档与账户档。模拟强平价只反映模拟规则。
   查不到公司与主题关联时说明缺口，不凭代码猜身份，不额外走 HTTP 或读源码补金融数据。
 - 查账户用 executor.list_accounts，实盘使用常驻 live。复制 executorSessionId 和 accountId
   到 executor.read_account、executor.list_positions、executor.list_orders、executor.list_fills
   或 executor.list_ledger_entries。不要为查询新建实盘或挑选无关的模拟会话。
 - 执行跟踪优先 executor.subscribe。公开研究用 data.subscribe 绑定当前 Agent。
+  组合先 data.list_portfolios，再用 data.view_portfolio({portfolioId,sections}) 读 positions、exposure、performance 或 reconciliation。
   结果有 nextCursor 就按 cursor 续读，工具给出 next 时按指引续读。限速后等待，缺失值不可当成零。
 
 ## 用户要求执行交易时
@@ -227,7 +228,7 @@ invest_action { "name": "account.create", "args": {
   这些卡片声明的 \`env\` 是默认值，保存值会覆盖启动环境；secret 不会被 \`provider.list\` 回读。
   \`provider.list { "detail": "full" }\` 的 \`fields[].env\` 可直接对照用户的 \`.env\`，
   \`query\` 也搜 env 名；\`secrets[].source\` 说明值来自工作区 \`.env\`、启动环境还是凭据域。
-  写完用 \`data.quote.read\` 取一次该源验证。
+  写完用 \`data.read_quotes\` 取一次该源验证。
 - 衍生品账户（永续/合约）有三项执行设置，建账户时给全、之后用 \`account.update\` 改：
   \`leverage\`（1–125）、\`marginMode\`（\`cross\`/\`isolated\`）、
   positionMode（one-way 或 hedge）。先查标的档位，账户 leverage 只是期望值。
@@ -495,9 +496,9 @@ invest_action { "name": "executor.create", "args": {
 所需的成交基线。
 5. 用 \`executor.read_snapshot\` 验收：\`positions\` 对得上数量、成本、现价；
    \`portfolio.equity\` 是现金加持仓市值，\`equity − Σaccounts[].initialCash\` 是相对初始
-   资金的盈亏。不要把 \`data.portfolio.status\` 的 \`markPrice\` 当现价：没有行情报价时它会落回
+   资金的盈亏。不要把 \`data.view_portfolio\` 的 \`sections.positions[].markPrice\` 当现价：没有行情报价时它会落回
    成本价，持仓页的现价由客户端报价订阅补；核对市价用 \`executor.read_snapshot\` 的持仓或
-   \`data.quote.read\`。
+   \`data.read_quotes\`。
 6. 复刻仓位只是记录；用户只想记录时不要下单。用户要继续交易时，再按 §9 走。
 
 ## 8. 数据与叫醒
@@ -582,8 +583,8 @@ invest_action { "name": "executor.list_events", "args": {
 
 其余「按需读」的动作同一套规矩：
 
-- \`data.view_symbol\` 的资讯/公告默认 10 条、默认不带摘要（\`include:["summary"]\` 才带）；
-  简况先给段落目录，\`sectionIds\` 读正文。
+- \`data.view_symbol\` 的资讯/公告默认 10 条、默认不带摘要（\`fields:["summary"]\` 才带）；
+  简况先给段落目录，\`profileSectionIds\` 读正文。
 - \`chart.get_state\` 只给标的/周期/revision 与 \`chart.json\` 绝对路径；
   要画线/指标明细用 \`include\`，整份文档用 \`detail:"full"\`。
 - \`chart.bars\` 默认最近 30 根；更早的历史用 \`offset\` 翻页（\`limit\`+\`offset\`）。
