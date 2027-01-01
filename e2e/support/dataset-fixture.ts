@@ -44,10 +44,11 @@ export async function readSceneSnapshot<T>(
 export async function routeDataset(
   page: Page,
   lookup: (id: string, params: Record<string, unknown>) => unknown,
+  sources: Readonly<Record<string, string>> = {},
 ): Promise<void> {
   await page.routeWebSocket(/\/dsh-invest\/mux(?:\?|$)/, socket => {
     const server = socket.connectToServer();
-    const frames = new Map<string, unknown>();
+    const frames = new Map<string, { payload: unknown; source: string | undefined }>();
     let seq = 0;
     socket.onMessage(async message => {
       let decoded;
@@ -56,17 +57,17 @@ export async function routeDataset(
       if (ch === 'sub' && kind === 'dataset' && typeof key?.dataset === 'string') {
         const payload = lookup(key.dataset, key.params ?? {});
         if (payload !== undefined) {
-          frames.set(id, payload);
+          frames.set(id, { payload, source: sources[key.dataset] });
           socket.send(JSON.stringify({ ch: 'ack', id, mode: 'stream' }));
         }
       }
       if (!frames.has(id)) return server.send(message);
       if (ch === 'unsub') frames.delete(id);
       if (ch === 'sub' || ch === 'refresh') {
-        const pending = frames.get(id);
-        const payload = pending instanceof Promise ? await pending : pending;
+        const pending = frames.get(id)!;
+        const payload = pending.payload instanceof Promise ? await pending.payload : pending.payload;
         if (frames.get(id) !== pending) return;
-        socket.send(JSON.stringify({ ch: 'frame', id, seq: ++seq, payload, asOf: Date.now() }));
+        socket.send(JSON.stringify({ ch: 'frame', id, seq: ++seq, payload, source: pending.source, asOf: Date.now() }));
       }
     });
   });

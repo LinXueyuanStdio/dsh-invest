@@ -12,6 +12,7 @@
  */
 
 import {
+  useContext,
   useEffect,
   useRef,
   useSyncExternalStore,
@@ -29,6 +30,7 @@ import {
 import { isQuietPhase } from '../../market-phase.ts';
 import { hiddenByConfiguration, type DatasetState } from '../../use-dataset.ts';
 import type { MarketStatus } from '../../market-data.ts';
+import { CardSources, FrameSources, useSourceHeader } from '../card-sources.tsx';
 import { ModuleHandle, ModuleHandleContext } from '../module-handle.tsx';
 
 /** 当前语言 + 翻译函数（语言面晚到时页面自己重渲染）。 */
@@ -216,6 +218,7 @@ export function SectionBody<T>(props: {
   readonly state: DatasetState<T>;
   readonly t: Translate;
   readonly closed: boolean;
+  readonly related?: readonly DatasetState<unknown>[];
   readonly skeleton?: ReactNode;
   readonly children: (value: T) => ReactNode;
 }): ReactNode {
@@ -245,7 +248,7 @@ export function SectionBody<T>(props: {
     return <EmptyState t={t} closed={closed} />;
   }
   if (state.status !== 'ready') return null;
-  return <>{children(state.value)}</>;
+  return <><FrameSources states={[state, ...(props.related ?? [])]} t={t} />{children(state.value)}</>;
 }
 
 /**
@@ -262,6 +265,7 @@ export function Section(props: {
   readonly retry?: { readonly label: string; readonly onClick: () => void };
   readonly children: ReactNode;
 }): ReactNode {
+  const sources = useSourceHeader();
   const chips = props.chips ?? [];
   return (
     <section
@@ -283,10 +287,13 @@ export function Section(props: {
             )}
           </span>
         )}
+        {sources.label}
         {props.more}
         <ModuleHandle title={props.title} />
       </div>
-      <ModuleHandleContext.Provider value={null}>{props.children}</ModuleHandleContext.Provider>
+      <CardSources.Provider value={sources.report}>
+        <ModuleHandleContext.Provider value={null}>{props.children}</ModuleHandleContext.Provider>
+      </CardSources.Provider>
     </section>
   );
 }
@@ -306,6 +313,8 @@ export function Card(props: {
   readonly t: Translate;
   readonly children: ReactNode;
 }): ReactNode {
+  // 同一分区内的并列小表共用标题，独立排序的卡片各自标注。
+  const sources = useSourceHeader(useContext(ModuleHandleContext) === null);
   return (
     <div
       className={`dsh-invest-market-card${props.className === undefined ? '' : ` ${props.className}`}`}
@@ -329,9 +338,10 @@ export function Card(props: {
             </button>
           )}
         </span>
+        {sources.label}
         <ModuleHandle title={props.title} />
       </div>
-      {props.children}
+      <CardSources.Provider value={sources.report}>{props.children}</CardSources.Provider>
     </div>
   );
 }

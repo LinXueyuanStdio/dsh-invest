@@ -1,3 +1,4 @@
+import { FrameSources } from '../components/card-sources.tsx';
 import { useState } from 'react';
 import type { MarketTabProps } from '../types.ts';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
@@ -53,6 +54,7 @@ export function EtfDashboard({ page, amount }: { page: MarketTabProps; amount: D
   const since = panel?.since[periods.indexOf(period)];
   return (
     <Section kind="etf-flow" title={t('etf.flow.title')}>
+      <FrameSources t={t} states={[flow, amount]} />
       <div className="dsh-invest-market-flow" aria-busy={pending}>
         <div className="etf-tools etf-sub" role="status">
           {panel && !selected && metric !== 'flow' && <span>{t('depth.navPending')}</span>}

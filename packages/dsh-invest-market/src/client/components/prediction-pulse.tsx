@@ -1,14 +1,15 @@
 import { TAKER_FLOW_SCENE, type PredictionMarket, type TakerFlow } from '../../shared/prediction-scenes.ts';
 import { formatAmount, formatClock } from '../format.ts';
 import type { MarketTabProps } from '../types.ts';
-import { hiddenByConfiguration, useDataset } from '../use-dataset.ts';
+import { FrameSources } from './card-sources.tsx';
+import { hiddenByConfiguration, useDataset, type DatasetState } from '../use-dataset.ts';
 import { dataChip, maybeChip, retryActionOf, Section, SectionBody, useLocale } from './modules/shared.tsx';
 import { PreviewRows } from './prediction-board.tsx';
 import { topicOf, type Topic } from './prediction-topics.ts';
 
-type Sample = ReturnType<typeof useLocale> & { rows: readonly PredictionMarket[] };
+type Sample = ReturnType<typeof useLocale> & { state: DatasetState<unknown>; rows: readonly PredictionMarket[] };
 
-export function PredictionPulse({ rows, t, locale, onOpen, browse }: Sample & {
+export function PredictionPulse({ state, rows, t, locale, onOpen, browse }: Sample & {
   onOpen: MarketTabProps['onOpenInstrument']; browse: React.ReactNode;
 }) {
   if (!rows.length) return null;
@@ -23,7 +24,8 @@ export function PredictionPulse({ rows, t, locale, onOpen, browse }: Sample & {
   const total = counts.rise + counts.flat + counts.fall;
   const sides = ['rise', 'flat', 'fall'] as const;
   return <>
-    <Section more={browse} kind="prediction-pulse" title={t('prediction.pulse') + ' · Polymarket'}>
+    <Section more={browse} kind="prediction-pulse" title={t('prediction.pulse')}>
+      <FrameSources t={t} states={[state]} />
       <div className="dsh-invest-market-metric">
         <span>{t('prediction.daily')}</span>
         <strong>{priced.length ? '$' + formatAmount(volume, locale) : '—'}</strong>
@@ -41,7 +43,8 @@ export function PredictionPulse({ rows, t, locale, onOpen, browse }: Sample & {
       </>}
       <small>{t('prediction.breadth', { count: total })}</small>
     </Section>
-    <Section kind="prediction-moves" title={t('prediction.moves') + ' · Polymarket'}>
+    <Section kind="prediction-moves" title={t('prediction.moves')}>
+      <FrameSources t={t} states={[state]} />
       <PreviewRows venue="polymarket" rows={rows} t={t} locale={locale} onOpen={onOpen} changes />
     </Section>
   </>;
@@ -51,7 +54,7 @@ export function TakerPanel({ data, localeSource, nonce }: Pick<MarketTabProps, '
   const { t, locale } = useLocale(localeSource);
   const state = useDataset<TakerFlow>(data, TAKER_FLOW_SCENE.id, undefined, nonce);
   if (hiddenByConfiguration(state)) return null;
-  return <Section kind="prediction-flow" title={t('prediction.flow') + ' · Polymarket'}
+  return <Section kind="prediction-flow" title={t('prediction.flow')}
     chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
     <SectionBody state={state} t={t} closed={false}>
       {value => {
@@ -79,7 +82,7 @@ export function TakerPanel({ data, localeSource, nonce }: Pick<MarketTabProps, '
   </Section>;
 }
 
-export function Turnover({ rows, t, locale, choose, active }: Sample & {
+export function Turnover({ state, rows, t, locale, choose, active }: Sample & {
   choose: (topic: Topic | 'all') => void; active: Topic | 'all';
 }) {
   const sums = new Map<Topic, number>();
@@ -92,6 +95,7 @@ export function Turnover({ rows, t, locale, choose, active }: Sample & {
   const max = ranked[0]?.[1];
   if (!max || sums.size < 2) return null;
   return <Section kind="prediction-turnover" title={t('prediction.turnover')}>
+    <FrameSources t={t} states={[state]} />
     <div className="dsh-invest-market-topic-volume">
       {ranked.slice(0, 5).map(([topic, amount]) =>
         <button key={topic} type="button" data-topic={topic} aria-pressed={active === topic}

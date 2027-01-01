@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { SIGNAL, type DailyLine, type MinuteLine, type Northbound, type RepoRates } from '../../shared/a-share-signals.ts';
 import { CLOSES, type ClosingPrices } from '../../shared/closing-prices.ts';
 import { FLOW_SCENE, type FlowPanel } from '../../shared/etf-flow.ts';
@@ -6,7 +6,7 @@ import { SCENE_MARKET_TURNOVER } from '../../shared/live-scenes.ts';
 import { SCENE_INDEX_VALUATION } from '../../shared/scenes.ts';
 import type { MarketTabProps } from '../types.ts';
 import type { IndexFundamentalPayload, TurnoverPayload } from '../market-data.ts';
-import type { DictKey, Translate } from '../i18n.ts';
+import type { Translate } from '../i18n.ts';
 import { intradayMomentum, momentum, relativePrices } from '../signal-model.ts';
 import { MarketVisibilityContext } from '../visibility.ts';
 import { formatPct } from '../format.ts';
@@ -28,44 +28,12 @@ function Choices({ labels, selected, choose }: {
   </div>;
 }
 
-const providers: Record<string, DictKey> = {
-  sina: 'source.sina', tencent: 'source.tencent', eastmoney: 'source.eastmoney', ths: 'source.ths',
-  ecb: 'source.ecb', hkex: 'source.hkex', chinamoney: 'source.chinamoney', lixinger: 'source.lixinger',
-  cnindex: 'source.cnindex', tushare: 'source.tushare',
-};
-
-// Report only mounted, ready frames. A comparison can have two independent sources.
-const ReportSource = createContext<((source: string) => () => void) | null>(null);
-
-function ChartSection({ kind, t, children, sources = [] }: {
-  kind: typeof signals[number] | 'valuation'; t: Translate; children: ReactNode; sources?: string[];
-}) {
-  const [frames, setFrames] = useState<string[]>([]);
-  const report = useCallback((source: string) => {
-    setFrames(current => [...current, source]);
-    return () => setFrames(current => current.filter((_, i) => i !== current.indexOf(source)));
-  }, []);
-  const ids = [...new Set([...sources, ...frames])];
-  const names = ids.map(source => {
-    if (source === 'market:etf-flow-panel') return t('source.aggregate');
-    const provider = source.split(':')[0]!;
-    return providers[provider] ? t(providers[provider]) : provider;
-  });
-  return <Section kind={kind} title={t('signals.' + kind)} more={ids.length > 0 &&
-    <small className="dsh-invest-market-signal-source" data-source={ids.join(' ')}>{[...new Set(names)].join(' · ')}</small>}>
-    <ReportSource.Provider value={report}>{children}</ReportSource.Provider>
-  </Section>;
-}
-
 function Read<T>({ page, t, scene, params, children }: Context & {
   scene: string; params: Record<string, unknown>; children: (value: T) => ReactNode;
 }) {
   const state = useDataset<T>(page.data, scene, params, page.nonce, {
     enabled: page.active, firstFrameTimeoutMs: scene === FLOW_SCENE ? 45000 : 18000,
   });
-  const report = useContext(ReportSource);
-  const source = state.status === 'ready' ? state.source : undefined;
-  useEffect(() => source ? report?.(source) : undefined, [source, report]);
   if (hiddenByConfiguration(state)) return <small role="status">{t('state.unconfiguredHint')}</small>;
   return <>
     {state.status === 'ready' && (state.stale || state.cached) && <small className="dsh-invest-market-signal-readout" role="status">
@@ -241,13 +209,13 @@ function Money({ page, t }: Context) {
   </>;
 }
 
-export function MarketValuation({ page, t, children, sources }: Context & { children: ReactNode; sources: string[] }) {
+export function MarketValuation({ page, t, children }: Context & { children: ReactNode }) {
   const [choice, set] = useState(0);
   const [metric, setMetric] = useState(0);
   const index = choice === 1 ? '000001' : '399001';
   const labels = [t('valuation.peTtmShort'), t('valuation.pb')];
   const { locale } = useLocale(page.localeSource);
-  return <ChartSection kind="valuation" t={t} sources={choice ? [] : sources}>
+  return <Section kind="valuation" title={t('signals.valuation')}>
     <Choices labels={[t('signals.overview'), t('index.sse'), t('index.szse')]} selected={choice} choose={set} />
     {!choice ? children : <div className="dsh-invest-market-signal">
       <Read<IndexFundamentalPayload> t={t} page={page} scene={SCENE_INDEX_VALUATION} params={{ index, market: 'cn', history: true }}>
@@ -262,7 +230,7 @@ export function MarketValuation({ page, t, children, sources }: Context & { chil
         </>}
       </Read>
     </div>}
-  </ChartSection>;
+  </Section>;
 }
 
 export const signals = ['flows', 'mood', 'linkage', 'money', 'bonds'] as const;
@@ -283,7 +251,7 @@ export function SignalSection({ page, kind }: { page: MarketTabProps; kind: type
     return () => observer.disconnect();
   }, []);
   return <div ref={ref}>
-    <ChartSection kind={kind} t={t}>
+    <Section kind={kind} title={t('signals.' + kind)}>
       <div className="dsh-invest-market-signal">
         <MarketVisibilityContext.Provider value={visible && !!near}>
           {near == null ? <SkeletonRows rows={3} /> :
@@ -293,6 +261,6 @@ export function SignalSection({ page, kind }: { page: MarketTabProps; kind: type
             <Futures page={page} t={t} bonds={kind === 'bonds'} />}
         </MarketVisibilityContext.Provider>
       </div>
-    </ChartSection>
+    </Section>
   </div>;
 }

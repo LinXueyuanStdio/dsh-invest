@@ -2,6 +2,7 @@ import { WORLD_GROUPS, useWorldIndices, worldBoard } from '../world-boards.ts';
 import { useMemo, useState, type ReactNode } from 'react';
 import type { HeatSnapshot } from '../../shared/heat.ts';
 import { PageHeader } from 'dsh-invest/client';
+import { sourceName } from '../components/card-sources.tsx';
 import { CARD_SCENES } from '../card-scenes.ts';
 import { HeatCanvas, HeatCell, HeatLegend, position } from '../components/heat-map.tsx';
 import { layout, stockLayout, tilesOf, type Rect, type Tile } from '../heat-layout.ts';
@@ -13,7 +14,7 @@ import type { MarketSurfaceProps } from '../components/market-surface.tsx';
 import { Chip, Section, SectionBody, SkeletonRows, dataChip, maybeChip, retryActionOf, useLocale } from '../components/modules/shared.tsx';
 import { SectorHeatmap } from '../components/modules/sector-heat.tsx';
 import { CrossAssetStrip } from '../components/modules/cross-asset.tsx';
-import { hiddenByConfiguration, useDataset, type DatasetState } from '../use-dataset.ts';
+import { frameSources, hiddenByConfiguration, useDataset, type DatasetState } from '../use-dataset.ts';
 
 type Props = MarketSurfaceProps & { nonce: number; industry?: string; full?: boolean };
 
@@ -32,6 +33,7 @@ function HeatSection({ kind, title, state, children, after, ...props }: Props & 
   const { back, coreT } = props.heatPage;
   const value = state.status === 'ready' ? state.value : undefined;
   const date = value && typeof value === 'object' && 'tradeDate' in value ? value.tradeDate : undefined;
+  const names = [...new Set(frameSources([state]).map(id => sourceName(id, t)))];
   return <div className="dsh-invest-market-root">
     <PageHeader title={title} back={back} t={coreT} actions={chip || retry ? <>
       {chip && <Chip spec={chip} />}
@@ -40,7 +42,7 @@ function HeatSection({ kind, title, state, children, after, ...props }: Props & 
     <div className="dsh-invest-market-heat-page">
       <section className="dsh-invest-market-section" data-section={kind} aria-label={title}>
         {state.status === 'ready' && <small>
-          {state.source && state.source.split(':')[0] + ' · '}
+          {names.length > 0 && names.join(' · ') + ' · '}
           {typeof date === 'string' ? t('heat.close', { date }) : t('heat.updated', {
             time: new Date(state.asOf).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }),
           })}

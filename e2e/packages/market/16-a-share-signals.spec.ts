@@ -28,6 +28,13 @@ test('A 股大盘切换资金、情绪、股指期货、利率、估值与国债
     if (id === 'market:northbound-turnover') return { date: '2026-12-30', markets: [
       { market: 'SSE Northbound', turnover: 12e9 }, { market: 'SZSE Northbound', turnover: 8e9 },
     ] };
+  }, {
+    'market:signal-minutes': 'sina:signal-minutes',
+    'market:index-closes': 'tencent:index-closes',
+    'market:index-valuation': 'cnindex:index-valuation',
+    'market:etf-flow': 'market:etf-flow-panel',
+    'market:northbound-turnover': 'hkex:northbound',
+    'market:repo-fixing': 'chinamoney:repo-fixing',
   });
   await openMarket(page);
   await useChinese(page);
@@ -50,12 +57,16 @@ test('A 股大盘切换资金、情绪、股指期货、利率、估值与国债
           await section.screenshot({ path: info.outputPath(kind + '-' + width + '.png'), animations: 'disabled' });
         }
         if (kind === 'mood') {
+          await expect(section.locator('.dsh-invest-market-section-head [data-source]')).toHaveText('腾讯财经');
           await section.evaluate(el => el.scrollIntoView({ block: 'center' }));
           await page.screenshot({ path: info.outputPath('signals-' + width + '.png'), animations: 'disabled' });
         }
       }
     }
+    const provider = card('flows').locator('.dsh-invest-market-section-head [data-source]');
+    await expect(provider).toHaveText('行情汇总');
     await card('flows').getByText('北向成交', { exact: true }).click();
+    await expect(provider).toHaveText('港交所');
     await expect(card('flows')).toContainText('200.00 亿');
     await card('mood').getByText('创成长', { exact: true }).click();
     await card('mood').getByRole('slider').press('Home');

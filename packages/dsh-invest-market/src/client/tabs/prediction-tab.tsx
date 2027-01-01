@@ -50,7 +50,7 @@ export function PredictionTab(page: MarketTabProps): ReactNode {
       <TopicShelf present={present} active={filter} rows={[...active.values()].flat()} now={now} choose={choose} t={t} />
       {visible.includes('polymarket') && !hidden('polymarket') && (
         <div className="dsh-invest-market-pulse-grid">
-          <PredictionPulse browse={browse('polymarket')} t={t} locale={locale} rows={active.get('polymarket') ?? []}
+          <PredictionPulse state={boards.polymarket} browse={browse('polymarket')} t={t} locale={locale} rows={active.get('polymarket') ?? []}
             onOpen={page.onOpenInstrument} />
           <TakerPanel {...page} />
         </div>

@@ -1,3 +1,4 @@
+import { FrameSources } from '../components/card-sources.tsx';
 import { useState } from 'react';
 import { CROSS_BORDER as funds, GLOBAL, type Positions, type CrossBoard } from '../../shared/global-scenes.ts';
 import { SCENE_INDEX_VALUATION } from '../../shared/scenes.ts';
@@ -35,7 +36,7 @@ export function Etfs(ctx: FundContext) {
   const quotes = useDataset<BatchQuotesPayload>(page.data, SCENE_CONSTITUENT_QUOTES, { symbols }, page.nonce, {});
   return <Part {...ctx} state={quotes}>{data => <>
     <small>{t('world.premium')}</small>
-    {(ctx.nav.status !== 'ready' || ctx.nav.stale) && <Part {...ctx} state={ctx.nav}>{() => null}</Part>}
+    <Part {...ctx} state={ctx.nav}>{() => null}</Part>
     <div className="dsh-invest-market-matrix is-fund"><span>ETF</span>
       <span>{t('etf.field.price')}</span><span>{t('etf.field.pct')}</span><span>{t('world.premCol')}</span>
     </div>
@@ -56,6 +57,7 @@ function ValueRow({ page, t, id, market, index }: Context & { id: string; market
   const span = row?.peTtmPercentile10y != null ? '10Y' : row?.peTtmPercentile5y != null ? '5Y' : 'n=' + history.length;
   const name = t('quote.' + id);
   return <>
+    <FrameSources t={t} states={[state]} />
     <button type="button" className="dsh-invest-market-matrix is-valuation" data-index={index}
       title={[name, row?.asOf, state.status === 'ready' ? state.source : t('error.not-covered')].filter(Boolean).join(' · ')}
       disabled={!page.onOpenInstrument} onClick={() => page.onOpenInstrument?.({ ...worldIndexTargetOf(id), name })}>

@@ -243,7 +243,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const activityState = (!activity.events.length && pending)
     || matching.find(s => s.status === 'ready' && (s.cached || s.stale))
     || matching[0] || (hiddenByConfiguration(timeline) ? sentiment : timeline);
-  const activityProps = { t, locale, closed: quiet, ...openStock, ...activity, state: activityState };
+  const activityProps = { t, locale, closed: quiet, ...openStock, ...activity, matching, state: activityState };
 
   const signalTile = (kind: typeof signals[number]) => (
     <ModuleTile prefs={marketPrefs} id={`a-share.${kind}` as const}>
@@ -304,7 +304,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
             chips={indexChips}
             retry={retryActionOf(t, indices) ?? trendRetry}
           >
-            <SectionBody state={indices} t={t} closed={quiet} skeleton={<SkeletonRows rows={2} />}>
+            <SectionBody state={indices} related={[trends]} t={t} closed={quiet} skeleton={<SkeletonRows rows={2} />}>
               {(value) => {
                 const quotes = Array.isArray(value.quotes) ? value.quotes : [];
                 // 整份载荷没有一条指数时是空态；四个「不可用」卡片只会让人以为缺了四行。
@@ -502,8 +502,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
 
           <MarketVisibilityContext.Provider value={visible && secondaryVisible}>
             <ModuleTile prefs={marketPrefs} id="a-share.valuation">
-              {showValuation && <MarketValuation page={props} t={t}
-                sources={valuationStates.flatMap(s => s.status === 'ready' && s.source ? [s.source] : [])}>
+              {showValuation && <MarketValuation page={props} t={t}>
                 <ValuationSection
                   title={t('section.valuation')}
                   cards={VALUATIONS.map((spec, i) => ({ spec, state: valuationStates[i]! }))}

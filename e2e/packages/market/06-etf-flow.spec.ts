@@ -94,13 +94,16 @@ function flowSample() {
 
 test('ETF 资金流趋势、下钻和导出共享披露日期', async ({ page }, testInfo) => {
   const sample = flowSample();
-  await routeDataset(page, id => id === FLOW_SCENE || id === FLOW_SOURCE ? sample : undefined);
+  await routeDataset(page, id => id === FLOW_SCENE || id === FLOW_SOURCE ? sample : undefined, {
+    [FLOW_SCENE]: FLOW_SOURCE,
+  });
   await openMarket(page);
   const panel = await openMarketTab(page, 'etf');
   const flow = panel.locator('[data-section="etf-flow"]');
   await expect(flow).toBeVisible();
   await expect(flow.locator('.etf-metrics b').first()).toHaveText(/[0-9]/, { timeout: 55000 });
   await expect(flow.getByRole('slider')).toBeVisible({ timeout: 40000 });
+  await expect(flow.locator('.dsh-invest-market-section-head [data-source]')).toContainText(/行情汇总|Market aggregate/);
   await expect(flow.getByRole('status').first()).toContainText(/(?:Shenzhen|深市) \d{4}-/, { timeout: 30000 });
   const date = (await flow.getByRole('status').first().innerText()).match(/\d{4}-\d{2}-\d{2}/g)?.[1];
   expect(date).toBeTruthy();

@@ -121,6 +121,41 @@ function mountGlobal(options: {
 }
 
 describe('GlobalTab', () => {
+  it('合并指数保留实际来源，切源、空帧和同源去重只影响对应卡片', async () => {
+    const api = silentData();
+    const push = new Map<string, Parameters<typeof api.scene.subscribe>[2]>();
+    const subscribe = vi.spyOn(api.scene, 'subscribe').mockImplementation((scene, _, update) => {
+      push.set(scene, update);
+      return () => { push.delete(scene); };
+    });
+    mounted = mountGlobal({ data: api });
+    await flush();
+    const count = subscribe.mock.calls.length;
+    const label = () => mounted!.query('[data-section="global-indices"] .dsh-invest-market-section-head [data-source]');
+    expect(label()).toBeNull();
+    await flush(() => {
+      push.get('market:world-indices')!({ data: worldFrame(), source: 'sina:world-indices', asOf: 1 });
+      push.get('market:world-extra')!({ data: worldFrame(), source: 'yahoo:world-extra', asOf: 2 });
+      push.get('market:regional-indices')!({ data: worldFrame(), source: 'yahoo:regional', asOf: 3 });
+    });
+    expect(label()?.textContent).toBe('Sina Finance · Yahoo Finance');
+    expect(label()?.getAttribute('data-source')).toContain('yahoo:regional');
+    expect(mounted.query('[data-section="cross-asset"] [data-source]')).toBeNull();
+    await flush(() => {
+      push.get('market:world-indices')!({ data: worldFrame(), source: 'eastmoney:indices', asOf: 4 });
+      push.get('market:world-extra')!({ data: null, asOf: 5 });
+    });
+    expect(label()?.textContent).toContain('Eastmoney');
+    expect(label()?.textContent).toContain('Yahoo Finance');
+    expect(label()?.textContent).not.toContain('Sina');
+    await flush(() => {
+      push.get('market:world-indices')!({ data: worldFrame(), asOf: 6 });
+      push.get('market:regional-indices')!({ data: null, asOf: 7 });
+    });
+    expect(label()).toBeNull();
+    expect(subscribe).toHaveBeenCalledTimes(count);
+  });
+
   it('跨卡共享场景只订阅一次，最后一张滚出后退订并保留快照', async () => {
     const listeners = new Map<Element, (visible: boolean) => void>();
     vi.useFakeTimers();

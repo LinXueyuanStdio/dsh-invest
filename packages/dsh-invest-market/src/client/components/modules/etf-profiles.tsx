@@ -7,6 +7,7 @@
  * @module dsh-invest-market/client/components/modules/etf-profiles
  */
 
+import { FrameSources } from '../card-sources.tsx';
 import type { ReactNode } from 'react';
 import type { DictKey, LocaleSource, Translate } from '../../i18n.ts';
 import type { FundNetValuePayload, FundProfilePayload } from '../../market-data.ts';
@@ -105,6 +106,7 @@ export function EtfProfiles(props: {
 
   return (
     <Section kind="etf-profiles" title={t('etf.profile.title')}>
+      <FrameSources t={t} states={states} />
       <div className="dsh-invest-market-etf-profiles">
         {rows.map((row) => (
           <ProfileRow

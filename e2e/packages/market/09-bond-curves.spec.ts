@@ -16,6 +16,9 @@ test('债券曲线图表联动，悬停预览、点选固定和按日比较', as
         code: String(111012 + i), name: '转债 ' + (i + 1), price: 121 - i, changePct: 3 - i, amount: (10 - i) * 1e8,
       })),
     };
+  }, {
+    'market:yield-curves': 'chinabond:yield-curve',
+    'market:convertible-ranking': 'sina:convertibles',
   });
   await openMarket(page);
   const panel = await openMarketTab(page, 'convertible');
@@ -25,6 +28,9 @@ test('债券曲线图表联动，悬停预览、点选固定和按日比较', as
   const slider = section.getByRole('slider');
   await expect(slider).toBeInViewport();
   await expect(ranking.locator('[data-module="cb-amount"]')).toBeInViewport();
+  await expect(ranking.locator('[data-module="cb-amount"] .dsh-invest-market-card-head [data-source]'))
+    .toHaveText(/新浪财经|Sina Finance/);
+  await expect(section.locator('.dsh-invest-market-section-head [data-source]')).toHaveText(/中债|ChinaBond/);
   const insets = await panel.locator('.dsh-invest-market-section-title').evaluateAll(titles =>
     titles.map(title => title.getBoundingClientRect().left - title.closest('section')!.getBoundingClientRect().left));
   expect(insets).toHaveLength(2);

@@ -51,13 +51,12 @@ export const SIGNAL_CSS = `
   color: color-mix(in srgb, var(--market-accent) 80%, var(--market-text));
   box-shadow: none;
 }
-.dsh-invest-market-signal-source, .dsh-invest-market-signal-readout time {
+.dsh-invest-market-signal-readout time {
   font-size: 11px;
   color: var(--market-text-soft);
   text-align: end;
   overflow-wrap: anywhere;
 }
-.dsh-invest-market-signal-source { max-width: 55%; }
 .dsh-invest-market-signal-readout span::before {
   content: "";
   display: inline-block;

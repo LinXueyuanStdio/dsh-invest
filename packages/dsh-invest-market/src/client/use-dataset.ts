@@ -63,6 +63,8 @@ export type DatasetState<T> =
      * dataset 帧没有这个字段。详情页用它标「官方口径」这类徽标。
      */
     readonly source?: string;
+    /** 页面合并多个场景后保留各自的实际来源。 */
+    readonly sources?: readonly string[];
   } & Retryable)
   | ({ readonly status: 'empty' } & Retryable)
   | ({ readonly status: 'unconfigured' } & Retryable)
@@ -71,6 +73,12 @@ export type DatasetState<T> =
     readonly code: string;
     readonly message: string;
   } & Retryable);
+
+/** 只合并有数据的帧，包含已在页面上合并过的报价板。 */
+export function frameSources(states: readonly DatasetState<unknown>[]): string[] {
+  return [...new Set(states.flatMap(state => state.status === 'ready'
+    ? state.sources ?? (state.source ? [state.source] : []) : []))];
+}
 
 /** 内部状态：`retry` 每次渲染现绑，不参与对象比较。 */
 type WithoutRetry<T> = T extends unknown ? Omit<T, 'retry'> : never;

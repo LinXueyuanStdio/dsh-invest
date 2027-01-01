@@ -66,6 +66,11 @@ test('预测市场按平台浏览、切换排序并打开结果详情', async ({
     if (id === 'market:prediction-kalshi') return { rows: rows.slice(3) };
     if (id === 'market:prediction-fortytwo') return { rows: rows.slice(1, 4) };
     return undefined;
+  }, {
+    'market:prediction-polymarket': 'polymarket:predictions',
+    'market:polymarket-flow': 'polymarket:taker-flow',
+    'market:prediction-kalshi': 'kalshi:predictions',
+    'market:prediction-fortytwo': 'fortytwo:predictions',
   });
   const root = await openMarket(page);
   const panel = await openMarketTab(page, 'prediction');
@@ -73,6 +78,8 @@ test('预测市场按平台浏览、切换排序并打开结果详情', async ({
   const first = poly.locator('.dsh-invest-market-outcome').first();
   await expect(poly).toBeVisible();
   await expect(panel.locator('[data-section="prediction-flow"] strong')).toHaveText('62.5%');
+  await expect(panel.locator('.dsh-invest-market-pulse-grid .dsh-invest-market-section-head [data-source]'))
+    .toHaveText(['Polymarket', 'Polymarket', 'Polymarket']);
   await expect(panel.locator('[data-section="prediction-moves"] button').first()).toContainText('Bitcoin');
   await expect(first).toContainText('%');
   await expect(panel.locator('.dsh-invest-market-loading')).toHaveCount(0);

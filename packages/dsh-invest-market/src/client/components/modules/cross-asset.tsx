@@ -7,6 +7,7 @@
  * @module dsh-invest-market/client/components/modules/cross-asset
  */
 
+import { FrameSources } from '../card-sources.tsx';
 import type { ReactNode } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import { formatPct, formatPrice, toneOf } from '../../format.ts';
@@ -68,6 +69,7 @@ function CrossAssetCell(props: {
     aria-description={quote && [price(quote.price), yieldRate ? basisPoints(quote.change, t) : formatPct(quote.changePct)].join(' · ')}
     title={retry ? state.message : quote?.marketTime}
     onClick={retry ? state.retry : open}>
+    <FrameSources t={t} states={[state]} />
     <AssetArt id={id}/>
     <span className="dsh-invest-market-cross-asset-name">{label}</span>
     <strong className="dsh-invest-market-cross-asset-price">{quote ? price(quote.price) : '—'}</strong>

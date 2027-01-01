@@ -42,16 +42,22 @@ test.describe('US-17 行情页的分类版式', () => {
     const futures = panel.locator('section[data-section="index-futures"]');
     await expect(futures.locator('.dsh-invest-market-quote-item')).toHaveCount(11, { timeout: 20_000 });
     await expect(futures).toContainText(/股指期货|Index futures/);
-    // 已挂载的页都离开 loading（数据 / 空 / 可重试失败之一）；不允许永恒转圈。
-    // 只看当前页：相邻页在不可见时不订阅，骨架是预期状态。
+    // 全球页只为进入视口的卡片订阅。逐块滚入后仍要求整页退出 loading。
     const globalPanel = panel.locator('[role="tabpanel"][data-category="global"]');
-    await expect(globalPanel.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
+    for (const card of [crossAsset, indices, futures]) {
+      await card.scrollIntoViewIfNeeded();
+      await expect(card.locator('.dsh-invest-market-section-head [data-source]')).toHaveText(/\S/);
+    }
+    await expect.poll(() => globalPanel.locator('.dsh-invest-market-loading').evaluateAll(nodes => {
+      nodes[0]?.scrollIntoView({ block: 'center' });
+      return nodes.length;
+    }), { timeout: 90_000 }).toBe(0);
+    await panel.evaluate(element => { element.scrollTop = 0; });
     await expect(panel).toHaveAttribute('data-scrolled', 'false');
 
     await page.screenshot({ path: testInfo.outputPath('market-global.png'), fullPage: true });
 
     await expect(panel.locator('section[data-section="news"]')).toHaveCount(0);
-    await panel.evaluate((element) => { element.scrollTop = 0; });
   });
 
   test('A 股页：市场总览/板块研究/个股，各自的分区与数据都可断言', async ({ page }, testInfo) => {

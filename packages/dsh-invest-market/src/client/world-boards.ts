@@ -2,7 +2,7 @@ import { GLOBAL } from '../shared/global-scenes.ts';
 import { SCENE_HK_QUOTES, SCENE_WORLD_INDICES } from '../shared/board-scenes.ts';
 import type { OverseasPayload } from './market-data.ts';
 import type { MarketTabProps } from './types.ts';
-import { useDataset, type DatasetState } from './use-dataset.ts';
+import { frameSources, useDataset, type DatasetState } from './use-dataset.ts';
 
 export const WORLD_GROUPS = [
   { id: 'asiaPacific', titleKey: 'region.asiaPacific', ids: ['hsi', 'hscei', 'nikkei', 'shanghai', 'csi300', 'hstech', 'kospi', 'taiex', 'nifty', 'asx', 'sti'] },
@@ -27,6 +27,7 @@ export function mergedBoard(...states: DatasetState<OverseasPayload>[]): Dataset
   const quotes = new Map(ready.flatMap(s => s.value.quotes.map(q => [q.id, q] as const)));
   const missing = new Set(ready.flatMap(s => s.value.unavailable ?? []));
   return {
+    sources: frameSources(ready),
     status: 'ready', asOf: Math.max(...ready.map(s => s.asOf)),
     cached: ready.some(s => s.cached), stale: states.some(s => s.status === 'error' || s.status === 'ready' && s.stale),
     retry: () => states.forEach(s => s.retry()),

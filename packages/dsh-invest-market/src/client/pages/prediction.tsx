@@ -54,7 +54,7 @@ export function PredictionPage(props: Props) {
             const rows = active.get(venue) ?? [];
             return <>
               <TopicShelf present={present} active={filter} rows={rows} now={now} choose={changeTopic} t={t} />
-              {venue === 'polymarket' && <Turnover rows={groupTopics(samples, now, 'all').active.get(venue) ?? []}
+              {venue === 'polymarket' && <Turnover state={state} rows={groupTopics(samples, now, 'all').active.get(venue) ?? []}
                 t={t} locale={locale} active={filter} choose={changeTopic} />}
               <Board venue={venue} topic={filter} rows={rows} now={now} t={t} locale={locale}
                 initial={initial} continuation={feed.continuation} onOpen={onOpenInstrument}

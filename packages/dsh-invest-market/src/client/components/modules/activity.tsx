@@ -18,7 +18,12 @@ type Common = {
   closed: boolean;
   onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 };
-type Limits = Common & { events: LimitEvent[]; state: DatasetState<unknown>; date: string | undefined };
+type Limits = Common & {
+  matching: readonly DatasetState<unknown>[];
+  events: LimitEvent[];
+  state: DatasetState<unknown>;
+  date: string | undefined;
+};
 
 function Link({ tone, target, onOpenInstrument, children, className }: Pick<Common, 'onOpenInstrument'> & {
   tone?: string; target: OpenInstrumentTarget | undefined; children: ReactNode; className: string;
@@ -65,7 +70,7 @@ export function LimitTimeline(props: Limits & { trends: DatasetState<TrendsPaylo
     chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}
     more={date && <small>{date}</small>}>
     {hiddenByConfiguration(state) && <small>{t('activity.none')}</small>}
-    <SectionBody state={state} t={t} closed={closed}>
+    <SectionBody state={state} related={props.matching} t={t} closed={closed}>
       {() => events.length ? <>
         {current ? <EventLine {...props} event={current} snapshot={!!pinned} /> :
           <div className="dsh-invest-market-event"><span>{t('activity.noEarlier')}</span></div>}
@@ -127,7 +132,8 @@ export function StockActivity(props: Limits & { page: MarketTabProps }) {
     </div>
     {approach && <small>{nearby[0]?.day} {t('activity.approachHint')}</small>}
     {hiddenByConfiguration(state) ? <small>{t(view === 'signals' ? 'activity.key' : 'state.empty')}</small> :
-      <SectionBody state={state} t={t} closed={closed}>{() => rows.length ? <>
+      <SectionBody state={state} t={t} closed={closed}
+        related={view === 'limits' ? props.matching : approach ? [movers] : []}>{() => rows.length ? <>
         {view === 'flow' && movers.status === 'ready' && <small>
           {t(movers.value.basis === 'net' ? 'activity.net' : 'activity.main')} · {t('activity.snapshot', { time: clock.format(movers.asOf) })}
         </small>}

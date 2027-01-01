@@ -156,18 +156,21 @@ it('全球热力按地区展示，缺报保留空位，点击有效报价传递�
   page.unmount();
 });
 
-it('成交额板块展示实际权重和交易日，不提供主力净占比或东财跳转', async () => {
+it('成交额板块展示新浪来源和交易日，打开新浪行业详情，不提供主力净占比', async () => {
+  const onOpenInstrument = vi.fn();
   const data = framesData({ 'market:sector-flow': {
     boardType: 'industry', period: 'today', weight: 'turnover', tradeDate: '2026-12-25',
     rows: [{ code: 'new_a', name: 'A', amount: 123000000, changePct: -2 }],
-  } }).api;
+  } }, { sources: { 'market:sector-flow': 'sina:sector-boards' } }).api;
   const page = mount(createElement(HeatPage, {
-    data, mode: 'boards', localeSource: createLocaleSource(), coreT: () => 'Back', back: vi.fn(), onOpenInstrument: vi.fn(),
+    data, mode: 'boards', localeSource: createLocaleSource(), coreT: () => 'Back', back: vi.fn(), onOpenInstrument,
   }));
   await flush();
   expect(page.query('.dsh-invest-market-section')?.textContent).toContain('2026-12-25');
+  expect(page.query('.dsh-invest-market-section > small')?.textContent).toContain('Sina Finance');
   expect(page.query('.dsh-invest-market-tree')?.textContent).toContain('-2.00%');
-  expect(page.query('[data-board="new_a"]')?.hasAttribute('disabled')).toBe(true);
+  (page.query('[data-board="new_a"]') as HTMLButtonElement).click();
+  expect(onOpenInstrument).toHaveBeenCalledWith(expect.objectContaining({ venue: 'sina.board', ticker: 'new_a' }));
   expect(page.query('.dsh-invest-market-heat-filters button:last-child')?.hasAttribute('disabled')).toBe(true);
   expect(page.query('.dsh-invest-market-plot')).toBeNull();
   page.unmount();
