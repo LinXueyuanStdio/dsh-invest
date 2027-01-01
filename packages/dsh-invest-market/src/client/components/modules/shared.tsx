@@ -249,8 +249,9 @@ function BodyContents<T>(props: SectionBodyProps<T> & {
   return children(state.value);
 }
 
-/** 状态层不参与测量，切换缓存、重试和最新帧时标题栏保持原位。 */
-export function CardMeta({ source, chips, retry }: {
+/** 把手前的操作区共用右边界，状态覆盖最右侧操作，不参与首行测量。 */
+export function CardMeta({ source, chips, retry, more }: {
+  more?: ReactNode;
   source: ReactNode;
   chips?: readonly ChipSpec[] | undefined;
   retry?: { label: string; onClick: () => void } | undefined;
@@ -263,6 +264,7 @@ export function CardMeta({ source, chips, retry }: {
       </button>}
     </span>}
     {source}
+    {more}
   </div>;
 }
 
@@ -292,9 +294,8 @@ export function Section(props: {
       <div className="dsh-invest-market-section-head">
         <h3 className="dsh-invest-market-section-title">{props.title}</h3>
         <span className="dsh-invest-market-section-rule" aria-hidden="true" />
-        <CardMeta source={sources.label} chips={chips} retry={props.retry ?? sources.status?.retry} />
+        <CardMeta source={sources.label} chips={chips} retry={props.retry ?? sources.status?.retry} more={props.more} />
         {sources.menu}
-        {props.more}
         <ModuleHandle title={props.title} />
       </div>
       <CardSources.Provider value={sources.report}>

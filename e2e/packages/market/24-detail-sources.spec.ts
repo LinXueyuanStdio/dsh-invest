@@ -32,11 +32,12 @@ test('行情详情选源随帧更新，窄屏悬停重试不改变首行布局',
   const head = card.locator('.dsh-invest-market-section-head');
   const source = head.locator('button[data-source]');
   const status = head.locator('.dsh-invest-market-chips');
+  const more = head.locator('.dsh-invest-market-card-meta > button.is-action');
   await expect(source).toHaveText(/东方财富|Eastmoney/i);
   await page.mouse.move(2, 3);
   const layout = () => head.evaluate(el => {
     const box = el.getBoundingClientRect();
-    return [box.height, ...['h3', '[data-source]', '.dsh-invest-market-module-handle'].map(sel =>
+    return [box.height, ...['h3', '[data-source]', '.dsh-invest-market-card-meta > button.is-action', '.dsh-invest-market-module-handle'].map(sel =>
       el.querySelector(sel)!.getBoundingClientRect().x - box.x)];
   });
   const before = await layout();
@@ -51,13 +52,28 @@ test('行情详情选源随帧更新，窄屏悬停重试不改变首行布局',
     await expect(status).toHaveCSS('opacity', '1', { timeout: 500 });
     await expect(source).toHaveCSS('opacity', '0', { timeout: 500 });
   }).toPass({ timeout: 10_000 });
+  await expect(more).toHaveCSS('opacity', '0');
+  const edge = await head.evaluate(el => {
+    const right = (selector: string) => el.querySelector(selector)!.getBoundingClientRect().right;
+    return right('.dsh-invest-market-chips') - right('.dsh-invest-market-card-meta > button.is-action');
+  });
+  expect(Math.abs(edge)).toBeLessThan(1);
   expect(await layout()).toEqual(before);
-  await head.screenshot({ path: info.outputPath('market-hover.png'), animations: 'disabled' });
+  await head.screenshot({ path: info.outputPath('market-hover.png') });
   await head.evaluate(el => el.scrollIntoView({ block: 'center' }));
   await status.locator('button').click({ timeout: 6000 });
   await expect(status).toHaveCount(0);
   expect(await layout()).toEqual(before);
-  await head.locator(':scope > button.is-action').click();
+  send!('eastmoney:a-share-heat', true);
+  await expect(status).toHaveCount(1);
+  await page.mouse.move(2, 3);
+  await source.focus();
+  await page.keyboard.press('Tab');
+  await expect(more).toBeFocused();
+  await expect(more).toHaveCSS('opacity', '1');
+  await more.hover();
+  await expect(more).toHaveCSS('opacity', '1');
+  await more.click();
   const detail = page.locator('.dsh-invest-market-root:has(.dsh-invest-market-heat-page)');
   const label = detail.locator('.dsh-invest-page-actions button[data-source]');
   await expect(label).toHaveText(/东方财富|Eastmoney/i);
@@ -83,16 +99,27 @@ test('行情详情选源随帧更新，窄屏悬停重试不改变首行布局',
 
 test('行情详情选源显示指数报价区和活动页签的场景', async ({ page }, info) => {
   test.setTimeout(60_000);
-  await routeDataset(page, id => {
-    if (id === 'market:a-share-indices') return {
+  let pushIndices: () => void;
+  await routeDataset(page, (id, _params, push) => {
+    if (id !== 'market:a-share-indices') return id.startsWith('market:') ? null : undefined;
+    const indices = {
       marketStatus: 'closed', unavailable: [],
       quotes: [{ id: 'sse', ticker: 'sh000001', price: 3600, previousClose: 3580, open: 3590,
         high: 3620, low: 3570, change: 20, changePct: 0.56, amount: 3e11, marketTime: '15:00' }],
     };
-    return id.startsWith('market:') ? null : undefined;
+    pushIndices = () => push(indices, 'tencent:index-quotes', true);
+    return indices;
   }, { 'market:a-share-indices': 'tencent:index-quotes' });
   await openMarket(page);
   const panel = await openMarketTab(page, 'a-share');
+  const head = panel.locator('[data-section="indices"] .dsh-invest-market-section-head');
+  await expect(head.locator('[data-source]')).toBeVisible();
+  pushIndices!();
+  await head.locator('h3').hover();
+  const chips = head.locator('.dsh-invest-market-chips');
+  await expect(chips).toHaveCSS('opacity', '1');
+  const end = await chips.evaluate(el => el.getBoundingClientRect().right);
+  expect(Math.abs(end - await head.locator('[data-source]').evaluate(el => el.getBoundingClientRect().right))).toBeLessThan(1);
   await panel.locator('.dsh-invest-market-index.is-clickable').first().click({ timeout: 12_000 });
   const header = page.getByTestId('instrument-detail-header').last();
   const source = header.locator('button[data-source~="tencent:index-quotes"]');

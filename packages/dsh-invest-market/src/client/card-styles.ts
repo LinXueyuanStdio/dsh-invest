@@ -163,8 +163,14 @@ ${FRAME}:focus-within {
   justify-content: flex-end;
   align-items: center;
   min-width: min(28%, 90px);
-  height: 24px;
+  min-height: 24px;
+  gap: 8px;
 }
+.dsh-invest-market-card-meta:has(> :not(.dsh-invest-market-chips, .dsh-invest-market-signal-source)) {
+  flex-basis: auto;
+}
+.dsh-invest-market-card-meta > :is(button, small) { white-space: nowrap; }
+.dsh-invest-market-card-meta > :is(button, small):not(.dsh-invest-market-signal-source) { flex: none; }
 .dsh-invest-market-card-meta > .dsh-invest-market-signal-source {
   max-width: 100%;
   min-width: 0;
@@ -174,24 +180,25 @@ ${FRAME}:focus-within {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.dsh-invest-market-card-meta .is-action {
+.dsh-invest-market-card-meta > .dsh-invest-market-chips > .is-action {
   position: relative;
   z-index: 1;
   flex: none;
   order: -1;
   pointer-events: var(--market-retry-events, none);
 }
-.dsh-invest-market-card-meta > .dsh-invest-market-chips + .dsh-invest-market-signal-source {
+.dsh-invest-market-card-meta > .dsh-invest-market-chips ~ * {
   opacity: calc(1 - var(--market-status-opacity, 0));
 }
-.dsh-invest-market-card-meta:has(.dsh-invest-market-chip:focus-visible) {
+.dsh-invest-market-card-meta:has(> .dsh-invest-market-chips :focus-visible) {
   --market-status-opacity: 1;
   --market-retry-events: auto;
 }
+/* 直接指向来源或更多时恢复原操作，避免点击看不见的按钮。 */
 @media (hover: hover) {
   :is(.dsh-invest-market-section, .dsh-invest-market-card, .dsh-invest-market-etf-lane):hover
     > :is(.dsh-invest-market-section-head, .dsh-invest-market-card-head, .dsh-invest-market-etf-lane-head)
-    > .dsh-invest-market-card-meta:not(:has(:focus-visible, [aria-expanded="true"])) {
+    > .dsh-invest-market-card-meta:not(:has(:focus-visible, [aria-haspopup][aria-expanded="true"], > :not(.dsh-invest-market-chips):hover)) {
     --market-status-opacity: 1;
     --market-retry-events: auto;
   }
@@ -215,7 +222,6 @@ ${FRAME}:focus-within {
 }
 .dsh-invest-market-detail-sources .dsh-invest-market-chip { flex: none; }
 .dsh-invest-market-detail-page .dsh-invest-market-detail-sources .dsh-invest-market-signal-source { min-width: 0; }
-.dsh-invest-market-section-head > :is(button, small) { white-space: nowrap; }
 .dsh-invest-market-detail-page .dsh-invest-instrument-header:has(.dsh-invest-market-detail-sources) .dsh-invest-instrument-identity {
   max-width: 100%;
 }

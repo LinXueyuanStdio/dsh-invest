@@ -4118,7 +4118,7 @@ ${ETF_FLOW_CSS}
     padding-block: 8px;
   }
 
-  .dsh-invest-market-card-meta .dsh-invest-market-chip.is-action {
+  .dsh-invest-market-chips .dsh-invest-market-chip.is-action {
     min-height: 40px;
     padding-inline: 10px;
   }
