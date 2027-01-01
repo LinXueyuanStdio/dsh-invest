@@ -19,6 +19,7 @@
 | US-17b | 点 A 股指数卡 | 详情页 K 线 ready、facts 行（今开/最高/最低/昨收/成交额）可见 | `market-index-detail.png` |
 | US-17b | 在分类页底部点「自定义布局」，关掉「全球指数」 | 分区消失；刷新后仍生效；恢复默认后回来 | `market-settings.png` |
 | 预测 | 行情 → 预测 → 全部市场 → 势均力敌 → 点击结果 | 真实主动成交来源与持久化或受限重试，固定样本验证异动排序、页面栈返回及窄屏布局 | `taker-live.png`、`wide.png`、`prediction-390.png`、`polymarket-page.png`、`polymarket-390.png` |
+| 预测连续加载 | 在 Polymarket 平台页滚动到第三页，打开末项后返回并搜索 | 验证提前取页、重复行去重、返回原位和末页停取 | `prediction-scroll.png` |
 | 预测详情 | 在 Polymarket、Kalshi、42.space 分别点开结果 | 核对历史响应、图例、简况与结算信息，检查 Polymarket 画布叠加开关、切结果和日线 | `polymarket-overlay.png`、`polymarket-detail.png`、`kalshi-detail.png`、`fortytwo-detail.png` |
 | 预测多候选 | 从单个合约进入三候选事件，在盘口页切换候选和周期 | 暂停历史响应时标题与图例先显示，检查面板收放、报价与叠加联动，让响应逆序返回，旧响应不能覆盖当前选择，返回旧候选时沿用当前周期 | `prediction-vela.png` |
 | US-17b | 点「全部分类」 | 十一行索引、完整 / 部分两档覆盖度徽标；点一行切过去 | `market-all.png` |

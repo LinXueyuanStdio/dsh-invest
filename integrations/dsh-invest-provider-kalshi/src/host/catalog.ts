@@ -62,6 +62,13 @@ async function readPage(port: EgressPort, url: string): Promise<MarketPage> {
   return page;
 }
 
+export async function readActivePage(port: EgressPort, cursor?: string, base = BASE): Promise<MarketPage> {
+  const page = await readPage(port, marketsUrl(cursor, base));
+  const markets = page.markets.filter(market => !market.ticker.startsWith(MVE_TICKER_PREFIX)
+    && (market.status === undefined || market.status === 'active'));
+  return { ...page, markets };
+}
+
 /**
  * 一行市场记录 → 宿主的标的一行。
  *
@@ -104,11 +111,9 @@ export async function fetchActiveMarkets(
   let read = 0;
 
   for (let page = 0; page < pages; page += 1) {
-    const parsed = await readPage(port, marketsUrl(cursor, base));
+    const parsed = await readActivePage(port, cursor, base);
     read += 1;
     for (const market of parsed.markets) {
-      if (market.ticker.startsWith(MVE_TICKER_PREFIX)) continue;
-      if (market.status !== undefined && market.status !== 'active') continue;
       if (seen.has(market.ticker)) continue;
       seen.add(market.ticker);
       rows.push(market);

@@ -44,6 +44,16 @@ export function marketListUrl(
   return `${base}/markets?${params.toString()}`;
 }
 
+/** 排名会在翻页期间变化，沿用上游的排序锚点。 */
+export function predictionListUrl(cursor?: string): string {
+  const url = new URL(marketListUrl(0, GAMMA_BASE, 'volume24hr'));
+  url.pathname = '/markets/keyset';
+  url.searchParams.delete('offset');
+  url.searchParams.set('include_tag', 'true');
+  if (cursor) url.searchParams.set('after_cursor', cursor);
+  return url.href;
+}
+
 /**
  * 一个市场的详情(回查 token id / 展示字段)。
  * @param marketId - 已校验过的数字 market id。

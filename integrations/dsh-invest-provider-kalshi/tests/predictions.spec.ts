@@ -44,3 +44,13 @@ it('根据事件系列区分气温、体育和币价，未识别的系列不猜�
   ] });
   expect((data as { rows: unknown[] }).rows[3]).not.toHaveProperty('topics');
 });
+
+it('按原样转发游标，短页保留有效续页，重复游标停止', async () => {
+  const port = fakePort(() => ({ status: 200, body: { markets: [BTC_MARKET, BTC_MARKET], cursor: 'next' } }));
+  const read = (cursor: unknown) => predictions.read({ port, signal: new AbortController().signal, params: { cursor } });
+  await expect(read('a/+')).resolves.toMatchObject({ rows: [{ id: BTC_MARKET.ticker }], nextCursor: 'next' });
+  expect(new URL(port.calls[0]!.url).searchParams.get('cursor')).toBe('a/+');
+  await expect(read('next')).resolves.not.toHaveProperty('nextCursor');
+  await expect(read(' ')).rejects.toMatchObject({ code: 'bad-args' });
+  expect(port.calls).toHaveLength(2);
+});

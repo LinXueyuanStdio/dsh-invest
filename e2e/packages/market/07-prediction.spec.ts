@@ -140,3 +140,55 @@ test('预测市场按平台浏览、切换排序并打开结果详情', async ({
     }
   }
 });
+
+test('预测市场滚动预取续页、跨页去重并从合约返回原位', async ({ page }, testInfo) => {
+  const requests: string[] = [];
+  const rows = Array.from({ length: 53 }, (_, index) => ({
+    id: String(index), question: 'Market ' + (index + 1), volume: 10000 - index,
+    outcomes: [{ ticker: String(87100 + index), label: 'Yes', price: .45 }],
+  }));
+  await routeDataset(page, (id, params) => {
+    if (id === 'market:prediction-polymarket') {
+      if (!params.cursor) return { rows: rows.slice(0, 24), nextCursor: 'second' };
+      requests.push(String(params.cursor));
+      if (params.cursor === 'second') return { rows: rows.slice(23, 48), nextCursor: 'third' };
+      return { rows: rows.slice(47) };
+    }
+    if (id === 'market:polymarket-flow') return { count: 0 };
+    if (id.startsWith('market:prediction-')) return { rows: [] };
+    return undefined;
+  });
+  await openMarket(page);
+  const panel = await openMarketTab(page, 'prediction');
+  await panel.locator('[data-section="prediction-pulse"] [data-venue="polymarket"]').click();
+  const platform = page.locator('[data-prediction-page="polymarket"]');
+  const titles = platform.locator('article h4');
+  await expect(titles.first()).toBeVisible();
+  const nearEnd = async () => {
+    await platform.evaluate(el => { el.scrollTop = el.scrollHeight - el.clientHeight - 300; });
+  };
+  // 两列以上首屏可能已进入预取范围，单列才需要先滚一段。
+  if (await titles.count() < 24) await nearEnd();
+  await expect(titles).toHaveCount(24);
+  await expect.poll(() => requests.slice()).toEqual(['second']);
+  await nearEnd();
+  await expect(titles).toHaveCount(36);
+  await nearEnd();
+  await expect(titles).toHaveCount(48);
+  await expect.poll(() => requests.slice()).toEqual(['second', 'third']);
+  await nearEnd();
+  await expect(titles).toHaveCount(53);
+  expect(await titles.allTextContents()).toEqual(rows.map(row => row.question));
+  const outcome = platform.locator('article').last().locator('.dsh-invest-market-outcome');
+  await outcome.scrollIntoViewIfNeeded();
+  await expect(outcome).toBeInViewport();
+  await platform.screenshot({ animations: 'disabled', path: testInfo.outputPath('prediction-scroll.png') });
+  await outcome.click();
+  await expect(platform).toHaveCount(0);
+  await page.getByTestId('instrument-detail-back').last().click();
+  await expect(titles).toHaveCount(53);
+  await expect(outcome).toBeInViewport();
+  expect(requests).toEqual(['second', 'third']);
+  await platform.locator('input[type=search]').fill('Market 53');
+  await expect(titles).toHaveText(['Market 53']);
+});

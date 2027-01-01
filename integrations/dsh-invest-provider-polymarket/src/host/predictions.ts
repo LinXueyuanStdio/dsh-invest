@@ -1,25 +1,31 @@
-/** 行情页只读成交额靠前的一页，避免为几张卡遍历整个事件目录。 */
+/** 概览和平台页共享首屏，后续每个游标对应独立场景参数。 */
 import type { DatasetProvider } from 'dsh-invest';
 import { PLUGIN_NAME } from '../shared/descriptor.ts';
 import { errorOfStatus, PolymarketError } from './errors.ts';
 import { finiteNumberOf, parseGammaMarket, rowsOfMarket } from './parse.ts';
-import { marketListUrl } from './urls.ts';
+import { predictionListUrl } from './urls.ts';
 
 export const predictions: DatasetProvider = {
   id: 'polymarket:predictions',
   plugin: PLUGIN_NAME,
   title: { zh: 'Polymarket 活跃市场', en: 'Active Polymarket markets' },
   minIntervalMs: 60_000,
-  async read({ port }) {
-    const url = new URL(marketListUrl(0, undefined, 'volume24hr'));
-    url.searchParams.set('include_tag', 'true');
-    const response = await port.fetchJson(url.href);
-    if (response.status !== 200) throw errorOfStatus(response.status, 'gamma /markets');
-    if (!Array.isArray(response.body)) throw new PolymarketError('upstream-error', 'Invalid Gamma markets');
+  async read({ port, params }) {
+    const cursor = params['cursor'];
+    if (cursor !== undefined && (typeof cursor !== 'string' || !cursor.trim() || cursor.length > 1024)) {
+      throw new PolymarketError('bad-args', 'Invalid market cursor');
+    }
+    const { status, body } = await port.fetchJson(predictionListUrl(cursor));
+    if (status !== 200) throw errorOfStatus(status, 'gamma /markets/keyset');
+    if (!body || typeof body !== 'object' || !('markets' in body) || !Array.isArray(body.markets)) {
+      throw new PolymarketError('upstream-error', 'Invalid Gamma markets');
+    }
+    const next = 'next_cursor' in body ? body.next_cursor : undefined;
+    if (next != null && typeof next !== 'string') throw new PolymarketError('upstream-error', 'Invalid Gamma cursor');
     const rows = [];
     const seen = new Set<string>();
     let recognized = false;
-    for (const entry of response.body) {
+    for (const entry of body.markets) {
       const market = parseGammaMarket(entry);
       if (!market) continue;
       recognized = true;
@@ -48,9 +54,9 @@ export const predictions: DatasetProvider = {
         ...(first.quoteVolume !== undefined && first.quoteVolume >= 0 ? { volume: first.quoteVolume } : {}),
       });
     }
-    if (response.body.length > 0 && !recognized) {
+    if (body.markets.length > 0 && !recognized) {
       throw new PolymarketError('upstream-error', 'Gamma markets missing market IDs');
     }
-    return { rows };
+    return { rows, ...(next && next !== cursor ? { nextCursor: next } : {}) };
   },
 };

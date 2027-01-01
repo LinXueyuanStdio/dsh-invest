@@ -57,7 +57,8 @@ CCXT 4.5.90 **确实**支持 Polymarket，而且是两条线：
 `GET /dsh-invest/datasets/polymarket:predictions` 检查数据，或在行情页查看
 `market:prediction-polymarket` 场景的实际来源是否为 `polymarket:predictions`。
 
-这个 dataset 不需要参数。它从 Gamma 按 24 小时成交额排序的市场列表读取第一页，按市场 ID 去重。
+该数据集按 24 小时成交额降序读取 [Gamma 市场列表](https://docs.polymarket.com/market-data/discover-markets)，按市场 ID 去重。
+无参数时读取第一页。若返回 `nextCursor`，下次请求把它原样作为 `cursor` 传入，转换为上游的 `after_cursor`。
 每条 `rows` 记录包含市场问题 `question` 和有有效报价的 `outcomes`，价格范围为 0–1。
 首个结果可带一日价格变化 `delta`。没有可展示的市场时，`rows` 为空数组。
 最短轮询间隔为 60 秒，这是插件的刷新设置，上游配额与延迟仍需单独核实。

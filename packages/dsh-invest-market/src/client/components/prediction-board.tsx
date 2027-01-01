@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { memo, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { PredictionMarket, PredictionVenue } from '../../shared/prediction-scenes.ts';
 import type { MarketTabProps } from '../types.ts';
 import type { useLocale } from './modules/shared.tsx';
@@ -6,6 +6,7 @@ import { formatAmount, formatSigned, toneOf } from '../format.ts';
 import { topicOf } from './prediction-topics.ts';
 import type { TopicFilter } from './topic-shelf.tsx';
 import { PredictionBins, bucket, type Axis } from './prediction-bins.tsx';
+import { BATCH, PredictionTail, type Continuation } from './prediction-pagination.tsx';
 import { ListFilter } from './list-filter.tsx';
 
 export function movers(rows: readonly PredictionMarket[]) {
@@ -74,7 +75,7 @@ function ranked(rows: readonly PredictionMarket[], sort: Sort): PredictionMarket
   return active.sort(byVolume);
 }
 
-function MarketCard({ market, venue, locale, t, onOpen, needle }: BoardProps & { market: PredictionMarket; needle: string }): ReactNode {
+const MarketCard = memo(function MarketCard({ market, venue, locale, t, onOpen, needle }: BoardProps & { market: PredictionMarket; needle: string }): ReactNode {
   const [expanded, setExpanded] = useState(false);
   const tokens = venue === 'fortytwo';
   const { question, outcomes, endsAt, volume } = market;
@@ -138,19 +139,20 @@ function MarketCard({ market, venue, locale, t, onOpen, needle }: BoardProps & {
       </footer>
     </article>
   );
-}
+});
 
 export interface BoardState {
   topic: TopicFilter;
   sort: Sort;
   query: string;
-  limit: number;
+  shown: readonly string[];
   axis: Axis;
   index: number;
 }
 
 type VenueProps = BoardProps & {
   rows: readonly PredictionMarket[]; now: number; topic: TopicFilter;
+  continuation?: Continuation;
   initial?: BoardState | undefined; remember?: (state: BoardState) => void;
 };
 
@@ -165,7 +167,7 @@ function BoardContent(props: VenueProps & {
 }): ReactNode {
   const { t, venue, rows, now, sort, setSort, query, setQuery } = props;
   const initial = props.initial?.topic === props.topic ? props.initial : undefined;
-  const [limit, setLimit] = useState(initial?.limit ?? 6);
+  const [pinned, pin] = useState<readonly string[]>(initial?.shown ?? []);
   const needle = query.trim().toLowerCase();
   const [axis, setAxis] = useState<Axis>(initial?.axis ?? (venue === 'fortytwo' ? 'deadline' : 'distribution'));
   const [index, select] = useState(initial?.index ?? -1);
@@ -175,49 +177,68 @@ function BoardContent(props: VenueProps & {
   for (const market of sample) counts[bucket(market, axis, now)]!++;
   const selected = counts[index] ? index : -1;
   const sorted = selected < 0 ? sample : sample.filter(row => bucket(row, axis, now) === selected);
+  // 续页可能带来排名更高的合约。滚动时固定已读前缀，主动更改排序或筛选才重排全表。
+  const unseen = new Map(sorted.map(row => [row.id, row]));
+  const shown: PredictionMarket[] = [];
+  for (const id of pinned) {
+    const row = unseen.get(id);
+    if (row) shown.push(row);
+    unseen.delete(id);
+  }
+  for (const row of unseen.values()) {
+    if (shown.length >= Math.max(pinned.length, BATCH)) break;
+    shown.push(row);
+    unseen.delete(row.id);
+  }
+  const reveal = () => {
+    const ids = shown.map(row => row.id);
+    for (const id of unseen.keys()) {
+      if (ids.length >= shown.length + BATCH) break;
+      ids.push(id);
+    }
+    pin(ids);
+  };
   const sorts: Sort[] = venue === 'fortytwo' ? ['volume', 'close'] : ['volume', 'tight', 'close'];
   if (venue === 'polymarket') sorts.push('moves');
-  const open: BoardProps['onOpen'] = props.onOpen && (target => {
-    props.remember?.({ topic: props.topic, sort, query, limit, axis, index: selected });
-    props.onOpen?.(target);
+  // 追加一批时复用已有卡片，点击时仍记录最新的筛选条件和已读位置。
+  const openRef = useRef(props.onOpen);
+  useLayoutEffect(() => {
+    openRef.current = target => {
+      props.remember?.({ topic: props.topic, sort, query, shown: shown.map(row => row.id), axis, index: selected });
+      props.onOpen?.(target);
+    };
   });
+  const open = useCallback<NonNullable<BoardProps['onOpen']>>(target => openRef.current?.(target), []);
   return (
     <>
       <div className="dsh-invest-market-prediction-tools">
         <div className="dsh-invest-market-segments" role="group" aria-label={t(`prediction.${venue}`)}>
           {sorts.map((key) => (
             <button type="button" key={key} className="dsh-invest-market-segment"
-              aria-pressed={key === sort} onClick={() => { setSort(key); setLimit(6); }}>
+              aria-pressed={key === sort} onClick={() => { setSort(key); pin([]); }}>
               {t(`prediction.${key}`)}
             </button>
           ))}
         </div>
         <span>
           {t(venue === 'fortytwo' ? 'prediction.tokens' : 'prediction.probability')}
-          {venue === 'polymarket' && ' · ' + t('prediction.scope')}
-          {venue !== 'kalshi' && ' · ' + t('prediction.sampleSize', { count: rows.length })}
-          {venue === 'kalshi' && ` · ${t('prediction.sample', { count: rows.length })}`}
+          {' · ' + t('prediction.sampleSize', { count: rows.length })}
         </span>
       </div>
       <ListFilter label={t('filter.prediction')} t={t} query={query} count={sorted.length}
-        onChange={value => { setQuery(value); select(-1); setLimit(6); }} />
+        onChange={value => { setQuery(value); select(-1); pin([]); }} />
       <PredictionBins t={t} tokens={venue === 'fortytwo'} axis={axis} counts={counts} selected={selected}
-        choose={(next, bin) => { setAxis(next); select(bin); setLimit(6); }} />
+        choose={(next, bin) => { setAxis(next); select(bin); pin([]); }} />
       {sorted.length === 0 ? !needle && <div className="dsh-invest-market-empty" role="status">{t('prediction.empty')}</div> : (
         <div className="dsh-invest-market-prediction-grid">
-          {sorted.slice(0, limit).map((market) => (
-            <MarketCard key={market.id} needle={needle} {...props} onOpen={open} market={market} />
+          {shown.map((market) => (
+            <MarketCard key={market.id} needle={needle} venue={venue} t={t} locale={props.locale}
+              onOpen={props.onOpen && open} market={market} />
           ))}
         </div>
       )}
-      {sorted.length > 6 && (
-        <div className="dsh-invest-market-prediction-actions">
-          {limit < sorted.length && <button type="button" className="dsh-invest-market-text-button"
-            onClick={() => setLimit(limit + 6)}>{t('prediction.more')}</button>}
-          {limit > 6 && <button type="button" className="dsh-invest-market-text-button"
-            onClick={() => setLimit(6)}>{t('prediction.less')}</button>}
-        </div>
-      )}
+      <PredictionTail remaining={sorted.length - shown.length} reveal={reveal}
+        continuation={needle || (!sorted.length && rows.length) ? undefined : props.continuation} t={t} />
     </>
   );
 }

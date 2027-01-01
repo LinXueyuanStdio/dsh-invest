@@ -3,6 +3,7 @@ import { PageHeader } from 'dsh-invest/client';
 import { PREDICTION_VENUES, predictionScene, type PredictionPayload } from '../../shared/prediction-scenes.ts';
 import type { MarketSurfaceProps } from '../components/market-surface.tsx';
 import { Board, type BoardState } from '../components/prediction-board.tsx';
+import { usePredictionPages, type SavedPages } from '../components/prediction-pagination.tsx';
 import { Turnover } from '../components/prediction-pulse.tsx';
 import { groupTopics } from '../components/prediction-topics.ts';
 import { TopicShelf } from '../components/topic-shelf.tsx';
@@ -13,7 +14,7 @@ import { useDocumentVisible, useElementVisible } from '../visibility.ts';
 type Props = MarketSurfaceProps & NonNullable<MarketSurfaceProps['predictionPage']>;
 
 // 栈只挂载顶页。按同一条 entry 的参数对象恢复浏览位置，弹出后随它一起释放。
-const positions = new WeakMap<Props['route'], { board: BoardState; scroll: number }>();
+const positions = new WeakMap<Props['route'], { board: BoardState; scroll: number; pages: SavedPages }>();
 
 export function PredictionPage(props: Props) {
   const root = useRef<HTMLDivElement>(null);
@@ -32,6 +33,8 @@ export function PredictionPage(props: Props) {
   const state = useDataset<PredictionPayload>(data, predictionScene(venue), undefined, 0, {
     visible: visible && foreground, enabled: PREDICTION_VENUES.includes(venue),
   });
+  const feed = usePredictionPages(data, venue, visible && foreground,
+    state.status === 'ready' ? state.value : undefined, position?.pages);
   useLayoutEffect(() => {
     if (state.status === 'ready' && root.current && position) root.current.scrollTop = position.scroll;
   }, [state.status, position]);
@@ -45,8 +48,8 @@ export function PredictionPage(props: Props) {
       {!valid || hiddenByConfiguration(state)
         ? <div role="status">{t('prediction.missing')}</div>
         : <SectionBody state={state} t={t} closed={false}>
-          {value => {
-            const samples = new Map([[venue, value.rows]]);
+          {() => {
+            const samples = new Map([[venue, feed.rows]]);
             const { active, present, filter } = groupTopics(samples, now, selected);
             const rows = active.get(venue) ?? [];
             return <>
@@ -54,8 +57,8 @@ export function PredictionPage(props: Props) {
               {venue === 'polymarket' && <Turnover rows={groupTopics(samples, now, 'all').active.get(venue) ?? []}
                 t={t} locale={locale} active={filter} choose={changeTopic} />}
               <Board venue={venue} topic={filter} rows={rows} now={now} t={t} locale={locale}
-                initial={initial} onOpen={onOpenInstrument}
-                remember={board => positions.set(route, { board, scroll: root.current?.scrollTop ?? 0 })} />
+                initial={initial} continuation={feed.continuation} onOpen={onOpenInstrument}
+                remember={board => positions.set(route, { board, pages: feed.pages, scroll: root.current?.scrollTop ?? 0 })} />
             </>;
           }}
         </SectionBody>}

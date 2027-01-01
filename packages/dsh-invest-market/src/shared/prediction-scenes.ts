@@ -27,6 +27,7 @@ export interface PredictionMarket {
 }
 
 export interface PredictionPayload {
+  readonly nextCursor?: string;
   readonly rows: readonly PredictionMarket[];
 }
 
@@ -36,6 +37,8 @@ export function predictionScene(venue: PredictionVenue): string {
 
 function validate(data: unknown, venue: PredictionVenue): true | string {
   if (!isRecord(data) || !Array.isArray(data['rows'])) return 'Missing prediction markets';
+  const next = data['nextCursor'];
+  if (next !== undefined && (!isText(next) || next.length > 1024)) return 'Invalid prediction cursor';
   const ids = new Set<string>();
   for (const row of data['rows']) {
     if (!isRecord(row) || !isText(row['question']) || !isText(row['id']) || ids.has(row['id'])) {

@@ -330,7 +330,6 @@ export const PREDICTION_CSS = `
   outline-offset: 1px;
 }
 
-.dsh-invest-market-prediction-actions .dsh-invest-market-text-button,
 .dsh-invest-market-outcomes .dsh-invest-market-text-button {
   margin: 0;
   min-height: 30px;
@@ -341,7 +340,6 @@ export const PREDICTION_CSS = `
 }
 
 @media (pointer: coarse) {
-  .dsh-invest-market-prediction-actions .dsh-invest-market-text-button,
   .dsh-invest-market-outcomes .dsh-invest-market-text-button,
   .dsh-invest-market-prediction-tools .dsh-invest-market-segment,
   .dsh-invest-market-outcome {
@@ -349,10 +347,11 @@ export const PREDICTION_CSS = `
   }
 }
 
-.dsh-invest-market-prediction-actions {
-  display: flex;
-  justify-content: center;
-  gap: 12px;
+.dsh-invest-market-prediction-tail {
+  min-height: 1px;
+  text-align: center;
+  color: var(--market-text-soft);
+  font-size: 12px;
 }
 
 @media (hover: hover) {

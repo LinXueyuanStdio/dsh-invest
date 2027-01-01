@@ -36,3 +36,14 @@ it('缺列表、整页记录无效或限流时不返回空榜', async () => {
   await expect(readPage({ data: [{ ...MARKET, outcomes: [{}] }] })).rejects.toMatchObject({ code: 'upstream-error' });
   await expect(readPage(null, 429)).rejects.toMatchObject({ code: 'rate-limited' });
 });
+
+it('按原始记录数推进偏移，过滤和去重不影响下一页', async () => {
+  const port = fakePort(() => ({ status: 200, body: {
+    data: [MARKET, null, MARKET], pagination: { hasMore: true },
+  } }));
+  const read = (cursor: string) => predictions.read({ port, signal: new AbortController().signal, params: { cursor } });
+  await expect(read('100')).resolves.toMatchObject({ rows: [{ id: ADDRESS }], nextCursor: '103' });
+  expect(new URL(port.calls[0]!.url).searchParams.get('offset')).toBe('100');
+  await expect(read('-1')).rejects.toMatchObject({ code: 'bad-args' });
+  expect(port.calls).toHaveLength(1);
+});

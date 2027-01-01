@@ -37,6 +37,7 @@ export interface MarketRecord {
 export interface MarketPage {
   readonly markets: readonly MarketRecord[];
   readonly hasMore: boolean;
+  readonly rawCount: number;
 }
 
 /** 一根 OHLC 点（时间仍是 Unix 秒）。 */
@@ -159,6 +160,7 @@ export function parseMarketPage(body: unknown): MarketPage | undefined {
   const pagination = recordOf(record['pagination']);
   return {
     markets,
+    rawCount: record['data'].length,
     hasMore: pagination?.['hasMore'] === true,
   };
 }
