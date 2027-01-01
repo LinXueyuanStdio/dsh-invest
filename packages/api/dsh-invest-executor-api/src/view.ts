@@ -538,7 +538,7 @@ export interface ExecutorSessionView {
 }
 
 export class ExecutorApiError extends Error {
-  constructor(readonly code: 'not-found' | 'missing-target' | 'bad-body' | 'foreign-action-target' | 'bad-from-seq' | 'bad-to-seq', message: string) {
+  constructor(readonly code: 'ledger-unsupported' | 'not-found' | 'missing-target' | 'bad-body' | 'foreign-action-target' | 'bad-from-seq' | 'bad-to-seq', message: string) {
     super(`${code}: ${message}`);
     this.name = 'ExecutorApiError';
   }

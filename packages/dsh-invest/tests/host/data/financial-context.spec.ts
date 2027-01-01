@@ -16,6 +16,7 @@ import { createDatasetReader } from '../../../src/host/invest/datasets/read.ts';
 import { createInvestRuntime } from '../../../src/host/invest/runtime.ts';
 import { createSceneRuntime } from '../../../src/host/invest/scenes/runtime.ts';
 import { createSceneStatsStore } from '../../../src/host/invest/scenes/stats.ts';
+import { registerTradingActions } from '../../../src/host/trading/actions.ts';
 import { registerExecutorBridgeActions } from '../../../src/host/trading/executor-actions.ts';
 import { registerQuoteActions } from '../../../src/host/quotes/actions.ts';
 import { instrumentRefKey } from '../../../src/shared/invest/identity.ts';
@@ -71,6 +72,7 @@ function setup() {
     }),
   });
   registerResourceActions(registry, deps);
+  registerTradingActions(registry, () => { throw new Error('unexpected strategy read'); });
   registerExecutorBridgeActions(registry, async () => {
     throw new Error('unexpected executor access');
   });
@@ -204,6 +206,16 @@ it('查实盘余额、持仓和流水时，搜索只发现执行会话入口，�
         expect.objectContaining({ name: 'executor.list_ledger_entries' }),
       ]),
     },
+  });
+  expect(fetchJson).not.toHaveBeenCalled();
+});
+
+it('自然语言发现策略归因和账户敞口，无需连接交易所', async () => {
+  const { call, fetchJson } = setup();
+  await expect(call('data.search', { query: '策略归因 账户敞口 持仓权重 净值', types: ['action'] })).resolves.toMatchObject({
+    ok: true, result: { items: expect.arrayContaining([
+      'strategy.list', 'strategy.status', 'strategy.nav', 'executor.read_account', 'executor.list_positions',
+    ].map(name => expect.objectContaining({ name }))) },
   });
   expect(fetchJson).not.toHaveBeenCalled();
 });

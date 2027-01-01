@@ -4503,23 +4503,18 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             for (const row of await host.list()) {
               if (seen.has(row.sessionId)) continue;
               seen.add(row.sessionId);
-              const [detail, view] = await Promise.all([
-                host.inspect(row.sessionId).catch(() => undefined),
-                executorApiFor(root, row.sessionId).then((api) => api.snapshot(row.sessionId)).catch(() => undefined),
-              ]);
-              if (view === undefined) continue;
+              const view = await executorApiFor(root, row.sessionId)
+                .then(api => api.snapshot(row.sessionId)).catch(() => undefined);
+              if (view === undefined) {
+                const detail = await host.inspect(row.sessionId).catch(() => undefined);
+                projections.push({ executorSessionId: row.sessionId, strategyId: detail?.strategyId,
+                  createdAt: row.createdAt, failed: true, accounts: [], positions: [], fills: [] });
+                continue;
+              }
               projections.push({
-                executorSessionId: row.sessionId,
-                ...(detail?.strategyId === undefined ? {} : { strategyId: detail.strategyId }),
-                createdAt: row.createdAt,
-                accounts: view.accounts.map((account) => ({
-                  ...account,
-                  ...(detail?.header.accounts.find((entry) => entry.accountId === account.accountId)?.initialCash === undefined
-                    ? {}
-                    : { initialCash: detail.header.accounts.find((entry) => entry.accountId === account.accountId)!.initialCash }),
-                })),
-                positions: view.positions,
-                fills: view.fills,
+                executorSessionId: row.sessionId, strategyId: view.strategyId, createdAt: row.createdAt,
+                executors: view.executors, reconcile: view.reconcile,
+                accounts: view.accounts, positions: view.positions, fills: view.fills,
               });
             }
           };

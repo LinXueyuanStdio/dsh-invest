@@ -5,10 +5,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { startDsh, stopChild } from '../../scripts/e2e/dsh-process.mjs';
 
 export function paperOptions(executorSessionId) {
-  return { sessionId: executorSessionId, accounts: [{
+  return { executorSessionId, accounts: [{
     executorId: 'paper:binance:linear-usdt', pluginId: 'binance', kind: 'perp', mode: 'paper',
     accountId: 'paper-a', venue: 'binance', accountRef: 'paper:a', initialCash: 1000, leverage: 20,
-    instruments: [],
+    symbols: [],
   }], riskMode: 'full-access' };
 }
 
@@ -23,7 +23,9 @@ export async function paperHost(tls, scriptedModel, feed = 'public-feed.mjs') {
   await mkdir(workspace);
   await mkdir(modules, { recursive: true });
   const dependencies = {};
-  for (const relative of ['packages/dsh-invest', 'integrations/dsh-invest-provider-binance']) {
+  const plugins = ['packages/dsh-invest', 'integrations/dsh-invest-provider-binance'];
+  if (feed === 'financial-feed.mjs') plugins.push('integrations/dsh-invest-provider-tencent-finance');
+  for (const relative of plugins) {
     const source = join(root, relative);
     const { name, version } = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'));
     dependencies[name] = version;

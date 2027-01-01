@@ -72,26 +72,68 @@ try {
   assert.equal((await read('data.unsubscribe', { subscriptionId })).status, 'closed');
   const executorSessionId = 'es_context';
   const strategyId = 'strat_context';
-  await invoke('strategy.create', {
-    id: strategyId, slug: 'context', name: '验收组合', riskRuleId: 'full-access', sourceIds: [venue],
+  const created = await read('strategy.create', {
+    strategyId, slug: 'context', name: '验收组合', riskRuleId: 'full-access', sourceIds: [venue],
     document: '仅在隔离模拟环境中验证组合读取，不下单。',
   });
-  await invoke('executor.create', { ...paperOptions(executorSessionId), strategyId });
-  const { portfolios } = await read('data.list_portfolios', {});
-  const { portfolioId } = portfolios.find(item => item.scope.strategyId === strategyId);
-  const portfolio = await read('data.view_portfolio', {
-    portfolioId, sections: ['positions', 'exposure', 'performance'],
+  const assetActions = await read('data.search', { query: '策略归因 账户敞口 持仓', types: ['action'] });
+  for (const name of ['strategy.list', 'strategy.status', 'executor.read_account', 'executor.list_positions']) {
+    assert.ok(assetActions.items.some(item => item.name === name), name);
+  }
+  const strategies = await read('strategy.list', { query: '验收组合' });
+  assert.equal(strategies.items[0].strategyId, strategyId);
+  assert.equal(created.strategyId, strategyId);
+  assert.equal(created.revision, strategies.revision);
+  const stock = { venue: 'tencent', market: 'stock', ticker: '603667' };
+  await invoke('executor.create', { executorSessionId, strategyId, riskMode: 'full-access',
+    accounts: [{ accountId: 'paper-a', executorId: 'paper:tencent:stock', pluginId: 'tencent', kind: 'stock',
+      venue: stock.venue, mode: 'paper', accountRef: 'paper:cash-a', initialCash: 1000, symbols: [stock] }] });
+  const { sections: attribution } = await read('strategy.status', {
+    strategyId: strategies.items[0].strategyId, sections: ['positions', 'exposure', 'performance'],
   });
-  assert.deepEqual(portfolio.sections.positions, []);
-  assert.equal(portfolio.sections.exposure.gross, 0);
-  assert.equal(portfolio.sections.performance.totalPnl, 0);
+  assert.deepEqual(attribution.positions, []);
+  assert.equal(attribution.exposure.gross, 0);
+  assert.equal(attribution.performance.totalPnl, 0);
   const accounts = await read('executor.list_accounts', {});
-  const { accountId } = accounts.items.find(item => item.executorSessionId === executorSessionId);
+  const { accountId, reads } = accounts.items.find(item => item.executorSessionId === executorSessionId);
   assert.equal(accountId, 'paper-a');
-  for (const action of ['read_account', 'list_positions', 'list_orders', 'list_fills', 'list_ledger_entries']) {
+  const account = await read('executor.read_account', {
+    executorSessionId, accountId, sections: ['summary', 'exposure', 'performance', 'reconciliation'],
+  });
+  assert.equal(account.sections.summary.accountId, accountId);
+  assert.equal(account.sections.exposure.gross, 0);
+  assert.deepEqual(account.sections.reconciliation, []);
+  assert.equal(reads.ledger, false);
+  for (const action of ['list_positions', 'list_orders', 'list_fills']) {
     const result = await read('executor.' + action, { executorSessionId, accountId });
     assert.equal(result.accountId, accountId);
   }
+  // A cash paper executor supports an opening position without sending an order.
+  const target = { executorSessionId, accountId };
+  const seed = await invoke('executor.seed_positions', { executorSessionId,
+    accounts: [{ accountId: target.accountId, cash: 500, positions: [{ symbol: stock, qty: 100, avgPrice: 5, markPrice: 6 }] }] });
+  assert.match(seed, /^完成\(/);
+  const positions = await read('executor.list_positions', target);
+  assert.equal(positions.positionsComplete, true);
+  assert.equal(Number(positions.items[0].qty), 100);
+  assert.deepEqual(positions.items[0].symbol, stock);
+  const assets = await read('executor.read_account', { ...target, sections: ['summary', 'exposure'] });
+  assert.equal(assets.sections.exposure.gross, 600);
+  const status = await read('strategy.status', { strategyId, sections: ['positions', 'exposure', 'performance'] });
+  assert.equal(status.sections.positions[0].qty, 100);
+  assert.equal(status.sections.positions[0].markSource, 'snapshot');
+  assert.deepEqual(status.sections.positions[0].symbol, stock);
+  const history = await read('strategy.nav', { strategyId });
+  assert.ok(history.points.length > 0);
+  assert.equal(status.sections.exposure.gross, 600);
+  assert.equal(status.sections.performance.totalPnl, 100);
+  const ledgerAgent = await driver.create(host, 'ledger');
+  const ledgerSession = 'es_ledger';
+  await ledgerAgent.invoke('executor.create', paperOptions(ledgerSession));
+  const second = await read('executor.list_accounts', { executorSessionId: ledgerSession });
+  assert.equal(second.items[0].reads.ledger, true);
+  const ledger = await read('executor.list_ledger_entries', { executorSessionId: ledgerSession, accountId: second.items[0].accountId });
+  assert.equal(ledger.executorSessionId, ledgerSession);
   driver.verify();
   console.log('Financial context OK', { calls: driver.receipts.length });
 } finally {

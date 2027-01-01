@@ -1,12 +1,12 @@
 /**
- * 工作区交易运行时：账户/策略存储 + 每个 Executor Session 的目录、journal、订单门、组合视图。
- *
- * 与 agent session 同进程运行；没有子进程、ctx.jobs 或 IPC。同一个工作区根只有
- * 一个 runtime，因此 Executor Session journal 只有一个写者。
+ * 工作区交易运行时。资产与策略归因只读执行会话投影，交易连接由执行器持有。
  *
  * @module dsh-invest/host/trading/runtime
  */
 
+import type { ExecutorSessionView } from 'dsh-invest-executor-api';
+import { LIVE_EXECUTOR_SESSION_ID } from '../../shared/session.ts';
+import { accountAssetView, amount } from './executor-assets.ts';
 import { resolve } from 'node:path';
 import {
   parseAccount,
@@ -14,17 +14,14 @@ import {
   type OrderInstrumentRef,
   type OrderIntent,
   type Strategy,
-  type BookPosition,
   type PortfolioFill,
   type PortfolioView,
-  buildAccountPortfolio,
   buildStrategyPortfolio,
   bookFromFills,
   type RiskApprovalRequest,
   type AccountState,
   type TradingAccount,
   type ExecutorSession,
-  type AccountSummary,
   type HoldingView,
   type PaperAccountSpec,
   type StrategyFiles,
@@ -44,10 +41,7 @@ import { createApprovalQueue, type ApprovalQueue } from './approval-queue.ts';
 import type { CollectionStore } from './collection-store.ts';
 import { createTradingStores, type TradingStores } from './trading-stores.ts';
 import { createExecutorRegistry, type ExecutorRegistry, type TradingAccountSnapshot, type TradingExecutor } from './executors.ts';
-import { executorIdentityOf } from './executor-host.ts';
 import { createFileStore, type FileStore } from './file-store.ts';
-import { replayFills } from './fill-replay.ts';
-import { createExecutorSessionJournal, type ExecutorSessionJournal } from './journal.ts';
 import type { ApprovalOutcome } from './order-gate.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './risk.ts';
 import type { CredentialTarget, CredentialValues } from './credentials.ts';
@@ -114,9 +108,8 @@ export interface TradingRuntime {
   attachStrategy(strategyId: string, sessionId: string): Promise<{ value: Strategy; revision: number }>;
   detachStrategy(strategyId: string): Promise<{ value: Strategy; revision: number }>;
   positions(accountId: string): readonly HoldingView[];
-  accountPositions(accountId: string): Promise<readonly HoldingView[]>;
   /** 投资组合（派生视图）：account 切片 + strategy 切片。 */
-  portfolioViews(): Promise<{ readonly portfolios: readonly PortfolioView[]; readonly failures: readonly { readonly id: string; readonly message: string }[] }>;
+  portfolioViews(strategyId?: string): Promise<{ readonly portfolios: readonly PortfolioView[]; readonly failures: readonly { readonly id: string; readonly message: string }[] }>;
   /** 组合视图的变更信号（成交 / 账户 / 策略）；返回退订。 */
   watchChanges(listener: () => void): () => void;
   /**
@@ -128,11 +121,6 @@ export interface TradingRuntime {
   strategyNav(strategyId: string, options?: { readonly from?: number; readonly to?: number; readonly maxPoints?: number }): Promise<{ readonly strategyId: string; readonly points: readonly NavPoint[] }>;
   /** 整表替换归因；校验账户/策略存在与份额之和。 */
   replaceAllocations(items: readonly Allocation[], baseRevision: number): Promise<{ readonly items: readonly Allocation[]; readonly revision: number }>;
-  /**
-   * 账户聚合。带 `executorSessionId` 时 PnL 以那条 Executor Session 的初始资金为基线;不带时只按账户
-   * 自己配置的起始现金算,读不到就报 `startingEquity` 缺失而不是编一个 10_000。
-   */
-  accountSummary(accountId: string, executorSessionId?: string): Promise<AccountSummary>;
   /** 账户的执行器 id;行情订阅需要它区分 spot / futures。 */
   accountExecutor(accountId: string): Promise<string | undefined>;
 }
@@ -142,14 +130,17 @@ export interface ExecutorProjection {
   readonly executorSessionId: string;
   readonly strategyId?: string;
   readonly createdAt: number;
-  readonly accounts: readonly {
+  readonly failed?: boolean;
+  readonly executors?: ExecutorSessionView['executors'];
+  readonly reconcile?: ExecutorSessionView['reconcile'];
+  readonly accounts: readonly (Partial<Omit<ExecutorSessionView['accounts'][number], 'mode'>> & {
     readonly accountId: string;
     readonly executorId: string;
     readonly mode: string;
     readonly venue: string;
     readonly equity?: string | null;
     readonly initialCash?: number;
-  }[];
+  })[];
   readonly positions: readonly {
     readonly accountId: string;
     readonly instrument: OrderInstrumentRef;
@@ -165,6 +156,9 @@ export interface ExecutorProjection {
   readonly fills: readonly {
     readonly accountId: string;
     readonly instrument?: OrderInstrumentRef;
+    readonly fillId?: string;
+    readonly mode?: string;
+    readonly source?: 'session' | 'external' | 'reconciled';
     readonly side?: 'buy' | 'sell';
     readonly qty: string;
     readonly price: string;
@@ -204,41 +198,9 @@ export interface TradingRuntimeOptions {
    * 可读的失败说明,而不是静默回落到 paper。
    */
   readonly executorFailure?: (executorId: string) => string | undefined;
-  /**
-   * 单账户快照的等待上限(毫秒);缺省 8000。
-   *
-   * 交易所/代理把一次读挂住时,不设上限会让整帧(以及资产页那只转圈的刷新按钮)
-   * 一直等下去。超时的账户记一条 failure,同帧的其他账户照常出数。
-   */
-  readonly snapshotTimeoutMs?: number;
   /** 诊断出口(读 mark 失败等旁路故障);缺省静默。 */
   readonly warn?: (message: string) => void;
 }
-
-/** 单账户快照的缺省等待上限。 */
-const DEFAULT_SNAPSHOT_TIMEOUT_MS = 8_000;
-
-/**
- * 超过时限就放弃等待。
- *
- * 底层请求仍会跑完(它有自己的 15 秒上限),这一帧不再等它。
- * @param work - 待等待的读。
- * @param ms - 时限;`<= 0` 表示不限。
- * @returns 读的结果。
- */
-function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
-  if (ms <= 0) return work;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_resolve, reject) => {
-    const label = ms >= 1000 ? `${Math.round(ms / 1000)} 秒` : `${ms} 毫秒`;
-    timer = setTimeout(() => { reject(new Error(`读取账户快照超时（${label}）`)); }, ms);
-  });
-  return Promise.race([work, deadline]).finally(() => {
-    if (timer !== undefined) clearTimeout(timer);
-  });
-}
-
-/** 有限数才算有值;`0` 是真实值,不能当缺失。 */
 
 /**
  * 结构化标的的运行时守卫。
@@ -260,9 +222,14 @@ function structuredInstrumentOf(value: unknown): OrderInstrumentRef | undefined 
 
 /** FillView → 组合成交；数字或标的解析失败就丢掉这一条。 */
 function projectionFillOf(
+  view: ExecutorProjection,
   fill: ExecutorProjection['fills'][number],
 ): PortfolioFill | undefined {
-  const instrument = structuredInstrumentOf(fill.instrument);
+  // seed_positions 写入的纸面期初仓也标为 external，只有这条会话自己的期初基线参与归因。
+  const seeded = fill.mode === 'paper' && fill.source === 'external'
+    && fill.fillId?.startsWith('seed:' + view.executorSessionId + ':');
+  if (!seeded && fill.source && fill.source !== 'session') return undefined;
+  const instrument = projectionSymbol(view, fill);
   if (instrument === undefined || fill.side === undefined) return undefined;
   const qty = Number(fill.qty);
   const price = Number(fill.price);
@@ -277,11 +244,13 @@ function projectionFillOf(
   };
 }
 
-/** 执行器报的结构化标的缺场所时补上账户场所。 */
-function withVenue<T extends OrderInstrumentRef>(instrument: T, venue: string | undefined): T {
-  return instrument.venue.trim() === '' && venue !== undefined && venue.trim() !== ''
-    ? { ...instrument, venue: venue.trim() }
-    : instrument;
+function projectionSymbol(view: ExecutorProjection, row: { accountId: string; instrument?: OrderInstrumentRef }) {
+  const instrument = structuredInstrumentOf(row.instrument);
+  if (!instrument) return undefined;
+  const account = view.accounts.find(a => a.accountId === row.accountId);
+  const venue = instrument.venue || account?.venue || '';
+  const market = instrument.market || view.executors?.find(e => e.accountId === row.accountId && e.venue === venue)?.marketType;
+  return { ...instrument, venue, ...(market && { market }) };
 }
 
 /**
@@ -311,7 +280,6 @@ export class StrategyInUseError extends Error {
  */
 export function createTradingRuntime(options: TradingRuntimeOptions): TradingRuntime {
   const now = options.now ?? (() => Date.now());
-  const snapshotTimeoutMs = options.snapshotTimeoutMs ?? DEFAULT_SNAPSHOT_TIMEOUT_MS;
   const root = options.root;
   const store: FileStore = createFileStore({ root });
   const { accounts, strategies, allocations } = options.stores ?? createTradingStores({ root });
@@ -358,17 +326,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   if (!riskRules.list().some((rule) => rule.id === 'human-approval')) riskRules.register(createHumanApprovalRule());
   // 核心不注册兜底执行器，paper 也由 provider 的执行器工厂注册。
   const executors = options.executors ?? createExecutorRegistry();
-  /*
-   * 只留**当前** mark(权益、持仓估值、保护单要它);历史观测不再在这里落盘 ——
-   * 它属于行情缓存(SQLite 行存),NAV 从那里取。
-   */
-  const marks = new Map<string, number>();
   /** 组合视图的变更监听；账户/策略写入与成交 append 都在这里汇合。 */
   const portfolioListeners = new Set<() => void>();
   const executorSessions = new Map<string, ExecutorSession>();
   /** paper 的持仓从执行器账本读取。 */
   const paperExecutors = new Map<string, TradingExecutor>();
-  const journals = new Map<string, ExecutorSessionJournal>();
   const paths = new Map<string, string>();
 
   /*
@@ -385,87 +347,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
      * 例如恢复半途失败。真值仍然优先读 paths。
      */
     return paths.get(executorSession.id) ?? sessionDirOf(executorSession.strategyId, executorSession.slug);
-  }
-
-  function journalOf(executorSession: ExecutorSession): ExecutorSessionJournal {
-    const existing = journals.get(executorSession.id);
-    if (existing !== undefined) return existing;
-    const journal = createExecutorSessionJournal({
-      store,
-      executorSessionId: executorSession.id,
-      dir: pathOf(executorSession),
-      now,
-      ...(executorSession.execution.kind === 'backtest' ? {} : { accountId: accountIdOf(executorSession) }),
-    });
-    journals.set(executorSession.id, journal);
-    return journal;
-  }
-
-  /** 读 result.json 里已经定下来的初始资金;旧/坏文件返回 undefined。 */
-  async function recordedStartingEquity(executorSession: ExecutorSession): Promise<number | undefined> {
-    try {
-      const snapshot = await journalOf(executorSession).readSnapshot('result.json');
-      const metrics = typeof snapshot === 'object' && snapshot !== null && !Array.isArray(snapshot)
-        ? (snapshot as Record<string, unknown>)['metrics']
-        : undefined;
-      const value = typeof metrics === 'object' && metrics !== null && !Array.isArray(metrics)
-        ? (metrics as Record<string, unknown>)['startingEquity']
-        : undefined;
-      return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
-    } catch {
-      return undefined;
-    }
-  }
-
-  /**
-   * 这条 Executor Session 的初始资金。
-   *
-   * - paper:账户上配置的起始现金(没有就沿用 10_000 的纸面默认值);
-   * - testnet/live:**启动时账户里真实有的权益**;读不到才退回账户配置的 balance;
-   * - backtest:用户在启动器里填的 `initialCash`。
-   *
-   * 这里刻意不读 `account.balance ?? 10_000` 一把梭:live 账户没有纸面余额,
-   * 那样算出来的 PnL 会以凭空出现的 10_000 为基线。
-   */
-  async function startingEquityFor(executorSession: ExecutorSession, account: TradingAccount): Promise<number> {
-    if (executorSession.execution.kind === 'backtest') return executorSession.execution.initialCash;
-    if (executorSession.execution.kind === 'paper') {
-      const spec = paperAccountsOfExecutorSession(executorSession).find((item) => item.accountId === account.id);
-      if (spec !== undefined) return spec.initialCash;
-      return account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
-        ? account.balance
-        : 10_000;
-    }
-    try {
-      const snapshot = await snapshotOf(account);
-      const positionsValue = snapshot.positions.reduce((sum, position) => sum + position.notional, 0);
-      const equity = snapshot.equity ?? snapshot.cash + positionsValue;
-      if (Number.isFinite(equity) && equity >= 0) return equity;
-    } catch {
-      // 真实权益读不到时退回账户配置值;两者都没有就明说 0,不编 10_000。
-    }
-    return account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
-      ? account.balance
-      : 0;
-  }
-
-  interface FillRow {
-    readonly instrument: OrderInstrumentRef;
-    readonly side: 'buy' | 'sell';
-    readonly qty: number;
-    readonly price: number;
-    readonly notional: number;
-    readonly at: number;
-  }
-
-  interface AccountStats {
-    readonly drawdownPct: number;
-    readonly consecutiveLosses: number;
-    readonly filledNotional: number;
-    readonly acceptedOrders: number;
-    readonly pnl: number;
-    readonly wins: number;
-    readonly losses: number;
   }
 
   /** provider 的凭据地址：受管账户与它派生自的连接共用一把钥匙。 */
@@ -530,73 +411,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     return (await snapshotOf(account)).positions;
   }
 
-  async function accountStats(account: TradingAccount, executorSession?: ExecutorSession): Promise<AccountStats> {
-    const start = new Date(now());
-    start.setUTCHours(0, 0, 0, 0);
-    const since = start.getTime();
-    const fills: FillRow[] = [];
-    let filledNotional = 0;
-    let acceptedOrders = 0;
-    for (const executorSession of executorSessions.values()) {
-      // 回测成交不是账户事实:算进当日成交额/订单数会白白吃掉 live 的风控额度,
-      // 算进持仓更会让 paper 账户凭空多出一笔仓位。回测也没有账户,自然不进这里。
-      if (!accountIdsOf(executorSession).includes(account.id)) continue;
-      const transactions = await journalOf(executorSession).read('transactions');
-      for (const record of transactions.records) {
-        const at = typeof record['at'] === 'number' ? record['at'] : 0;
-        if (record['type'] === 'intent' && at >= since && (record['intent'] as Record<string, unknown> | undefined)?.['accountId'] === account.id) acceptedOrders += 1;
-        if (record['type'] !== 'fill') continue;
-        const fill = record['fill'] as Record<string, unknown> | undefined;
-        if (fill === undefined || (fill['side'] !== 'buy' && fill['side'] !== 'sell')) continue;
-        if (fill['accountId'] !== account.id) continue;
-        if (typeof fill['instrument'] !== 'object' || fill['instrument'] === null
-          || typeof fill['qty'] !== 'number' || typeof fill['price'] !== 'number' || typeof fill['notional'] !== 'number') continue;
-        const instrument = fill['instrument'] as { venue?: unknown; ticker?: unknown; market?: unknown };
-        if (typeof instrument.venue !== 'string' || typeof instrument.ticker !== 'string') continue;
-        const row: FillRow = {
-          instrument: { venue: instrument.venue, ticker: instrument.ticker, ...(typeof instrument.market === 'string' ? { market: instrument.market } : {}) },
-          side: fill['side'],
-          qty: fill['qty'],
-          price: fill['price'],
-          notional: fill['notional'],
-          at,
-        };
-        fills.push(row);
-        if (at >= since) filledNotional += row.notional;
-      }
-    }
-    fills.sort((a, b) => a.at - b.at);
-    /*
-     * 重放的初始资金**必须**是真实起始权益，不能用 `account.balance ?? 10_000`。
-     *
-     * live 账户在 accounts.json 里没有 `balance` 字段（只有 leverage / marginMode），
-     * 所以那个 fallback 会给出纸面 10,000。于是 `maxDrawdownPct` 的基数是 10,000：
-     * 2026-11-05 实测该账户真实本金约 12 USDT，全程亏 −2.07 = **−17%**，
-     * 而按 10,000 算只有 **−0.02%** —— 这道门差 1000 倍，永远不可能触发。
-     *
-     * 与第 712 行那条注释同一个坑：作者在 `refreshResult` 修了，这里漏了。
-     */
-    const initialCash = executorSession !== undefined && executorSession.execution.kind === 'paper'
-      ? await startingEquityFor(executorSession, account)
-      : executorSession === undefined ? (account.balance ?? 10_000) : await recordedStartingEquity(executorSession) ?? (account.balance ?? 10_000);
-    const replay = replayFills(fills, initialCash, since, marks);
-    return {
-      drawdownPct: replay.drawdownPct,
-      consecutiveLosses: replay.consecutiveLosses,
-      filledNotional,
-      acceptedOrders,
-      pnl: replay.pnl,
-      wins: replay.wins,
-      losses: replay.losses,
-    };
-  }
-
-  /**
-   * 交易所是否**明确**答"这张单不存在"。
-   *
-   * 只认 `-2013`（Order does not exist）与它的原话。**不要**把网络错误、
-   * 限流、`-1021` 时间戳、认证失败算进来 —— 那些是"没问到"，不是"没有"。
-   */
   /** paper Executor Session 的账户列表。 */
   function paperAccountsOfExecutorSession(executorSession: ExecutorSession): readonly PaperAccountSpec[] {
     return executorSession.execution.kind === 'paper' ? executorSession.execution.accounts : [];
@@ -913,123 +727,64 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       return [];
     },
 
-    async portfolioViews() {
+    async portfolioViews(strategyId) {
       const at = now();
-      const [accountsSnapshot, strategiesSnapshot] = await Promise.all([accounts.read(), strategies.read()]);
+      const [configured, definitions, projections] = await Promise.all([
+        strategyId === undefined ? accounts.read().then(snapshot => snapshot.items) : [],
+        strategies.read(), options.executorSessions?.() ?? [],
+      ]);
       const failures: Array<{ id: string; message: string }> = [];
-      const priceMap = new Map(marks);
-      const projections = await options.executorSessions?.() ?? [];
-      const byAccount = new Map<string, PortfolioFill[]>();
-      const byStrategy = new Map<string, PortfolioFill[]>();
-      /** 执行会话的账本（含对账采纳的 venue 快照），按账户；对账的「本地」以它为准。 */
-      const sessionBooks = new Map<string, Map<string, BookPosition>>();
-      /** 成交标的 → 场所；策略切片逐标的带 venue，不靠 id 前缀。 */
-      const venueByInstrument = new Map<string, string>();
-      for (const projection of projections) {
-        const venueByAccount = new Map(projection.accounts.map((entry) => [entry.accountId, entry.venue]));
-        for (const raw of projection.fills) {
-          const venue = venueByAccount.get(raw.accountId);
-          const fill = projectionFillOf(raw);
-          if (fill === undefined) continue;
-          if (venue !== undefined && venue.trim() !== '') venueByInstrument.set(instrumentKeyOf(fill.instrument), venue.trim());
-          const accountFills = byAccount.get(raw.accountId) ?? [];
-          accountFills.push(fill);
-          byAccount.set(raw.accountId, accountFills);
-          if (projection.strategyId !== undefined) {
-            const strategyFills = byStrategy.get(projection.strategyId) ?? [];
-            strategyFills.push(fill);
-            byStrategy.set(projection.strategyId, strategyFills);
-          }
-        }
-        for (const raw of projection.positions) {
-          const qty = Number(raw.qty);
-          if (!Number.isFinite(qty) || qty === 0) continue;
-          const avg = Number(raw.avg);
-          const parsed = structuredInstrumentOf(raw.instrument);
-          if (parsed === undefined) continue;
-          const instrument = withVenue(parsed, venueByAccount.get(raw.accountId));
-          const book = sessionBooks.get(raw.accountId) ?? new Map<string, BookPosition>();
-          book.set(instrumentKeyOf(instrument), { qty, avgPrice: Number.isFinite(avg) ? avg : 0, instrument });
-          sessionBooks.set(raw.accountId, book);
-        }
-      }
-      /*
-       * 各账户快照并发读：一个交易所慢,只花它自己的时间,不把别的账户叠在后面。
-       * 每账户另有独立时限,挂住的读记一条 failure 后照常出帧。
-       */
-      const reads = await Promise.all(accountsSnapshot.items.map(async (account) => {
-        // paper 账户是 Executor Session 的内部账，不作为可管理的账户切片出现在组合里。
-        if (account.mode === 'paper') return undefined;
-        try {
-          return { account, snapshot: await withDeadline(snapshotOf(account), snapshotTimeoutMs) } as const;
-        } catch (error) {
-          return { account, error } as const;
-        }
-      }));
       const accountViews: PortfolioView[] = [];
-      for (const read of reads) {
-        if (read === undefined) continue;
-        const { account } = read;
-        if ('error' in read) {
-          failures.push({ id: `acct:${account.id}`, message: describeError(read.error) });
-          continue;
-        }
-        const snapshot = read.snapshot;
-        /*
-         * provider 的持仓卡按 (pluginId, kind) 选型；这两段与执行会话 header 里的
-         * 身份同源，不能由浏览器从 executorId 再拆一遍。
-         */
-        const identity = executorIdentityOf(executors, account.executorId);
-        // 场所快照的持仓同样可能不带场所;补上它,组合视图的 id 才可被行情/图表直接用。
-        const qualifiedPositions = snapshot.positions.map((position) => ({
-          ...(identity?.kind === 'perp' && account.leverage !== undefined ? { leverage: account.leverage } : {}),
-          ...(identity?.kind === 'perp' && account.marginMode !== undefined ? { marginMode: account.marginMode } : {}),
-          ...position,
-          instrument: withVenue(position.instrument, identity?.venue),
-        }));
-        for (const position of qualifiedPositions) priceMap.set(instrumentKeyOf(position.instrument), position.markPrice);
-        const { book, realizedPnl } = bookFromFills(byAccount.get(account.id) ?? []);
-        // 现货口径的权益 = 现金 + Σ 名义；衍生品由执行器给 equity，不能相加。
-        const positionsValue = qualifiedPositions.reduce((sum, position) => sum + position.notional, 0);
-        const trading = executors.get(account.executorId);
-        const executor = identity === undefined ? undefined : {
-          executorId: account.executorId,
-          pluginId: identity.venue,
-          kind: identity.kind,
-          venue: identity.venue,
-          mode: account.mode,
-          ...(trading?.marketType === undefined ? {} : { marketType: trading.marketType }),
-          ...(trading?.settleCurrency === undefined ? {} : { currency: trading.settleCurrency }),
-        };
-        accountViews.push(buildAccountPortfolio({
-          accountId: account.id,
-          label: account.label,
-          asOf: at,
-          cash: snapshot.cash,
-          ...(snapshot.availableCash === undefined ? {} : { availableCash: snapshot.availableCash }),
-          equity: snapshot.equity ?? snapshot.cash + positionsValue,
-          positions: qualifiedPositions,
-          realizedPnl,
-          /*
-           * 场所快照 vs 我方账本：差额显式给出来，不取其一。本地一侧优先用执行
-           * 会话的账本 —— 只按成交重放，对账采纳过的外部仓位会被当成「本地没有」。
-           */
-          ours: sessionBooks.get(account.id) ?? book,
-          ...(executor === undefined ? {} : { executor }),
-          ...(identity === undefined ? {} : { venue: identity.venue }),
-        }));
+      for (const config of configured) {
+        if (config.mode === 'paper') continue;
+        // 实盘只认常驻会话。测试账户在多个会话出现时只取最近一次观测，不能重复相加。
+        const latest = projections.flatMap(view => {
+          if ((config.mode === 'live') !== (view.executorSessionId === LIVE_EXECUTOR_SESSION_ID)) return [];
+          const account = view.accounts.find(a => a.accountId === config.id &&
+            a.executorId === config.executorId && a.mode === config.mode);
+          return account ? [{ view, account, time: account.observedAt ?? view.createdAt }] : [];
+        }).sort((a, b) => b.time - a.time)[0];
+        const asset = latest && accountAssetView(latest.view, latest.account, config, latest.time, () => {
+          // 部分执行器只报告权益。缺少已实现盈亏时，界面只统计该账户本会话记录的成交。
+          const fills = latest.view.fills.flatMap(raw => {
+            if (raw.accountId !== config.id) return [];
+            const fill = projectionFillOf(latest.view, raw);
+            return fill ? [fill] : [];
+          });
+          return bookFromFills(fills).realizedPnl;
+        });
+        if (asset) accountViews.push(asset);
+        else failures.push({ id: 'acct:' + config.id, message: latest ? '执行会话持仓或估值不完整' : '缺少执行会话账户快照' });
       }
-      const strategyViews = strategiesSnapshot.items.map((strategy) => buildStrategyPortfolio({
-        strategyId: strategy.id,
-        label: strategy.name,
-        asOf: at,
-        fills: byStrategy.get(strategy.id) ?? [],
-        marks: priceMap,
-        venues: venueByInstrument,
-      }));
+
+      const prices = new Map<string, { at: number; price: number }>();
+      for (const view of projections) {
+        for (const row of view.positions) {
+          const instrument = projectionSymbol(view, row);
+          const price = amount(row.mark);
+          if (!instrument || price === undefined || price <= 0) continue;
+          const key = instrumentKeyOf(instrument);
+          const time = view.accounts.find(a => a.accountId === row.accountId)?.observedAt ?? view.createdAt;
+          if ((prices.get(key)?.at ?? -Infinity) < time) prices.set(key, { at: time, price });
+        }
+      }
+      const priceMap = new Map(Array.from(prices, ([key, item]) => [key, item.price]));
+      const strategyViews = definitions.items.flatMap(strategy => {
+        if (strategyId !== undefined && strategy.id !== strategyId) return [];
+        const sessions = projections.filter(view => view.strategyId === strategy.id);
+        if (sessions.some(view => view.failed)) {
+          failures.push({ id: 'strat:' + strategy.id, message: '策略执行会话快照不可用' });
+          return [];
+        }
+        const fills = sessions.flatMap(view => view.fills.flatMap(raw => {
+          const fill = projectionFillOf(view, raw);
+          return fill ? [{ ...fill, at: raw.time ?? view.createdAt }] : [];
+        })).sort((a, b) => a.at - b.at);
+        return [buildStrategyPortfolio({ strategyId: strategy.id, label: strategy.name, asOf: at, fills, marks: priceMap })];
+      });
       const portfolios = [...accountViews, ...strategyViews].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
       const { instrumentName } = options;
-      if (instrumentName === undefined) return { portfolios, failures };
+      if (strategyId !== undefined || instrumentName === undefined) return { portfolios, failures };
       // 在估值和对账完成后补名称，不将目录字段写回账本或改变持仓的市场。
       const named = portfolios.map((view) => ({
         ...view,
@@ -1071,8 +826,9 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const projections = await options.executorSessions?.() ?? [];
       for (const projection of projections) {
         if (projection.strategyId !== strategyId) continue;
+        if (projection.failed) throw new Error('strategy-session-unavailable');
         for (const raw of projection.fills) {
-          const fill = projectionFillOf(raw);
+          const fill = projectionFillOf(projection, raw);
           if (fill === undefined || raw.time === undefined || !Number.isFinite(raw.time)) continue;
           fills.push({ ...fill, at: raw.time });
         }
@@ -1082,7 +838,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
        * 历史在 `.dsh/invest/cache/bars.sqlite` 里,和 K 线是同一份事实。
        *
        * 读失败只让这一段曲线缺席(NAV 仍有成交点);**不折成空数据**去冒充
-       * "这段时间没有行情" —— 那会让曲线看起来像价格原地不动。
+       * '这段时间没有行情' —— 那会让曲线看起来像价格原地不动。
        */
       const marks: NavMark[] = [];
       const source = marksSource;
@@ -1105,120 +861,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       return { strategyId, points: navSeries(fills, marks, navOptions) };
     },
 
-
     async accountExecutor(accountId) {
       return (await accountById(accountId))?.executorId;
-    },
-
-    async accountSummary(accountId, executorSessionId) {
-      const projections = await options.executorSessions?.() ?? [];
-      const latest = projections
-        .filter((projection) => projection.accounts.some((entry) => entry.accountId === accountId))
-        .filter((projection) => executorSessionId === undefined || projection.executorSessionId === executorSessionId)
-        .sort((left, right) => right.createdAt - left.createdAt)[0];
-      if (latest !== undefined) {
-        const entry = latest.accounts.find((item) => item.accountId === accountId)!;
-        const positions = latest.positions.filter((position) => position.accountId === accountId);
-        const positionsValue = positions.reduce((sum, position) => {
-          const qty = Number(position.qty);
-          const mark = position.mark === undefined ? Number(position.avg) : Number(position.mark);
-          const notional = position.notional === undefined ? qty * mark : Number(position.notional);
-          return sum + (Number.isFinite(notional) ? notional : 0);
-        }, 0);
-        const equity = entry.equity === undefined || entry.equity === null ? positionsValue : Number(entry.equity);
-        const startingEquity = entry.initialCash;
-        return {
-          cash: equity - positionsValue,
-          positionsValue,
-          equity: Number.isFinite(equity) ? equity : positionsValue,
-          pnl: startingEquity === undefined ? 0 : (Number.isFinite(equity) ? equity : positionsValue) - startingEquity,
-          dayPnl: 0,
-          ...(startingEquity === undefined ? {} : { startingEquity }),
-        };
-      }
-      const account = await accountById(accountId);
-      if (account === undefined) throw new Error('account-not-found');
-      // 指定了 Executor Session 就看那条 Executor Session 的账本；paper 的现金/持仓按 Executor Session 存。
-      const executorSession = executorSessionId === undefined ? undefined : executorSessions.get(executorSessionId);
-      /*
-       * 现金/持仓/权益只从组合构建器取一份:账户汇总与 `/portfolios` 各算一次的话,
-       * 迟早会出现「页头权益」与「组合权益」对不上,而没人能说哪个对。
-       */
-      const accountSnapshot = await snapshotOf(account, executorSession?.execution.kind === 'paper' ? executorSession : undefined);
-      const positionsValue = accountSnapshot.positions.reduce((sum, position) => sum + position.notional, 0);
-      // 期货/永续的仓位是敞口:权益由执行器给,不能拿现货口径相加。
-      const equity = accountSnapshot.equity ?? accountSnapshot.cash + positionsValue;
-      const view = buildAccountPortfolio({
-        accountId: account.id,
-        label: account.label,
-        asOf: now(),
-        cash: accountSnapshot.cash,
-        equity,
-        positions: accountSnapshot.positions,
-        realizedPnl: 0,
-      });
-      // 与风控同源:有 executorSession 就用它冻结的初始资金,没有才退回账户配置。
-      const stats = await accountStats(account, executorSession);
-      /*
-       * 带 executorSessionId 时用那条 Executor Session 冻结的初始资金做 PnL 基线;不带时只有账户自己配置的
-       * 起始现金可作基线。两者都没有就不编 10_000 —— live 账户的真实权益就是它的
-       * 当前权益,PnL 只能报 0,`startingEquity` 留空让界面画 `—`。
-       */
-      let startingEquity = executorSession === undefined
-        ? undefined
-        : executorSession.execution.kind === 'paper'
-          ? await startingEquityFor(executorSession, account)
-          : accountIdOf(executorSession) !== account.id
-            ? undefined
-            : await recordedStartingEquity(executorSession);
-      if (startingEquity === undefined) {
-        startingEquity = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
-          ? account.balance
-          : account.mode === 'paper' ? 10_000 : undefined;
-      }
-      const renderedEquity = view.equity ?? equity;
-      const baseline = startingEquity ?? renderedEquity;
-      return {
-        cash: view.cash ?? 0,
-        positionsValue,
-        equity: renderedEquity,
-        pnl: renderedEquity - baseline,
-        dayPnl: stats.pnl,
-        ...(startingEquity === undefined ? {} : { startingEquity }),
-      };
-    },
-
-    async accountPositions(accountId) {
-      const projections = await options.executorSessions?.() ?? [];
-      const latest = projections
-        .filter((projection) => projection.accounts.some((entry) => entry.accountId === accountId))
-        .sort((left, right) => right.createdAt - left.createdAt)[0];
-      if (latest !== undefined) {
-        return latest.positions
-          .filter((position) => position.accountId === accountId)
-          .map((position) => {
-            const qty = Number(position.qty);
-            const avgPrice = Number(position.avg);
-            const markPrice = position.mark === undefined ? avgPrice : Number(position.mark);
-            const notional = position.notional === undefined ? qty * markPrice : Number(position.notional);
-            const liquidationPrice = position.liquidationPrice === undefined ? undefined : Number(position.liquidationPrice);
-            const margin = Number(position.margin);
-            return {
-              instrument: position.instrument,
-              qty,
-              avgPrice,
-              markPrice: Number.isFinite(markPrice) ? markPrice : avgPrice,
-              notional: Number.isFinite(notional) ? notional : 0,
-              ...(liquidationPrice === undefined || !Number.isFinite(liquidationPrice) ? {} : { liquidationPrice }),
-              ...(Number.isFinite(margin) && margin > 0 ? { margin } : {}),
-              ...(position.leverage === undefined ? {} : { leverage: position.leverage }),
-              ...(position.marginMode === undefined ? {} : { marginMode: position.marginMode }),
-            };
-          });
-      }
-      const account = await accountById(accountId);
-      if (account === undefined) throw new Error('account-not-found');
-      return await positionsOfAccount(account);
     },
 
     dispose() {},

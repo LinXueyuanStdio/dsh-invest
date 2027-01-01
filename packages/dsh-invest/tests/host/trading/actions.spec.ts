@@ -1,5 +1,5 @@
 /**
- * 交易动作的渐进披露：列表默认摘要、按 id/query 收窄、按分区读组合与策略依据。
+ * 交易动作的渐进披露：列表默认摘要、按 id/query 收窄、按分区读策略归因与策略依据。
  *
  * 用真的运行时(临时目录)而不是手搓对象:摘要行从真实存储/投影里取,
  * 形状与线上同一条路径。
@@ -92,109 +92,74 @@ describe('strategy.list', () => {
       items: Array<Record<string, unknown>>; total: number; revision: number;
     };
     expect(result.total).toBe(2);
-    expect(result.items[0]).toMatchObject({ id: 'strat_a', slug: 'alpha', symbolCount: 2 });
+    expect(result.items[0]).toMatchObject({ strategyId: 'strat_a', slug: 'alpha', symbolCount: 2 });
     expect(result.items[0]).not.toHaveProperty('riskRuleConfig');
     expect(result.items[0]).not.toHaveProperty('riskRuleId');
   });
 
-  it('query 收窄,detail:"full" 才回完整策略', async () => {
+  it('query 收窄，cursor 分页，按标识读取完整策略', async () => {
     const byQuery = await registry.get('strategy.list')!.run({ query: 'ALPHA' }) as {
       items: Array<Record<string, unknown>>;
     };
-    expect(byQuery.items.map((one) => one['id'])).toEqual(['strat_a']);
+    expect(byQuery.items.map((one) => one['strategyId'])).toEqual(['strat_a']);
 
-    const full = await registry.get('strategy.list')!.run({ detail: 'full' }) as {
-      items: Array<Record<string, unknown>>;
-    };
-    expect(full.items[0]).toHaveProperty('riskRuleConfig');
+    const page = await registry.get('strategy.list')!.run({ limit: 1 }) as { nextCursor: string };
+    expect(await registry.get('strategy.list')!.run({ cursor: page.nextCursor })).toMatchObject({
+      items: [{ strategyId: 'strat_b' }],
+    });
+    const full = await registry.get('strategy.status')!.run({ strategyId: 'strat_a' });
+    expect(full).toHaveProperty('sections.definition.riskRuleConfig');
   });
 });
 
 describe('executor.list', () => {
-  it('默认只给摘要;id 命中才回完整字段(含费用/手数)', async () => {
+  it('默认只给摘要;executorId 命中才回完整字段(含费用/手数)', async () => {
     const list = await registry.get('executor.list')!.run({}) as {
-      executors: Array<Record<string, unknown>>; total: number;
+      items: Array<Record<string, unknown>>; total: number;
     };
     expect(list.total).toBeGreaterThan(0);
-    expect(list.executors[0]).toMatchObject({ id: expect.any(String), modes: expect.any(Array) });
-    expect(list.executors[0]).not.toHaveProperty('orderEntryTypes');
-    expect(list.executors[0]).not.toHaveProperty('fees');
+    expect(list.items[0]).toMatchObject({ executorId: expect.any(String), modes: expect.any(Array) });
+    expect(list.items[0]).not.toHaveProperty('orderEntryTypes');
+    expect(list.items[0]).not.toHaveProperty('fees');
 
-    const one = await registry.get('executor.list')!.run({ id: 'paper:binance:spot' }) as {
-      executors: Array<Record<string, unknown>>;
+    const one = await registry.get('executor.list')!.run({ executorId: 'paper:binance:spot' }) as {
+      items: Array<Record<string, unknown>>;
     };
-    expect(one.executors[0]).toMatchObject({
-      id: 'paper:binance:spot', orderTypes: expect.any(Array), orderEntryTypes: expect.any(Array),
+    expect(one.items[0]).toMatchObject({
+      executorId: 'paper:binance:spot', orderTypes: expect.any(Array), orderEntryTypes: expect.any(Array),
     });
 
     const filtered = await registry.get('executor.list')!.run({ query: 'tencent' }) as {
-      executors: Array<Record<string, unknown>>; total: number;
+      items: Array<Record<string, unknown>>; total: number;
     };
     expect(filtered.total).toBe(1);
-    expect(filtered.executors[0]?.['id']).toContain('tencent');
+    expect(filtered.items[0]?.['executorId']).toContain('tencent');
   });
 });
 
-describe('组合发现与分区', () => {
-  const portfolioId = 'strat:strat_a';
-
-  it('默认摘要，列表与单个组合支持相同的分区选择', async () => {
-    const list = registry.get('data.list_portfolios')!;
-    const compact = await list.run({}) as { portfolios: Array<Record<string, unknown>> };
-    const slice = compact.portfolios.find(one => one.portfolioId === portfolioId);
-    expect(slice).toMatchObject({ label: 'Alpha', sections: { summary: { positionCount: 1, unrealizedPnl: 0 } } });
-    expect(Object.keys(slice!.sections as object)).toEqual(['summary']);
-    const sections = ['positions', 'exposure', 'performance'];
-    const full = await list.run({ sections }) as { portfolios: Array<Record<string, unknown>> };
-    const detail = await registry.get('data.view_portfolio')!.run({ portfolioId, sections });
-    expect(full.portfolios.find(one => one.portfolioId === portfolioId)).toEqual(detail);
-    expect(detail).toMatchObject({
-      portfolioId, scope: { kind: 'strategy' }, sections: {
-        positions: [{ symbol: { ticker: 'BTC/USDT' }, weight: 1 }],
-        exposure: { net: 100, gross: 100, positions: [{ symbol: { ticker: 'BTC/USDT' }, weight: 1 }] },
-        performance: { realizedPnl: 0, unrealizedPnl: 0, totalPnl: 0 },
-      },
+describe('strategy.status', () => {
+  it('直接使用创建返回的标识，仅读策略定义时不加载账户', async () => {
+    const snapshot = vi.spyOn(runtime, 'portfolioViews');
+    const result = await registry.get('strategy.create')!.run({ name: 'Charlie', slug: 'charlie', strategyId: 'strat_c' }, { sessionId: 'agent' }) as { strategyId: string; revision: number };
+    expect(result.strategyId).toBe('strat_c');
+    expect(await registry.get('strategy.status')!.run({ strategyId: result.strategyId })).toMatchObject({
+      strategyId: 'strat_c', revision: result.revision, sections: { definition: { name: 'Charlie', attachedSessionId: 'agent' } },
     });
+    expect(snapshot).not.toHaveBeenCalled();
   });
 
-  it('一个快照提供持仓、敞口和对账，同一账户的市场可补全标的身份', async () => {
-    const instrument = { venue: 'sample', ticker: 'ABC' };
-    const symbol = { ...instrument, market: 'stock' };
-    const snapshot = vi.spyOn(runtime, 'portfolioViews').mockResolvedValue({
-      portfolios: [{
-        id: 'acct:a', scope: { kind: 'account', accountId: 'a' }, label: 'A', asOf: 42,
-        executor: { executorId: 'sample', pluginId: 'sample', kind: 'stock', venue: 'sample',
-          marketType: 'stock', mode: 'live', currency: 'USD' },
-        cash: 50, availableCash: 48, equity: 100, exposure: { net: 50, gross: 50 },
-        realizedPnl: 1, unrealizedPnl: 10,
-        positions: [{ instrument: { ...instrument, name: 'ABC Inc.' }, qty: 1, avgPrice: 40, markPrice: 50,
-          notional: 50, unrealizedPnl: 10, weight: 0.5 }],
-        reconciliation: [{ instrument, oursQty: 0, venueQty: 1, diffQty: 1 }],
-      }],
-      failures: [],
-    });
-    const result = await registry.get('data.view_portfolio')!.run({
-      portfolioId: 'acct:a', sections: ['positions', 'exposure', 'performance', 'reconciliation'],
+  it('一次投影读取策略成交归因，返回结构化标的、敞口与盈亏', async () => {
+    const snapshot = vi.spyOn(runtime, 'portfolioViews');
+    const read = registry.get('strategy.status')!;
+    expect(await read.run({ strategyId: 'strat_a', sections: ['positions', 'exposure', 'performance'] })).toMatchObject({
+      strategyId: 'strat_a', sections: {
+        positions: [{ symbol: { venue: 'binance', ticker: 'BTC/USDT', market: 'spot' }, qty: 1, weight: 1 }],
+        exposure: { gross: 100, net: 100, estimated: true }, performance: { totalPnl: 0, estimated: true },
+      },
     });
     expect(snapshot).toHaveBeenCalledTimes(1);
-    expect(result).toMatchObject({
-      asOf: 42, executor: { market: 'stock' }, currency: 'USD',
-      sections: {
-        positions: [{ symbol, name: 'ABC Inc.' }],
-        exposure: { positions: [{ symbol, weight: 0.5 }] },
-        performance: { totalPnl: 11, cash: 50, availableCash: 48, equity: 100 },
-        reconciliation: [{ symbol, diffQty: 1 }],
-      },
-    });
-  });
-
-  it('保留不适用分区与无效请求的区别', async () => {
-    const view = registry.get('data.view_portfolio')!;
-    await expect(view.run({ portfolioId, sections: ['reconciliation'] })).resolves.toMatchObject({
-      sections: { reconciliation: { ok: false, code: 'not-covered' } },
-    });
-    await expect(view.run({ portfolioId, sections: ['invalid'] })).rejects.toMatchObject({ code: 'bad-args' });
-    await expect(view.run({ portfolioId: 'strat:missing' })).rejects.toMatchObject({ code: 'unknown-path' });
+    await expect(read.run({ strategyId: 'missing' })).rejects.toMatchObject({ code: 'unknown-path' });
+    await expect(read.run({ strategyId: 'strat_a', sections: ['strange'] })).rejects.toMatchObject({ code: 'bad-args' });
   });
 });
 

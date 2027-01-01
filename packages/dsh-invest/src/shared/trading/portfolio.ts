@@ -33,6 +33,8 @@ export interface PortfolioPosition extends Pick<HoldingView, 'leverage' | 'margi
   readonly avgPrice: number;
   /** 最近观察价；没有行情时等于 `avgPrice`（与 `HoldingView` 同口径）。 */
   readonly markPrice: number;
+  /** 策略没有标记价时使用成本，仅作估算。 */
+  readonly markSource?: 'snapshot' | 'cost';
   readonly notional: number;
   readonly unrealizedPnl: number;
   /** 占权益（account）或占 gross（strategy）的有符号比例；空头为负，分母为 0 时为 0。 */
@@ -173,6 +175,7 @@ export function valueBook(
       qty: position.qty,
       avgPrice: position.avgPrice,
       markPrice,
+      markSource: marks.has(key) ? 'snapshot' : 'cost',
       notional: position.qty * markPrice,
       unrealizedPnl: unrealized,
       // 具体分母由调用方给（account 用 equity，strategy 用 gross）;这里只给 0 占位。
@@ -205,7 +208,7 @@ export function buildAccountPortfolio(input: {
   readonly accountId: string;
   readonly label: string;
   readonly asOf: number;
-  readonly cash: number;
+  readonly cash?: number;
   readonly availableCash?: number;
   readonly equity?: number;
   readonly positions: readonly HoldingView[];
@@ -256,7 +259,7 @@ export function buildAccountPortfolio(input: {
     scope,
     label: input.label,
     asOf: input.asOf,
-    cash: input.cash,
+    ...(input.cash === undefined ? {} : { cash: input.cash }),
     ...(input.availableCash === undefined ? {} : { availableCash: input.availableCash }),
     ...(equity === undefined ? {} : { equity }),
     positions,

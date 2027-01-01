@@ -1251,7 +1251,7 @@ describe('apply 的接线', () => {
     expect(names).toEqual(expect.arrayContaining([
       'executor.list_accounts', 'executor.read_account', 'account.create', 'strategy.list', 'strategy.status',
       'strategy.create', 'strategy.update', 'strategy.attach', 'strategy.detach',
-      'executor.list', 'risk.list', 'reconcile.list', 'data.list_portfolios', 'data.view_portfolio',
+      'executor.list', 'risk.list', 'reconcile.list', 'strategy.nav',
       'allocation.list', 'allocation.replace', 'network.egress_ip', 'backtest.run',
       'data.view_symbol', 'data.search_symbol', 'data.list_catalogs', 'data.refresh_catalog', 'data.screen_symbols',
       'data.read_quotes', 'data.read_bars', 'data.read_trades', 'data.read_orderbook',

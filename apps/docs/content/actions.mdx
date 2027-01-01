@@ -20,8 +20,6 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 | `account.update` | host | display | mutable | 改一个交易账户 |
 | `allocation.list` | host | headless | pure | 读归因表 |
 | `allocation.replace` | host | display | mutable | 整表替换归因 |
-| `data.list_portfolios` | host | headless | pure | 分页列出账户和策略组合，默认只返回摘要，可按 sections 展开 |
-| `data.view_portfolio` | host | headless | pure | 查看同一组合快照的摘要、持仓、敞口、盈亏和对账明细 |
 | `reconcile.list` | host | headless | pure | 列出对账解决策略 |
 | `risk.list` | host | headless | pure | 列出已注册风控规则 |
 
@@ -118,17 +116,17 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 | `executor.automation.stop` | host | display | mutable | 停用自动策略，保留交易所已有挂单 |
 | `executor.create` | host | display | mutable | 创建一个新的执行会话 |
 | `executor.link` | host | display | mutable | 把执行会话链接到 agent session |
-| `executor.list` | host | headless | pure | 列出已注册执行器:默认只给摘要,建账户要的凭据字段用 id 或 detail:"full" |
+| `executor.list` | host | headless | pure | 按名称或市场查找执行器，传 executorId 读取费用、手数和凭据字段 |
 | `executor.list_accounts` | host | headless | pure | 列出常驻实盘和工作区执行会话中的账户 |
 | `executor.list_actions` | host | headless | pure | 列出执行会话里的 action（默认摘要） |
 | `executor.list_events` | host | headless | pure | 读执行会话的原始事件（已脱敏） |
 | `executor.list_fills` | host | headless | pure | 按账户或委托分页查询成交 |
 | `executor.list_inbox` | host | headless | pure | 列出执行会话的 action 回执(默认 pending,tail 20) |
-| `executor.list_ledger_entries` | host | headless | pure | 按账户与时间查询资金流水 |
+| `executor.list_ledger_entries` | host | headless | pure | 按账户与时间查询资金流水，先确认 executor.list_accounts 的 reads.ledger 为 true |
 | `executor.list_orders` | host | headless | pure | 按账户查询委托与挂单 |
-| `executor.list_positions` | host | headless | pure | 分页查询执行会话内一个账户的持仓 |
+| `executor.list_positions` | host | headless | pure | 分页读取账户持仓、标的和权重 |
 | `executor.list_sessions` | host | headless | pure | 列出新的执行会话 |
-| `executor.read_account` | host | headless | pure | 读执行会话内的账户资料、余额、权益与盈亏 |
+| `executor.read_account` | host | headless | pure | 按分区读取账户余额、权益、敞口、盈亏和对账记录 |
 | `executor.read_market` | host | headless | pure | 读会话标的报价与规格，或按账户环境查询执行器行情 |
 | `executor.read_order_form` | host | headless | pure | 读一个账户与标的的下单表单（只读） |
 | `executor.read_paths` | host | headless | pure | 读执行会话的落盘路径（sqlite/锁） |
@@ -147,13 +145,13 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 | `strategy.document.get` | host | headless | pure | 读策略依据 strategy.md 的正文、路径与大小 |
 | `strategy.document.set` | host | display | mutable | 写 strategy.md（交易的决策依据） |
 | `strategy.files` | host | headless | pure | 列策略目录里的文件 |
-| `strategy.list` | host | headless | pure | 列出策略:默认只给摘要;完整配置用 strategy.status |
-| `strategy.nav` | host | headless | pure | 策略切片的净值序列(默认降采样到 30 点;detail:"full" 到 1000) |
+| `strategy.list` | host | headless | pure | 按名称、标识或目录名查找策略 |
+| `strategy.nav` | host | headless | pure | 读取策略净值序列，默认降采样到 30 点，最多 1000 点 |
 | `strategy.remove` | host | display | mutable | 删一个还没有执行会话的策略 |
 | `strategy.signal.get` | host | headless | pure | 读策略的 Pine 信号脚本 |
 | `strategy.signal.remove` | host | display | mutable | 删策略的 Pine 信号脚本 |
 | `strategy.signal.set` | host | display | mutable | 写策略模板的 Pine 信号脚本（只影响新建执行会话） |
-| `strategy.status` | host | headless | pure | 读一个策略 |
+| `strategy.status` | host | headless | pure | 查看策略定义、归因持仓、敞口和盈亏 |
 | `strategy.update` | host | display | mutable | 改一个策略的元数据 |
 
 ## 设置与服务

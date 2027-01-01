@@ -23,7 +23,9 @@ export const READ_RESULT_ARGS = {
 
 export function canPage(name: string): boolean {
   // 密钥只在签发时展示一次，禁止生成可重读的副本。
-  return name === 'strategy.document.get' || name.startsWith('data.') || (name.startsWith('executor.') && !name.startsWith('executor.api_key.'));
+  return ['strategy.document.get', 'strategy.list', 'strategy.status', 'strategy.nav'].includes(name)
+    || name.startsWith('data.')
+    || (name.startsWith('executor.') && !name.startsWith('executor.api_key.'));
 }
 
 /** JSON.stringify 的 replacer。不套用日志的深度、数组长度和字符串限制。 */

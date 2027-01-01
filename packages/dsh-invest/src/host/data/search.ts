@@ -12,16 +12,18 @@ const keywords: Record<string, string> = {
   'data.list_catalogs': '目录 覆盖 市场 数据源 状态',
   'data.refresh_catalog': '刷新 更新目录',
   'data.screen_symbols': '筛选 选股 排行 市值 成交额 sql',
-  'data.list_portfolios': '组合 列表 资产 组合清单',
-  'data.view_portfolio': '组合 持仓 敞口 权重 业绩 盈亏 收益 对账 exposure performance reconciliation',
+  'strategy.list': '策略 归因 组合 列表 strategy attribution',
+  'strategy.status': '策略 归因 组合 持仓 权重 敞口 业绩 盈亏 收益 attribution exposure performance',
+  'strategy.nav': '策略 归因 净值 业绩 收益 曲线 nav',
   'data.read_orderbook': '盘口 深度 买卖盘 orderbook',
   'data.read_trades': '公开成交 逐笔成交 分笔 trades',
   'data.read_quotes': '报价 价格 行情 最新价 成交额 快照',
   'data.read_bars': '历史 k线 蜡烛图 走势',
   'data.subscribe': '研究 订阅 提醒',
+  'executor.list': '执行器 交易市场 模拟盘 凭据 手数 费用',
   'executor.list_accounts': '账户 资金余额 资产 实盘 持仓 订单 成交 交易流水 account',
-  'executor.read_account': '账户 余额 权益 资产 实盘 盈亏 balance',
-  'executor.list_positions': '账户 持仓 仓位 positions',
+  'executor.read_account': '账户 余额 权益 资产 实盘 盈亏 组合 敞口 对账 业绩 收益 balance exposure performance reconciliation',
+  'executor.list_positions': '账户 持仓 仓位 权重 positions',
   'executor.list_orders': '账户 订单 挂单 orders',
   'executor.list_fills': '账户 成交 成交记录 fills',
   'executor.list_ledger_entries': '账户 资金 流水 资金流水 ledger',
@@ -39,7 +41,7 @@ export function registerDataSearch(registry: ActionRegistry, deps: ResourceDeps)
     'data.discovery',
     '金融研究先 data.search({query}) 找数据和动作；已知资源用 data.search_symbol / search_dataset / search_scene。' +
       '完整传递 rows[].symbol 给 data.view_symbol（含公司、主题、合约规格、杠杆、费率、保证金分区）或 data.read_quotes 的 symbols。' +
-      '组合用 data.list_portfolios 和 data.view_portfolio，sections 选分区，fields 选字段。公开数据无需交易账户。研究订阅用 data.subscribe，交易跟踪、持仓成交、策略信号优先 executor.subscribe。账户先 executor.list_accounts（常驻实盘 live）。' +
+      '账户资产用 executor.read_account / executor.list_positions，策略归因用 strategy.list / strategy.status / strategy.nav。sections 选分区，fields 选字段。公开数据无需交易账户。研究订阅用 data.subscribe，交易跟踪、持仓成交、策略信号优先 executor.subscribe。账户先 executor.list_accounts（常驻实盘 live）。' +
       '先等 view_action 返回再调用。缺字段请查来源与覆盖，不要推断为零或自行请求 HTTP。',
   );
   async function search(args: unknown, context?: ActionRunContext) {
@@ -77,7 +79,8 @@ export function registerDataSearch(registry: ActionRegistry, deps: ResourceDeps)
         const name = action.name;
         if (
           !name.startsWith('data.') &&
-          !/^executor\.(?:subscribe|unsubscribe|list_accounts|read_account|list_positions|list_orders|list_fills|list_ledger_entries|read_market|read_order_form)$/.test(
+          !['strategy.list', 'strategy.status', 'strategy.nav'].includes(name) &&
+          !/^executor\.(?:list|subscribe|unsubscribe|list_accounts|read_account|list_positions|list_orders|list_fills|list_ledger_entries|read_market|read_order_form)$/.test(
             name,
           )
         )

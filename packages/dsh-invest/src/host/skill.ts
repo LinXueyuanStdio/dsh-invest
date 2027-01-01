@@ -50,7 +50,11 @@ export const SKILL_CONTENT = `# 用 invest_action 走完一次交易
   到 executor.read_account、executor.list_positions、executor.list_orders、executor.list_fills
   或 executor.list_ledger_entries。不要为查询新建实盘或挑选无关的模拟会话。
 - 执行跟踪优先 executor.subscribe。公开研究用 data.subscribe 绑定当前 Agent。
-  组合先 data.list_portfolios，再用 data.view_portfolio({portfolioId,sections}) 读 positions、exposure、performance 或 reconciliation。
+  先看 executor.list_accounts 返回的 items[].reads，只有 ledger 为 true 才查资金流水。
+  账户资产用 executor.read_account({executorSessionId,accountId,sections})，默认 summary，可选 exposure、performance、reconciliation。
+  持仓与权重用 executor.list_positions，标的取 items[].symbol。positionsComplete 为 false 时不得按全部仓位汇总。
+  策略归因先 strategy.list({query})，取 items[].strategyId 调 strategy.status({strategyId,sections})。
+  默认 definition，positions、exposure、performance 只统计该策略执行会话自身的成交和模拟期初仓。净值序列用 strategy.nav。
   结果有 nextCursor 就按 cursor 续读，工具给出 next 时按指引续读。限速后等待，缺失值不可当成零。
 
 ## 用户要求执行交易时
@@ -69,7 +73,7 @@ paper 是默认；live 只有用户明确要求时才碰。
   \`executorId/accountId/accountRef/pluginId/venue/kind/mode\`，其中 \`accountId\` 与
   \`accountRef\` 必须是 1–200 字符的非空串（不会替你生成）；paper 再给 \`initialCash\`。
 - **标的三种写法别混**：下单 \`instrument = { venue, ticker, market }\`（binance 永续
-  ticker 是 \`BTC/USDT\`，market 是 \`linear-usdt\`）；账户的 \`instruments\` 也是这个形状；
+  ticker 是 \`BTC/USDT\`，market 是 \`linear-usdt\`）；账户的 \`symbols\` 也是这个形状；
   持仓/订单/成交行里的 \`instrument\` 也是这个结构，不是拼好的串；要显示就自己取 \`ticker\`。
 - **venue 有最小名义与步长**：binance 永续当前 BTC/USDT 50 USDT、ETH/USDT 20、
   SOL/USDT 5，步长 0.001 / 0.001 / 0.01。低于最小名义回 \`order-too-small\`（不是数量
@@ -218,7 +222,7 @@ invest_action { "name": "account.create", "args": {
 
 - 上限/白名单给少了会被规则拒（\`symbol-not-allowed\` / \`max-order-notional\`）——
   **之后用 \`strategy.update\` 补 \`riskRuleConfig\`，不要重建账户或执行会话**。
-- testnet/live 需要 \`executorId\`（用 \`executor.list { "id": "live:binance:spot" }\` 查完整字段，
+- testnet/live 需要 \`executorId\`（用 \`executor.list { "executorId": "live:binance:spot" }\` 查完整字段，
   它一并告诉你该执行器要哪几个凭据字段；不带 id 的列表默认只有摘要）+ \`credentials\`。建 live 账户前先 \`network.egress_ip\` 拿到出口 IP，
   让用户把它填进交易所的 API Key 白名单 —— 不填那一步，密钥第一次用就会被拒。
   ⚠️ 凭据会留在会话记录里 —— 先告诉用户这件事，再问要不要继续。
@@ -468,7 +472,7 @@ invest_action { "name": "executor.create", "args": {
 3. 用 \`executor.list\` 找执行器。A 股股票与场内基金属于不同执行器（如
    \`paper:tencent:stock\`、\`paper:tencent:etf\`），一笔 \`executor.create\` 可以带多个
    \`accounts\`。账户字段按调用时的 schema 写全：\`executorId\` / \`pluginId\` / \`kind\` /
-   \`mode\` / \`venue\` / \`accountId\` / \`accountRef\` 必填，\`instruments\` 可省略并回落到
+   \`mode\` / \`venue\` / \`accountId\` / \`accountRef\` 必填，\`symbols\` 可省略并回落到
    策略的白名单，\`initialCash\` 是纸面起始资金。
 4. 建完立刻调用一次 \`executor.seed_positions\`。它只接受还没有成交、委托或持仓的
    running paper 会话，一条会话只能调用一次；已有数据会被拒。
@@ -482,7 +486,7 @@ invest_action { "name": "executor.create", "args": {
       "accountId": "paper:es_...:paper-tencent-stock",
       "cash": 80,
       "positions": [{
-        "instrument": { "venue": "tencent", "ticker": "603667", "market": "stock" },
+        "symbol": { "venue": "tencent", "ticker": "603667", "market": "stock" },
         "qty": 2200, "avgPrice": 52.405, "sellableQty": 2200, "markPrice": 60.34
       }]
     }]
@@ -496,7 +500,7 @@ invest_action { "name": "executor.create", "args": {
 所需的成交基线。
 5. 用 \`executor.read_snapshot\` 验收：\`positions\` 对得上数量、成本、现价；
    \`portfolio.equity\` 是现金加持仓市值，\`equity − Σaccounts[].initialCash\` 是相对初始
-   资金的盈亏。不要把 \`data.view_portfolio\` 的 \`sections.positions[].markPrice\` 当现价：没有行情报价时它会落回
+   资金的盈亏。不要把 \`strategy.status\` 的 \`sections.positions[].markPrice\` 当现价：没有行情报价时它会落回
    成本价，持仓页的现价由客户端报价订阅补；核对市价用 \`executor.read_snapshot\` 的持仓或
    \`data.read_quotes\`。
 6. 复刻仓位只是记录；用户只想记录时不要下单。用户要继续交易时，再按 §9 走。

@@ -18,7 +18,7 @@ try {
   const agent = await driver.create(host, '347');
   const strategyId = 'strat_paper_example';
   const document = '# 组合执行验证\n\n外部进程按 15 分钟行情生成交易指令。使用模拟账户，逐轮核对动作、持仓和成交。';
-  await host.action('strategy.create', { id: strategyId, slug: 'paper-example', name: '组合执行验证',
+  await host.action('strategy.create', { strategyId, slug: 'paper-example', name: '组合执行验证',
     document, riskRuleId: 'full-access', sourceIds: ['binance'] });
   await agent.invoke('executor.create', { ...paperOptions(executorSessionId), strategyId });
   const apiKey = await host.provision(executorSessionId);

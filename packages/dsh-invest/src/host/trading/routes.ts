@@ -710,28 +710,6 @@ export async function handleTradingRoute(
       return true;
     }
 
-    const accountSummaryMatch = /^\/accounts\/([^/]+)\/summary$/.exec(path);
-    if (accountSummaryMatch !== null) {
-      if (method !== 'GET' && method !== 'HEAD') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      // executorSessionId 是可选的 PnL 基线:同一账户在不同 Executor Session 里的初始资金可以不同。
-      const executorSessionId = new URL(req.url ?? '/', 'http://localhost').searchParams.get('executorSessionId') ?? undefined;
-      send(res, 200, { summary: await runtime.accountSummary(decodeURIComponent(accountSummaryMatch[1]!), executorSessionId) });
-      return true;
-    }
-
-    const accountPositionsMatch = /^\/accounts\/([^/]+)\/positions$/.exec(path);
-    if (accountPositionsMatch !== null) {
-      if (method !== 'GET' && method !== 'HEAD') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      send(res, 200, { positions: await runtime.accountPositions(decodeURIComponent(accountPositionsMatch[1]!)) });
-      return true;
-    }
-
     const accountMatch = /^\/accounts\/([^/]+)$/.exec(path);
     if (accountMatch !== null) {
       if (method === 'DELETE') {

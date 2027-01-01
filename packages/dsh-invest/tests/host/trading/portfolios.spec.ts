@@ -1,14 +1,14 @@
 /**
- * 组合视图（host 侧）：account 切片取场所口径，strategy 切片只由自己的成交合并。
+ * 组合视图（host 侧）：account 切片取执行会话快照，strategy 切片只由自己的成交合并。
  *
  * 这里钉住的是「组合是视图」的三条：没有文件、每次重算、失败不静默。
  */
 
-import { mkdtemp, rm, appendFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type ExecutorProjection, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
 import { createTestRuntime } from './test-runtime.ts';
 import { createExecutorRegistry } from '../../../src/host/trading/executors.ts';
 import { parseAccount, parseStrategy, DEFAULT_RISK_LIMITS, type TradingAccount } from '../../../src/shared/trading/index.ts';
@@ -66,244 +66,73 @@ describe('组合视图', () => {
     expect(strategy.positions.map((position) => position.instrument)).toEqual([{ venue: 'ccxt.okx', ticker: 'ETH/USDT', name: 'Ethereum' }]);
   });
 
-  it('按持仓市场或账户默认市场查名称，目录故障不影响账本和其他持仓', async () => {
+
+  const accountId = 'l1';
+  const executorId = 'live:test:stock';
+  const instrument = { venue: 'test', market: 'stock', ticker: 'XYZ' };
+  const live: ExecutorProjection = {
+    executorSessionId: 'live', createdAt: 900,
+    executors: [{ executorId, accountId, venue: 'test', marketType: 'stock', kind: 'stock', pluginId: 'example', mode: 'live', health: 'ok' }],
+    accounts: [{ accountId, executorId, venue: 'test', mode: 'live', positionsComplete: true, equity: '100', cash: '80',
+      observedAt: 970, realizedPnl: '4', unrealizedPnl: '2' }],
+    positions: [{ accountId, instrument, qty: '2', avg: '9', mark: '10', notional: '20' }],
+    reconcile: [{ accountId, instrument, status: 'drift', decision: 'halt', policyId: 'halt', driftId: 'd', seq: 2,
+      diff: [{ field: 'qty', local: '1', external: '2' }] }],
+    fills: [],
+  };
+
+  async function setup(views: ExecutorProjection[]) {
+    const snapshot = vi.fn(async () => ({ cash: 100, positions: [] }));
     const executors = createExecutorRegistry();
-    executors.register({
-      id: 'live:test:stock', venue: 'test', marketType: 'stock', modes: ['live'],
-      place: async () => ({}),
-      snapshot: async () => ({
-        cash: 5,
-        positions: [
-          { venue: 'test', ticker: '603667' },
-          { venue: 'test', ticker: 'sh588950', market: 'etf' },
-          { venue: 'test', ticker: 'sh588320', market: 'etf' },
-        ].map((instrument) => ({ instrument, qty: 1, avgPrice: 10, markPrice: 11, notional: 11 })),
-      }),
-    });
-    runtime = createTestRuntime({
-      root, executors,
-      instrumentName({ venue, market, ticker }) {
-        if (ticker === 'sh588320') throw new Error('catalog unavailable');
-        if (venue !== 'test') return undefined;
-        if (market === 'stock' && ticker === '603667') return ' 五洲新春 ';
-        return market === 'etf' && ticker === 'sh588950' ? '示例基金' : undefined;
-      },
-    });
-    const acct = parseAccount({ id: 'l1', label: 'Live', executorId: 'live:test:stock', mode: 'live' });
-    if (!acct.ok) throw new Error(acct.message);
-    await runtime.accounts.create(acct.value, 0);
-    const { portfolios, failures } = await runtime.portfolioViews();
-    expect(failures).toEqual([]);
-    expect(portfolios[0]?.positions.map((position) => position.instrument)).toEqual(expect.arrayContaining([
-      { venue: 'test', ticker: '603667', name: '五洲新春' },
-      { venue: 'test', market: 'etf', ticker: 'sh588950', name: '示例基金' },
-      { venue: 'test', market: 'etf', ticker: 'sh588320' },
-    ]));
+    executors.register({ id: executorId, venue: 'test', marketType: 'stock', modes: ['live'], place: async () => ({}), snapshot });
+    runtime = createTestRuntime({ root, executors, executorSessions: async () => views,
+      instrumentName: symbol => symbol.market === 'stock' ? '示例' : undefined });
+    const parsed = parseAccount({ id: accountId, label: 'Live', executorId, mode: 'live' });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    return snapshot;
+  }
+
+  it('实盘资产和自选持仓只取常驻执行会话，保留账户、标的、对账与观测时间', async () => {
+    const snapshot = await setup([live, { ...live, executorSessionId: 'paper-1', positions: [], createdAt: 999 }]);
+    const result = await runtime.portfolioViews();
+    expect(result.failures).toEqual([]);
+    expect(result.portfolios).toMatchObject([{
+      id: 'acct:l1', asOf: 970, equity: 100, cash: 80, realizedPnl: 4, unrealizedPnl: 2,
+      executor: { executorId, marketType: 'stock', pluginId: 'example' },
+      positions: [{ instrument: { ...instrument, name: '示例' }, qty: 2, weight: 0.2, markPrice: 10 }],
+      reconciliation: [{ instrument, oursQty: 1, venueQty: 2, diffQty: 1 }],
+    }, { id: 'strat:pf1', positions: [] }]);
+    expect(snapshot).not.toHaveBeenCalled();
   });
 
-  it('没有成交时两个切片都在，且都是空的', async () => {
-    await seed();
-    const { portfolios, failures } = await runtime.portfolioViews();
-    expect(failures).toEqual([]);
-    expect(portfolios.map((view) => view.id)).toEqual(['strat:pf1']);
-    const strategyView = portfolios[0]!;
-    expect(strategyView.cash).toBeUndefined();
-    expect(strategyView.equity).toBeUndefined();
-    expect(strategyView.reconciliation).toBeUndefined();
-    expect(strategyView.positions).toEqual([]);
-  });
-
-
-
-  it('执行会话投影的成交与持仓进入组合、NAV 和账户持仓', async () => {
-    runtime = createTestRuntime({
-      root,
-      now: () => 1000,
-      executorSessions: async () => [{
-        executorSessionId: 'es-1',
-        strategyId: 'pf1',
-        createdAt: 900,
-        accounts: [{ accountId: 'paper:es-1:1', executorId: 'paper:binance:spot', mode: 'paper', venue: 'binance', equity: '110', initialCash: 100 }],
-        positions: [{
-          accountId: 'paper:es-1:1', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
-          qty: '1', avg: '100', mark: '110', notional: '110',
-        }],
-        fills: [{
-          accountId: 'paper:es-1:1', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
-          side: 'buy' as const, qty: '1', price: '100', fee: '1', time: 950,
-        }],
-      }],
-    });
-    await seed();
-    const { portfolios } = await runtime.portfolioViews();
-    const strategy = portfolios.find((view) => view.id === 'strat:pf1')!;
-    // 组合视图给的是**带场所**的标的 id:报价/图表/详情都要它才能落地。
-    expect(strategy.positions).toMatchObject([{ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 1, avgPrice: 100 }]);
-    expect(strategy.realizedPnl).toBe(-1);
-    const positions = await runtime.accountPositions('paper:es-1:1');
-    expect(positions).toMatchObject([{ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 1, avgPrice: 100, markPrice: 110, notional: 110 }]);
-    await expect(runtime.accountSummary('paper:es-1:1', 'es-1')).resolves.toMatchObject({ equity: 110, positionsValue: 110, cash: 0, pnl: 10, startingEquity: 100 });
-    const nav = await runtime.strategyNav('pf1');
-    expect(nav.points.length).toBeGreaterThan(0);
-  });
-
-  it('账户切片带上执行器身份，provider 持仓卡才有选型依据', async () => {
-    const executors = createExecutorRegistry();
-    executors.register({
-      id: 'live:binance:linear-usdt',
-      venue: 'binance',
-      marketType: 'linear-usdt',
-      settleCurrency: 'USDT',
-      modes: ['live'],
-      async place() { return {}; },
-      async snapshot() { return { cash: 100, positions: [], equity: 100 }; },
-    });
-    runtime = createTestRuntime({ root, now: () => 1000, executors });
-    const acct = parseAccount({
-      id: 'l1', label: 'Binance live', executorId: 'live:binance:linear-usdt', mode: 'live',
-    });
-    if (!acct.ok) throw new Error(acct.message);
-    await runtime.accounts.create(acct.value, 0);
-    const { portfolios } = await runtime.portfolioViews();
-    expect(portfolios.find((view) => view.id === 'acct:l1')?.executor).toMatchObject({
-      executorId: 'live:binance:linear-usdt',
-      pluginId: 'binance',
-      kind: 'perp',
-      venue: 'binance',
-      mode: 'live',
-      marketType: 'linear-usdt',
-      currency: 'USDT',
-    });
-  });
-
-  it('一个账户的快照挂住时，这一帧在时限内落定，并把这个账户记成失败', async () => {
-    const executors = createExecutorRegistry();
-    executors.register({
-      id: 'live:test:spot', venue: 'test', marketType: 'spot', modes: ['live'],
-      place: async () => ({}),
-      snapshot: async (account) => {
-        if (account.id === 'l1') return await new Promise<never>(() => { /* 永不返回 */ });
-        return { cash: 5, positions: [], equity: 5 };
-      },
-    });
-    runtime = createTestRuntime({ root, now: () => 1000, executors, snapshotTimeoutMs: 40 });
-    for (const [index, id] of ['l1', 'l2'].entries()) {
-      const acct = parseAccount({ id, label: id, executorId: 'live:test:spot', mode: 'live' });
-      if (!acct.ok) throw new Error(acct.message);
-      await runtime.accounts.create(acct.value, index);
+  it('缺帧、持仓不全、估值缺失均报告失败，不把账户当作空仓', async () => {
+    const views: ExecutorProjection[] = [];
+    const snapshot = await setup(views);
+    for (const view of [undefined, { ...live, accounts: [{ ...live.accounts[0]!, positionsComplete: false }] },
+      { ...live, positions: [{ ...live.positions[0]!, mark: undefined }] }]) {
+      if (view) views[0] = view;
+      expect(await runtime.portfolioViews()).toMatchObject({ failures: [{ id: 'acct:l1' }], portfolios: [{ id: 'strat:pf1' }] });
     }
-    const startedAt = Date.now();
-    const { portfolios, failures } = await runtime.portfolioViews();
-    expect(Date.now() - startedAt).toBeLessThan(1_000);
-    expect(failures.map((failure) => failure.id)).toEqual(['acct:l1']);
-    expect(portfolios.map((view) => view.id)).toEqual(['acct:l2']);
+    expect(snapshot).not.toHaveBeenCalled();
   });
 
-  it('对账采纳的仓位（执行会话账本）算进本地，不再报残差', async () => {
-    const executors = createExecutorRegistry();
-    executors.register({
-      id: 'live:test:spot', venue: 'test', marketType: 'spot', modes: ['live'],
-      place: async () => ({}),
-      snapshot: async () => ({
-        cash: 10,
-        equity: 10,
-        positions: [{ instrument: { venue: 'binance', ticker: 'ANT/USDT:USDT' }, qty: 0.45, avgPrice: 89.96, markPrice: 109, notional: 49.05 }],
-      }),
-    });
-    runtime = createTestRuntime({
-      root,
-      now: () => 1000,
-      executors,
-      executorSessions: async () => [{
-        executorSessionId: 'live',
-        createdAt: 900,
-        accounts: [{ accountId: 'l1', executorId: 'live:test:spot', mode: 'live', venue: 'test' }],
-        positions: [{
-          accountId: 'l1', instrument: { venue: 'binance', ticker: 'ANT/USDT:USDT' },
-          qty: '0.45', avg: '89.96',
-        }],
-        fills: [],
-      }],
-    });
-    const acct = parseAccount({ id: 'l1', label: 'l1', executorId: 'live:test:spot', mode: 'live' });
-    if (!acct.ok) throw new Error(acct.message);
-    await runtime.accounts.create(acct.value, 0);
-    const { portfolios } = await runtime.portfolioViews();
-    const view = portfolios.find((entry) => entry.id === 'acct:l1')!;
-    expect(view.reconciliation).toEqual([
-      { instrument: { venue: 'binance', ticker: 'ANT/USDT:USDT' }, oursQty: 0.45, venueQty: 0.45, diffQty: 0 },
-    ]);
+  it('跨会话按时间归因，只计该策略自身成交，NAV 同口径', async () => {
+    const buy = { accountId, instrument, qty: '2', price: '7', side: 'buy', time: 910, source: 'session' } as const;
+    const sell = { ...buy, qty: '1', price: '9', side: 'sell', time: 920 } as const;
+    const session = { ...live, strategyId: 'pf1', accounts: [], positions: [], executorSessionId: 'a' };
+    await setup([live, { ...session, fills: [sell, { ...buy, source: 'external' }] },
+      { ...session, executorSessionId: 'b', fills: [buy, { ...sell, source: 'reconciled' }] },
+      { ...session, executorSessionId: 'c', strategyId: 'other', fills: [buy] }]);
+    expect(await runtime.portfolioViews('pf1')).toMatchObject({ portfolios: [{
+      id: 'strat:pf1', positions: [{ qty: 1, avgPrice: 7, markPrice: 10 }], realizedPnl: 2, unrealizedPnl: 3,
+    }] });
+    expect((await runtime.strategyNav('pf1')).points.at(-1)).toMatchObject({ realizedPnl: 2 });
   });
 
-  it('账户快照并发读：一个账户不先返回，另一个也已经在读', async () => {
-    const started: string[] = [];
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
-    const executors = createExecutorRegistry();
-    executors.register({
-      id: 'live:test:spot', venue: 'test', marketType: 'spot', modes: ['live'],
-      place: async () => ({}),
-      snapshot: async (account) => {
-        started.push(account.id);
-        // 两个账户都开始读了才放行；串行实现会卡在第一个上直到时限。
-        if (started.length === 2) release();
-        await gate;
-        return { cash: 1, positions: [], equity: 1 };
-      },
-    });
-    runtime = createTestRuntime({ root, now: () => 1000, executors, snapshotTimeoutMs: 300 });
-    for (const [index, id] of ['l1', 'l2'].entries()) {
-      const acct = parseAccount({ id, label: id, executorId: 'live:test:spot', mode: 'live' });
-      if (!acct.ok) throw new Error(acct.message);
-      await runtime.accounts.create(acct.value, index);
-    }
-    const { portfolios, failures } = await runtime.portfolioViews();
-    expect(failures).toEqual([]);
-    expect(portfolios.map((view) => view.id)).toEqual(['acct:l1', 'acct:l2']);
-  });
-
-  it('交易所快照读不到时把失败说出来，不静默跳过', async () => {
-    const executors = createExecutorRegistry();
-    executors.register({
-      id: 'flaky', modes: ['paper'],
-      place: async () => ({}),
-      snapshot: async () => { throw new Error('venue down'); },
-    });
-    runtime = createTestRuntime({ root, now: () => 1000, executors });
-    const acct = parseAccount({
-      id: 'a1', label: 'a1', executorId: 'flaky', mode: 'paper',
-      limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] },
-    });
-    if (!acct.ok) throw new Error(acct.message);
-    await seed(acct.value);
-    const { portfolios, failures } = await runtime.portfolioViews();
-    expect(failures).toEqual([]);
-    expect(portfolios.map((view) => view.id)).toEqual(['strat:pf1']);
-  });
-
-});
-
-describe('旧检查点的结构化标的守卫', () => {
-  it('展示串标的不会让组合视图崩，整条旧记录被跳过', async () => {
-    runtime = createTestRuntime({
-      root,
-      now: () => 1000,
-      executorSessions: async () => [{
-        executorSessionId: 'es-old',
-        strategyId: 'pf1',
-        createdAt: 900,
-        accounts: [{ accountId: 'paper:es-old:1', executorId: 'paper:binance:spot', mode: 'paper', venue: 'binance', equity: '110', initialCash: 100 }],
-        positions: [{ accountId: 'paper:es-old:1', instrument: 'binance:spot:BTC/USDT' as never, qty: '0.5', avg: '100' }],
-        fills: [{
-          accountId: 'paper:es-old:1', instrument: 'binance:spot:BTC/USDT' as never,
-          side: 'buy' as const, qty: '0.5', price: '100', fee: '0', time: 950,
-        }],
-      }],
-    });
-    await seed();
-    const { portfolios, failures } = await runtime.portfolioViews();
-    expect(failures).toEqual([]);
-    const strategy = portfolios.find((view) => view.id === 'strat:pf1')!;
-    expect(strategy.positions).toEqual([]);
+  it('策略会话读取失败不返回虚假的零敞口', async () => {
+    await setup([live, { ...live, executorSessionId: 'missing', strategyId: 'pf1', failed: true }]);
+    expect(await runtime.portfolioViews('pf1')).toMatchObject({ failures: [{ id: 'strat:pf1' }], portfolios: [] });
+    await expect(runtime.strategyNav('pf1')).rejects.toThrow('strategy-session-unavailable');
   });
 });

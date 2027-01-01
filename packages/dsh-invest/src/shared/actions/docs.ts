@@ -39,7 +39,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   /* ---- 账户 ---- */
   'executor.list_accounts': { returns: LIST, links: ['executor.read_account', 'executor.list_positions'] },
   'executor.read_account': {
-    returns: { type: 'object', description: '执行会话内的账户、余额与权益摘要' },
+    returns: { type: 'object', description: 'sections 按需读取账户摘要、敞口、盈亏和对账' },
     links: ['executor.list_positions', 'executor.list_orders'],
   },
   'account.create': {
@@ -59,7 +59,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     errors: ['bad-args', 'data-unavailable'],
   },
   'executor.list_positions': {
-    returns: { type: 'object', description: '按 executorSessionId 和 accountId 分页的持仓，返回 nextCursor' },
+    returns: { type: 'object', description: '按 executorSessionId 和 accountId 读取持仓与权重，标的字段为 symbol，分页用 nextCursor' },
     links: ['executor.read_account', 'order.place'],
   },
   'account.setMarginMode': { returns: RECEIPT, links: ['executor.read_snapshot'] },
@@ -67,10 +67,10 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
 
   /* ---- 策略 ---- */
   'strategy.list': {
-    returns: { type: 'object', description: '策略摘要行 + total;完整风控配置用 detail:"full" 或 strategy.status' },
+    returns: { type: 'object', description: '策略摘要、total、nextCursor。用 items[].strategyId 读取 strategy.status' },
     links: ['strategy.status', 'strategy.create'],
   },
-  'strategy.status': { returns: { type: 'object', description: '策略定义、版本与挂载状态' }, links: ['strategy.update', 'strategy.attach'] },
+  'strategy.status': { returns: { type: 'object', description: '按分区读取策略定义、归因持仓、敞口与盈亏' }, links: ['strategy.update', 'strategy.attach'] },
   'strategy.create': {
     examples: [{ name: '小时线突破', tags: ['动量'] }],
     returns: { type: 'object', description: '新策略；带 strategyId 与 revision' },
@@ -91,11 +91,9 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'strategy.files': { returns: { type: 'object', description: '目录相对/绝对路径与文件清单(名称、大小、mtime)' }, links: ['strategy.document.get'] },
   'strategy.attach': { returns: { type: 'object', description: '挂载结果；同策略二次挂载会被拒' }, links: ['executor.create', 'executor.read_snapshot'], errors: ['strategy-in-use', 'blocked-session'] },
   'strategy.detach': { returns: RECEIPT, links: ['strategy.attach'] },
-  'strategy.nav': { returns: { type: 'object', description: '降采样后的净值点(默认 30,detail:"full" 到 1000)' }, links: ['data.view_portfolio'] },
+  'strategy.nav': { returns: { type: 'object', description: '降采样后的净值点(默认 30,detail:"full" 到 1000)' }, links: ['strategy.status'] },
 
   /* ---- 组合 / 资金 ---- */
-  'data.list_portfolios': { returns: { type: 'object', description: '组合列表与分页游标。sections 默认只含 summary，可指定 positions 等分区' }, links: ['data.view_portfolio'] },
-  'data.view_portfolio': { returns: { type: 'object', description: '同一快照的 sections 与 availableSections' }, links: ['allocation.list'] },
   'allocation.list': { returns: { type: 'object', description: '分配项与 revision' }, links: ['allocation.replace'] },
   'allocation.replace': {
     examples: [{

@@ -1,5 +1,5 @@
 /**
- * 交易动作：`account.*` / `strategy.*` / `data.list_portfolios / data.view_portfolio` / `allocation.*` / `risk.*`。
+ * 交易动作：`account.*` / `strategy.*` / `allocation.*` / `risk.*`。
  * 执行会话与下单走 `executor.*`（见 `executor-actions.ts`）。
  *
  * 全部动作进同一个 `invest_action` 工具，**没有人类专属动作**：界面能做的，agent
@@ -15,7 +15,7 @@ import { codedError, type ActionRunContext } from '../../shared/actions.ts';
 import { tradingRead } from './executor-actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import { pageOf, pagination } from '../data/pagination.ts';
-import { optionalEnum, optionalInteger, optionalText, requiredText, stringsOf } from '../actions/inputs.ts';
+import { optionalEnum, optionalText, requiredText, stringsOf } from '../actions/inputs.ts';
 import {
   parseAccount,
   parseAllocation,
@@ -25,7 +25,7 @@ import {
   type RiskApprovalRequest,
   type ApprovalOutcome,
   type Strategy,
-  type PortfolioView,
+  type TradingAccount,
 } from '../../shared/trading/index.ts';
 import { probeEgressIp } from './egress.ts';
 import { StrategyInUseError, type TradingRuntime } from './runtime.ts';
@@ -139,7 +139,7 @@ export interface TradingActionOptions {
  */
 function strategySummaryOf(strategy: Strategy): Record<string, unknown> {
   return {
-    id: strategy.id,
+    strategyId: strategy.id,
     slug: strategy.slug,
     name: strategy.name,
     ...(strategy.riskRuleId === undefined ? {} : { riskRuleId: strategy.riskRuleId }),
@@ -155,7 +155,7 @@ type ExecutorInfo = ReturnType<TradingRuntime['executors']['list']>[number];
 /** 执行器摘要行。 */
 function executorSummaryOf(executor: ExecutorInfo): Record<string, unknown> {
   return {
-    id: executor.id,
+    executorId: executor.id,
     modes: [...executor.modes],
     ...(executor.venue === undefined ? {} : { venue: executor.venue }),
     ...(executor.marketType === undefined ? {} : { marketType: executor.marketType }),
@@ -166,7 +166,7 @@ function executorSummaryOf(executor: ExecutorInfo): Record<string, unknown> {
 /** 执行器完整行（建账户时要照它问凭据字段）。 */
 function executorFullOf(executor: ExecutorInfo): Record<string, unknown> {
   return {
-    id: executor.id,
+    executorId: executor.id,
     modes: [...executor.modes],
     orderTypes: [...(executor.orderTypes ?? ['limit'])],
     orderEntryTypes: [...(executor.orderEntryTypes ?? executor.orderTypes ?? ['limit'])],
@@ -189,59 +189,15 @@ function executorFullOf(executor: ExecutorInfo): Record<string, unknown> {
   };
 }
 
-const PORTFOLIO_SECTIONS = ['summary', 'positions', 'exposure', 'performance', 'reconciliation'] as const;
-const portfolioSections = {
-  type: 'array', minItems: 1, maxItems: PORTFOLIO_SECTIONS.length,
-  items: { type: 'string', enum: PORTFOLIO_SECTIONS },
-  description: '默认 summary。positions 为持仓，exposure 含净敞口、总敞口和各标的权重，performance 含权益和盈亏，reconciliation 为账户对账差额。已实现盈亏仅含本系统记录的成交。',
-} as const;
-
-function portfolioSectionsOf(args: unknown) {
-  return new Set(stringsOf(args, 'sections', PORTFOLIO_SECTIONS.length) ?? ['summary']);
+function strategyReceipt({ value: { id, ...strategy }, revision }: { value: Strategy; revision: number }) {
+  return { ...strategy, strategyId: id, revision };
 }
 
-/** 分区来自同一次组合快照，策略组合不拥有账户现金或对账记录。 */
-function portfolioView(portfolio: PortfolioView, requested: ReadonlySet<string>) {
-  const { id, scope, label, asOf, executor, positions, cash, availableCash, equity, exposure,
-    realizedPnl, unrealizedPnl, reconciliation } = portfolio;
-  const sections: Record<string, unknown> = {};
-  const { marketType, ...executorInfo } = executor ?? {};
-  function symbolOf({ venue, ticker, market }: PortfolioView['positions'][number]['instrument']) {
-    return { venue, ticker, market: market ?? (venue === executor?.venue ? marketType : undefined) };
-  }
-  const performance = {
-    ...(cash === undefined ? {} : { cash }),
-    ...(availableCash === undefined ? {} : { availableCash }),
-    ...(equity === undefined ? {} : { equity }),
-    realizedPnl, unrealizedPnl, totalPnl: realizedPnl + unrealizedPnl,
-  };
-  if (requested.has('summary')) sections.summary = {
-    ...performance, exposure, positionCount: positions.length,
-    ...(reconciliation === undefined ? {} : { reconciliationCount: reconciliation.length }),
-  };
-  if (requested.has('positions')) {
-    sections.positions = positions.map(({ instrument, ...position }) => ({
-      symbol: symbolOf(instrument), ...(instrument.name === undefined ? {} : { name: instrument.name }), ...position,
-    }));
-  }
-  if (requested.has('exposure')) sections.exposure = {
-    ...exposure,
-    positions: positions.map(({ instrument, notional, weight }) => ({
-      symbol: symbolOf(instrument), notional, weight,
-    })),
-  };
-  if (requested.has('performance')) sections.performance = performance;
-  if (requested.has('reconciliation')) {
-    sections.reconciliation = reconciliation?.map(({ instrument, ...row }) => ({ symbol: symbolOf(instrument), ...row }))
-      ?? { ok: false, code: 'not-covered' };
-  }
-  return {
-    portfolioId: id, scope, label, asOf,
-    ...(executor && { executor: { ...executorInfo, market: marketType }, currency: executor.currency }),
-    sections,
-    availableSections: PORTFOLIO_SECTIONS.filter(key => key !== 'reconciliation' || reconciliation !== undefined),
-  };
+function accountReceipt({ value: { id, ...account }, revision }: { value: TradingAccount; revision: number }) {
+  return { ...account, accountId: id, revision };
 }
+
+const STRATEGY_SECTIONS = ['definition', 'positions', 'exposure', 'performance'] as const;
 
 /** 文件内容的字节数与行数。 */
 function sizeOf(text: string): { bytes: number; lines: number } {
@@ -253,7 +209,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   const disposers: Array<() => void> = [];
   disposers.push(registry.describe(
     'trading',
-    '交易前用 executor.list_accounts 查询账户，再按 executorSessionId 和 accountId 调 executor.read_account 或 executor.list_positions。组合先 data.list_portfolios，再用 data.view_portfolio 选择分区。账户管理用 account.*，策略与风控用 strategy.* / allocation.* / risk.* / reconcile.*。',
+    '交易前用 executor.list_accounts 查询账户，再按 executorSessionId 和 accountId 调 executor.read_account 或 executor.list_positions。策略归因先 strategy.list，再用 strategy.status 选择分区。账户管理用 account.*，策略与风控用 strategy.* / allocation.* / risk.* / reconcile.*。',
   ));
   const add = (
     action: Parameters<ActionRegistry['register']>[0],
@@ -330,10 +286,10 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     name: 'account.create', side: 'host', title: '创建交易账户',
     idempotency: 'mutable', class: 'display',
     args: {
-      type: 'object', required: ['label', 'mode'],
+      type: 'object', additionalProperties: false, required: ['label', 'mode', 'executorId'],
       properties: {
         /** 省略时按 label 生成（agent 不需要自己编 id）。 */
-        id: { type: 'string' }, label: { type: 'string' }, executorId: { type: 'string' },
+        accountId: { type: 'string' }, label: { type: 'string' }, executorId: { type: 'string' },
         mode: { type: 'string', enum: ['paper', 'testnet', 'live'] },
         /** 省略时读当前集合的 revision：创建仍是 CAS，只是不必先读一遍。 */
         baseRevision: { type: 'number' },
@@ -368,91 +324,86 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const slug = safeSlug(label) ?? `${String(mode)}-${randomUUID().replaceAll('-', '').slice(0, 8)}`;
       const parsed = parseAccount({
         ...value,
-        id: typeof value.id === 'string' && value.id !== '' ? value.id : `acct_${slug}`,
+        id: optionalText(args, 'accountId', 200) ?? `acct_${slug}`,
         executorId,
       });
       if (!parsed.ok) throw new Error(parsed.message);
       const baseRevision = typeof value.baseRevision === 'number' ? value.baseRevision : snapshot.revision;
-      return rt.createAccount(parsed.value, baseRevision, secretValuesOf(value.credentials));
+      const created = await rt.createAccount(parsed.value, baseRevision, secretValuesOf(value.credentials));
+      return accountReceipt(created);
     },
   });
-  add({
-    name: 'strategy.list', side: 'host', title: '列出策略:默认只给摘要;完整配置用 strategy.status', idempotency: 'pure',
-    args: {
-      type: 'object',
-      properties: {
-        query: { type: 'string', description: '按 id / slug / name 子串过滤' },
-        limit: { type: 'integer', minimum: 1, description: '每页条数,默认 50,最大 200' },
-        offset: { type: 'integer', minimum: 0 },
-        detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 完整策略(风控配置、白名单)' },
-      },
-    },
+  add(tradingRead({
+    name: 'strategy.list', title: '按名称、标识或目录名查找策略',
+    args: { type: 'object', properties: { query: { type: 'string' }, ...pagination } },
     returns: {
-      type: 'object',
-      required: ['revision', 'total', 'items'],
+      type: 'object', required: ['revision', 'total', 'items'],
       properties: {
-        revision: { type: 'integer' },
-        total: { type: 'integer', description: '过滤后的策略数' },
-        offset: { type: 'integer' },
-        limit: { type: 'integer' },
-        items: {
-          type: 'array',
-          items: {
-            type: 'object',
-            properties: {
-              id: { type: 'string' },
-              slug: { type: 'string' },
-              name: { type: 'string' },
-              riskRuleId: { type: 'string' },
-              attachedSessionId: { type: 'string' },
-              updatedAt: { type: 'integer' },
-              symbolCount: { type: 'integer', description: '风控白名单里的标的数' },
-            },
-          },
-        },
+        revision: { type: 'integer' }, total: { type: 'integer' }, nextCursor: { type: 'string' },
+        items: { type: 'array', items: { type: 'object', properties: {
+          strategyId: { type: 'string' }, slug: { type: 'string' }, name: { type: 'string' },
+          riskRuleId: { type: 'string' }, attachedSessionId: { type: 'string' },
+          updatedAt: { type: 'integer' }, symbolCount: { type: 'integer' },
+        } } },
       },
     },
-    examples: [{}, { query: 'btc' }, { detail: 'full' }],
+    links: ['strategy.status', 'strategy.nav'],
     run: async (args, context) => {
-      const query = optionalText(args, 'query')?.toLowerCase();
-      const limit = optionalInteger(args, 'limit', 1, 200) ?? 50;
-      const offset = optionalInteger(args, 'offset', 0, 100_000) ?? 0;
-      const detail = optionalEnum(args, 'detail', ['compact', 'full'] as const);
+      const query = optionalText(args, 'query', 200)?.toLowerCase();
+      const page = pageOf(args);
       const snapshot = await (await runtime(context)).strategies.read();
-      const filtered = query === undefined || query === ''
-        ? snapshot.items
-        : snapshot.items.filter((strategy) => [strategy.id, strategy.slug, strategy.name]
-          .some((value) => value.toLowerCase().includes(query)));
-      const page = filtered.slice(offset, offset + limit);
-      return {
-        revision: snapshot.revision,
-        total: filtered.length,
-        offset,
-        limit,
-        items: detail === 'full' ? page : page.map(strategySummaryOf),
-      };
+      const hits = snapshot.items.filter(item => !query ||
+        [item.id, item.name, item.slug].some(value => value.toLowerCase().includes(query)));
+      return { revision: snapshot.revision, ...page(hits.map(strategySummaryOf)) };
     },
-  });
-  add({
-    name: 'strategy.status', side: 'host', title: '读一个策略', idempotency: 'pure',
-    args: { type: 'object', required: ['strategyId'], properties: { strategyId: { type: 'string' } } },
+  }));
+  add(tradingRead({
+    name: 'strategy.status', title: '查看策略定义、归因持仓、敞口和盈亏',
+    args: { type: 'object', required: ['strategyId'], properties: {
+      strategyId: { type: 'string', description: '取自 strategy.list 的 items[].strategyId' },
+      sections: { type: 'array', minItems: 1, maxItems: STRATEGY_SECTIONS.length,
+        items: { type: 'string', enum: STRATEGY_SECTIONS },
+        description: '默认 definition。持仓与盈亏仅按该策略执行会话的自身成交和模拟期初仓归因，权重以总敞口为分母。' },
+    } },
+    returns: { type: 'object', description: 'strategyId、revision、availableSections 和所选 sections。标的在 positions[].symbol。estimated 为 true 表示存在缺少标记价、按成本估算的仓位。' },
+    links: ['strategy.list', 'strategy.nav', 'executor.list_accounts', 'data.read_quotes'],
+    examples: [{ strategyId: 'strat_alpha', sections: ['positions', 'exposure', 'performance'] }],
     run: async (args, context) => {
+      const strategyId = requiredText(args, 'strategyId', 200);
+      const requested = new Set(stringsOf(args, 'sections', STRATEGY_SECTIONS.length) ?? ['definition']);
       const rt = await runtime(context);
       const snapshot = await rt.strategies.read();
-      const strategy = snapshot.items.find((item) => item.id === (args as { strategyId: string }).strategyId);
-      if (strategy === undefined) return null;
-      return strategy;
+      const strategy = snapshot.items.find(item => item.id === strategyId);
+      if (!strategy) throw codedError('unknown-path', '未找到策略，请用 strategy.list 核对 strategyId');
+      const { id, ...definition } = strategy;
+      const sections: Record<string, unknown> = {};
+      if (requested.has('definition')) sections.definition = definition;
+      let asOf: number | undefined;
+      if ([...requested].some(key => key !== 'definition')) {
+        const result = await rt.portfolioViews(strategyId);
+        const view = result.portfolios.find(item => item.scope.kind === 'strategy' && item.scope.strategyId === id);
+        if (!view) throw codedError('data-unavailable', '策略执行会话快照不可用');
+        asOf = view.asOf;
+        const { positions, exposure, realizedPnl, unrealizedPnl } = view;
+        const estimated = positions.some(position => position.markSource === 'cost');
+        if (requested.has('positions')) sections.positions = positions.map(({ instrument, ...row }) => ({ symbol: instrument, ...row }));
+        if (requested.has('exposure')) sections.exposure = { ...exposure, estimated,
+          positions: positions.map(({ instrument, notional, weight }) => ({ symbol: instrument, notional, weight })) };
+        if (requested.has('performance')) sections.performance = { estimated, realizedPnl, unrealizedPnl, totalPnl: realizedPnl + unrealizedPnl };
+      }
+      return { strategyId, name: strategy.name, slug: strategy.slug, revision: snapshot.revision,
+        asOf, availableSections: STRATEGY_SECTIONS, sections };
     },
-  });
+  }));
   add({
     name: 'strategy.create', side: 'host', title: '创建策略',
     idempotency: 'mutable', class: 'display',
     args: {
-      type: 'object', required: ['name'],
+      type: 'object', additionalProperties: false, required: ['name'],
       properties: {
         name: { type: 'string' },
         /** 省略时按 name 生成。 */
-        id: { type: 'string' }, slug: { type: 'string' },
+        strategyId: { type: 'string' }, slug: { type: 'string' },
         description: { type: 'string' }, tags: { type: 'array' }, sourceIds: { type: 'array' },
         /** 单选的风控规则 id（内置或插件注册）。 */
         riskRuleId: { type: 'string' }, riskRuleConfig: RISK_RULE_CONFIG_ARGS,
@@ -484,7 +435,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       }
       const parsed = parseStrategy({
         ...value,
-        id: typeof value.id === 'string' && value.id !== '' ? value.id : `strat_${slug}`,
+        id: optionalText(args, 'strategyId', 200) ?? `strat_${slug}`,
         slug,
       });
       if (!parsed.ok) throw new Error(parsed.message);
@@ -503,9 +454,9 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
        * 建出来的 Executor Session 既下不了单也收不到叫醒。
        */
       if (value.attach !== false && context?.sessionId !== undefined && context.sessionId !== '') {
-        await attachStrategy(rt, created.value.id, context.sessionId, context);
+        return strategyReceipt(await attachStrategy(rt, created.value.id, context.sessionId, context));
       }
-      return created;
+      return strategyReceipt(created);
     },
   });
   add({
@@ -524,54 +475,30 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       };
     },
   });
-  add({
-    name: 'executor.list', side: 'host', title: '列出已注册执行器:默认只给摘要,建账户要的凭据字段用 id 或 detail:"full"', idempotency: 'pure',
-    args: {
-      type: 'object',
-      properties: {
-        id: { type: 'string', description: '只看这一个执行器(完整字段,含 credentialFields)' },
-        query: { type: 'string', description: '按 id / venue / marketType 子串过滤' },
-        limit: { type: 'integer', minimum: 1, description: '每页条数,默认 20,最大 100' },
-        offset: { type: 'integer', minimum: 0 },
-        detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 整页完整字段(费用/手数/凭据字段)' },
-      },
-    },
-    returns: {
-      type: 'object',
-      required: ['executors', 'total'],
-      properties: {
-        executors: { type: 'array', items: { type: 'object' } },
-        total: { type: 'integer' },
-        offset: { type: 'integer' },
-        limit: { type: 'integer' },
-      },
-    },
-    examples: [{}, { id: 'paper:binance:spot' }, { query: 'paper:tencent' }],
+  add(tradingRead({
+    name: 'executor.list', title: '按名称或市场查找执行器，传 executorId 读取费用、手数和凭据字段',
+    args: { type: 'object', properties: {
+      executorId: { type: 'string' }, query: { type: 'string' }, ...pagination,
+      detail: { type: 'string', enum: ['compact', 'full'], description: 'full 展开整页执行器详情' },
+    } },
+    returns: { type: 'object', required: ['items', 'total'], properties: {
+      items: { type: 'array', items: { type: 'object', properties: { executorId: { type: 'string' } } } },
+      total: { type: 'integer' }, nextCursor: { type: 'string' },
+    } },
+    examples: [{}, { executorId: 'paper:binance:spot' }, { query: 'paper:tencent' }],
     run: async (args, context) => {
-      const id = optionalText(args, 'id');
+      const executorId = optionalText(args, 'executorId');
       const query = optionalText(args, 'query')?.toLowerCase();
-      const limit = optionalInteger(args, 'limit', 1, 100) ?? 20;
-      const offset = optionalInteger(args, 'offset', 0, 100_000) ?? 0;
+      const page = pageOf(args);
       const detail = optionalEnum(args, 'detail', ['compact', 'full'] as const);
       const all = (await runtime(context)).executors.list();
-      if (id !== undefined) {
-        const found = all.filter((executor) => executor.id === id);
-        if (found.length === 0) throw new Error(`executor-not-found: ${id}`);
-        return { executors: found.map(executorFullOf), total: found.length, offset: 0, limit: found.length };
-      }
-      const filtered = query === undefined || query === ''
-        ? all
-        : all.filter((executor) => [executor.id, executor.venue, executor.marketType]
-          .some((value) => value !== undefined && value.toLowerCase().includes(query)));
-      const page = filtered.slice(offset, offset + limit);
-      return {
-        executors: page.map(detail === 'full' ? executorFullOf : executorSummaryOf),
-        total: filtered.length,
-        offset,
-        limit,
-      };
+      const filtered = all.filter(executor => (!executorId || executor.id === executorId) &&
+        (!query || [executor.id, executor.venue, executor.marketType].some(value => value?.toLowerCase().includes(query))));
+      if (executorId && !filtered.length) throw codedError('unknown-path', '未找到符合条件的执行器');
+      const result = page(filtered);
+      return { ...result, items: result.items.map(executorId || detail === 'full' ? executorFullOf : executorSummaryOf) };
     },
-  });
+  }));
   add({
     name: 'risk.list', side: 'host', title: '列出已注册风控规则', idempotency: 'pure', args: { type: 'object' },
     /*
@@ -644,7 +571,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         throw new Error('reconcile-policy-missing');
       }
       const baseRevision = typeof value.baseRevision === 'number' ? value.baseRevision : snapshot.revision;
-      return rt.strategies.update(current.id, patch as Partial<typeof current>, baseRevision);
+      return strategyReceipt(await rt.strategies.update(current.id, patch as Partial<typeof current>, baseRevision));
     },
   });
   add({
@@ -782,16 +709,16 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
        */
       const sessionId = context?.sessionId ?? value.sessionId;
       if (sessionId === undefined || sessionId === '') throw new Error('sessionId is required');
-      return attachStrategy(await runtime(context), value.strategyId, sessionId, context);
+      return strategyReceipt(await attachStrategy(await runtime(context), value.strategyId, sessionId, context));
     },
   });
   add({
     name: 'strategy.detach', side: 'host', title: '把策略从会话上摘下来', idempotency: 'mutable', class: 'display',
     args: { type: 'object', required: ['strategyId'], properties: { strategyId: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).detachStrategy((args as { strategyId: string }).strategyId),
+    run: async (args, context) => strategyReceipt(await (await runtime(context)).detachStrategy(requiredText(args, 'strategyId', 200))),
   });
-  add({
-    name: 'strategy.nav', side: 'host', title: '策略切片的净值序列(默认降采样到 30 点;detail:"full" 到 1000)', idempotency: 'pure',
+  add(tradingRead({
+    name: 'strategy.nav', title: '读取策略净值序列，默认降采样到 30 点，最多 1000 点',
     args: {
       type: 'object', required: ['strategyId'],
       properties: {
@@ -837,10 +764,10 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       });
       return { ...result, maxPoints };
     },
-  });
+  }));
 
   /*
-   * ── 账户的「改 / 删 / 测 / 持仓」──────────────────────────────────────
+   * ── 账户的「改 / 删 / 测」──────────────────────────────────────
    * 创建之后账户还会变：换模式、换执行器、改上限、测连接、移除。这些以前
    * 只有设置对话框能做，agent 只能看着一个建错的账户。
    */
@@ -868,7 +795,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       if (Object.keys(patch).length === 0 && value.credentials === undefined) {
         throw new Error('nothing to update');
       }
-      return (await runtime(context)).updateAccount(accountId, patch, secretValuesOf(value.credentials));
+      return accountReceipt(await (await runtime(context)).updateAccount(accountId, patch, secretValuesOf(value.credentials)));
     },
   });
   add({
@@ -881,56 +808,6 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     args: { type: 'object', required: ['accountId'], properties: { accountId: { type: 'string' } } },
     run: async (args, context) => (await runtime(context)).testAccount((args as { accountId: string }).accountId),
   });
-  add(tradingRead({
-    name: 'data.list_portfolios', title: '分页列出账户和策略组合，默认只返回摘要，可按 sections 展开',
-    links: ['data.view_portfolio'],
-    args: { type: 'object', properties: { ...pagination, sections: portfolioSections } },
-    returns: {
-      type: 'object', required: ['portfolios', 'failures', 'total'],
-      description: 'portfolios 每项与 data.view_portfolio 同形。total 为可读数量，failures 列出快照不可用的组合。',
-      properties: {
-        portfolios: { type: 'array', items: { type: 'object', properties: { portfolioId: { type: 'string' } } } },
-        failures: { type: 'array', items: { type: 'object' } },
-        total: { type: 'integer' }, nextCursor: { type: 'string' },
-      },
-    },
-    examples: [{}, { sections: ['summary', 'positions'], limit: 10 }],
-    run: async (args, context) => {
-      const page = pageOf(args);
-      const sections = portfolioSectionsOf(args);
-      const view = await (await runtime(context)).portfolioViews();
-      const { items, ...meta } = page(view.portfolios);
-      return {
-        ...meta,
-        portfolios: items.map(item => portfolioView(item, sections)),
-        failures: view.failures.map(({ id }) => ({ portfolioId: id, code: 'data-unavailable' })),
-      };
-    },
-  }));
-  add(tradingRead({
-    name: 'data.view_portfolio', title: '查看同一组合快照的摘要、持仓、敞口、盈亏和对账明细',
-    examples: [{ portfolioId: 'strat:strat_a', sections: ['positions', 'exposure', 'performance'] }],
-    links: ['data.list_portfolios', 'data.read_quotes', 'allocation.list'],
-    args: {
-      type: 'object', required: ['portfolioId'],
-      properties: {
-        portfolioId: { type: 'string', description: '取自 data.list_portfolios 的 portfolios[].portfolioId' },
-        sections: portfolioSections,
-      },
-    },
-    returns: { type: 'object', description: 'portfolioId、scope、label、asOf、availableSections 与所选 sections。持仓标的见 sections.positions[].symbol。' },
-    run: async (args, context) => {
-      const portfolioId = requiredText(args, 'portfolioId', 210);
-      const sections = portfolioSectionsOf(args);
-      const view = await (await runtime(context)).portfolioViews();
-      const found = view.portfolios.find(item => item.id === portfolioId);
-      if (!found) {
-        if (view.failures.some(item => item.id === portfolioId)) throw codedError('data-unavailable', '账户快照暂不可用');
-        throw codedError('unknown-path', '未找到组合，请用 data.list_portfolios 核对 portfolioId');
-      }
-      return portfolioView(found, sections);
-    },
-  }));
   add({
     name: 'allocation.list', side: 'host', title: '读归因表', idempotency: 'pure', args: { type: 'object' },
     run: async (_args, context) => (await runtime(context)).allocations.read(),

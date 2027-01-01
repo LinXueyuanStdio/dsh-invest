@@ -3,7 +3,7 @@ import { FeedError } from '../../../src/host/feed/index.ts';
 import { validateArgs } from '../../../src/host/actions/args.ts';
 import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
 import type { ActionCall } from 'dsh-invest-executor';
-import type { ExecutorParticipant, ExecutorSessionApi } from 'dsh-invest-executor-api';
+import { ExecutorApiError, type ExecutorParticipant, type ExecutorSessionApi } from 'dsh-invest-executor-api';
 import { registerExecutorBridgeActions } from '../../../src/host/trading/executor-actions.ts';
 
 
@@ -18,10 +18,12 @@ function apiOf() {
         executorSessionId: id, asOfSeq: id === 'live' ? 2 : 10,
         accounts: [{
           accountId: 'a1', executorId: 'ex', venue: 'binance', mode: id === 'live' ? 'live' : 'paper',
-          positionsComplete: false, equity: id === 'live' ? '1000.50' : '100.00', cash: '5.00',
+          positionsComplete: id === 'live', realizedPnl: '3', unrealizedPnl: '-1', equity: id === 'live' ? '1000.50' : '100.00', cash: '5.00',
         }],
         executors: [{ executorId: 'ex', accountId: 'a1', venue: 'binance', kind: 'perp', marketType: 'linear-usdt' }],
-        positions: ['a1', 'a2', 'a1'].map((accountId, index) => ({ accountId, instrument: { ticker: 'T' + index } })),
+        positions: ['a1', 'a2', 'a1'].map((accountId, index) => ({ accountId, instrument: { ticker: 'T' + index },
+          qty: index === 0 ? '2' : '-1', avg: '9', mark: '10' })),
+        reconcile: ['a1', 'a2'].map(accountId => ({ accountId, instrument: { ticker: 'T0' }, status: 'resolved' })),
         actions: [{
           name: 'order.place', owner: 'executor', actionId: 'order.place:x',
           target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a1' },
@@ -62,12 +64,12 @@ it('exposes list/actions/inbox/create/submit/control through the same API', asyn
     .toMatchObject({ items: [{ actionId: 'act-1' }], total: 1, status: 'pending' });
 
   await registry.get('executor.create')!.run({
-    accounts: [{
+    executorSessionId: 'es_9', accounts: [{
       executorId: 'paper:binance:linear-usdt', pluginId: 'binance', kind: 'perp', mode: 'paper',
       venue: 'binance', accountId: 'a1', accountRef: 'paper:es_1:a1',
     }],
   }, { sessionId: 'agent-1' });
-  expect(created[0]).toMatchObject({ agentSessionId: 'agent-1' });
+  expect(created[0]).toMatchObject({ sessionId: 'es_9', agentSessionId: 'agent-1' });
   // 建完自动打开它的整页：动作把「该展示哪一页」声明成 reveal，代理负责推送。
   expect(registry.get('executor.create')!.reveal?.({ executorSessionId: 'es_9', title: '会话九' }))
     .toEqual({ kind: 'executor-session', params: { executorSessionId: 'es_9' }, title: '会话九' });
@@ -141,8 +143,13 @@ it('列出常驻实盘和模拟账户，按会话隔离同名账户及其余额'
     scope: 'session', complete: true, items: [{ accountId: 'a1', mode: 'live' }],
   });
   const read = registry.get('executor.read_account')!;
-  expect(await read.run({ executorSessionId: 'live', accountId: 'a1' })).toMatchObject({ equity: '1000.50' });
-  expect(await read.run({ executorSessionId: 'es_1', accountId: 'a1' })).toMatchObject({ equity: '100.00', cash: '5.00' });
+  expect(await read.run({ executorSessionId: 'live', accountId: 'a1' })).toMatchObject({ sections: { summary: { equity: '1000.50' } } });
+  expect(await read.run({ executorSessionId: 'live', accountId: 'a1', sections: ['performance', 'exposure', 'reconciliation'] }))
+    .toMatchObject({ sections: { performance: { totalPnl: 2 }, exposure: { net: 10, gross: 30 },
+      reconciliation: [{ accountId: 'a1', symbol: { ticker: 'T0' } }] } });
+  expect(await read.run({ executorSessionId: 'es_1', accountId: 'a1', sections: ['exposure'] }))
+    .toMatchObject({ sections: { exposure: { ok: false, code: 'incomplete-positions' } } });
+  expect(await read.run({ executorSessionId: 'es_1', accountId: 'a1' })).toMatchObject({ sections: { summary: { equity: '100.00', cash: '5.00' } } });
   await expect(read.run({ executorSessionId: 'es_1', accountId: 'missing' })).rejects.toMatchObject({ code: 'unknown-path' });
   await expect(read.run({ executorSessionId: 'unavailable', accountId: 'a1' })).rejects.toMatchObject({
     code: 'data-unavailable', message: expect.not.stringContaining('private-provider-message'),
@@ -156,9 +163,9 @@ it('按账户分页持仓，保留快照完整性，快照更新后需重新获�
   const read = registry.get('executor.list_positions')!;
   const target = { executorSessionId: 'es_1', accountId: 'a1' };
   const page = await read.run({ ...target, limit: 1 }) as { nextCursor: string };
-  expect(page).toMatchObject({ ...target, positionsComplete: false, total: 2, complete: false, items: [{ instrument: { ticker: 'T0' } }] });
+  expect(page).toMatchObject({ ...target, positionsComplete: false, total: 2, complete: false, items: [{ symbol: { ticker: 'T0', market: 'linear-usdt', venue: 'binance' }, weight: 0.2 }] });
   expect(await read.run({ ...target, cursor: page.nextCursor })).toMatchObject({
-    positionsComplete: false, complete: true, items: [{ instrument: { ticker: 'T2' } }],
+    positionsComplete: false, complete: true, items: [{ symbol: { ticker: 'T2' }, weight: -0.1 }],
   });
   await expect(read.run({ ...target, executorSessionId: 'live', cursor: page.nextCursor })).rejects.toMatchObject({ code: 'bad-args' });
 });
@@ -187,6 +194,16 @@ it('委托、成交与流水使用结构化标的和独立筛选项，原样保�
   await expect(registry.get('executor.list_orders')!.run({ ...sessionAccount, from: 30, to: 1 }))
     .rejects.toMatchObject({ code: 'bad-args' });
   expect(query).toHaveBeenCalledTimes(3);
+});
+
+it('账户不提供流水时标明能力限制', async () => {
+  const { api } = apiOf();
+  const registry = createActionRegistry();
+  registerExecutorBridgeActions(registry, async () => ({
+    ...api, ledger: async () => { throw new ExecutorApiError('ledger-unsupported', 'no ledger'); },
+  }));
+  await expect(registry.get('executor.list_ledger_entries')!.run(sessionAccount))
+    .rejects.toMatchObject({ code: 'not-implemented' });
 });
 
 it('账户环境行情与下单表单先核对场馆和市场，再向执行器传入代码', async () => {
@@ -467,7 +484,7 @@ it('executor.create 的 accounts 带完整的账户字段 schema', () => {
   ]);
   expect(Object.keys(item.properties)).toEqual([
     'executorId', 'pluginId', 'kind', 'mode', 'venue', 'accountId', 'accountRef',
-    'instruments', 'initialCash', 'leverage', 'marginMode', 'positionMode',
+    'symbols', 'initialCash', 'leverage', 'marginMode', 'positionMode',
   ]);
 });
 
@@ -489,7 +506,7 @@ it('executor.seed_positions 把每个账户的现金与持仓传给 API', async 
       accountId: 'paper:es_1:paper-tencent-stock',
       cash: 80,
       positions: [{
-        instrument: { venue: 'tencent', ticker: '603667', market: 'stock' },
+        symbol: { venue: 'tencent', ticker: '603667', market: 'stock' },
         qty: 2200, avgPrice: 52.405, sellableQty: 2200, markPrice: 60.34,
       }],
     }],

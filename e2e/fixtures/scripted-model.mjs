@@ -225,7 +225,7 @@ function paperTemplateCall(messages) {
     return {
       action: 'strategy.create',
       args: {
-        id: 'strat_template_paper' + suffix,
+        strategyId: 'strat_template_paper' + suffix,
         slug,
         name: '纸面盘 · BTC/USDT 永续 1 小时',
         document: '# 纸面盘 · BTC/USDT 永续 1 小时\n\n先把执行会话跑起来；策略细节留到会话里。\n',
@@ -255,7 +255,7 @@ function paperTemplateCall(messages) {
           marginMode: 'cross',
           positionMode: 'one-way',
           // header 的标的必须是结构字段（venue/ticker/market），不能再传旧的三段字符串。
-          instruments: [{ venue: 'binance', ticker: 'BTC/USDT' }],
+          symbols: [{ venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' }],
         }],
       },
     };
@@ -325,7 +325,7 @@ function callFor(messages) {
     return {
       action: 'strategy.create',
       args: {
-        id: STRATEGY_ID,
+        strategyId: STRATEGY_ID,
         name: STRATEGY_NAME,
         slug: SCRIPTED_TOKEN,
         document: `# ${STRATEGY_NAME}\n\n只做 BTC/USDT：突破时买入 0.001，风控用 full-access。\n`,
@@ -335,7 +335,7 @@ function callFor(messages) {
       },
     };
   }
-  if (last.includes(`"id":"${STRATEGY_ID}"`) && !last.includes('executorSessionId')) {
+  if (last.includes(`"strategyId":"${STRATEGY_ID}"`) && !last.includes('executorSessionId')) {
     // paper 账户随 Executor Session 自带（不再有全局 paper 账户）。
     return {
       action: 'executor.create',
@@ -351,7 +351,7 @@ function callFor(messages) {
           venue: 'binance',
           accountId: ACCOUNT_ID,
           accountRef: `paper:${SCRIPTED_TOKEN}:paper:binance:spot`,
-          instruments: [{ venue: 'binance', ticker: 'BTC/USDT' }],
+          symbols: [{ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' }],
           initialCash: 10000,
         }],
       },
