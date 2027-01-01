@@ -114,6 +114,13 @@ it('keeps the side colors tied to the host palette in the stylesheet', () => {
   expect(POSITION_CARD_CSS).toContain('[data-pos-side="short"] { --dsh-pos-side: var(--dsh-invest-down');
 });
 
+it('inherits panel colors when the host has not supplied theme tokens', () => {
+  const card = POSITION_CARD_CSS.match(/\.dsh-invest-executor-pos-card\s*\{([^}]*)\}/)?.[1];
+  expect(card).toContain('color: var(--dsw-alias-label-primary, inherit)');
+  expect(card).toMatch(/background: var\(--dsw-alias-bg-layer-2, color-mix\(in srgb, currentColor [\d.]+%, transparent\)\)/);
+  expect(POSITION_CARD_CSS).not.toMatch(/var\(--dsw-alias-label-\w+,\s*#/);
+});
+
 it('labels amounts and prices with the settle/quote unit', () => {
   const html = render();
   expect(html).toContain('未实现盈亏 (USDT)');
