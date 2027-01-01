@@ -90,7 +90,7 @@ async function visitTabs(page: Page) {
           const from = reads.length;
           await card.evaluate(el => el.scrollIntoView({ block: 'center' }));
           await settle(from);
-          if (id === 'global.inventory') {
+          if (id === 'global.metalPositions') {
             const next = reads.length;
             await card.locator('.dsh-invest-market-filters button').nth(1).click();
             await settle(next);
@@ -216,8 +216,12 @@ function cardReads(id: string, scenes: readonly string[], reads: Read[]) {
   return reads.filter(r => {
     if (!scenes.includes(r.scene)) return false;
     if (tab === 'global' && r.scene === 'market:index-valuation') return r.params.market === 'hk' || r.params.market === 'us';
-    if (id === 'global.crypto' && r.scene === 'market:crypto-top') return r.params.sort === 'volume';
-    if (r.scene === 'market:index-valuation') return r.params.market === (tab === 'a-share' ? 'cn' : tab);
+    if (id === 'global.coins' && r.scene === 'market:crypto-top') return r.params.sort === 'volume';
+    if (r.scene === 'market:index-valuation') {
+      if (tab === 'a-share') return r.params.market === 'cn';
+      const index: Record<string, string> = { 'hk.hsi': 'HSI', 'hk.hstech': 'HSTECH', 'us.spx': '.INX', 'us.ixic': '.IXIC' };
+      return r.params.market === tab && r.params.index === index[id];
+    }
     if (r.params.sort) return r.params.sort === (name === 'flow' ? 'amount' : name!.replace('-', '_'));
     return true;
   });

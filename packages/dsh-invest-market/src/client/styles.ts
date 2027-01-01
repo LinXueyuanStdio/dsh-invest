@@ -1705,24 +1705,6 @@ ${ETF_FLOW_CSS}
   color: var(--market-down);
 }
 
-/* ── 多张榜单并排（ETF / 可转债 / 加密货币） ─────────────────────────── */
-
-.dsh-invest-market-lists {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-
-/* 四张榜两两并排；三张仍然三列。 */
-.dsh-invest-market-lists.is-four {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-/* 两张榜（港股/美股涨跌）并排。 */
-.dsh-invest-market-lists.is-two {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 /* ── ETF 行情板 ───────────────────────────────────────────────────────── */
 
 .dsh-invest-market-etf-board {
@@ -3933,8 +3915,7 @@ ${ETF_FLOW_CSS}
 /* ── 宽度分档（容器查询） ─────────────────────────────────────────────── */
 
 @container (max-width: 1000px) {
-  .dsh-invest-market-movers,
-  .dsh-invest-market-lists {
+  .dsh-invest-market-movers {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -3967,12 +3948,6 @@ ${ETF_FLOW_CSS}
 
 @container (max-width: 680px) {
   .dsh-invest-market-valuations {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .dsh-invest-market-lists,
-  .dsh-invest-market-lists.is-four,
-  .dsh-invest-market-lists.is-two {
     grid-template-columns: minmax(0, 1fr);
   }
 

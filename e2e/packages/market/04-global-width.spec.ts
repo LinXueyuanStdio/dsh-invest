@@ -128,7 +128,7 @@ test.describe('US-17h 全球指数的宽度', () => {
 
     // ── 侧栏（约 650px）：每块区域每行三格，三格吃满整行 ──
     const global = marketPanel(page, 'global');
-    for (const id of ['clock', 'fx', 'cny', 'bonds', 'curve', 'commodities', 'crypto', 'events']) {
+    for (const id of ['clock', 'fx', 'cny', 'bonds', 'curve', 'commodities', 'coins', 'cryptoStats', 'events']) {
       await expect(global.locator('[data-module-slot="global.' + id + '"] .dsh-invest-market-world-panel')).toHaveCount(1);
       await global.locator('[data-module-slot="global.' + id + '"]').screenshot({ path: testInfo.outputPath('world-' + id + '.png') });
     }

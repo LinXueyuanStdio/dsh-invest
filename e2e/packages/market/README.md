@@ -35,8 +35,9 @@
 | `14-activity` | A 股大盘点选封板题材、展开个股、切换资金与板块 | 固定场景帧核对上下午时间、三张卡片宽度及跳转 | `timeline-390.png`、`activity-390.png`、`leaders-390.png`、`flows.png` |
 | `08-responsive` | 切分类、A 股分段和容器宽度 | 报价可读，加载及切换后卡片不重叠 | `<category>-<width>.png`、`a-share-<segment>.png` |
 | `09-bond-curves` | 同屏查看转债榜和中债曲线，选期限看历史 | 核对图表联动与切榜后保留的曲线选项 | — |
-| `18-global-insights` 全球布局 | 设 `DSH_E2E_MARKET_LIVE=1`，在 1440 桌面与 390 触屏打开全球页并滚到财经日历 | 31 张卡片阅读顺序符合方案 A，首屏与日历有行情，卡片不重叠且无横向溢出 | `overview-1440.png`、`agenda-1440.png`、`overview-390.png`、`agenda-390.png` |
+| `18-global-insights` 全球布局 | 设 `DSH_E2E_MARKET_LIVE=1`，在 1440 桌面与 390 触屏打开全球页并滚到财经日历 | 39 张卡片阅读顺序符合方案 A，首屏与日历有行情，卡片不重叠且无横向溢出 | `overview-1440.png`、`agenda-1440.png`、`overview-390.png`、`agenda-390.png` |
 | `19-card-drag` | 拖动全球卡片，刷新后从把手打开布局，触屏横拖加密榜单、点按 ETF 榜单把手 | 悬停和键盘聚焦高亮边框，松手保存、刷新保留、键盘恢复默认，横拖不翻页 | `hover.png`、`drag.png`、`narrow.png`、`touch.png`、`funds.png` |
+| `21-layout-settings` | 在全球页切换持仓品种，在港股页拖动估值、关闭跌幅榜和单个估值，再切到美股和全球 | 固定场景帧验证全球 13 张独立卡，港股的操作不影响其他页 | `hk-cards.png`、`us-cards.png`、各全球卡片截图 |
 | `21-layout-settings` | A 股总览中拖动成交额到涨跌家数之前，分别关闭再开启两张卡 | 只隐藏所选卡，窄栏保留调整后的顺序 | `a-share-wide.png`、`a-share-narrow.png` |
 | `21-layout-settings` | 在行情设置中拖动、置顶、搜索和筛选，从卡片把手定位设置 | 隐藏状态随卡片移动，窄屏可操作，关闭全部 ETF 榜单后仍能恢复 | `layout-wide.png`、`layout-narrow.png`、`layout-move.png`、`layout-zh.png`、`layout-etf.png` |
 

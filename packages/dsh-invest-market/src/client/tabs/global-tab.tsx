@@ -10,10 +10,6 @@ import { WORLD_GROUPS, mergedBoard, useWorldIndices, worldBoard } from '../world
 import { Clocks, Events, Metric, Part, Quotes, Rate, Treasury } from '../components/modules/world.tsx';
 import { More, WorldHeat } from '../pages/heat.tsx';
 import type { ReactNode } from 'react';
-import {
-  HK_MOVERS_PARAMS,
-  US_MOVERS_PARAMS,
-} from '../dataset-params.ts';
 import { useDataset } from '../use-dataset.ts';
 import { SCENE_HK_QUOTES, SCENE_WORLD_INDICES } from '../../shared/board-scenes.ts';
 import { SCENE_CRYPTO_GLOBAL, SCENE_FUTURES, SCENE_HK_MOVERS, SCENE_US_MOVERS } from '../../shared/surface-scenes.ts';
@@ -81,7 +77,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
   const allEmpty = hours.status !== 'ready' && states.every((one) => one.status === 'empty');
   const open = props.onOpenInstrument;
   const cryptoOverview = { onClick: () => props.selectTab('crypto'), title: t('category.crypto') };
-  const card = (key: 'clock' | 'cny' | 'fx' | 'bonds' | 'curve' | 'commodities' | 'crypto' | 'events', body: ReactNode) =>
+  const card = (key: 'clock' | 'cny' | 'fx' | 'bonds' | 'curve' | 'commodities' | 'coins' | 'cryptoStats' | 'events', body: ReactNode) =>
     <ModuleTile id={`global.${key}` as const} prefs={prefs} full={key === 'clock'} wide={key === 'events' || key === 'commodities'}>
       <Section kind={key} title={t(`world.${key}`)}>
         <div className="dsh-invest-market-world-panel">{body}</div>
@@ -219,7 +215,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
             ng: t('world.gas'), hg: t('world.copper'), corn: t('world.corn'), wheat: t('world.wheat'), soy: t('world.soy'),
           }} />}</Part></div>
         </div>)}
-        {card('crypto', <>
+        {card('coins',
           <Part {...copy} state={coins}>{value => <>{['BTC', 'ETH', 'SOL'].map(symbol => {
             const coin = value.rows.find(row => row.symbol.toUpperCase() === symbol);
             const usdt = coins.status === 'ready' && coins.source === 'binance:top-tickers';
@@ -231,52 +227,20 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
               }) : undefined} label={symbol} value={coin ? formatPrice(coin.price, locale) + (usdt ? ' USDT' : ' USD') : '—'}
               change={coin?.changePct24h} detail={coin ? formatPct(coin.changePct24h) : '—'} />;
           })}</>}</Part>
+        )}
+        {card('cryptoStats',
           <Part {...copy} state={stats} label={t('crypto.stats.cap')}>{value => <>
             <Metric {...cryptoOverview} label={t('crypto.stats.cap')} value={'$' + formatAmount(value.totalMarketCapUsd, locale)}
               change={value.marketCapChangePct24h} detail={Number.isFinite(value.marketCapChangePct24h) ? formatPct(value.marketCapChangePct24h) : '—'} />
             <Metric {...cryptoOverview} label={t('crypto.stats.volume')} value={'$' + formatAmount(value.totalVolumeUsd, locale)} />
             <Metric {...cryptoOverview} label={t('crypto.stats.dominance')} value={value.btcDominancePct.toFixed(1) + '%'} />
           </>}</Part>
-        </>)}
+        )}
         <Insights visible={visible} scene={scene} page={props} prefs={prefs} {...copy} world={world} hk={indices.hk} hours={hours} china={china} us={us} />
         {card('events', <Part {...copy} state={events}>{value => <Events events={value.rows} t={t} />}</Part>)}
 
-        <ModuleTile prefs={prefs} id="global.movers" visibleOnly full>
-          <Section kind="global-movers" title={t('section.globalMovers')}>
-            <ModuleGrid columns={2}>
-              <ModuleTile id="global.us-movers" scenes={[SCENE_US_MOVERS]}>
-                <OverseasMoversBoard
-                  sceneId={SCENE_US_MOVERS}
-                  params={US_MOVERS_PARAMS}
-                  titleKey="section.usMovers"
-                  kind="us-movers"
-                  emptyHintKey="movers.usEmpty"
-                  data={data}
-                  nonce={nonce}
-                  localeSource={localeSource}
-                  {...(open === undefined ? {} : { onOpenInstrument: open })}
-                  targetOf={(row) => ({ venue: 'eastmoney.us.stock', ticker: row.code.toUpperCase() })}
-                  template="market:index"
-                />
-              </ModuleTile>
-              <ModuleTile id="global.hk-movers" scenes={[SCENE_HK_MOVERS]}>
-                <OverseasMoversBoard
-                  sceneId={SCENE_HK_MOVERS}
-                  params={HK_MOVERS_PARAMS}
-                  titleKey="section.hkMovers"
-                  kind="hk-movers"
-                  emptyHintKey="movers.hkEmpty"
-                  data={data}
-                  nonce={nonce}
-                  localeSource={localeSource}
-                  {...(open === undefined ? {} : { onOpenInstrument: open })}
-                  targetOf={(row) => ({ venue: 'eastmoney.hk.stock', ticker: row.code })}
-                  template="market:index"
-                />
-              </ModuleTile>
-            </ModuleGrid>
-          </Section>
-        </ModuleTile>
+        <OverseasMoversBoard market="us" page={props} prefs={prefs} visible={scene(SCENE_US_MOVERS).visible} />
+        <OverseasMoversBoard market="hk" page={props} prefs={prefs} visible={scene(SCENE_HK_MOVERS).visible} />
       </ModuleGrid>
       <LayoutFooter pageKey="global" localeSource={localeSource} />
     </div>

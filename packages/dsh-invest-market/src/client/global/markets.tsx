@@ -81,11 +81,9 @@ export function Valuations(ctx: Context) {
   </>;
 }
 
-export function Flows(ctx: FundContext) {
-  const { page, t, locale } = ctx;
-  const positions = useDataset<Positions>(page.data, GLOBAL.positions, { market: 'GOLD', report: 'legacy', limit: 10 }, page.nonce, {});
+export function GoldPositions({ positions, ...ctx }: Context & { positions: DatasetState<Positions> }) {
+  const { t, locale } = ctx;
   const [expanded, set] = useState(false);
-  const [weights, showWeights] = useState(false);
   return <>
     <Part {...ctx} state={positions} label="CFTC">{row => {
       const change = row.changeLong != null && row.changeShort != null ? row.changeLong - row.changeShort : undefined;
@@ -98,6 +96,13 @@ export function Flows(ctx: FundContext) {
         {expanded && <small>{detail}</small>}
       </>;
     }}</Part>
+  </>;
+}
+
+export function EtfFlows(ctx: FundContext) {
+  const { page, t, locale } = ctx;
+  const [weights, showWeights] = useState(false);
+  return <>
     <Part {...ctx} state={ctx.nav} label="ETF">{panel => <>
       {panel.basket && <div className="dsh-invest-market-filters">
         <button type="button" aria-pressed={!weights} onClick={() => showWeights(false)}>{t('world.netFlow')}</button>

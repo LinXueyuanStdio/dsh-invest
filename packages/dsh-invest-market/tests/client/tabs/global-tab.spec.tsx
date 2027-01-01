@@ -316,8 +316,8 @@ describe('GlobalTab', () => {
     expect(text('bonds')).toContain('1.800%');
     expect(text('bonds')).toContain('2.100%');
     expect(text('commodities')).toContain('2.79');
-    expect(text('crypto')).toContain('55.9%');
-    expect(text('crypto')).toContain('88,888');
+    expect(text('cryptoStats')).toContain('55.9%');
+    expect(text('coins')).toContain('88,888');
     expect(text('events')).toContain('CPI');
     expect(text('events')).not.toContain('Old data');
     expect(text('indices')).toContain('22,341.50');
@@ -345,7 +345,7 @@ describe('GlobalTab', () => {
     for (const [card, index, venue, ticker] of [
       ['fx', 0, 'yahoo.fx', 'EURUSD=X'], ['cny', 0, 'yahoo.fx', 'USDCNY=X'], ['cny', 1, 'yahoo.fx', 'USDCNH=X'],
       ['commodities', 0, 'sina.futures', 'gc'], ['commodities', 1, 'sina.futures', 'ng'],
-      ['crypto', 0, 'yahoo.crypto', 'BTC-USD'], ['bonds', 0, 'cboe', 'TNX'],
+      ['coins', 0, 'yahoo.crypto', 'BTC-USD'], ['bonds', 0, 'cboe', 'TNX'],
     ] as const) {
       await flush(() => (rows(card)[index] as HTMLElement).click());
       expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ venue, ticker }));

@@ -66,8 +66,8 @@ describe('SettingsDialog', () => {
     expect(panel).not.toBeNull();
     expect(panel?.textContent).toContain(DICT_EN['settings.title']);
     expect(panel?.textContent).toContain(DICT_EN['settings.hint']);
-    expect(panel?.textContent).toContain('31 of 31 shown');
-    expect(panel?.querySelectorAll('[data-settings-row]')).toHaveLength(31);
+    expect(panel?.textContent).toContain('39 of 39 shown');
+    expect(panel?.querySelectorAll('[data-settings-row]')).toHaveLength(39);
     expect(panel?.textContent).toContain(DICT_EN['heat.world']);
     expect(panel?.textContent).toContain(DICT_EN['section.globalIndices']);
     expect(panel?.textContent).toContain(DICT_EN['section.crossAsset']);
@@ -80,7 +80,7 @@ describe('SettingsDialog', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     await flush(() => { toggle.click(); });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
-    expect(dialog()?.textContent).toContain('30 of 31 shown');
+    expect(dialog()?.textContent).toContain('38 of 39 shown');
     expect(storage.getItem(MODULE_PREFS_KEY)).toContain('"id":"global.futures"');
     const filter = dialog()!.querySelector<HTMLButtonElement>('button[aria-pressed]')!;
     await flush(() => filter.click());
@@ -89,18 +89,18 @@ describe('SettingsDialog', () => {
     expect(dialog()?.textContent).toContain(DICT_EN['settings.noHidden']);
     expect(document.activeElement).toBe(filter);
     await flush(() => filter.click());
-    expect(dialog()?.querySelectorAll('[data-settings-row]')).toHaveLength(31);
+    expect(dialog()?.querySelectorAll('[data-settings-row]')).toHaveLength(39);
   });
 
   it('上移一行：DOM 顺序变化', async () => {
     mounted = mountDialog();
-    const grip = dialog()!.querySelector<HTMLButtonElement>('[data-settings-row="global.movers"] button[aria-haspopup="menu"]')!;
+    const grip = dialog()!.querySelector<HTMLButtonElement>('[data-settings-row="global.usGainers"] button[aria-haspopup="menu"]')!;
     await flush(() => grip.click());
     const up = [...dialog()!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
       .find(button => button.textContent === DICT_EN['settings.moveUp'])!;
     await flush(() => { up.click(); });
     const ids = [...(dialog()?.querySelectorAll('[data-settings-row]') ?? [])].map((node) => node.getAttribute('data-settings-row'));
-    expect(ids.slice(6, 8)).toEqual(['global.movers', 'global.sectors']);
+    expect(ids.slice(6, 8)).toEqual(['global.usGainers', 'global.sectors']);
   });
 
   it('短列表省去搜索，隐藏项可以移到底部且保持关闭', async () => {

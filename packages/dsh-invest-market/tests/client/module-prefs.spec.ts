@@ -59,11 +59,11 @@ function Harness({ pageKey }: { readonly pageKey: string }): ReturnType<typeof c
 
 const globalOrder = [
   'cross-asset', 'heat', 'futures', 'rank', 'events',
-  'breadth', 'sectors', 'movers', 'tech', 'chinaStocks', 'earnings',
+  'breadth', 'sectors', 'usGainers', 'usLosers', 'hkGainers', 'hkLosers', 'tech', 'chinaStocks', 'earnings',
   'clock', 'indices', 'holidays',
-  'compare', 'risk', 'flows', 'etfs', 'valuation',
-  'cny', 'fx', 'bonds', 'curve', 'policy', 'liquidity',
-  'commodities', 'crypto', 'ratios', 'inventory', 'correlation', 'economies',
+  'compare', 'risk', 'goldPositions', 'etfFlows', 'etfs', 'valuation',
+  'cny', 'fx', 'bonds', 'curve', 'policy', 'overnight', 'shibor', 'bondSpread',
+  'commodities', 'coins', 'cryptoStats', 'ratios', 'metalPositions', 'metalStocks', 'correlation', 'economies',
 ].map(id => 'global.' + id);
 const defaults = globalOrder.map(id => id + ':1');
 
@@ -131,12 +131,37 @@ describe('useModulePrefs', () => {
     mounted = mount(createElement(Harness, { pageKey: 'global' }));
     // 旧顺序保留；缺的模块按默认表补在后面。
     expect(mounted.query('[data-testid="order"]')?.textContent).toBe(
-      ['global.movers:0', 'global.indices:0', ...defaults.filter(row => !['global.movers:1', 'global.indices:1'].includes(row))].join(','),
+      ['global.usGainers:0', 'global.usLosers:0', 'global.hkGainers:0', 'global.hkLosers:0', 'global.indices:0',
+        ...defaults.filter(row => !/Gainers|Losers|\.indices/.test(row))].join(','),
     );
     await flush(() => { (mounted?.query('[data-testid="toggle-first"]') as HTMLElement | null)?.click(); });
     const raw = storage.getItem(MODULE_PREFS_KEY) ?? '';
-    expect(raw).toContain('"id":"global.movers"');
+    expect(raw).toContain('"id":"global.usGainers"');
     expect(raw).not.toContain('"id":"g.movers"');
+  });
+
+  it.each([
+    ['global', 'flows', ['goldPositions', 'etfFlows']],
+    ['global', 'liquidity', ['overnight', 'shibor', 'bondSpread']],
+    ['global', 'crypto', ['coins', 'cryptoStats']],
+    ['global', 'inventory', ['metalPositions', 'metalStocks']],
+    ['hk', 'movers', ['gainers', 'losers']],
+    ['us', 'movers', ['gainers', 'losers']],
+    ['hk', 'valuation', ['hsi', 'hstech']],
+    ['us', 'valuation', ['spx', 'ixic']],
+  ] as const)('%s.%s 在原位置展开并分别保存开关', async (pageKey, group, ids) => {
+    const next = defaultOrderOf(pageKey)[0]!;
+    storage.setItem(MODULE_PREFS_KEY, JSON.stringify({
+      version: 1, pages: { [pageKey]: [{ id: pageKey + '.' + group, enabled: false }, { id: next, enabled: true }] },
+    }));
+    syncFromStorage();
+    mounted = mount(createElement(Harness, { pageKey }));
+    const prefix = () => mounted!.query('[data-testid="order"]')!.textContent!.split(',').slice(0, ids.length + 1);
+    const cards = ids.map(id => pageKey + '.' + id);
+    expect(prefix()).toEqual([...cards.map(id => id + ':0'), next + ':1']);
+    await flush(() => (mounted!.query('[data-testid="toggle-first"]') as HTMLElement).click());
+    await flush(syncFromStorage);
+    expect(prefix()).toEqual([...cards.map((id, i) => id + (i === 0 ? ':1' : ':0')), next + ':1']);
   });
 
   it('已有的全球页排序和隐藏项原样保留，重读偏好也不改写存储', () => {
@@ -155,6 +180,6 @@ describe('useModulePrefs', () => {
     storage.setItem(MODULE_PREFS_KEY, '{oops');
     syncFromStorage();
     mounted = mount(createElement(Harness, { pageKey: 'hk' }));
-    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('hk.quotes:1,hk.movers:1,hk.valuation:1');
+    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('hk.quotes:1,hk.gainers:1,hk.losers:1,hk.hsi:1,hk.hstech:1');
   });
 });

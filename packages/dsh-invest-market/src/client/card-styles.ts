@@ -5,7 +5,7 @@ const FRAME = `:is(
   .dsh-invest-market-module-grid .dsh-invest-market-section,
   .dsh-invest-market-pulse-grid .dsh-invest-market-section,
   .dsh-invest-market-module-grid > .dsh-invest-market-module > .dsh-invest-market-card
-):not(:where([data-section='global-movers'] .dsh-invest-market-section))`;
+)`;
 
 /** 行情卡片。网格决定跨列，模块内的容器查询只看卡片实际可用宽度。 */
 export const CARD_CSS = `
@@ -138,11 +138,6 @@ ${FRAME}:focus-within {
 
 .dsh-invest-market-module-grid .dsh-invest-market-section-title { font-size: 13px; }
 .dsh-invest-market-module-grid .dsh-invest-market-section-rule { background: transparent; }
-.dsh-invest-market-section[data-section='global-movers'] .dsh-invest-market-section {
-  border: 0;
-  padding: 0;
-  box-shadow: none;
-}
 .dsh-invest-market-etf-lane-head:has(> .dsh-invest-market-module-handle) .dsh-invest-market-etf-lane-tools {
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -284,24 +279,31 @@ ${FRAME}:focus-within {
 .dsh-invest-market-panel .dsh-invest-market-categories {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
 }
-.dsh-invest-market-overseas .dsh-invest-market-valuations {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+
+/* 报价板占整行，避免后置的榜单越过它回填。估值缺席时让可见小卡平分宽度。 */
+.dsh-invest-market-overseas > .dsh-invest-market-module-grid {
+  grid-auto-flow: row;
+  reading-flow: grid-rows;
 }
-.dsh-invest-market-overseas .dsh-invest-market-module-grid:not(:has(> [data-module-slot$='.valuation']:not(:empty))) > [data-module-slot$='.movers'] {
-  grid-column: 1 / -1;
+@container (min-width: 660px) {
+  .dsh-invest-market-overseas > .dsh-invest-market-module-grid:not(:has(> :nth-child(3 of :not([data-full], :empty)))) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dsh-invest-market-overseas > .dsh-invest-market-module-grid:not(:has(> :nth-child(2 of :not([data-full], :empty)))) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* 单列榜单超过两张卡宽时拆列；窄卡仍保留原来的逐行排名。 */
-.dsh-invest-market-lists > .dsh-invest-market-card,
 .dsh-invest-market-rankings .dsh-invest-market-card { container-type: inline-size; }
 @container (min-width: 570px) {
-  .dsh-invest-market-lists .dsh-invest-market-rows,
+  .dsh-invest-market-section:is([data-section$='-gainers'], [data-section$='-losers']) .dsh-invest-market-rows,
   .dsh-invest-market-rankings .dsh-invest-market-rows {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
     column-gap: 20px;
   }
-  .dsh-invest-market-lists .dsh-invest-market-row,
+  .dsh-invest-market-section:is([data-section$='-gainers'], [data-section$='-losers']) .dsh-invest-market-row,
   .dsh-invest-market-rankings .dsh-invest-market-row { border-top-color: var(--market-border); }
 }
 

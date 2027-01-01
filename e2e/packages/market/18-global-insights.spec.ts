@@ -51,7 +51,7 @@ test('全球分析卡片真实供数、周期切换、详情和财经日历', as
 
   const wait = { timeout: 22000 };
   const filtersOf = (id: string) => panel(id).locator('.dsh-invest-market-filters button');
-  for (const id of ['sectors', 'breadth', 'economies', 'correlation', 'ratios', 'inventory', 'holidays', 'earnings']) {
+  for (const id of ['sectors', 'breadth', 'economies', 'correlation', 'ratios', 'metalPositions', 'metalStocks', 'holidays', 'earnings']) {
     const card = await focus(id);
     const filters = filtersOf(id);
     if (id === 'sectors') await expect(async () => {
@@ -83,12 +83,15 @@ test('全球分析卡片真实供数、周期切换、详情和财经日历', as
       await ratios.first().click();
       await expect(card).toContainText('→');
     }
-    if (id === 'inventory') {
-      await expect(rows(id)).toHaveCount(6, wait);
+    if (id === 'metalPositions') {
+      await expect(rows(id)).toHaveCount(1, wait);
       for (const i of [1, 2]) {
         await filters.nth(i).click();
-        await expect(rows(id)).toHaveCount(6, wait);
+        await expect(rows(id)).toHaveCount(1, wait);
       }
+    }
+    if (id === 'metalStocks') {
+      await expect(rows(id)).toHaveCount(5, wait);
       await rows(id).last().click();
       await expect(card).toContainText('Previous');
     }
@@ -119,7 +122,7 @@ test('全球分析卡片真实供数、周期切换、详情和财经日历', as
   await expect(rows('rank').filter({ hasText: 'TASI' })).toContainText('%');
   await rank.getByRole('button', { name: 'Less', exact: true }).click();
   await shot('rank');
-  for (const id of ['compare', 'risk', 'policy', 'liquidity', 'tech', 'chinaStocks', 'valuation', 'etfs', 'flows']) {
+  for (const id of ['compare', 'risk', 'policy', 'overnight', 'shibor', 'bondSpread', 'tech', 'chinaStocks', 'valuation', 'etfs', 'goldPositions', 'etfFlows']) {
     const card = await focus(id);
     const wait = { timeout: 25000 };
     if (id === 'compare') await expect(card.locator('button.dsh-invest-market-matrix')).toHaveCount(6, wait);
@@ -132,12 +135,12 @@ test('全球分析卡片真实供数、周期切换、详情和财经日历', as
       await rows(id).first().click();
       await expect(card).toContainText('Previous');
     }
-    if (id === 'liquidity') {
-      await expect(card).toContainText(/SOFR.*EFFR.*SHIBOR/s, wait);
+    if (id === 'overnight') await expect(card).toContainText(/SOFR.*EFFR/s, wait);
+    if (id === 'shibor') {
       await card.getByRole('button', { name: /More tenors/ }).click();
       await expect(rows(id).filter({ hasText: 'SHIBOR' })).toHaveCount(8);
-      await expect(card).toContainText(/10Y.*bp/s, wait);
     }
+    if (id === 'bondSpread') await expect(card).toContainText(/10Y.*bp/s, wait);
     if (id === 'tech' || id === 'chinaStocks') await expect(rows(id)).toHaveCount(id === 'tech' ? 7 : 5, wait);
     if (id === 'valuation') {
       await expect(card.locator('button.is-valuation strong').filter({ hasText: /\d/ })).toHaveCount(4, wait);
@@ -149,10 +152,13 @@ test('全球分析卡片真实供数、周期切换、详情和财经日历', as
       }
     }
     if (id === 'etfs') await expect(card.locator('button.is-fund > span:last-child').filter({ hasText: '%' })).toHaveCount(5, wait);
-    if (id === 'flows') {
-      await expect(rows(id)).toHaveCount(6, wait);
+    if (id === 'goldPositions') {
+      await expect(rows(id)).toHaveCount(1, wait);
       await rows(id).first().click();
       await expect(card).toContainText('Long / short');
+    }
+    if (id === 'etfFlows') {
+      await expect(rows(id)).toHaveCount(5, wait);
       await card.getByRole('button', { name: 'Sample weights' }).click();
       await expect(rows(id).filter({ hasText: 'pp' })).toHaveCount(5);
       await shot(id, 'weights');
@@ -237,7 +243,7 @@ for (const mobile of [false, true]) {
         if (mobile) await page.setViewportSize({ width, height: 844 });
         await page.mouse.move(width / 2, 100);
         if (!mobile) await expect(page.locator('[data-nav-autohide="true"]:visible')).toHaveAttribute('data-nav-revealed', 'false');
-        await expect(cards).toHaveCount(31);
+        await expect(cards).toHaveCount(39);
         const scroll = (id: string) => tile(id).evaluate(el => el.scrollIntoView({ block: 'start' }));
         const wait = { timeout: 30000 };
         await scroll('cross-asset');

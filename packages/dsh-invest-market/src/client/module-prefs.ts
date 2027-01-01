@@ -76,6 +76,20 @@ const LEGACY_MODULE_IDS: Readonly<Record<string, string>> = {
   'c.losers': 'crypto.losers',
 };
 
+// 旧布局中的一张组合卡在原位展开，沿用其开关。首次编辑后只保存独立卡片。
+const SPLIT_MODULES: Readonly<Record<string, readonly CardId[]>> = {
+  'a-share.pulse': ['a-share.breadth', 'a-share.turnover'],
+  'global.movers': ['global.usGainers', 'global.usLosers', 'global.hkGainers', 'global.hkLosers'],
+  'global.flows': ['global.goldPositions', 'global.etfFlows'],
+  'global.liquidity': ['global.overnight', 'global.shibor', 'global.bondSpread'],
+  'global.crypto': ['global.coins', 'global.cryptoStats'],
+  'global.inventory': ['global.metalPositions', 'global.metalStocks'],
+  'hk.movers': ['hk.gainers', 'hk.losers'],
+  'hk.valuation': ['hk.hsi', 'hk.hstech'],
+  'us.movers': ['us.gainers', 'us.losers'],
+  'us.valuation': ['us.spx', 'us.ixic'],
+};
+
 /** 读存储时的 id 规范化。 */
 function canonicalModuleId(id: string): string {
   return LEGACY_MODULE_IDS[id] ?? id;
@@ -94,7 +108,10 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
         { id: 'global.events', titleKey: 'world.events' },
         { id: 'global.breadth', titleKey: 'world.breadth' },
         { id: 'global.sectors', titleKey: 'world.sectors' },
-        { id: 'global.movers', titleKey: 'section.globalMovers' },
+        { id: 'global.usGainers', titleKey: 'movers.usGainers' },
+        { id: 'global.usLosers', titleKey: 'movers.usLosers' },
+        { id: 'global.hkGainers', titleKey: 'movers.hkGainers' },
+        { id: 'global.hkLosers', titleKey: 'movers.hkLosers' },
         { id: 'global.tech', titleKey: 'world.tech' },
         { id: 'global.chinaStocks', titleKey: 'world.chinaStocks' },
         { id: 'global.earnings', titleKey: 'world.earnings' },
@@ -103,7 +120,8 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
         { id: 'global.holidays', titleKey: 'world.holidays' },
         { id: 'global.compare', titleKey: 'world.compare' },
         { id: 'global.risk', titleKey: 'world.risk' },
-        { id: 'global.flows', titleKey: 'world.flows' },
+        { id: 'global.goldPositions', titleKey: 'world.goldPositions' },
+        { id: 'global.etfFlows', titleKey: 'world.etfFlows' },
         { id: 'global.etfs', titleKey: 'world.etfs' },
         { id: 'global.valuation', titleKey: 'world.valuation' },
         { id: 'global.cny', titleKey: 'world.cny' },
@@ -111,11 +129,15 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
         { id: 'global.bonds', titleKey: 'world.bonds' },
         { id: 'global.curve', titleKey: 'world.curve' },
         { id: 'global.policy', titleKey: 'world.policy' },
-        { id: 'global.liquidity', titleKey: 'world.liquidity' },
+        { id: 'global.overnight', titleKey: 'world.overnight' },
+        { id: 'global.shibor', titleKey: 'world.shibor' },
+        { id: 'global.bondSpread', titleKey: 'world.bondSpread' },
         { id: 'global.commodities', titleKey: 'world.commodities' },
-        { id: 'global.crypto', titleKey: 'world.crypto' },
+        { id: 'global.coins', titleKey: 'world.coins' },
+        { id: 'global.cryptoStats', titleKey: 'world.cryptoStats' },
         { id: 'global.ratios', titleKey: 'world.ratios' },
-        { id: 'global.inventory', titleKey: 'world.inventory' },
+        { id: 'global.metalPositions', titleKey: 'world.metalPositions' },
+        { id: 'global.metalStocks', titleKey: 'world.metalStocks' },
         { id: 'global.correlation', titleKey: 'world.correlation' },
         { id: 'global.economies', titleKey: 'world.economies' },
       ],
@@ -173,8 +195,10 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     groups: [{
       modules: [
         { id: 'hk.quotes', titleKey: 'section.quotes' },
-        { id: 'hk.movers', titleKey: 'section.hkMovers' },
-        { id: 'hk.valuation', titleKey: 'section.valuation' },
+        { id: 'hk.gainers', titleKey: 'movers.hkGainers' },
+        { id: 'hk.losers', titleKey: 'movers.hkLosers' },
+        { id: 'hk.hsi', titleKey: 'valuation.hsi' },
+        { id: 'hk.hstech', titleKey: 'valuation.hstech' },
       ],
     }],
   },
@@ -183,8 +207,10 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     groups: [{
       modules: [
         { id: 'us.quotes', titleKey: 'section.quotes' },
-        { id: 'us.movers', titleKey: 'section.usMovers' },
-        { id: 'us.valuation', titleKey: 'section.valuation' },
+        { id: 'us.gainers', titleKey: 'movers.usGainers' },
+        { id: 'us.losers', titleKey: 'movers.usLosers' },
+        { id: 'us.spx', titleKey: 'valuation.spx' },
+        { id: 'us.ixic', titleKey: 'valuation.ixic' },
       ],
     }],
   },
@@ -299,11 +325,7 @@ function readStored(): StoredPrefs {
         const one = item as { id?: unknown; enabled?: unknown };
         if (typeof one.id !== 'string' || typeof one.enabled !== 'boolean') continue;
         const id = canonicalModuleId(one.id);
-        if (id === 'a-share.pulse') {
-          list.push({ id: 'a-share.breadth', enabled: one.enabled }, { id: 'a-share.turnover', enabled: one.enabled });
-        } else {
-          list.push({ id, enabled: one.enabled });
-        }
+        for (const card of SPLIT_MODULES[id] ?? [id]) list.push({ id: card, enabled: one.enabled });
       }
       pages[key] = list;
     }

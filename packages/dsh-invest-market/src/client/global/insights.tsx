@@ -1,6 +1,6 @@
 import { MarketVisibilityContext } from '../visibility.ts';
 import { useContext, useState, type ReactNode } from 'react';
-import { GLOBAL, type CrossBoard, type Curve, type WorldPerformance, type Hours, type Point, type Policy, type Shibor } from '../../shared/global-scenes.ts';
+import { GLOBAL, type CrossBoard, type Curve, type WorldPerformance, type Hours, type Point, type Policy, type Positions, type Shibor } from '../../shared/global-scenes.ts';
 import { SCENE_US_QUOTES } from '../../shared/board-scenes.ts';
 import type { YieldPayload } from '../../shared/yields.ts';
 import { ModuleTile } from '../components/module-slot.tsx';
@@ -13,17 +13,17 @@ import type { MarketTabProps } from '../types.ts';
 import type { Translate } from '../i18n.ts';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
 import { Comparison, Ranking } from './returns.tsx';
-import { Etfs, Flows, Valuations } from './markets.tsx';
+import { Etfs, EtfFlows, GoldPositions, Valuations } from './markets.tsx';
 
-import { Sectors, Breadth, Economies, Inventory } from './research.tsx';
+import { Sectors, Breadth, Economies, MetalPositions, MetalInventory } from './research.tsx';
 import { Correlations, Ratios } from './relationships.tsx';
 import { Holidays, Earnings } from './schedules.tsx';
 
 export interface Context { page: MarketTabProps; locale: string; t: Translate }
 interface Rates { us: DatasetState<Curve>; china: DatasetState<YieldPayload> }
 
-type Key = 'rank' | 'compare' | 'policy' | 'liquidity' | 'risk' | 'tech' | 'chinaStocks' | 'valuation' | 'etfs' | 'flows'
-  | 'sectors' | 'breadth' | 'economies' | 'correlation' | 'ratios' | 'inventory' | 'holidays' | 'earnings';
+type Key = 'rank' | 'compare' | 'policy' | 'overnight' | 'shibor' | 'bondSpread' | 'risk' | 'tech' | 'chinaStocks' | 'valuation' | 'etfs' | 'goldPositions' | 'etfFlows'
+  | 'sectors' | 'breadth' | 'economies' | 'correlation' | 'ratios' | 'metalPositions' | 'metalStocks' | 'holidays' | 'earnings';
 export function Insights({ visible, scene, prefs, world, us, china, hk, hours, ...ctx }: Context & Rates & {
   visible: Set<string> | null;
   scene: (id: string) => { enabled: boolean; visible: boolean };
@@ -34,6 +34,12 @@ export function Insights({ visible, scene, prefs, world, us, china, hk, hours, .
   const nav = useDataset<CrossBoard>(data, GLOBAL.funds, undefined, nonce,
     { ...scene(GLOBAL.funds), firstFrameTimeoutMs: 20000 });
   const stocks = useDataset<OverseasPayload>(data, SCENE_US_QUOTES, undefined, nonce, scene(SCENE_US_QUOTES));
+  const [metal, chooseMetal] = useState('GOLD');
+  const needsGold = (id: string) => prefs.enabled(id) && (visible?.has(id) ?? true);
+  const gold = useDataset<Positions>(data, GLOBAL.positions, { market: 'GOLD', report: 'legacy', limit: 10 }, nonce, {
+    enabled: prefs.enabled('global.goldPositions') || (metal === 'GOLD' && prefs.enabled('global.metalPositions')),
+    visible: needsGold('global.goldPositions') || (metal === 'GOLD' && needsGold('global.metalPositions')),
+  });
   const active = useContext(MarketVisibilityContext);
   const card = (key: Key, body: ReactNode) =>
     <ModuleTile id={`global.${key}` as const} prefs={prefs} wide={key === 'compare' || key === 'valuation' || key === 'sectors' || key === 'correlation'}>
@@ -53,18 +59,22 @@ export function Insights({ visible, scene, prefs, world, us, china, hk, hours, .
     {card('compare', <Part {...ctx} state={returns}>{data => <Comparison {...ctx} rows={data.rows} />}</Part>)}
     {card('risk', <Part {...ctx} state={returns}>{data => <Comparison {...ctx} rows={data.rows} risk />}</Part>)}
     {card('policy', <Policies {...ctx} />)}
-    {card('liquidity', <Liquidity {...ctx} us={us} china={china} />)}
+    {card('overnight', <><Overnight {...ctx} rate="sofr" /><Overnight {...ctx} rate="effr" /></>)}
+    {card('shibor', <ShiborRates {...ctx} />)}
+    {card('bondSpread', <BondSpread {...ctx} us={us} china={china} />)}
     {card('tech', stockBoard('megaCaps'))}
     {card('chinaStocks', stockBoard('china'))}
     {card('valuation', <Valuations {...ctx} />)}
     {card('etfs', <Etfs {...ctx} nav={nav} />)}
-    {card('flows', <Flows {...ctx} nav={nav} />)}
+    {card('goldPositions', <GoldPositions {...ctx} positions={gold} />)}
+    {card('etfFlows', <EtfFlows {...ctx} nav={nav} />)}
     {card('sectors', <Sectors {...ctx} />)}
     {card('breadth', <Breadth {...ctx} hk={hk} us={stocks} />)}
     {card('economies', <Economies {...ctx} />)}
     {card('correlation', <Part {...ctx} state={returns}>{data => <Correlations {...ctx} data={data} />}</Part>)}
     {card('ratios', <Part {...ctx} state={returns}>{data => <Ratios {...ctx} data={data} />}</Part>)}
-    {card('inventory', <Inventory {...ctx} />)}
+    {card('metalPositions', <MetalPositions {...ctx} market={metal} choose={chooseMetal} gold={gold} />)}
+    {card('metalStocks', <MetalInventory {...ctx} />)}
     {card('holidays', <Part {...ctx} state={hours}>{clocks => <Holidays {...ctx} clocks={clocks} />}</Part>)}
     {card('earnings', <Earnings {...ctx} />)}
   </>;
@@ -110,14 +120,11 @@ function Overnight({ rate, ...ctx }: Context & { rate: string }) {
   }}</Part>;
 }
 
-function Liquidity({ us, china, ...ctx }: Context & Rates) {
+function ShiborRates(ctx: Context) {
   const { page: { data, nonce }, t } = ctx;
   const shibor = useDataset<Shibor>(data, GLOBAL.shibor, undefined, nonce, {});
   const [more, setMore] = useState(false);
-  const [show, setShow] = useState(false);
   return <>
-    <Overnight {...ctx} rate="sofr" />
-    <Overnight {...ctx} rate="effr" />
     <Part {...ctx} state={shibor} label="SHIBOR">{value => <>
       {value.rows.slice(0, more ? undefined : 2).map(row => <Metric key={row.term} label={'SHIBOR ' + row.term}
         value={row.ratePct.toFixed(4) + '%'} change={row.changeBp} detail={bp(row.changeBp)}
@@ -126,6 +133,13 @@ function Liquidity({ us, china, ...ctx }: Context & Rates) {
         {value.date} · {t(more ? 'world.less' : 'world.moreTerms')}
       </button>
     </>}</Part>
+  </>;
+}
+
+function BondSpread({ us, china, ...ctx }: Context & Rates) {
+  const { t } = ctx;
+  const [show, setShow] = useState(false);
+  return <>
     <Part {...ctx} state={us} label={t('world.us')}>{curve =>
       <Part {...ctx} state={china} label={t('world.china')}>{cn => {
         const treasury = cn.rows.filter(r => r.curve === 'treasury' && r.y10 != null).sort((a,b) => b.date.localeCompare(a.date));
@@ -133,10 +147,10 @@ function Liquidity({ us, china, ...ctx }: Context & Rates) {
         const a = usd.find(p => treasury.some(r => r.date === p.date)) ?? usd[0];
         const b = treasury.find(r => r.date === a?.date) ?? treasury[0];
         const gap = a && b?.y10 != null ? (b.y10 - a.value) * 100 : undefined;
-        if (!a || b?.y10 == null) return <Metric label={t('world.spread')} value="—" />;
+        if (!a || b?.y10 == null) return <Metric label={t('world.bondSpread')} value="—" />;
         const label = [t('world.china'), b?.date, b?.y10 + '%', '·', t('world.us'), a?.date, a?.value + '%'].join(' ');
         return <>
-          <Metric label={t('world.bondSpread')} value={bp(gap)} title={label} onClick={() => setShow(!show)} />
+          <Metric label={a.date === b.date ? a.date : t('world.bondSpread')} value={bp(gap)} title={label} onClick={() => setShow(!show)} />
           {(show || a?.date !== b?.date) && <small>{label}</small>}
         </>;
       }}</Part>

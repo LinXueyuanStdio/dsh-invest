@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { OverseasMoversBoard } from '../../../src/client/components/modules/overseas-movers.tsx';
+import { useModulePrefs } from '../../../src/client/module-prefs.ts';
 import { createLocaleSource } from '../../../src/client/i18n.ts';
 import type { OpenInstrumentTarget } from '../../../src/client/types.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
@@ -35,18 +36,13 @@ function mountBoard(options: {
   const fake = framesData({
     'market:hk-movers': options.rows ?? { gainers: GAINERS, losers: LOSERS, unavailable: [] },
   });
-  const view = mount(createElement(OverseasMoversBoard, {
-    sceneId: 'market:hk-movers',
-    params: { limit: 10 },
-    titleKey: 'section.hkMovers',
-    kind: 'hk-movers',
-    emptyHintKey: 'movers.hkEmpty',
-    data: fake.api,
-    nonce: 0,
-    localeSource: createLocaleSource(),
-    ...(options.onOpenInstrument === undefined ? {} : { onOpenInstrument: options.onOpenInstrument }),
-    targetOf: (row: { code: string }) => ({ instrumentId: `eastmoney:hk:${row.code}`, venue: 'eastmoney.hk.stock', ticker: row.code }),
-  }));
+  function Board() {
+    return <OverseasMoversBoard market="hk" prefs={useModulePrefs('hk')} page={{
+      data: fake.api, nonce: 0, localeSource: createLocaleSource(),
+      ...(options.onOpenInstrument === undefined ? {} : { onOpenInstrument: options.onOpenInstrument }),
+    }} />;
+  }
+  const view = mount(createElement(Board));
   return { view, calls: fake.calls };
 }
 
@@ -56,24 +52,24 @@ describe('OverseasMoversBoard', () => {
     mounted = view;
     await flush();
     expect(calls()).toBe(1);
-    const gainers = view.query('[data-module="hk-movers-gainers"]');
+    const gainers = view.query('[data-section="hk-gainers"]');
     expect(gainers?.querySelectorAll('.dsh-invest-market-row')).toHaveLength(2);
     expect(gainers?.textContent).toContain('+12.50%');
-    const losers = view.query('[data-module="hk-movers-losers"]');
+    const losers = view.query('[data-section="hk-losers"]');
     expect(losers?.querySelectorAll('.dsh-invest-market-row')).toHaveLength(1);
     expect(losers?.textContent).toContain('-3.50%');
   });
 
-  it('点一行打开 quote-only 详情（eastmoney:hk:<code>）', async () => {
+  it('点一行打开对应港股行情', async () => {
     const open = vi.fn();
     const { view } = mountBoard({ onOpenInstrument: open });
     mounted = view;
     await flush();
-    const row = view.query('[data-module="hk-movers-gainers"] .dsh-invest-market-row.is-clickable') as HTMLElement | null;
+    const row = view.query('[data-section="hk-gainers"] .dsh-invest-market-row.is-clickable') as HTMLElement | null;
     await flush(() => { row?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'eastmoney:hk:02800',
-      template: 'market:quote',
+      venue: 'eastmoney.hk.stock', ticker: '02800',
+      template: 'market:index',
       name: '盈富基金',
     }));
   });
@@ -84,7 +80,7 @@ describe('OverseasMoversBoard', () => {
     });
     mounted = view;
     await flush();
-    expect(view.query('[data-module="hk-movers-gainers"]')?.textContent).toContain('盈富基金');
-    expect(view.query('[data-module="hk-movers-losers"]')?.textContent).toContain('Hong Kong movers are unavailable');
+    expect(view.query('[data-section="hk-gainers"]')?.textContent).toContain('盈富基金');
+    expect(view.query('[data-section="hk-losers"]')?.textContent).toContain('Hong Kong movers are unavailable');
   });
 });

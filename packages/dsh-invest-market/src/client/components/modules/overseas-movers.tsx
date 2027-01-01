@@ -1,23 +1,15 @@
-/**
- * 港股 / 美股的涨跌榜（东财 `clist`，港股 `m:116`、美股三个交易所）。
- *
- * 一条 dataset 同时给涨幅与跌幅两张榜（provider 并发两次请求），所以页面上是一段
- * 两卡；哪张失败就只坏那一张。点一行打开对应交易所的详情：装了东财时港美个股
- * 有日线 K 线（`eastmoney.hk.stock` / `eastmoney.us.stock`），没装时只剩报价
- * hint —— 模板由调用方给，默认 quote-only。
- *
- * @module dsh-invest-market/client/components/modules/overseas-movers
- */
-
+import { CARD_SCENES } from '../../card-scenes.ts';
+import { HK_MOVERS_PARAMS, US_MOVERS_PARAMS } from '../../dataset-params.ts';
+import type { ModulePrefsView } from '../../module-prefs.ts';
+import { ModuleTile } from '../module-slot.tsx';
 import { RankProfile } from '../rank-profile.tsx';
 import type { ReactNode } from 'react';
 import { formatPct, formatPrice, toneOf } from '../../format.ts';
-import type { DictKey, LocaleSource, Translate } from '../../i18n.ts';
+import type { Translate } from '../../i18n.ts';
 import type { OverseasMoverRow, OverseasMoversPayload } from '../../market-data.ts';
-import type { MarketTabProps, OpenInstrumentTarget } from '../../types.ts';
-import { useDataset, type DatasetState } from '../../use-dataset.ts';
+import type { MarketTabProps } from '../../types.ts';
+import { useDataset } from '../../use-dataset.ts';
 import {
-  Card,
   Row,
   Section,
   SectionBody,
@@ -30,12 +22,12 @@ import {
 
 /** 一张榜的行。 */
 function MoverRows(props: {
-  readonly rows: readonly (OverseasMoverRow & { readonly target?: OpenInstrumentTarget })[];
+  readonly rows: readonly OverseasMoverRow[];
   readonly t: Translate;
   readonly locale: string;
   readonly unavailable: boolean;
   readonly emptyHint: string;
-  readonly onOpen?: (row: OverseasMoverRow & { readonly target?: OpenInstrumentTarget }) => void;
+  readonly onOpen?: (row: OverseasMoverRow) => void;
   readonly openLabelOf?: (row: OverseasMoverRow) => string;
 }): ReactNode {
   const { rows, t, locale, unavailable, emptyHint, onOpen, openLabelOf } = props;
@@ -71,74 +63,47 @@ function MoverRows(props: {
   );
 }
 
-/** 一段两卡的海外涨跌榜。 */
-export function OverseasMoversBoard(props: {
-  readonly sceneId: string;
-  readonly params: Readonly<Record<string, unknown>>;
-  readonly titleKey: DictKey;
-  readonly kind: string;
-  readonly emptyHintKey: DictKey;
-  readonly data: MarketTabProps['data'];
-  readonly nonce: number;
-  readonly localeSource: LocaleSource;
-  readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
-  readonly targetOf: (row: OverseasMoverRow) => { readonly venue?: string; readonly ticker: string };
-  /** 打开用的详情模板；默认 quote-only，接了 K 线的页面传 `market:index`。 */
-  readonly template?: string;
-}): ReactNode {
-  const {
-    sceneId, params, titleKey, kind, emptyHintKey, data, nonce, localeSource,
-    onOpenInstrument, targetOf, template = 'market:quote',
-  } = props;
-  const state = useDataset<OverseasMoversPayload>(data, sceneId, params, nonce, {});
-  const { t, locale } = useLocale(localeSource);
-
-  const rowsWithTarget = (rows: readonly OverseasMoverRow[]) => rows.map((row) => ({
-    ...row,
-    target: {
-      ...targetOf(row),
-      template,
-      name: row.name,
-      price: row.price,
-      changePct: row.changePct,
-    },
-  }));
-  const open = onOpenInstrument === undefined
-    ? undefined
-    : (row: OverseasMoverRow & { readonly target?: OpenInstrumentTarget }): void => {
-      if (row.target !== undefined) onOpenInstrument(row.target);
-    };
-  const openLabelOf = (row: OverseasMoverRow): string => t('instrument.open', { name: row.name });
-
-  const card = (which: 'gainers' | 'losers', labelKey: DictKey, stateOf: DatasetState<OverseasMoversPayload>): ReactNode => (
-    <Card
-      module={`${kind}-${which}`}
-      title={t(labelKey)}
-      t={t}
-      chips={maybeChip(dataChip(t, stateOf, locale))}
-      retry={retryActionOf(t, stateOf)?.onClick}
-    >
-      <SectionBody state={stateOf} t={t} closed={false} skeleton={<SkeletonRows rows={5} />}>
-        {(value) => (
-          <MoverRows
-            rows={rowsWithTarget(value[which])}
-            t={t}
-            locale={locale}
-            unavailable={value.unavailable.includes(which)}
-            emptyHint={t(emptyHintKey)}
-            {...(open === undefined ? {} : { onOpen: open, openLabelOf })}
-          />
-        )}
-      </SectionBody>
-    </Card>
+/** 同一市场的两张榜共用一次订阅，任一张可见就继续接收整帧。 */
+export function OverseasMoversBoard({ market, page, prefs, visible = true }: {
+  market: 'hk' | 'us';
+  page: Pick<MarketTabProps, 'data' | 'nonce' | 'localeSource' | 'onOpenInstrument'>;
+  prefs: ModulePrefsView;
+  visible?: boolean;
+}) {
+  const global = prefs.pageKey === 'global';
+  const gainers = global ? `global.${market}Gainers` as const : `${market}.gainers` as const;
+  const losers = global ? `global.${market}Losers` as const : `${market}.losers` as const;
+  const state = useDataset<OverseasMoversPayload>(
+    page.data, CARD_SCENES[gainers][0], market === 'hk' ? HK_MOVERS_PARAMS : US_MOVERS_PARAMS, page.nonce,
+    { enabled: prefs.enabled(gainers) || prefs.enabled(losers), visible },
   );
-
-  return (
-    <Section kind={kind} title={t(titleKey)} chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
-      <div className="dsh-invest-market-lists is-two">
-        {card('gainers', 'movers.gainers', state)}
-        {card('losers', 'movers.losers', state)}
-      </div>
-    </Section>
+  const { t, locale } = useLocale(page.localeSource);
+  const { onOpenInstrument } = page;
+  const board = (which: 'gainers' | 'losers') => (
+    <ModuleTile prefs={prefs} id={which === 'gainers' ? gainers : losers}>
+      <Section kind={`${market}-${which}`} title={t(`movers.${market}${which === 'gainers' ? 'Gainers' : 'Losers'}`)}
+        chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
+        <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={5} />}>
+          {value => (
+            <MoverRows
+              rows={value[which]}
+              t={t}
+              locale={locale}
+              unavailable={value.unavailable.includes(which)}
+              emptyHint={t(`movers.${market}Empty`)}
+              {...(onOpenInstrument && {
+                openLabelOf: row => t('instrument.open', { name: row.name }),
+                onOpen: row => onOpenInstrument({
+                  venue: market === 'hk' ? 'eastmoney.hk.stock' : 'eastmoney.us.stock',
+                  ticker: market === 'hk' ? row.code : row.code.toUpperCase(),
+                  template: 'market:index', name: row.name, price: row.price, changePct: row.changePct,
+                }),
+              })}
+            />
+          )}
+        </SectionBody>
+      </Section>
+    </ModuleTile>
   );
+  return <>{board('gainers')}{board('losers')}</>;
 }

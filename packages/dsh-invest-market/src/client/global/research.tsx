@@ -97,13 +97,14 @@ function MacroValue({ row, t }: Context & { row: MacroRow }) {
   </>;
 }
 
-export function Inventory(ctx: Context) {
+export function MetalPositions({ market, choose, gold, ...ctx }: Context & {
+  market: string; choose: (market: string) => void; gold: DatasetState<Positions>;
+}) {
   const { page, t, locale } = ctx;
-  const state = useDataset<MetalStocks>(page.data, GLOBAL.stocks, undefined, page.nonce, { firstFrameTimeoutMs: 20000 });
-  const [market, choose] = useState('GOLD');
-  const holdings = useDataset<Positions>(page.data, market === 'GOLD' ? GLOBAL.positions : GLOBAL.metals,
-    { market, report: 'legacy', limit: 10 }, page.nonce, {});
-  const [active, set] = useState('');
+  const other = useDataset<Positions>(page.data, GLOBAL.metals,
+    { market, report: 'legacy', limit: 10 }, page.nonce, { enabled: market !== 'GOLD' });
+  const holdings = market === 'GOLD' ? gold : other;
+  const [expanded, setExpanded] = useState(false);
   const signed = (v: number) => v.toLocaleString(locale, { signDisplay: 'exceptZero' });
   return <>
     <div className="dsh-invest-market-filters">
@@ -112,11 +113,20 @@ export function Inventory(ctx: Context) {
           onClick={() => choose(key)}>{t('world.' + id)}</button>)}
     </div>
     <Part {...ctx} state={holdings} label="CFTC">{position =>
-      <Metric label={'CFTC · ' + t('world.metalNet')} value={signed(position.long - position.short)}
+      <Metric label={t('world.metalNet')} value={signed(position.long - position.short)}
         title={position.date + ' · ' + t('world.longShort') + ' ' + position.long + ' / ' + position.short}
-        detail={position.date.slice(5)} onClick={() => set(active === 'net' ? '' : 'net')} />
+        detail={position.date.slice(5)} onClick={() => setExpanded(!expanded)} />
     }</Part>
-    {active === 'net' && holdings.status === 'ready' && <small>{t('world.longShort')} · {holdings.value.long.toLocaleString(locale)} / {holdings.value.short.toLocaleString(locale)}</small>}
+    {expanded && holdings.status === 'ready' && <small>{t('world.longShort')} · {holdings.value.long.toLocaleString(locale)} / {holdings.value.short.toLocaleString(locale)}</small>}
+  </>;
+}
+
+export function MetalInventory(ctx: Context) {
+  const { page, t, locale } = ctx;
+  const state = useDataset<MetalStocks>(page.data, GLOBAL.stocks, undefined, page.nonce, { firstFrameTimeoutMs: 20000 });
+  const [active, set] = useState('');
+  const signed = (v: number) => v.toLocaleString(locale, { signDisplay: 'exceptZero' });
+  return <>
     <Part {...ctx} state={state} label="SHFE">{data => <>
       <small>{t('world.inventoryLabel')} · {data.date}</small>
       {data.rows.map(row => {

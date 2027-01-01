@@ -199,20 +199,6 @@ export function EmptyCard(props: {
   );
 }
 
-/**
- * 只在至少一个数据态 ready 时画卡片。
- *
- * 可选增强（估值这类）不能用 loading 当「会出现」的信号：候选全缺 Token 时
- * 先画骨架再收到 unconfigured 会闪一下。loading / empty / error / unconfigured
- * 全部先不画，数据到了再出现。
- */
-export function ConfiguredGate(props: {
-  readonly states: readonly DatasetState<unknown>[];
-  readonly children: ReactNode;
-}): ReactNode {
-  return props.states.some((state) => state.status === 'ready') ? props.children : null;
-}
-
 /** 一个分区的数据态外壳。 */
 interface SectionBodyProps<T> {
   readonly state: DatasetState<T>;

@@ -5,6 +5,15 @@ export const GLOBAL_CSS = `
   reading-flow: grid-rows;
 }
 .dsh-invest-market-world-panel { container: world / inline-size; }
+.dsh-invest-market-section:is(
+  [data-section='coins'], [data-section='cryptoStats'], [data-section='goldPositions'], [data-section='etfFlows'],
+  [data-section='overnight'], [data-section='shibor'], [data-section='bondSpread'],
+  [data-section='metalPositions'], [data-section='metalStocks']
+) > .dsh-invest-market-world-panel {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
 .dsh-invest-market-filters {
   display: flex;
   gap: 4px;

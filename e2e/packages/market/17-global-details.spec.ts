@@ -38,7 +38,7 @@ test('全球行情补充源返回真实报价，汇率进入同一标的的详�
   await openMarket(page);
   const global = marketPanel(page, 'global');
   if (live) {
-    for (const [slot, scene] of [['indices', 'market:regional-indices'], ['futures', 'market:russell-future'], ['crypto', 'market:crypto-global']] as const) {
+    for (const [slot, scene] of [['indices', 'market:regional-indices'], ['futures', 'market:russell-future'], ['cryptoStats', 'market:crypto-global']] as const) {
       await global.locator('[data-module-slot="global.' + slot + '"]').evaluate(el => el.scrollIntoView({ block: 'center' }));
       await expect.poll(() => frames.has(scene), { timeout: 40000 }).toBe(true);
     }
@@ -56,7 +56,7 @@ test('全球行情补充源返回真实报价，汇率进入同一标的的详�
       await expect.poll(async () => (await readSceneSnapshot(page, scene))?.source).toBe(frame.source);
     }
     await info.attach('global-frames', { body: JSON.stringify(Object.fromEntries(frames)), contentType: 'application/json' });
-    await global.locator('[data-module-slot="global.crypto"]').screenshot({ path: info.outputPath('crypto.png') });
+    await global.locator('[data-module-slot="global.cryptoStats"]').screenshot({ path: info.outputPath('crypto.png') });
   }
   for (const [card, pair] of [['fx', 'EUR/USD'], ['cny', 'USD/CNH']] as const) {
     const panel = global.locator('[data-module-slot="global.' + card + '"]');
