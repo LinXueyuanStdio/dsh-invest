@@ -399,7 +399,7 @@ export interface ModulePrefsView {
   readonly enabled: (id: string) => boolean;
   readonly order: (id: string) => number;
   readonly toggle: (id: string) => void;
-  readonly move: (id: string, direction: -1 | 1) => void;
+  readonly move: (id: string, direction: -1 | 1 | 'first' | 'last') => void;
   readonly reorder: (ids: readonly string[]) => void;
   readonly reset: () => void;
 }
@@ -433,10 +433,10 @@ export function useModulePrefs(pageKey: string): ModulePrefsView {
     commit(next);
   }, [pageKey]);
 
-  const move = useCallback((id: string, direction: -1 | 1): void => {
+  const move = useCallback((id: string, direction: -1 | 1 | 'first' | 'last'): void => {
     const list = [...normalizedOf(pageKey)];
     const at = list.findIndex((one) => one.id === id);
-    const target = at + direction;
+    const target = direction === 'first' ? 0 : direction === 'last' ? list.length - 1 : at + direction;
     if (at < 0 || target < 0 || target >= list.length) return;
     const [item] = list.splice(at, 1);
     if (item === undefined) return;
@@ -444,14 +444,14 @@ export function useModulePrefs(pageKey: string): ModulePrefsView {
     commit(list);
   }, [pageKey]);
 
-  // 同一页可能有多组榜单。只替换本次参与排序的槽位，保留隐藏项和其它组的位置。
+  // 卡片网格、设置列表和搜索结果各自只调整参与排序的槽位，开关跟着卡片走。
   const reorder = useCallback((ids: readonly string[]): void => {
     const list = normalizedOf(pageKey);
     const selected = new Set(ids);
-    const slots = list.flatMap((row, index) => row.enabled && selected.has(row.id) ? [index] : []);
-    if (slots.length !== ids.length) return;
-    const next = [...list];
-    slots.forEach((slot, i) => { next[slot] = { id: ids[i]!, enabled: true }; });
+    const byId = new Map(list.map(row => [row.id, row]));
+    if (selected.size !== ids.length || ids.some(id => !byId.has(id))) return;
+    let index = 0;
+    const next = list.map(row => selected.has(row.id) ? byId.get(ids[index++]!)! : row);
     if (next.some((row, i) => row.id !== list[i]?.id)) commit(next);
   }, [pageKey]);
 

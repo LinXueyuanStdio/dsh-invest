@@ -2,8 +2,7 @@
  * **`@deepseek-ai/dsh-client-ui-primitives` 的替身 —— 只为 jsdom。**
  *
  * 真身没有声明运行期 dependencies，入口却静态 import 了 clsx / shiki，pnpm 的
- * isolated linker 下 vitest 在收集阶段就会红。这里只导出核心 symbol search 面板
- * 真正 value-import 的 `Menu`。
+ * isolated linker 下 vitest 在收集阶段就会红。
  *
  * @module dsh-invest-market/tests/client/helpers/primitives-stub
  */
@@ -36,4 +35,4 @@ export function Menu({ open, items, selectedId, onSelect, anchor }: {
       : null);
 }
 
-export { Modal } from '../../../../dsh-invest/tests/client/helpers/primitives-stub.tsx';
+export { Button, Input, Modal, Switch } from '../../../../dsh-invest/tests/client/helpers/primitives-stub.tsx';

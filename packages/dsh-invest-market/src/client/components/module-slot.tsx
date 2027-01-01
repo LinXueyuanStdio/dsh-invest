@@ -1,13 +1,13 @@
 import { MarketVisibilityContext, useElementVisible } from '../visibility.ts';
-import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useRef, type ReactNode } from 'react';
 import { useMasonrySpan } from 'dsh-invest-ui-primitives';
 import { CARD_SCENES, type CardId } from '../card-scenes.ts';
 import type { ModulePrefsView } from '../module-prefs.ts';
 import type { LocaleSource } from '../i18n.ts';
 import { ModuleHandleContext } from './module-handle.tsx';
-import { SettingsDialog } from './settings-dialog.tsx';
+import { OpenSettings } from './settings-dialog.tsx';
 
-const GridContext = createContext<{ localeSource: LocaleSource; customize(page: string): void } | null>(null);
+const GridContext = createContext<LocaleSource | undefined>(undefined);
 
 /** 和发现页共用实测行高。无观察器时退回自然高度。 */
 export function ModuleGrid({ children, columns = 6, localeSource }: {
@@ -15,15 +15,12 @@ export function ModuleGrid({ children, columns = 6, localeSource }: {
   readonly columns?: number;
   readonly localeSource?: LocaleSource;
 }): ReactNode {
-  const [page, customize] = useState<string>();
   return (
     <div className="dsh-invest-market-module-grid" data-measured={columns > 1 && typeof ResizeObserver !== 'undefined'}
       style={{ '--market-columns': Math.max(1, columns) } as React.CSSProperties}>
-      <GridContext.Provider value={localeSource ? { localeSource, customize } : null}>
+      <GridContext.Provider value={localeSource}>
         {children}
       </GridContext.Provider>
-      {page && localeSource && <SettingsDialog open onClose={() => customize(undefined)}
-        pageKeys={[page]} localeSource={localeSource} />}
     </div>
   );
 }
@@ -52,7 +49,8 @@ function VisibleCard({ root, children }: { root: { current: Element | null }; ch
 /** 隐藏配置项卸载子树，临时筛选只隐藏，保留排序和搜索词。 */
 export function ModuleTile(props: TileProps): ReactNode {
   const ref = useRef<HTMLDivElement>(null);
-  const grid = useContext(GridContext);
+  const localeSource = useContext(GridContext);
+  const customize = useContext(OpenSettings);
   const enabled = props.prefs?.enabled(props.id) ?? true;
   const span = useMasonrySpan(ref, enabled && !props.hidden && typeof ResizeObserver !== 'undefined');
   if (!enabled) return null;
@@ -60,10 +58,10 @@ export function ModuleTile(props: TileProps): ReactNode {
   const { prefs } = props;
   const ids = props.members ?? [props.id];
   const order = prefs?.order(ids[0] ?? props.id);
-  const handle = grid && prefs ? {
-    localeSource: grid.localeSource,
+  const handle = localeSource && prefs ? {
+    localeSource,
     reorder: prefs.reorder,
-    customize: () => grid.customize(prefs.pageKey),
+    customize: () => customize({ pageKey: prefs.pageKey, id: ids[0] ?? props.id }),
   } : null;
   return (
     <div

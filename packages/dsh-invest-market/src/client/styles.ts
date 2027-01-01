@@ -787,157 +787,195 @@ ${ETF_FLOW_CSS}
 /* ── 行情设置对话框 ───────────────────────────────────────────────────── */
 
 .dsh-invest-market-settings-modal.dsh-invest-market-settings-modal {
-  width: min(420px, 100%);
-  max-height: min(640px, 100%);
+  width: min(500px, 100%);
+  max-height: min(680px, 100%);
   padding: 0;
 }
-
 .dsh-invest-market-settings {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-height: 0;
+  color: var(--market-text);
+  font-size: 13px;
 }
-
+.dsh-invest-market-settings[data-long='true'] { height: 680px; }
+.dsh-invest-market-settings-head,
+.dsh-invest-market-settings-foot {
+  flex: none;
+  padding: 16px 22px;
+}
 .dsh-invest-market-settings-head {
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 10px;
+}
+.dsh-invest-market-settings-title,
+.dsh-invest-market-settings-summary,
+.dsh-invest-market-settings-foot,
+.dsh-invest-market-settings-row,
+.dsh-invest-market-settings-toggle {
+  display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  padding: 12px 14px 8px;
 }
-
-.dsh-invest-market-settings-title {
+.dsh-invest-market-settings-title,
+.dsh-invest-market-settings-foot,
+.dsh-invest-market-settings-toggle { justify-content: space-between; }
+.dsh-invest-market-settings-title h2 {
   margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+}
+.dsh-invest-market-settings-title button { margin-right: -6px; }
+.dsh-invest-market-settings-head p {
+  margin: 0;
+  color: var(--market-text-soft);
   font-size: 13px;
-  font-weight: 600;
-}
-
-.dsh-invest-market-settings-hint {
-  margin: 0;
-  padding: 0 14px 8px;
-  color: var(--market-muted);
-  font-size: 10.5px;
   line-height: 1.5;
 }
-
+.dsh-invest-market-settings-head > span { margin-top: 8px; }
 .dsh-invest-market-settings-body {
-  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  padding: 0 14px 8px;
+  overscroll-behavior: contain;
+  padding: 0 14px 10px;
+  scroll-padding-block: 46px 8px;
 }
-
-.dsh-invest-market-settings-group {
-  padding: 8px 0;
-  border-top: 1px solid var(--market-line);
+.dsh-invest-market-settings-group:only-child {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
 }
-
-.dsh-invest-market-settings-group-title {
-  margin: 0 0 6px;
-  color: var(--market-muted);
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.dsh-invest-market-settings-subtitle {
-  margin: 6px 0 4px;
+.dsh-invest-market-settings-summary {
+  flex-wrap: wrap;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 4px 8px 8px;
+  background: var(--dsw-alias-bg-layer-2, var(--market-sheet));
   color: var(--market-text-soft);
-  font-size: 11px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.dsh-invest-market-settings-summary h3 {
+  margin: 0;
+  color: var(--market-text);
+  font-size: 13px;
   font-weight: 500;
 }
-
+.dsh-invest-market-settings-filter,
+.dsh-invest-market-settings-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  color: var(--market-text-soft);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.dsh-invest-market-settings-filter {
+  gap: 6px;
+  margin: 0 -6px 0 auto;
+  padding: 0 6px;
+  min-height: 28px;
+}
+.dsh-invest-market-settings-filter[aria-pressed='true'] {
+  background: var(--market-accent-bg);
+  color: var(--market-accent);
+}
 .dsh-invest-market-settings-list {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-
 .dsh-invest-market-settings-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 2px;
+  position: relative;
+  gap: 4px;
+  padding: 0 8px 0 0;
+  min-height: 44px;
+  border-radius: 8px;
 }
-
-.dsh-invest-market-settings-order {
+.dsh-invest-market-settings-row + .dsh-invest-market-settings-row::before {
+  content: '';
+  position: absolute;
+  inset: 0 8px auto 36px;
+  height: 1px;
+  background: var(--market-border);
+}
+.dsh-invest-market-settings-row[data-initial] { background: var(--market-accent-bg); }
+.dsh-invest-market-settings-grip {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  color: var(--market-muted);
+  padding: 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.dsh-invest-market-settings-grip[aria-expanded='true'],
+.dsh-invest-market-settings-grip:focus-visible { color: var(--market-text); background: var(--market-hover); }
+.dsh-invest-market-settings-grip:focus-visible,
+.dsh-invest-market-settings-filter:focus-visible { outline: 2px solid var(--market-accent); outline-offset: 1px; }
+.dsh-invest-market-settings-toggle {
+  cursor: pointer;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+}
+.dsh-invest-market-settings-toggle > span {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  padding-block: 6px;
+}
+.dsh-invest-market-settings-toggle:has([aria-checked='false']) { color: var(--market-text-soft); }
+.dsh-invest-market-settings-row[data-dragging] { opacity: .55; }
+.dsh-invest-market-settings-row[data-dragging] .dsh-invest-market-settings-grip { cursor: grabbing; }
+.dsh-invest-market-settings-row[data-drop]::after {
+  content: '';
+  position: absolute;
+  inset-inline: 6px;
+  height: 2px;
+  background: var(--market-accent);
+}
+.dsh-invest-market-settings-row[data-drop='top']::after { top: 0; }
+.dsh-invest-market-settings-row[data-drop='bottom']::after { bottom: 0; }
+.dsh-invest-market-settings-empty {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-}
-
-.dsh-invest-market-settings-move {
-  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 14px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: var(--market-card);
-  color: var(--market-muted);
-  cursor: pointer;
+  gap: 12px;
+  padding: 36px 8px;
+  color: var(--market-text-soft);
 }
-
-.dsh-invest-market-settings-move:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.dsh-invest-market-settings-move:hover:not(:disabled) {
-  color: var(--market-text);
-}
-
-.dsh-invest-market-settings-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dsh-invest-market-settings-name.is-off {
-  color: var(--market-muted);
-  text-decoration: line-through;
-}
-
-.dsh-invest-market-settings-toggle {
-  flex: 0 0 auto;
-  padding: 3px 8px;
-  border: 1px solid var(--market-line);
-  border-radius: 999px;
-  background: var(--market-card);
-  color: var(--market-muted);
-  font-size: 10px;
-  cursor: pointer;
-}
-
-.dsh-invest-market-settings-toggle[aria-pressed='true'] {
-  border-color: var(--market-accent);
-  color: var(--market-accent);
-}
-
 .dsh-invest-market-settings-foot {
-  display: flex;
-  justify-content: flex-end;
-  padding: 8px 14px 12px;
-  border-top: 1px solid var(--market-line);
+  border-top: 1px solid var(--market-border);
+  padding-block: 12px 16px;
 }
-
-.dsh-invest-market-settings-reset {
-  padding: 4px 10px;
-  border: 1px solid var(--market-line);
-  border-radius: 6px;
-  background: var(--market-card);
-  color: var(--market-muted);
-  font-size: 11px;
-  cursor: pointer;
+.dsh-invest-market-settings-foot button:first-child { margin-left: -10px; }
+.dsh-invest-market-settings-foot button:last-child { min-width: 80px; }
+@media (hover: hover) {
+  .dsh-invest-market-settings-row:hover { background: var(--market-card-hover); }
+  .dsh-invest-market-settings-grip:hover,
+  .dsh-invest-market-settings-filter[aria-pressed='false']:hover { color: var(--market-text); background: var(--market-hover); }
 }
-
-.dsh-invest-market-settings-reset:hover {
-  color: var(--market-text);
+@media (pointer: coarse) {
+  .dsh-invest-market-settings-grip { width: 40px; height: 40px; }
+  .dsh-invest-market-settings-filter,
+  .dsh-invest-market-settings-foot button,
+  .dsh-invest-market-settings-title button { min-height: 40px; min-width: 40px; }
+  .dsh-invest-market-settings-toggle { min-height: 48px; }
+}
+@container (max-width: 400px) {
+  .dsh-invest-market-settings-head,
+  .dsh-invest-market-settings-foot { padding: 12px 16px; }
+  .dsh-invest-market-settings-body { padding-inline: 8px; }
+  .dsh-invest-market-settings-summary { gap: 6px; }
 }
 
 /* ── 分区骨架 ─────────────────────────────────────────────────────────── */

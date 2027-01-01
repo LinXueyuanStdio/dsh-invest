@@ -56,6 +56,7 @@ import { useDataset } from '../use-dataset.ts';
 import { MarketVisibilityContext, useDocumentVisible, useElementVisible } from '../visibility.ts';
 import { SwipePager } from 'dsh-invest-ui-primitives';
 import { MarketTabStrip } from './tab-strip.tsx';
+import { OpenSettings, SettingsDialog, type SettingsTarget } from './settings-dialog.tsx';
 import { useLocale } from './modules/shared.tsx';
 
 /** 页面 props。 */
@@ -159,6 +160,7 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
   const categories: readonly MarketCategory[] = MARKET_CATEGORIES;
   // 偏好可能晚于页面到达，手动切页后始终以用户选择为准。
   const [selectedId, setSelectedId] = useState<MarketCategoryId>();
+  const [settings, customize] = useState<SettingsTarget>();
   const activeId = selectedId ?? defaultCategoryOf(props.preferredMarkets);
   const [visited, setVisited] = useState<ReadonlySet<MarketCategoryId>>(() => new Set<MarketCategoryId>());
   /*
@@ -318,13 +320,16 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
               }}
             >
               {isMounted(index, category.id) ? (
-                <CategoryPanel category={category} page={pageProps} visible={current && pageVisible} />
+                <OpenSettings.Provider value={customize}>
+                  <CategoryPanel category={category} page={pageProps} visible={current && pageVisible} />
+                </OpenSettings.Provider>
               ) : null}
             </div>
           );
         })}
       </SwipePager>
-
+      {settings && <SettingsDialog open pageKeys={[settings.pageKey]} initialId={settings.id}
+        localeSource={localeSource} onClose={() => customize(undefined)} />}
     </main>
   );
 }
