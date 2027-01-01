@@ -25,10 +25,7 @@ import { ETF_FLOW_CSS } from './etf/styles.ts';
 
 export const MARKET_CSS = `
 .dsh-invest-market-world-panel {
-  background: var(--market-sheet);
-  border: 1px solid var(--market-sheet-stroke);
-  border-radius: 10px;
-  padding: 8px 12px;
+  container: world / inline-size;
   color: var(--market-text);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
@@ -76,11 +73,6 @@ export const MARKET_CSS = `
 .dsh-invest-market-world-pairs {
   gap: 0 24px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
-}
-.dsh-invest-market-section[data-section=clock] .dsh-invest-market-world-panel {
-  background: none;
-  border: none;
-  padding: 0;
 }
 .dsh-invest-market-world-clocks {
   display: grid;
@@ -1711,10 +1703,6 @@ ${ETF_FLOW_CSS}
   display: flex;
   flex-direction: column;
   min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--market-sheet-stroke);
-  border-radius: 12px;
-  background: var(--market-sheet);
 }
 
 /* 读数带：合计成交额 / 涨跌分布 / 领涨领跌。 */
@@ -1729,11 +1717,14 @@ ${ETF_FLOW_CSS}
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  padding: 12px 14px;
+  padding: 8px 10px;
 }
+
+.dsh-invest-market-etf-summary-cell:first-child { padding-inline-start: 0; }
 
 .dsh-invest-market-etf-summary-cell.is-movers {
   grid-column: 1 / -1;
+  padding-inline: 0;
   gap: 4px;
   border-top: 1px solid var(--market-border);
 }
@@ -1856,7 +1847,7 @@ ${ETF_FLOW_CSS}
 
 /* 榜单切换：窄栏一次只看一张榜；宽栏切换器会隐藏，三张榜并排。 */
 .dsh-invest-market-etf-switch {
-  margin: 10px 14px 2px;
+  margin: 10px 0 2px;
   align-self: flex-start;
   background: var(--market-hover);
 }
@@ -1888,7 +1879,7 @@ ${ETF_FLOW_CSS}
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 10px 12px 2px;
+  padding: 10px 0 2px;
 }
 
 .dsh-invest-market-etf-lane-mark {
@@ -1924,7 +1915,7 @@ ${ETF_FLOW_CSS}
 }
 
 .dsh-invest-market-etf-columns {
-  padding: 0 12px 4px;
+  padding-bottom: 4px;
   color: var(--market-muted);
   font-size: 9.5px;
   letter-spacing: 0.02em;
@@ -1939,13 +1930,13 @@ ${ETF_FLOW_CSS}
   display: flex;
   flex-direction: column;
   margin: 0;
-  padding: 0 6px 6px;
+  padding: 0;
   list-style: none;
 }
 
 .dsh-invest-market-etf-row {
   position: relative;
-  padding: 5px 6px;
+  padding: 5px 0;
   border-radius: 6px;
 }
 
@@ -2120,25 +2111,32 @@ ${ETF_FLOW_CSS}
   display: flex;
   flex-direction: column;
   min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--market-sheet-stroke);
-  border-radius: 12px;
-  background: var(--market-sheet);
 }
 
-/* 行自己不再是一张灰盒：底色、圆角、内边距全部让给外层的表。 */
 .dsh-invest-market-etf-profiles .dsh-invest-market-profile {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: flex-start;
   gap: 4px 16px;
-  padding: 12px 14px;
-  border-radius: 0;
-  background: transparent;
+  padding-block: 8px;
 }
 
 .dsh-invest-market-etf-profiles .dsh-invest-market-profile + .dsh-invest-market-profile {
   border-top: 1px solid var(--market-border);
+}
+
+/* 三只基金能排成一行时一起转为分栏，避免最后一只单独换行。 */
+@container (min-width: 900px) {
+  .dsh-invest-market-etf-profiles {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 12px;
+  }
+  .dsh-invest-market-etf-profiles .dsh-invest-market-profile + .dsh-invest-market-profile {
+    border-top: 0;
+    border-inline-start: 1px solid var(--market-border);
+    padding-inline-start: 12px;
+  }
 }
 
 .dsh-invest-market-etf-profile-fund {
@@ -3943,6 +3941,7 @@ ${ETF_FLOW_CSS}
 
   .dsh-invest-market-etf-summary-cell + .dsh-invest-market-etf-summary-cell {
     border-left: 1px solid var(--market-border);
+    padding-inline-start: 10px;
   }
 }
 

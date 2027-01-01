@@ -40,6 +40,7 @@
 | `21-layout-settings` | 在全球页切换持仓品种，在港股页拖动估值、关闭跌幅榜和单个估值，再切到美股和全球 | 固定场景帧验证全球 13 张独立卡，港股的操作不影响其他页 | `hk-cards.png`、`us-cards.png`、各全球卡片截图 |
 | `21-layout-settings` | A 股总览中拖动成交额到涨跌家数之前，分别关闭再开启两张卡 | 只隐藏所选卡，窄栏保留调整后的顺序 | `a-share-wide.png`、`a-share-narrow.png` |
 | `21-layout-settings` | 在行情设置中拖动、置顶、搜索和筛选，从卡片把手定位设置 | 隐藏状态随卡片移动，窄屏可操作，关闭全部 ETF 榜单后仍能恢复 | `layout-wide.png`、`layout-narrow.png`、`layout-move.png`、`layout-zh.png`、`layout-etf.png` |
+| `23-card-frames` | 查看全球股指排行、展开财经日历、查看涨跌家数，再切到 ETF | 中文宽窄屏下分区只保留一层外框，正文对齐且无横向溢出 | `rank-*.png`、`events-*.png`、`breadth-*.png`、`etf-*.png` |
 
 真实数据来自腾讯（A 股指数/成交额）、新浪（全球七资产、港股、美股、期货、黄金、
 可转债）、东财（A 股横截面、资讯、ETF 榜单、港美股涨跌榜）、CoinGecko（币种市值榜）

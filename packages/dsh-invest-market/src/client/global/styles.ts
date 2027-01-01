@@ -4,16 +4,6 @@ export const GLOBAL_CSS = `
   grid-auto-flow: row;
   reading-flow: grid-rows;
 }
-.dsh-invest-market-world-panel { container: world / inline-size; }
-.dsh-invest-market-section:is(
-  [data-section='coins'], [data-section='cryptoStats'], [data-section='goldPositions'], [data-section='etfFlows'],
-  [data-section='overnight'], [data-section='shibor'], [data-section='bondSpread'],
-  [data-section='metalPositions'], [data-section='metalStocks']
-) > .dsh-invest-market-world-panel {
-  background: transparent;
-  border: 0;
-  padding: 0;
-}
 .dsh-invest-market-filters {
   display: flex;
   gap: 4px;
@@ -49,6 +39,7 @@ export const GLOBAL_CSS = `
 }
 .dsh-invest-market-matrix {
   display: grid;
+  box-sizing: border-box;
   width: 100%;
   grid-template-columns: 1.35fr repeat(4,minmax(0,1fr));
   align-items: center;

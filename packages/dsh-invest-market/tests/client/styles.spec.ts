@@ -19,7 +19,10 @@ describe('样式表', () => {
       if (!line.includes('{')) continue;
       const selectorText = line.slice(0, line.indexOf('{')).trim();
       if (selectorText === '') continue;
-      for (const selector of selectorText.split(',')) {
+      // :is()、:not() 等内部的逗号不分隔顶层选择器。
+      let topLevel = selectorText;
+      while (/\([^()]*\)/.test(topLevel)) topLevel = topLevel.replace(/\([^()]*\)/g, '');
+      for (const selector of topLevel.split(',')) {
         const one = selector.trim();
         if (one === '' || one.startsWith('@') || /^(?:from|to|\d+(?:\.\d+)?%)$/.test(one)) continue;
         if (!one.startsWith('.dsh-invest-market-')) errors.push(one);

@@ -159,6 +159,7 @@ ${FRAME}:focus-within {
   touch-action: none;
   user-select: none;
 }
+.dsh-invest-market-etf-lane-head > .dsh-invest-market-module-handle { margin-inline-end: 0; }
 .dsh-invest-market-card-head:has(> .dsh-invest-market-module-handle) > .dsh-invest-market-chips {
   margin-inline-start: auto;
 }
@@ -307,23 +308,15 @@ ${FRAME}:focus-within {
   .dsh-invest-market-rankings .dsh-invest-market-row { border-top-color: var(--market-border); }
 }
 
-/* 独立龙虎榜、基金档案与研究目录。保留自然的 DOM/键盘顺序。 */
+/* 独立龙虎榜与研究目录。保留自然的 DOM/键盘顺序。 */
 @container (min-width: 660px) {
   .dsh-invest-market-module[data-scene='market:a-share-lhb'] .dsh-invest-market-section[data-section='lhb'] .dsh-invest-market-rows,
-  .dsh-invest-market-panel .dsh-invest-market-etf-profiles,
   .dsh-invest-market-panel .dsh-invest-market-research {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
     gap: 10px;
   }
-  .dsh-invest-market-panel .dsh-invest-market-etf-profiles {
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    overflow: visible;
-  }
   .dsh-invest-market-module[data-scene='market:a-share-lhb'] .dsh-invest-market-section[data-section='lhb'] .dsh-invest-market-limit-up-row,
-  .dsh-invest-market-panel .dsh-invest-market-etf-profiles .dsh-invest-market-profile,
   .dsh-invest-market-panel .dsh-invest-market-research > .dsh-invest-market-research-line,
   .dsh-invest-market-panel .dsh-invest-market-research > .dsh-invest-market-reading-item,
   .dsh-invest-market-panel .dsh-invest-market-research > .dsh-invest-market-research-story {
