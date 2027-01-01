@@ -1,9 +1,7 @@
 export const YIELD_CSS = `
 .dsh-invest-market-bonds { container: bonds / inline-size; }
-.dsh-invest-market-bond-grid {
-  display: grid;
+.dsh-invest-market-bonds > .dsh-invest-market-bond-grid {
   grid-template-columns: minmax(0, 1fr);
-  align-items: start;
   column-gap: 14px;
 }
 .dsh-invest-market-bond-grid > .dsh-invest-market-section {
@@ -13,28 +11,50 @@ export const YIELD_CSS = `
   align-items: center;
 }
 .dsh-invest-market-bond-grid > .dsh-invest-market-section > * { grid-column: 1 / -1; }
+.dsh-invest-market-bonds .dsh-invest-market-bond-grid .dsh-invest-market-section-head {
+  box-sizing: border-box;
+  min-height: 40px;
+  padding-block: 0;
+}
+@media (pointer: coarse) {
+  .dsh-invest-market-bonds .dsh-invest-market-bond-grid .dsh-invest-market-section-head { min-height: 48px; }
+}
 @container bond-ranks (min-width: 660px) {
   .dsh-invest-market-bonds .dsh-invest-market-rankings > .dsh-invest-market-module-grid {
     grid-template-columns: repeat(var(--market-columns), minmax(0, 1fr));
   }
 }
-@container bond-ranks (360px <= width < 660px) {
-  .dsh-invest-market-bond-grid > .dsh-invest-market-section > .dsh-invest-market-section-head { grid-column: 1; }
+@container bond-ranks (340px <= width < 660px) {
+  .dsh-invest-market-bond-grid > .dsh-invest-market-section > .dsh-invest-market-section-head {
+    grid-column: 1;
+    border-bottom: 0;
+  }
+  .dsh-invest-market-bond-grid > .dsh-invest-market-section .dsh-invest-market-section-rule { display: none; }
   .dsh-invest-market-bonds .dsh-invest-market-rankings { display: contents; }
   .dsh-invest-market-bonds .dsh-invest-market-rankings > .dsh-invest-market-segments {
     grid-column: 2;
     margin-block: 0;
+    align-self: center;
     justify-self: end;
   }
-  .dsh-invest-market-bonds .dsh-invest-market-rankings > .dsh-invest-market-module-grid { grid-column: 1 / -1; }
+  .dsh-invest-market-bonds .dsh-invest-market-rankings > .dsh-invest-market-module-grid {
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--market-border);
+  }
 }
 @container bond-ranks (width < 660px) {
-  .dsh-invest-market-bonds .dsh-invest-market-rankings:not([data-count="1"]) .dsh-invest-market-card-head:has(.dsh-invest-market-chips:empty) { display: none; }
+  .dsh-invest-market-bonds .dsh-invest-market-rankings .dsh-invest-market-module { padding-bottom: 0; }
+  .dsh-invest-market-bonds .dsh-invest-market-rankings .dsh-invest-market-module > .dsh-invest-market-card {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .dsh-invest-market-bonds .dsh-invest-market-rankings:not([data-count="1"]) .dsh-invest-market-card-head:has(.dsh-invest-market-chips:empty):not(:has(button)) { display: none; }
 }
 .dsh-invest-market-yield-axis { position: relative; }
 .dsh-invest-market-yield-axis > button { display: none; }
 @container bonds (min-width: 800px) {
-  .dsh-invest-market-bond-grid { grid-template-columns: max(490px, 46%) minmax(0, 1fr); }
+  .dsh-invest-market-bonds > .dsh-invest-market-bond-grid { grid-template-columns: max(490px, 46%) minmax(0, 1fr); }
 }
 @container bonds (width < 800px) {
   .dsh-invest-market-bonds .dsh-invest-market-yield-axis > button {

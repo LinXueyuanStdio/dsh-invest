@@ -25,6 +25,11 @@ test('债券曲线图表联动，悬停预览、点选固定和按日比较', as
   const slider = section.getByRole('slider');
   await expect(slider).toBeInViewport();
   await expect(ranking.locator('[data-module="cb-amount"]')).toBeInViewport();
+  const insets = await panel.locator('.dsh-invest-market-section-title').evaluateAll(titles =>
+    titles.map(title => title.getBoundingClientRect().left - title.closest('section')!.getBoundingClientRect().left));
+  expect(insets).toHaveLength(2);
+  expect(insets[0]).toBeGreaterThan(0);
+  expect(insets[1]).toBeCloseTo(insets[0]!, 0);
   await page.screenshot({ path: testInfo.outputPath('bond-page.png') });
   const toggle = section.locator('.dsh-invest-market-yield-axis > button');
   if (await toggle.isVisible()) {

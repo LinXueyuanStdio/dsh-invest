@@ -125,7 +125,7 @@ export function ConvertibleTab(props: MarketTabProps): ReactNode {
 
   return (
     <div className="dsh-invest-market-page dsh-invest-market-bonds">
-      <div className="dsh-invest-market-bond-grid">
+      <div className="dsh-invest-market-module-grid dsh-invest-market-bond-grid">
         <ScenePanel scene={YIELD_SCENE.id}>
           <BondCurves state={curves} t={t} locale={locale} />
         </ScenePanel>
