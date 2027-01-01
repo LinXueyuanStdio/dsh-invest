@@ -11,6 +11,8 @@ export const GLOBAL_CSS = `
   overflow-x: auto;
   scrollbar-width: thin;
   white-space: nowrap;
+  /* 与下一行成对时会被 float，收缩包裹的宽度不能超过卡片。 */
+  max-width: 100%;
 }
 .dsh-invest-market-filters button,
 .dsh-invest-market-agenda-row,
