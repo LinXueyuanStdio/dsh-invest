@@ -18,7 +18,7 @@
 pnpm add dsh-invest-provider-tushare
 ```
 
-登录后到[个人中心 → 账号与 TOKEN](https://tushare.pro/user/token)，按[官方说明](https://tushare.pro/document/1?doc_id=39)复制 Token，在「投资设置 → 数据源 → TuShare」保存。需要读取标的目录时，请使用全局凭据或启动环境中的 `TUSHARE_TOKEN`。
+登录后到[个人中心 → 账号与 TOKEN](https://tushare.pro/user/token)，按[官方说明](https://tushare.pro/document/1?doc_id=39)复制 Token，在「投资 → 设置 → 提供商配置 → TuShare」保存。需要读取标的目录时，请使用全局凭据或启动环境中的 `TUSHARE_TOKEN`。
 
 ## 行情与数据集
 

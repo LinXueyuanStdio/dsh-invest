@@ -18,7 +18,7 @@
 pnpm add dsh-invest-provider-binance
 ```
 
-访问账户和提交订单需要一对 API Key 与 Secret。实盘请进入 [API 管理](https://www.binance.com/en/my/settings/api-management)，按[官方指引](https://www.binance.com/en-GB/support/faq/how-to-create-api-keys-on-binance-360002502072)创建系统生成的 HMAC 密钥。测试时请在[现货测试网](https://testnet.binance.vision/)或 [Demo API 管理](https://demo.binance.com/zh-CN/my/settings/api-management)中单独创建对应凭据。将密钥保存到对应市场和环境的交易所连接中。
+访问账户和提交订单需要一对 API Key 与 Secret。实盘请进入 [API 管理](https://www.binance.com/en/my/settings/api-management)，按[官方指引](https://www.binance.com/en-GB/support/faq/how-to-create-api-keys-on-binance-360002502072)创建系统生成的 HMAC 密钥。测试时请在[现货测试网](https://testnet.binance.vision/)或 [Demo API 管理](https://demo.binance.com/zh-CN/my/settings/api-management)中单独创建对应凭据。在「投资 → 设置 → 提供商配置」里选择 Binance 对应的环境，或在交易账户中配置相应市场的凭据。
 
 ## 查询 U 本位永续合约
 
@@ -225,7 +225,7 @@ HTTP 429 或业务码 `-1003` 冷却 30 秒，HTTP 418 冷却 120 秒。冷却�
 `<工作区>/.env`，读不到再退启动环境、最后退官方凭据域。账户/连接自己的凭据记录
 优先于这套默认值。
 
-执行器默认按市场和环境选择前缀，分别追加 `_API_KEY` 和 `_API_SECRET`。例如现货实盘读取 `BINANCE_API_KEY` 和 `BINANCE_API_SECRET`。
+执行器默认按市场和环境选择前缀，分别追加 `_API_KEY` 和 `_API_SECRET`。例如现货实盘读取 `BINANCE_API_KEY` 和 `BINANCE_API_SECRET`，现货测试网读取 `BINANCE_TESTNET_API_KEY` 和 `BINANCE_TESTNET_API_SECRET`。提供商配置中的 paper 只读项使用 `BINANCE_PAPER_API_KEY` 和 `BINANCE_PAPER_API_SECRET`。
 
 | 市场 | 实盘前缀 | 测试网前缀 |
 |---|---|---|

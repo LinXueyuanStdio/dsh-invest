@@ -18,7 +18,7 @@
 pnpm add dsh-invest-provider-jpx
 ```
 
-注册 J-Quants 并选择数据方案，登录[控制台](https://jpx-jquants.com/dashboard/quickstart)，在 **API Keys** 页面签发密钥。将它设为宿主启动环境变量 `JQUANTS_API_KEY`，重启后在图表中打开 `jpx:7203`。详见 [V2 接入指南](https://jpx-jquants.com/en/spec/quickstart)。
+注册 J-Quants 并选择数据方案，登录[控制台](https://jpx-jquants.com/dashboard/quickstart)，在 **API Keys** 页面签发密钥。在「投资 → 设置 → 提供商配置」中选择东京证交所并保存密钥，或在启动宿主前设置环境变量 `JQUANTS_API_KEY`。可在图表中打开 `jpx:7203` 查看日线。详见 [V2 接入指南](https://jpx-jquants.com/en/spec/quickstart)。
 
 ## 提供什么
 

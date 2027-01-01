@@ -20,7 +20,7 @@
 pnpm add dsh-invest-provider-tradier
 ```
 
-登录 [API Settings](https://web.tradier.com/user/api)，根据[官方认证说明](https://docs.tradier.com/brokerage-api/overview/authentication)分别复制 Live 或 Sandbox 令牌。交易连接按环境填写。行情设置单独使用生产令牌 `TRADIER_MARKET_TOKEN`。
+登录 [API Settings](https://web.tradier.com/user/api)，根据[官方认证说明](https://docs.tradier.com/brokerage-api/overview/authentication)分别复制 Live 或 Sandbox 令牌。交易连接按环境填写。行情单独使用 Live 令牌。在「投资 → 设置 → 提供商配置」中选择 Tradier 并保存，或在启动宿主前设置环境变量 `TRADIER_MARKET_TOKEN`。
 
 在券商连接中选择 Tradier，填写同一环境的 Account ID 和 Access token。仅接入已授权的本人美元现金账户，限普通美股、字母代码和整股。账户含期权、空头或不支持的代码时拒绝快照。代其他用户接入前须按 [授权说明](https://docs.tradier.com/brokerage-api/overview/faq) 确认 Partner 资格。
 

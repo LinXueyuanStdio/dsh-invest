@@ -18,7 +18,7 @@
 pnpm add dsh-invest-provider-polygon
 ```
 
-登录 [Massive 官网](https://massive.com/)，在 [API Keys](https://massive.com/dashboard/keys) 复制密钥。将它保存为工作区凭据 `POLYGON_API_KEY`，或在启动宿主前设置同名环境变量。本包没有单独的配置表单，也不读取 `MASSIVE_API_KEY`。
+登录 [Massive 官网](https://massive.com/)，在 [API Keys](https://massive.com/dashboard/keys) 复制密钥。在「投资 → 设置 → 提供商配置」中选择 Polygon 并保存密钥，或在启动宿主前设置环境变量 `POLYGON_API_KEY`。本包不读取 `MASSIVE_API_KEY`。
 
 ## 美股行情
 

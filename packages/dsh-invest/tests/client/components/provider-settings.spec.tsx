@@ -115,8 +115,23 @@ describe('ProviderSettings', () => {
     expect(guide?.querySelector('a')?.href).toBe('https://fuyao.aicubes.cn/admin/');
     expect(guide?.querySelector('a')?.rel).toContain('noopener');
     expect(guide?.querySelector('a')?.target).toBe('_blank');
+    expect(guide?.querySelector('a[href="https://fuyao.aicubes.cn/"]')).not.toBeNull();
+    expect(mounted.query('.dsh-invest-provider-env code')?.textContent).toBe('DEMO_API_KEY');
+    expect(mounted.query('.dsh-invest-account-guides')?.textContent).toContain('SJ_API_KEY');
   });
 
+  it('测试网使用专用申请入口，已配置时仍显示环境变量名', async () => {
+    const binance = { ...configuredOf('binance-testnet'), plugin: 'dsh-invest-provider-binance' };
+    const fake = fakeApi([binance]);
+    mounted = mount(createElement(ProviderSettings, { t, api: fake.api }));
+    await flush(async () => { await Promise.resolve(); });
+    const card = mounted.query('[data-testid="provider-config-card-binance-testnet"]')!;
+    await flush(() => { card.querySelector('button')!.click(); });
+    expect(card.querySelector('a[href="https://testnet.binance.vision/"]')).not.toBeNull();
+    expect(card.querySelector('a[href="https://www.binance.com/"]')).not.toBeNull();
+    expect(card.querySelector('.dsh-invest-provider-env code')?.textContent).toBe('DEMO_API_KEY');
+    expect(card.querySelector('input[type="password"]')?.getAttribute('value')).toBe('');
+  });
 
   it('选择器 + 表单：保存提交字段，成功后进入已配置列表', async () => {
     const fake = fakeApi([viewOf('demo', '示例提供商')]);

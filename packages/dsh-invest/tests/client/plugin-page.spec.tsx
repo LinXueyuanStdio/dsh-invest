@@ -627,7 +627,7 @@ describe('workbench 总览', () => {
       expect(sw?.getAttribute('aria-checked')).toBe('true');
       await flush(() => { sw?.click(); });
       expect(calls).toEqual([['dsh-invest-provider-fmp', false]]);
-      // 只有可配置的源有齿轮；点开是弹窗，不是空页。
+      // 需要配置或授权的源有齿轮。
       const gear = view.query('[aria-label="' + copy('pluginPage.configureSource', { source: 'FMP US equities / FX' }) + '"]') as HTMLButtonElement | null;
       expect(gear).not.toBeNull();
       expect(view.query('[aria-label="' + copy('pluginPage.configureSource', { source: 'SSE ETFs' }) + '"]')).toBeNull();
@@ -637,7 +637,24 @@ describe('workbench 总览', () => {
       const dialog = document.querySelector('[role="dialog"]');
       expect(dialog).not.toBeNull();
       expect(dialog?.textContent).toContain('API Key');
+      expect(dialog?.querySelector('.dsh-invest-provider-env code')?.textContent).toBe('DEMO_KEY');
+      expect(dialog?.querySelector('a[href="https://site.financialmodelingprep.com/register"]')?.getAttribute('rel')).toContain('noopener');
+      expect(dialog?.querySelector('a[href="https://site.financialmodelingprep.com/"]')).not.toBeNull();
       expect(dialog?.textContent).toContain(copy('providerPage.coverage'));
+    });
+  });
+
+  test('券商设置齿轮提供授权入口与网关变量，不要求在此重复填密钥', async () => {
+    await withView(createElement(PluginSummary, { view: 'page', bindings: bindingsOf({}) }), async (view) => {
+      await flush(async () => { await Promise.resolve(); });
+      const gear = view.query('[data-source="dsh-invest-provider-shioaji"] .dsh-invest-board-source-gear') as HTMLButtonElement;
+      await flush(() => { gear.click(); });
+      const dialog = document.querySelector('[role="dialog"]');
+      expect(dialog?.querySelector('a[href="https://www.sinotrade.com.tw/newweb/PythonAPIKey/"]')).not.toBeNull();
+      expect(dialog?.textContent).toContain(copy('providerPage.accountGuideHint'));
+      expect(dialog?.textContent).toContain('SJ_API_KEY');
+      expect(dialog?.textContent).toContain('SJ_SEC_KEY');
+      expect(dialog?.querySelector('input[type="password"]')).toBeNull();
     });
   });
 
@@ -709,7 +726,7 @@ describe('provider 行页', () => {
       expect(view.text()).toContain(copy('providerPage.configSection'));
       expect(view.text()).toContain(catalog.coverage.en);
       expect(view.text()).toContain(copy('chip.quote'));
-      const docs = view.query('a');
+      const docs = view.query('a[href="' + catalog.docs + '"]');
       expect(docs?.getAttribute('href')).toBe(catalog.docs);
       expect(view.text()).toContain(copy('providerPage.docs'));
     });
@@ -870,7 +887,16 @@ describe('provider 行页', () => {
       new Set(['a-share', 'global-equity', 'crypto', 'prediction', 'news', 'macro', 'futures', 'discovery']),
     );
     expect(WORKBENCH_COMPONENTS).toHaveLength(8);
-    expect(CONFIGURABLE_PROVIDERS).toHaveLength(14);
+    expect(CONFIGURABLE_PROVIDERS).toHaveLength(21);
+    expect(PROVIDER_CATALOG.filter(entry => entry.credentialGuide)).toHaveLength(37);
+    for (const entry of PROVIDER_CATALOG) {
+      if (entry.configurable) expect(entry.credentialGuide).toBeDefined();
+      if (!entry.credentialGuide) continue;
+      const { homepage, url, variants } = entry.credentialGuide;
+      for (const href of [homepage, url, ...Object.values(variants ?? {}).map(link => link.url)]) {
+        expect(new URL(href).protocol).toBe('https:');
+      }
+    }
     expect(CONFIGURABLE_PROVIDERS).toContain('dsh-invest-provider-ths');
   });
 });

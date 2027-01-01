@@ -15,15 +15,22 @@ test('同花顺配置提供官方申请入口，密钥不回填', async ({ page 
   await dialog.getByTestId('provider-config-picker-trigger').click({ timeout });
   await page.getByTestId('provider-config-search').fill('ths');
   await page.getByTestId('provider-config-picker-option-ths').click();
-  const link = dialog.locator('.dsh-invest-credential-guide a');
-  await expect(link).toHaveAttribute('href', 'https://fuyao.aicubes.cn/admin/');
+  const form = dialog.locator('.dsh-invest-provider-config-form');
+  const link = form.locator('a[href="https://fuyao.aicubes.cn/admin/"]');
+  await expect(link).toBeVisible();
+  await expect(form.locator('a[href="https://fuyao.aicubes.cn/"]')).toBeVisible();
+  await expect(form.locator('.dsh-invest-provider-env code')).toHaveText('HITHINK_FINANCE_API_KEY');
   await expect(link).toHaveAttribute('rel', /noopener/);
   const field = dialog.getByTestId('provider-config-form-apiKey');
   await expect(field).toHaveAttribute('type', 'password');
   expect(await field.evaluate(el => (el as HTMLInputElement).value.length)).toBe(0);
   if (configured) await expect(dialog.getByTestId('provider-config-form-apiKey-configured')).toBeVisible();
-  else await expect(dialog.locator('.dsh-invest-credential-guide p')).toBeVisible();
+  else await expect(form.locator('.dsh-invest-credential-guide p')).toBeVisible();
   await dialog.screenshot({ path: info.outputPath('ths-settings.png'), mask: [field, dialog.getByTestId('provider-config-configured')] });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(link).toBeVisible();
+  await expect.poll(() => form.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await dialog.screenshot({ path: info.outputPath('ths-settings-mobile.png'), mask: [field, dialog.getByTestId('provider-config-configured')] });
 });
 
 test.describe('同花顺官方数据', () => {

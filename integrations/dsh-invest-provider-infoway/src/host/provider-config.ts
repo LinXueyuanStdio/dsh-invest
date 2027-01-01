@@ -34,11 +34,11 @@ export function createProviderConfig(
       label: { zh: 'Infoway API Key', en: 'Infoway API key' },
       kind: 'secret',
       required: true,
-      env: KEY_REF,
+      get env() { return ref(); },
       description: {
-        zh: `在 Infoway 控制台申请。留空保存表示不改;写进 .env 的 ${KEY_REF} 也算已配置。`
+        zh: '留空保存会保留已有密钥。'
           + '免费档每秒 1 次请求、分钟历史约半年、只开放部分标的；本包遇到限速会自动退避。',
-        en: `Create it in the Infoway console. Saving an empty value changes nothing; ${KEY_REF} in .env counts as configured too.`
+        en: 'Leave blank to keep the existing key.'
           + ' The free plan allows 1 request/second, about half a year of intraday history and a subset of symbols; this plugin backs off automatically when rate limited.',
       },
     },
@@ -47,8 +47,8 @@ export function createProviderConfig(
     id: 'infoway',
     label: { zh: 'Infoway 全球行情', en: 'Infoway Global Markets' },
     description: {
-      zh: '一个 Key 覆盖美股、港股、A 股、日股、印股、韩股、台股、加密与外汇。',
-      en: 'One key covers US, Hong Kong, China A-shares, Japan, India, Korea, Taiwan, crypto and FX.',
+      zh: '可用的股票、加密货币和外汇市场取决于密钥对应的套餐。',
+      en: 'Stock, crypto and FX coverage depends on the plan associated with your key.',
     },
     plugin: PLUGIN_NAME,
     fields,

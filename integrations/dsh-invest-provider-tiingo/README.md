@@ -18,7 +18,7 @@
 pnpm add dsh-invest-provider-tiingo
 ```
 
-登录后在 [API Token 页面](https://api.tiingo.com/account/api/token)复制个人令牌，保存到工作区凭据或宿主启动环境的 `TIINGO_API_KEY`。只填令牌本身，插件会添加 `Authorization: Token` 请求头。本包没有单独的配置表单。
+登录后在 [API Token 页面](https://api.tiingo.com/account/api/token)复制个人令牌。在「投资 → 设置 → 提供商配置」中选择 Tiingo 并保存令牌，或在启动宿主前设置环境变量 `TIINGO_API_KEY`。只填令牌本身，插件会添加 `Authorization: Token` 请求头。
 
 ## 市场与周期
 

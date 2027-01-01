@@ -16845,8 +16845,14 @@ const CSS = `
 .dsh-invest-provider-config-title { margin: 0; font-size: 13px; font-weight: 650; }
 .dsh-invest-provider-config-plugin { margin-left: auto; padding: 1px 6px; border-radius: 999px; background: var(--dsw-alias-bg-layer-2,rgba(0,0,0,.05)); color: var(--dsw-alias-label-secondary,inherit); font-size: 10px; }
 .dsh-invest-credential-guide { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
-.dsh-invest-credential-guide a { display: inline-flex; align-items: center; gap: 5px; justify-self: start; min-height: 30px; }
+.dsh-invest-provider-links { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; min-width: 0; }
+.dsh-invest-credential-guide a { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; min-width: 0; }
 .dsh-invest-credential-guide svg { flex: none; }
+.dsh-invest-provider-env { font-size: 11px; line-height: 1.5; color: var(--dsw-alias-label-secondary,inherit); overflow-wrap: anywhere; }
+.dsh-invest-provider-env code { font-size: inherit; user-select: all; }
+.dsh-invest-account-guides { font-size: 12px; }
+.dsh-invest-account-guides summary { cursor: pointer; padding-block: 6px; }
+.dsh-invest-account-guide { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; padding-block: 6px; border-bottom: 1px solid var(--dsw-alias-border-l1,currentColor); }
 .dsh-invest-provider-config-desc { margin: 0; color: var(--dsw-alias-label-secondary,inherit); font-size: 11.5px; line-height: 1.6; }
 .dsh-invest-provider-config-note { margin: 0; color: var(--dsw-alias-label-secondary,inherit); font-size: 11px; }
 .dsh-invest-provider-config-foot { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--dsw-alias-label-secondary,inherit); font-size: 10.5px; }

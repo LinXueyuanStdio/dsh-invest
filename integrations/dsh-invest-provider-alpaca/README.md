@@ -20,7 +20,7 @@ pnpm add dsh-invest-provider-alpaca
 
 登录 [Alpaca 控制台](https://app.alpaca.markets/brokerage/dashboard/overview)，切换到目标账户后，在 **API Keys** 中选择 **Generate New Keys**。请同时保存 Key ID 和 Secret Key，Paper 与 Live 分别生成。详见[行情 API 指南](https://docs.alpaca.markets/us/docs/getting-started-with-alpaca-market-data)。
 
-将同一环境的两个值一起保存在工作区凭据或宿主启动环境中。只用 Paper 也能读取目录和 K 线。
+在「投资 → 设置 → 提供商配置」中选择对应的 Alpaca 账户，保存同一环境的两项凭据。也可以在启动宿主前设置以下环境变量。只用 Paper 也能读取目录和 K 线。
 
 - 实盘使用 `APCA_API_KEY_ID` 和 `APCA_API_SECRET_KEY`。
 - 券商模拟盘使用 `APCA_PAPER_API_KEY_ID` 和 `APCA_PAPER_API_SECRET_KEY`。

@@ -18,7 +18,7 @@
 pnpm add dsh-invest-provider-longbridge
 ```
 
-登录[长桥开发者中心](https://open.longbridge.com/dashboard)，选择对应账户。使用应用密钥时，将 App Key、App Secret 和 Access Token 填到「设置 → 交易所连接」。使用 OAuth 2.0 时，请按[官方授权指南](https://open.longbridge.com/docs/getting-started)获取 Client ID 和访问令牌。两种方式的字段填法见下文。
+登录[长桥开发者中心](https://open.longbridge.com/dashboard)，选择对应账户。使用应用密钥时，将 App Key、App Secret 和 Access Token 填到「投资 → 设置 → 提供商配置 → 长桥」。使用 OAuth 2.0 时，请按[官方授权指南](https://open.longbridge.com/docs/getting-started)获取 Client ID 和访问令牌。两种方式的字段填法见下文。
 
 模拟盘需先在开发者中心开通，使用[模拟账户对应的凭据](https://open.longbridge.com/docs/qa/general)。
 
@@ -69,7 +69,7 @@ Trader，生成在 `src/host/seed.generated.ts`），新加坡仍是 12 条种�
 | --- | --- | --- |
 | 行情(K 线 / 自选报价) | **工作区连接凭据**(`history.fetch` 的 `q.credentials`)→ 读不到才回退**环境变量** | manifest 声明了 `requiresApiKey: true`,宿主按工作区解出交易所连接凭据并透传;环境变量只作显式/测试兜底(构造时注入 `env`,生产缺省仍是 `process.env` 的最后一级)。 |
 | 标的详情(盘口/资讯/简况) | 与行情同一组:先 `ports.credentials`(核心把工作区凭据同时放进 `DetailQuery` 与 `DetailPorts`),读不到才回退**环境变量** | 详情切面原样保留 `DetailPorts.credentials` 再交给 provider,凭据才能一路到 `x-api-signature`。 |
-| 账户 / 交易 | 设置 → 交易所连接里填凭据(core 的 secret store) | 执行器由 core 按账户注入密钥(`ExecutorScope` / `credentialsOf`),这是它的正常路径。 |
+| 账户 / 交易 | 设置 → 交易账户里填凭据(core 的 secret store) | 执行器由 core 按账户注入密钥(`ExecutorScope` / `credentialsOf`),这是它的正常路径。 |
 
 两种认证方式都支持:
 

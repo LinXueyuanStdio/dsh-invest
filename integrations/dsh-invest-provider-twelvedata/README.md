@@ -18,7 +18,7 @@
 pnpm add dsh-invest-provider-twelvedata
 ```
 
-登录账户，在 [API Keys](https://twelvedata.com/account/api-keys) 复制密钥，设置工作区凭据 `TWELVEDATA_API_KEY` 或同名启动环境变量。插件优先读取工作区凭据，没有单独的配置表单。
+登录账户，在 [API Keys](https://twelvedata.com/account/api-keys) 复制密钥，在「投资 → 设置 → 提供商配置」中选择 Twelve Data 并保存。也可以在启动宿主前设置环境变量 `TWELVEDATA_API_KEY`。插件优先读取工作区凭据。
 
 ## 市场与周期
 

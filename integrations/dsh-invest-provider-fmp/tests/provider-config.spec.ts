@@ -54,12 +54,16 @@ describe('FMP provider 配置', () => {
   });
 
   it('凭据域没有时退到启动环境,而不是谎报未配置', async () => {
+    let credentialRef = 'FMP_API_KEY';
     const backend = createProviderConfig(
-      () => ({ credentialRef: 'FMP_API_KEY' }),
+      () => ({ credentialRef }),
       () => undefined,
-      () => ({ FMP_API_KEY: 'secret-from-env' }),
+      () => ({ FMP_API_KEY: 'secret-from-env', MY_FMP_KEY: 'custom' }),
     );
     await expect(backend.read()).resolves.toEqual({ apiKey: 'secret-from-env' });
+    credentialRef = 'MY_FMP_KEY';
+    expect(backend.fields[0]?.env).toBe(credentialRef);
+    await expect(backend.read()).resolves.toEqual({ apiKey: 'custom' });
   });
 
   it('把调用方工作区传给凭据缝，才读得到该工作区的 .env', async () => {

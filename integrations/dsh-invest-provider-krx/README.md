@@ -19,7 +19,7 @@ pnpm add dsh-invest-provider-krx
 ```
 
 1. 登录韩国公共数据门户，打开[股票行情服务（금융위원회_주식시세정보）](https://www.data.go.kr/data/15094808/openapi.do)，点击「활용신청」。
-2. 将 `일반 인증키(Decoding)` 设为宿主启动环境变量 `DATA_GO_KR_KEY`，重启后打开 `krx:005930`。插件会对密钥编码，填写 Encoding 版本会导致重复编码。
+2. 在「投资 → 设置 → 提供商配置」中保存 `일반 인증키(Decoding)`，或在启动宿主前设置环境变量 `DATA_GO_KR_KEY`，然后打开 `krx:005930`。插件会对密钥编码，填写 Encoding 版本会导致重复编码。
 
 ## 提供什么
 
