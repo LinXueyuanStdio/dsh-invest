@@ -4,7 +4,7 @@
  * 数据态约定沿用仓库约定:这是**展示面** —— 还没读到数据也把 hero 画出来,数字位画
  * `—`,并给一句可断言的状态文本;读失败给可重试的横幅,重试点跟着失败点走。
  *
- * 组合来自 `ctx.invest.portfolios`（首帧 + 成交/账户写入），现价来自
+ * 组合来自 `ctx.invest.portfolios`（首帧 + 会话快照/账户写入），现价来自
  * `ctx.invest.quotes`；本组件只把标记价合进核心给的切片，再挑选、汇总与格式化。
  *
  * @module dsh-invest-asset/client/components/asset-surface
@@ -298,7 +298,7 @@ function usePortfolioMarks(
  * 订阅组合视图。
  *
  * 一条订阅覆盖整个挂载期：首帧由宿主立刻给（一次 `portfolioViews()`），之后按
- * 成交/账户写入推送。页面不可见时退订，恢复时重新订阅拿最新一帧。
+ * 会话快照/账户写入推送。页面不可见时退订，恢复时重新订阅拿最新一帧。
  *
  * 两条订阅都要有「最多等多久」：宿主的组合流对连续失败做了去重，一次刷新失败
  * 可能什么事件都不发，只靠事件复位 `refreshing` 会让刷新按钮永远转下去。
@@ -678,11 +678,12 @@ function WorkspaceAssets(props: AssetSurfaceProps): ReactElement {
     setExpanded((old) => ({ ...old, [slice]: expandedId === id ? null : id }));
   }, [expandedId, slice]);
 
+  const strategyCount = new Set(views.flatMap(view => view.scope.kind === 'strategy' ? [view.scope.strategyId] : [])).size;
   const slices = (['account', 'strategy'] as const).map((id) => ({
     value: id,
     label: <>
       {t(id === 'account' ? 'asset.slice.account' : 'asset.slice.strategy')}
-      {loaded ? <span className="dsh-invest-asset-tab-count">{sliceViews(views, id).length}</span> : null}
+      {loaded ? <span className="dsh-invest-asset-tab-count">{id === 'strategy' ? strategyCount : sliceViews(views, id).length}</span> : null}
     </>,
   }));
 

@@ -1,8 +1,8 @@
 /**
  * 组合视图的宿主订阅：首帧读一次全量，之后由变更信号驱动重算。
  *
- * 上游是 `runtime.portfolioViews()`（成交重放 + 账户快照）。组合的结构（持仓、
- * 现金、已实现盈亏）只在成交与账户/策略写入时变；现价由 `quotes` 订阅单独推送，
+ * 上游是 `runtime.portfolioViews()`。执行会话快照、成交与账户/策略写入触发重读；
+ * 现价由 `quotes` 订阅单独推送，
  * 资产页把两者合起来，这里不做定时重读。
  *
  * @module dsh-invest/host/trading/portfolio-stream
@@ -35,14 +35,14 @@ export interface PortfolioSubscription {
   readonly mode: 'stream';
 }
 
-/** 只有成交会改变组合视图；订单状态与检查点不会。 */
+/** 成交之后的快照、独立对账和期初录入都可能改变会话持仓。 */
 export function changesPortfolios(eventType: string): boolean {
-  return eventType === 'fill/fill';
+  return eventType === 'fill/fill' || eventType === 'book/snapshot';
 }
 
 /** 实盘栈的账户快照与对账同样改变账户视图，不能等下一笔成交。 */
 export function changesLivePortfolios(eventType: string): boolean {
-  return changesPortfolios(eventType) || eventType === 'book/snapshot' || eventType === 'reconcile/snapshot';
+  return changesPortfolios(eventType) || eventType === 'reconcile/snapshot';
 }
 
 function messageOf(error: unknown): string {

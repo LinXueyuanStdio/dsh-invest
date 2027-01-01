@@ -6,8 +6,7 @@
  *
  * - `account`：「这个资金账户现在持有什么、权益多少」。持仓与现金取**场地**的口径
  *   （paper 账本或执行器快照），因为外部活动（别处下的单）只体现在那里。
- * - `strategy`：「这个策略在各账户上的合并头寸与盈亏」。策略不拥有资金，所以没有
- *   cash/equity；头寸只能由它自己的成交合并出来。
+ * - `strategy`：资产页按执行会话展示快照；strategy.status 单独提供跨会话成交归因。
  *
  * 空头用**有符号持仓**表示：`qty < 0` 是空头，`avgPrice` 随之为负数（成本口径），
  * 这样 `(mark - avg) * qty` 对多空都给出正确方向的未实现盈亏。
@@ -21,7 +20,7 @@ import { instrumentKeyOf, type ExecutionMode, type HoldingView, type OrderInstru
 /** 切片维度。 */
 export type PortfolioScope =
   | { readonly kind: 'account'; readonly accountId: string }
-  | { readonly kind: 'strategy'; readonly strategyId: string };
+  | { readonly kind: 'strategy'; readonly strategyId: string; readonly executorSessionId?: string };
 
 /** 组合里的一行持仓。 */
 export interface PortfolioPosition extends Pick<HoldingView, 'leverage' | 'marginMode' | 'margin' | 'liquidationPrice'> {
@@ -58,10 +57,11 @@ export interface PortfolioExecutor {
 
 /** 组合视图。 */
 export interface PortfolioView {
-  /** `acct:<accountId>` 或 `strat:<strategyId>`。 */
+  /** 账户或策略切片的稳定标识，策略下的会话各有独立标识。 */
   readonly id: string;
   readonly scope: PortfolioScope;
   readonly label: string;
+  readonly sessionTitle?: string;
   /** 重算时刻（epoch 毫秒）。 */
   readonly asOf: number;
   /** 只有 account 切片有：策略不拥有资金。 */
@@ -75,8 +75,9 @@ export interface PortfolioView {
   readonly exposure: { readonly net: number; readonly gross: number };
   /** 对账残差（只有 account 切片有）：场所快照 vs 本地账本。 */
   readonly reconciliation?: readonly PortfolioReconciliationRow[];
-  /** 本系统记录到的已实现盈亏（含手续费）；外部活动不在其中。 */
+  /** 会话切片取执行器报告的已实现盈亏；缺报时不展示部分账户的合计。 */
   readonly realizedPnl: number;
+  readonly realizedPnlIncomplete?: boolean;
   readonly unrealizedPnl: number;
 }
 
@@ -110,7 +111,8 @@ export interface BookPosition {
 
 /** 组合 id。 */
 export function portfolioViewId(scope: PortfolioScope): string {
-  return scope.kind === 'account' ? `acct:${scope.accountId}` : `strat:${scope.strategyId}`;
+  if (scope.kind === 'account') return `acct:${scope.accountId}`;
+  return `strat:${scope.strategyId}` + (scope.executorSessionId ? `:${scope.executorSessionId}` : '');
 }
 
 /**

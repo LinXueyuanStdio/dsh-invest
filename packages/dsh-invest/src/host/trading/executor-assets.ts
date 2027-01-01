@@ -1,7 +1,8 @@
 /** 由同一帧会话数据派生账户指标。此处没有账户连接或读取交易所的端口。 */
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
-import type { HoldingView, OrderInstrumentRef, PortfolioView, TradingAccount } from '../../shared/trading/index.ts';
-import { buildAccountPortfolio } from '../../shared/trading/index.ts';
+import { positionUnrealizedOf } from 'dsh-invest-executor';
+import type { HoldingView, OrderInstrumentRef, PortfolioPosition, PortfolioView, TradingAccount } from '../../shared/trading/index.ts';
+import { buildAccountPortfolio, portfolioViewId } from '../../shared/trading/index.ts';
 import type { ExecutorProjection } from './runtime.ts';
 
 type Account = ExecutorProjection['accounts'][number];
@@ -46,6 +47,60 @@ export function accountAssets(view: Snapshot, account: Account) {
   const reconciliation = (view.reconcile ?? []).filter(item => item.accountId === account.accountId)
     .map(({ instrument, ...item }) => ({ ...item, ...(instrument && { instrument: instrumentOf(instrument) }) }));
   return { executor, equity, positions, exposure, reconciliation };
+}
+
+/** 资产页一条执行会话一本账。即使是相同标的，也保留各账户原有的仓位行。 */
+export function strategySessionAssetView(
+  view: Omit<ExecutorProjection, 'fills'>, label: string,
+): PortfolioView | undefined {
+  if (view.failed || !view.strategyId || !view.accounts.length) return undefined;
+  const scope = { kind: 'strategy', strategyId: view.strategyId, executorSessionId: view.executorSessionId } as const;
+  const positions: PortfolioPosition[] = [];
+  let net = 0, gross = 0, realizedPnl = 0, unrealizedPnl = 0;
+  let realizedPnlIncomplete = false;
+  let asOf = view.createdAt;
+  let seen = 0;
+  for (const account of view.accounts) {
+    if (!account.positionsComplete) return undefined;
+    asOf = Math.max(asOf, account.observedAt ?? view.createdAt);
+    const realized = amount(account.realizedPnl);
+    if (realized === undefined) realizedPnlIncomplete = true;
+    else realizedPnl += realized;
+    const { positions: rows } = accountAssets(view, account);
+    seen += rows.length;
+    for (const { row, signed } of rows) {
+      const qty = amount(row.qty);
+      if (qty === 0) continue;
+      const avgPrice = amount(row.avg);
+      const mark = amount(row.mark);
+      if (!row.instrument.ticker || qty === undefined || avgPrice === undefined) return undefined;
+      const hasMark = mark !== undefined && mark > 0;
+      const markPrice = hasMark ? mark : avgPrice;
+      const inverse = row.instrument.market?.startsWith('inverse-');
+      if (inverse && signed === undefined) return undefined;
+      const notional = !hasMark && !inverse ? qty * markPrice : signed ?? qty * markPrice;
+      const pnl = amount(row.unrealizedPnl) ?? positionUnrealizedOf({
+        instrument: row.instrument, qty, avg: avgPrice, mark: markPrice, notional,
+      });
+      if (pnl === undefined) return undefined;
+      net += notional;
+      gross += Math.abs(notional);
+      unrealizedPnl += pnl;
+      positions.push({
+        instrument: row.instrument, qty, avgPrice, markPrice, notional, unrealizedPnl: pnl, weight: 0,
+        markSource: hasMark ? 'snapshot' : 'cost',
+        leverage: row.leverage ?? account.leverage, marginMode: row.marginMode ?? account.marginMode,
+        margin: amount(row.margin), liquidationPrice: amount(row.liquidationPrice),
+      });
+    }
+  }
+  if (seen !== view.positions.length) return undefined;
+  return {
+    id: portfolioViewId(scope), scope, label, sessionTitle: view.title, asOf,
+    positions: positions.map(p => ({ ...p, weight: gross ? p.notional / gross : 0 })),
+    exposure: { net, gross }, realizedPnl, unrealizedPnl,
+    ...(realizedPnlIncomplete && { realizedPnlIncomplete }),
+  };
 }
 
 export const ACCOUNT_SECTIONS = ['summary', 'exposure', 'performance', 'reconciliation'] as const;

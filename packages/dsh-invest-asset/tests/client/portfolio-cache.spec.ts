@@ -41,7 +41,7 @@ describe('组合缓存', () => {
     }));
     expect(readPortfolioCache(WORKSPACE)).toBeUndefined();
 
-    window.localStorage.setItem('dsh-invest-asset:portfolios:v0:/work/demo', JSON.stringify({
+    window.localStorage.setItem('dsh-invest-asset:portfolios:v2:/work/demo', JSON.stringify({
       portfolios: BODY.portfolios,
       failures: [],
       updatedAt: 1,
@@ -50,7 +50,7 @@ describe('组合缓存', () => {
   });
 
   it('持仓里坏一行 → 整份当作没有缓存,不画半份组合', () => {
-    const key = 'dsh-invest-asset:portfolios:v2:/work/demo';
+    const key = 'dsh-invest-asset:portfolios:v3:/work/demo';
     const frame = (positions: unknown) => JSON.stringify({
       portfolios: [{ ...ACCOUNT_WIRE, positions }],
       failures: [],

@@ -1,5 +1,5 @@
 /**
- * 组合视图（host 侧）：account 切片取执行会话快照，strategy 切片只由自己的成交合并。
+ * 资产页按账户和执行会话读快照；strategy.status 单独读取成交归因。
  *
  * 这里钉住的是「组合是视图」的三条：没有文件、每次重算、失败不静默。
  */
@@ -43,7 +43,7 @@ afterEach(async () => {
 });
 
 describe('组合视图', () => {
-  it('已经带场所的成交 id 原样保留，不被再拼一次', async () => {
+  it('没有成交时直接显示会话持仓，保留持仓的场所和名称', async () => {
     runtime = createTestRuntime({
       root,
       now: () => 1000,
@@ -52,17 +52,17 @@ describe('组合视图', () => {
         executorSessionId: 'es-2',
         strategyId: 'pf1',
         createdAt: 900,
-        accounts: [{ accountId: 'paper:es-2:1', executorId: 'paper:binance:spot', mode: 'paper', venue: 'binance', equity: '110', initialCash: 100 }],
-        positions: [],
-        fills: [{
+        accounts: [{ accountId: 'paper:es-2:1', executorId: 'paper:binance:spot', mode: 'paper', venue: 'binance', positionsComplete: true }],
+        positions: [{
           accountId: 'paper:es-2:1', instrument: { venue: 'ccxt.okx', ticker: 'ETH/USDT' },
-          side: 'buy' as const, qty: '1', price: '100', fee: '0', time: 950,
+          qty: '1', avg: '100', mark: '110',
         }],
+        fills: [],
       }],
     });
     await seed();
     const { portfolios } = await runtime.portfolioViews();
-    const strategy = portfolios.find((view) => view.id === 'strat:pf1')!;
+    const strategy = portfolios.find((view) => view.id === 'strat:pf1:es-2')!;
     expect(strategy.positions.map((position) => position.instrument)).toEqual([{ venue: 'ccxt.okx', ticker: 'ETH/USDT', name: 'Ethereum' }]);
   });
 
@@ -139,6 +139,28 @@ describe('组合视图', () => {
       fills: [{ accountId: id, instrument: ref, side: 'sell', qty: '2', price: '90', source: 'session' }],
     };
   }
+
+  it('同策略逐会话显示快照，不抵消反向仓位，也不让重复成交或对账前的成交重建空仓', async () => {
+    const own = perpSession('a');
+    const account = { ...own.accounts[0]!, positionsComplete: true, observedAt: 1200, realizedPnl: '7' };
+    const short = { ...own, title: '趋势', accounts: [account], fills: [] };
+    const long = { ...short, executorSessionId: 'b', positions: [{ ...own.positions[0]!, qty: '2', avg: '80', mark: '95' }] };
+    const flat = { ...short, executorSessionId: 'c', positions: [], fills: [...own.fills, ...own.fills] };
+    const views: ExecutorProjection[] = [short, long, flat];
+    await setup(views);
+    const read = async () => (await runtime.portfolioViews()).portfolios.filter(p => p.scope.kind === 'strategy');
+    expect(await read()).toMatchObject([
+      { id: 'strat:pf1:a', scope: { strategyId: 'pf1', executorSessionId: 'a' }, sessionTitle: '趋势', asOf: 1200,
+        positions: [{ qty: -2, avgPrice: 90, markPrice: 100, notional: -200, weight: -1, leverage: 5, margin: 42, liquidationPrice: 124 }],
+        exposure: { net: -200, gross: 200 }, realizedPnl: 7, unrealizedPnl: -20 },
+      { id: 'strat:pf1:b', positions: [{ qty: 2, avgPrice: 80, markPrice: 95, weight: 1 }] },
+      { id: 'strat:pf1:c', positions: [], exposure: { net: 0, gross: 0 } },
+    ]);
+    views[0] = { ...short, accounts: [{ ...account, positionsComplete: false }] };
+    views[1] = { ...long, failed: true };
+    expect((await read()).map(p => p.id)).toEqual(['strat:pf1:c']);
+    expect((await runtime.portfolioViews()).failures.map(f => f.id)).toEqual(expect.arrayContaining(['strat:pf1:a', 'strat:pf1:b']));
+  });
 
   it('策略仓位只取本会话、本账户、同市场的风险字段，持仓设置优先', async () => {
     const own = perpSession('a');

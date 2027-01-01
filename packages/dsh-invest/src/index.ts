@@ -4519,7 +4519,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 continue;
               }
               projections.push({
-                executorSessionId: row.sessionId, strategyId: view.strategyId, createdAt: row.createdAt,
+                executorSessionId: row.sessionId, strategyId: view.strategyId, title: view.title, createdAt: row.createdAt,
                 executors: view.executors, reconcile: view.reconcile,
                 accounts: view.accounts, positions: view.positions, fills: view.fills,
               });
@@ -7610,7 +7610,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             equityOf: (sessionId, agentSessionId, workspace) => executorEquitySeriesFor(agentSessionId, sessionId, workspace),
           });
           /*
-           * 资产页的组合视图：首帧读一次 `portfolioViews()`，之后由成交 append 与
+           * 资产页的组合视图：首帧读一次 `portfolioViews()`，之后由持仓快照、成交与
            * 账户/策略写入触发重算。现价走 `quotes` 订阅，和这里不是一条上游。
            */
           const portfoliosPlanner = createPortfoliosPlanner({

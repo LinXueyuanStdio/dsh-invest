@@ -71,7 +71,7 @@ function bodyCells(view: AssetPortfolio, t: Translate, standalone = false): read
   cells.push({
     key: 'realized',
     label: t('asset.stat.realized'),
-    value: formatAssetMoney(view.realizedPnl, view.executor?.currency, true),
+    value: formatAssetMoney(view.realizedPnlIncomplete ? undefined : view.realizedPnl, view.executor?.currency, true),
     tone: pnlTone(view.realizedPnl),
   });
   return cells;
@@ -85,6 +85,19 @@ function primaryOf(view: AssetPortfolio): number | undefined {
 /** 主数字的名字:同一本账页里每个组合都只是账户或只是策略,列头只写一次。 */
 function primaryLabel(view: AssetPortfolio, t: Translate): string {
   return view.scope.kind === 'account' ? t('asset.book.col.equity') : t('asset.stat.gross');
+}
+
+/** 标题可空、可重名；把会话 ID 放在副行开头，窄面板也能区分。 */
+function BookLabel({ view, id }: { view: AssetPortfolio; id?: string }): ReactElement {
+  const sessionId = view.scope.kind === 'strategy' ? view.scope.executorSessionId : undefined;
+  const title = view.sessionTitle?.trim();
+  const session = sessionId && title && title !== sessionId && title !== view.label ? `${sessionId} · ${title}` : sessionId;
+  return (
+    <span className="dsh-invest-asset-book-row-main" id={id}>
+      <span className="dsh-invest-asset-book-label" title={view.label}>{view.label}</span>
+      {session && <span className="dsh-invest-asset-book-session" title={session}>{session}</span>}
+    </span>
+  );
 }
 
 /**
@@ -111,7 +124,7 @@ function AssetBookView(props: AssetBookProps): ReactElement {
     return (
       <section className="dsh-invest-asset-book" aria-label={t('asset.book.label')}>
         <div className="dsh-invest-asset-book-head">
-          <span className="dsh-invest-asset-book-label">{view.label}</span>
+          <BookLabel view={view} />
           <span className="dsh-invest-asset-book-meta">{asOf(view)}</span>
         </div>
         {view.scope.kind === 'strategy' ? <StatRow cells={bodyCells(view, t, true)} inline /> : null}
@@ -132,7 +145,7 @@ function AssetBookView(props: AssetBookProps): ReactElement {
   return (
     <section className="dsh-invest-asset-book" aria-label={t('asset.book.label')}>
       <div className="dsh-invest-asset-book-colhead" aria-hidden="true">
-        <span>{t('asset.book.label')}</span>
+        <span>{t(views[0]?.scope.kind === 'strategy' ? 'asset.book.sessions' : 'asset.book.label')}</span>
         <span className="dsh-invest-asset-book-colhead-fig">{primaryHead}</span>
         <span className="dsh-invest-asset-book-colhead-fig">{t('asset.col.unrealized')}</span>
       </div>
@@ -151,7 +164,7 @@ function AssetBookView(props: AssetBookProps): ReactElement {
                 onClick={() => { onExpand(view.id); }}
               >
                 <span className="dsh-invest-asset-book-row-main">
-                  <span className="dsh-invest-asset-book-label" id={labelId} title={view.label}>{view.label}</span>
+                  <BookLabel view={view} id={labelId} />
                   {showAsOf ? <span className="dsh-invest-asset-book-meta">{asOf(view)}</span> : null}
                 </span>
                 <span className="dsh-invest-asset-book-figure">

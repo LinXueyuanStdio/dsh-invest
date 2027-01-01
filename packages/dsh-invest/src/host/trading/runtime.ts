@@ -7,7 +7,7 @@
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import { marketOfKey } from '../../shared/invest/identity.ts';
 import { LIVE_EXECUTOR_SESSION_ID } from '../../shared/session.ts';
-import { accountAssetView, amount } from './executor-assets.ts';
+import { accountAssetView, amount, strategySessionAssetView } from './executor-assets.ts';
 import { resolve } from 'node:path';
 import {
   parseAccount,
@@ -18,6 +18,7 @@ import {
   type PortfolioFill,
   type StrategyPositionFacts,
   type PortfolioView,
+  portfolioViewId,
   buildStrategyPortfolio,
   bookFromFills,
   type RiskApprovalRequest,
@@ -106,7 +107,7 @@ export interface TradingRuntime {
   attachStrategy(strategyId: string, sessionId: string): Promise<{ value: Strategy; revision: number }>;
   detachStrategy(strategyId: string): Promise<{ value: Strategy; revision: number }>;
   positions(accountId: string): readonly HoldingView[];
-  /** 投资组合（派生视图）：account 切片 + strategy 切片。 */
+  /** 无参数时读取资产页的账户和会话快照；指定策略时供 strategy.status 读取成交归因。 */
   portfolioViews(strategyId?: string): Promise<{ readonly portfolios: readonly PortfolioView[]; readonly failures: readonly { readonly id: string; readonly message: string }[] }>;
   /** 组合视图的变更信号（成交 / 账户 / 策略）；返回退订。 */
   watchChanges(listener: () => void): () => void;
@@ -124,6 +125,7 @@ export interface TradingRuntime {
 /** 执行会话投影里组合/NAV 要用的那几块。 */
 export interface ExecutorProjection {
   readonly executorSessionId: string;
+  readonly title?: string;
   readonly strategyId?: string;
   readonly createdAt: number;
   readonly failed?: boolean;
@@ -144,6 +146,7 @@ export interface ExecutorProjection {
     readonly avg: string;
     readonly mark?: string;
     readonly notional?: string;
+    readonly unrealizedPnl?: string;
     readonly liquidationPrice?: string;
     readonly margin?: string;
     readonly leverage?: number;
@@ -316,6 +319,38 @@ function strategyPositionFacts(fills: readonly StrategyFill[], rows: SnapshotRow
     });
   }
   return result;
+}
+
+/** strategy.status 的跨会话成交归因，与资产页的会话持仓分开。 */
+function attributedStrategyView(
+  strategy: Strategy, sessions: readonly ExecutorProjection[], projections: readonly ExecutorProjection[], at: number,
+): PortfolioView {
+  const prices = new Map<string, { at: number; price: number }>();
+  const snapshotRows: SnapshotRows = new Map();
+  for (const view of projections) {
+    for (const row of view.positions) {
+      const instrument = projectionSymbol(view, row);
+      if (!instrument) continue;
+      const key = instrumentKeyOf(instrument);
+      if (view.strategyId !== undefined) {
+        const id = holdingKey(view, row.accountId, key);
+        snapshotRows.set(id, snapshotRows.has(id) ? null : row);
+      }
+      const price = amount(row.mark);
+      if (price === undefined || price <= 0) continue;
+      const time = view.accounts.find(a => a.accountId === row.accountId)?.observedAt ?? view.createdAt;
+      if ((prices.get(key)?.at ?? -Infinity) < time) prices.set(key, { at: time, price });
+    }
+  }
+  const priceMap = new Map(Array.from(prices, ([key, item]) => [key, item.price]));
+  const fills = sessions.flatMap(view => view.fills.flatMap(raw => {
+    const fill = projectionFillOf(view, raw);
+    return fill ? [{ ...fill, view, accountId: raw.accountId, at: raw.time ?? view.createdAt }] : [];
+  })).sort((a, b) => a.at - b.at);
+  return buildStrategyPortfolio({
+    strategyId: strategy.id, label: strategy.name, asOf: at, fills, marks: priceMap,
+    positionFacts: strategyPositionFacts(fills, snapshotRows),
+  });
 }
 
 /**
@@ -821,41 +856,35 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         else failures.push({ id: 'acct:' + config.id, message: latest ? '执行会话持仓或估值不完整' : '缺少执行会话账户快照' });
       }
 
-      const prices = new Map<string, { at: number; price: number }>();
-      const snapshotRows: SnapshotRows = new Map();
-      for (const view of projections) {
-        for (const row of view.positions) {
-          const instrument = projectionSymbol(view, row);
-          if (!instrument) continue;
-          const key = instrumentKeyOf(instrument);
-          if (view.strategyId !== undefined) {
-            const id = holdingKey(view, row.accountId, key);
-            snapshotRows.set(id, snapshotRows.has(id) ? null : row);
+      const portfolios = accountViews.sort((a, b) => a.id.localeCompare(b.id));
+      for (const strategy of [...definitions.items].sort((a, b) => a.id.localeCompare(b.id))) {
+        if (strategyId !== undefined && strategyId !== strategy.id) continue;
+        const sessions = projections.filter(view => view.strategyId === strategy.id);
+        if (strategyId !== undefined) {
+          if (sessions.some(view => view.failed)) {
+            failures.push({ id: 'strat:' + strategy.id, message: '策略执行会话快照不可用' });
+          } else {
+            portfolios.push(attributedStrategyView(strategy, sessions, projections, at));
           }
-          const price = amount(row.mark);
-          if (price === undefined || price <= 0) continue;
-          const time = view.accounts.find(a => a.accountId === row.accountId)?.observedAt ?? view.createdAt;
-          if ((prices.get(key)?.at ?? -Infinity) < time) prices.set(key, { at: time, price });
+          continue;
+        }
+        const scope = { kind: 'strategy', strategyId: strategy.id } as const;
+        if (!sessions.length) {
+          portfolios.push({
+            id: portfolioViewId(scope), scope, label: strategy.name, asOf: at, positions: [],
+            exposure: { net: 0, gross: 0 }, realizedPnl: 0, unrealizedPnl: 0,
+          });
+        }
+        sessions.sort((a, b) => b.createdAt - a.createdAt || a.executorSessionId.localeCompare(b.executorSessionId));
+        for (const session of sessions) {
+          const asset = strategySessionAssetView(session, strategy.name);
+          if (asset) portfolios.push(asset);
+          else failures.push({
+            id: portfolioViewId({ ...scope, executorSessionId: session.executorSessionId }),
+            message: '策略执行会话持仓快照不可用',
+          });
         }
       }
-      const priceMap = new Map(Array.from(prices, ([key, item]) => [key, item.price]));
-      const strategyViews = definitions.items.flatMap(strategy => {
-        if (strategyId !== undefined && strategy.id !== strategyId) return [];
-        const sessions = projections.filter(view => view.strategyId === strategy.id);
-        if (sessions.some(view => view.failed)) {
-          failures.push({ id: 'strat:' + strategy.id, message: '策略执行会话快照不可用' });
-          return [];
-        }
-        const fills = sessions.flatMap(view => view.fills.flatMap(raw => {
-          const fill = projectionFillOf(view, raw);
-          return fill ? [{ ...fill, view, accountId: raw.accountId, at: raw.time ?? view.createdAt }] : [];
-        })).sort((a, b) => a.at - b.at);
-        return [buildStrategyPortfolio({
-          strategyId: strategy.id, label: strategy.name, asOf: at, fills, marks: priceMap,
-          positionFacts: strategyPositionFacts(fills, snapshotRows),
-        })];
-      });
-      const portfolios = [...accountViews, ...strategyViews].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
       const { instrumentName } = options;
       if (strategyId !== undefined || instrumentName === undefined) return { portfolios, failures };
       // 在估值和对账完成后补名称，不将目录字段写回账本或改变持仓的市场。

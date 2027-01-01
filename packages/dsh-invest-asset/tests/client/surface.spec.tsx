@@ -495,6 +495,30 @@ describe('对账', () => {
 });
 
 describe('账户 / 策略切换', () => {
+  it('同一策略的同名会话独立展开，推送后按会话 ID 保留选择，空仓不借用另一条仓位', async () => {
+    const session = (id: string): AssetPortfolio => ({
+      ...STRATEGY_WIRE, id: STRATEGY_WIRE.id + ':' + id, sessionTitle: '趋势',
+      scope: { ...STRATEGY_WIRE.scope, executorSessionId: id },
+    });
+    const first = session('es_a');
+    const second = { ...session('es_b'), positions: [], exposure: { net: 0, gross: 0 }, unrealizedPnl: 0 };
+    const source = fakeApi({ portfolios: [first, second], failures: [] });
+    const view = render(source, readySettings({ defaultSlice: 'strategy' }));
+    await settle();
+    expect(tabOf(view, DICT_EN['asset.slice.strategy']).querySelector('.dsh-invest-asset-tab-count')?.textContent).toBe('1');
+    expect(view.queryAll('.dsh-invest-asset-book-session').map(node => node.textContent)).toEqual(['es_a · 趋势', 'es_b · 趋势']);
+    expect(view.text()).toContain('SOL/USDT');
+    await flush(() => { (view.queryAll('.dsh-invest-asset-book-row')[1] as HTMLElement).click(); });
+    expect(view.text()).toContain(DICT_EN['asset.positions.empty']);
+    expect(view.text()).not.toContain('SOL/USDT');
+    await flush(() => source.emit({ portfolios: [second, first], failures: [] }));
+    expect(view.query('[aria-expanded="true"]')?.textContent).toContain('es_b');
+    await flush(() => source.emit({ portfolios: [{ ...first, realizedPnlIncomplete: true }], failures: [] }));
+    expect(view.query('.dsh-invest-asset-book-session')?.textContent).toContain('es_a');
+    expect(view.text()).toContain('SOL/USDT');
+    expect(view.text()).not.toContain('+$30.00');
+  });
+
   it('单策略在名称下显示自身敞口、盈亏和持仓，页顶没有汇总', async () => {
     const view = render(fakeApi());
     await settle();

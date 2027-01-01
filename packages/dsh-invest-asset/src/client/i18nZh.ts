@@ -59,6 +59,7 @@ export const DICT_ZH = {
   'asset.stat.concentration': '最大单一标的',
 
   'asset.book.label': '组合',
+  'asset.book.sessions': '策略 / 执行会话',
   'asset.book.asOf': '计算于 {time}',
   'asset.book.col.equity': '权益',
 

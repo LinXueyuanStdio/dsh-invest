@@ -395,12 +395,12 @@ export function PositionsTable(props: PositionsTableProps): ReactElement {
   } else {
     body = (
       <div className="dsh-invest-asset-position-cards">
-        {rows.map((row) => {
+        {rows.map((row, index) => {
           const context = accountContext ?? strategyCardContextOf(view, row, t, locale);
           const PositionCard = context.Component;
           return (
             <PositionCard
-              key={instrumentLabelOf(row.instrument)}
+              key={`${view.id}:${instrumentLabelOf(row.instrument)}:${index}`}
               t={context.t}
               executor={context.executor}
               account={context.account}

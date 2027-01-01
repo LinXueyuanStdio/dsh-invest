@@ -654,6 +654,13 @@ export const ASSET_CSS = `
   font-variant-numeric: tabular-nums;
 }
 
+.dsh-invest-asset-book-session {
+  color: var(--asset-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
 .dsh-invest-asset-book-colhead {
   display: grid;
   grid-template-columns: var(--asset-book-cols);

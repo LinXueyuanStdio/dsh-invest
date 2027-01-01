@@ -60,6 +60,7 @@ export const DICT_EN = {
   'asset.stat.concentration': 'Largest position',
 
   'asset.book.label': 'Portfolios',
+  'asset.book.sessions': 'Strategy / Session',
   'asset.book.asOf': 'As of {time}',
   'asset.book.col.equity': 'Equity',
 
