@@ -40,22 +40,27 @@ export async function readSceneSnapshot<T>(
   }, { scene, params });
 }
 
-/** 只替换命中的 dataset 订阅，其他消息交给真实宿主。返回 Promise 可在 ack 后延迟首帧。 */
+/** 只替换命中的 dataset 订阅，其他消息交给真实宿主。返回 Promise 可延迟首帧，push 可模拟换源后的推送。 */
 export async function routeDataset(
   page: Page,
-  lookup: (id: string, params: Record<string, unknown>) => unknown,
+  lookup: (id: string, params: Record<string, unknown>, push: (payload: unknown, source: string) => void) => unknown,
   sources: Readonly<Record<string, string>> = {},
 ): Promise<void> {
   await page.routeWebSocket(/\/dsh-invest\/mux(?:\?|$)/, socket => {
     const server = socket.connectToServer();
     const frames = new Map<string, { payload: unknown; source: string | undefined }>();
     let seq = 0;
+    function sendFrame(id: string, payload: unknown, source: string | undefined) {
+      socket.send(JSON.stringify({ ch: 'frame', id, seq: ++seq, payload, source, asOf: Date.now() }));
+    }
     socket.onMessage(async message => {
       let decoded;
       try { decoded = JSON.parse(message.toString()); } catch { return server.send(message); }
       const { ch, id, kind, key } = decoded;
       if (ch === 'sub' && kind === 'dataset' && typeof key?.dataset === 'string') {
-        const payload = lookup(key.dataset, key.params ?? {});
+        const payload = lookup(key.dataset, key.params ?? {}, (payload, source) => {
+          if (frames.has(id)) sendFrame(id, payload, source);
+        });
         if (payload !== undefined) {
           frames.set(id, { payload, source: sources[key.dataset] });
           socket.send(JSON.stringify({ ch: 'ack', id, mode: 'stream' }));
@@ -67,7 +72,7 @@ export async function routeDataset(
         const pending = frames.get(id)!;
         const payload = pending.payload instanceof Promise ? await pending.payload : pending.payload;
         if (frames.get(id) !== pending) return;
-        socket.send(JSON.stringify({ ch: 'frame', id, seq: ++seq, payload, source: pending.source, asOf: Date.now() }));
+        sendFrame(id, payload, pending.source);
       }
     });
   });

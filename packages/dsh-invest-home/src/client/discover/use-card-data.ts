@@ -3,7 +3,7 @@
  *
  * 六条纪律:
  *
- * 1. **只在真的需要时订阅。** 挂载后先等 300ms(一屏 10 张卡同时订阅会在连接建立
+ * 1. **只在真的需要时订阅。** 网格卡片挂载后先等 300ms(一屏 10 张卡同时订阅会在连接建立
  *    瞬间打一串请求);卡片可见(IntersectionObserver)且页面可见才订阅;离开视口、
  *    `active` 为假、scene 变了、组件卸载都退订 —— 滚过去的卡不能继续挂着订阅。
  *    滚动抖动由 store 的 1s 宽限吸收。占位卡没有 scene,一次都不订阅。
@@ -16,7 +16,7 @@
  * 5. **旧数据要自己说出来。** 订阅 `retrying`/`down` 之后画面保留,但同时标
  *    `stale`;没有任何状态帧时,`asOf` 超过 {@link staleAfterMs} 也由本地定时器
  *    翻成 `stale`。别把「断线前最后一帧」冒充成刚取到的行情(spec §8.7/§9.2)。
- * 6. **先吃快照,再等推送。** 页面重开时订阅要从 300ms 防抖之后才开始,而核心的
+ * 6. **先吃快照,再等推送。** 网格重开时订阅要从 300ms 防抖之后才开始,而核心的
  *    缓存里存着上次看到的那一份数据;`ready` 之后先把它画出来(标 `cached`/`stale`),
  *    第一帧到了就覆盖。缓存不是第二条读路径:取数仍然只有推送。
  *
@@ -82,6 +82,8 @@ export interface UseCardDataOptions {
   readonly resolved?: HomeCardResolved;
   /** 发现 tab 是否活跃;为假时不订阅并释放已有订阅。 */
   readonly active: boolean;
+  /** 详情页可立即切源，必须在菜单可操作时接住宿主推来的新帧。 */
+  readonly immediate?: boolean;
   /** 观察这个元素是否在视口内;缺省视为在视野内(无 DOM 的探针)。 */
   readonly targetRef?: { readonly current: Element | null };
   /** 超时/上游不可用时消息的语言;缺省中文。 */
@@ -216,7 +218,7 @@ function observeTarget(targetRef: UseCardDataOptions['targetRef']): boolean {
  * @returns 五态数据视图。
  */
 export function useCardData(options: UseCardDataOptions): HomeCardData {
-  const { data, active, targetRef, locale, minIntervalMs } = options;
+  const { data, active, targetRef, locale, minIntervalMs, immediate } = options;
   const target = options.resolved?.via === 'scene' ? options.resolved : undefined;
   const key = target === undefined ? '' : canonicalSceneKey(target);
   const staleAfter = staleAfterMs(minIntervalMs);
@@ -422,7 +424,7 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
      */
     if (stateRef.current.status !== 'ready' && stateRef.current.status !== 'empty') arm();
 
-    debounce = setTimeout(() => {
+    const subscribe = (): void => {
       try {
         off = data.scene.subscribe(
           current.id,
@@ -465,7 +467,9 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
         const detail = asErrorDetail(error);
         fail('subscribe-failed', detail.message);
       }
-    }, SUBSCRIBE_DEBOUNCE_MS);
+    };
+    if (immediate) subscribe();
+    else debounce = setTimeout(subscribe, SUBSCRIBE_DEBOUNCE_MS);
 
     return () => {
       closed = true;
@@ -475,7 +479,7 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
       clearWatchdog();
       off?.();
     };
-  }, [data, key, active, visible, docVisible, retry, attempt]);
+  }, [data, key, active, visible, docVisible, retry, attempt, immediate]);
 
   return state;
 }

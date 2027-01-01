@@ -1378,11 +1378,6 @@ export const HOME_CARD_CSS = `
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.dsh-invest-home-tencent-source {
-  color: var(--home-cards-muted);
-  font-size: 10px;
-  white-space: nowrap;
-}
 .dsh-invest-home-tencent-global-table {
   display: flex;
   flex-direction: column;

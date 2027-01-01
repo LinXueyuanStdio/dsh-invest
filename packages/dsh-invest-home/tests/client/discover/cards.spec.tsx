@@ -418,18 +418,11 @@ describe('全球机会卡', () => {
     expect(container.querySelectorAll('[data-global-asset]')).toHaveLength(7);
   });
 
-  it('换源时按实际供数的 dataset 写来源', () => {
+  it('全球行情详情正文保留时间，来源交给详情标题栏', () => {
     const container = mount(createElement(GlobalDetail, detailProps('global', {
       data: { status: 'ready', value: GLOBAL, asOf: 1, source: 'tencent:global' },
     })));
-    expect(container.textContent).toContain('数据来源：腾讯行情');
-    expect(container.textContent).not.toContain('数据来源：新浪财经');
-  });
-
-  it('认不出源时不画来源', () => {
-    const container = mount(createElement(GlobalDetail, detailProps('global', {
-      data: { status: 'ready', value: GLOBAL, asOf: 1, source: 'acme:global' },
-    })));
+    expect(container.querySelector('[data-global-asof]')?.textContent).toContain('08:00:00');
     expect(container.textContent).not.toContain('数据来源');
   });
 

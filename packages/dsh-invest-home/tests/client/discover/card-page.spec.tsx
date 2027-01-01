@@ -6,6 +6,7 @@ import type { HomeLayoutSnapshot } from '../../../src/host/registry.ts';
 import type { SlotsLike } from '../../../src/client/types.ts';
 import type { HomeCardDetailProps } from '../../../src/client/discover/detail-props.ts';
 import { HOME_CARD_DETAILS_SLOT } from '../../../src/client/constants.ts';
+import { HomeSources, type HomeSourceServices } from '../../../src/client/discover/scene-sources.tsx';
 import { createHomeCardPage } from '../../../src/client/pages/card-page.tsx';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
@@ -124,6 +125,46 @@ describe('HomeCardPage', () => {
     expect(mounted.text()).not.toContain('暂无详情');
   });
 
+  it('详情跟随实际供数帧，缺 Key 时预选提供商，新帧到达后恢复正文', async () => {
+    const { api } = makeData();
+    const subscribe = vi.spyOn(api.scene, 'subscribe');
+    const open = vi.fn();
+    const choices = vi.fn(async () => ({
+      mode: 'auto' as const, pinned: null,
+      candidates: [{ source: 'ths:hot', providerId: 'ths-config', status: 'unconfigured' as const }],
+    }));
+    const value: HomeSourceServices = {
+      seat: 'main', sceneSelection: { choices, setPinned: vi.fn() },
+      preferences: { open, close: vi.fn(), subscribe: vi.fn(), getSnapshot: vi.fn() },
+    };
+    const card: HomeCardView = {
+      ...cardOf(), resolved: { via: 'scene', id: 'home:hot-stocks', params: { limit: 10 } },
+    };
+    const page = createHomeCardPage({
+      slots: slotsOf([{ options: { id: card.id }, component: detailOf('热门股票详情') }]),
+      data: api, openInstrument: () => true, openPage: () => true,
+    });
+    mounted = mount(createElement(HomeSources.Provider, { value },
+      createElement(page, { params: { cardId: card.id, card }, back: vi.fn(), t })));
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    const [, , frame, error] = subscribe.mock.calls[0]!;
+    const source = () => mounted?.query('.dsh-invest-page-actions button.dsh-invest-home-card-source')?.textContent;
+    await flush(() => frame({ data: {}, asOf: 1, source: 'sina:hot' }));
+    expect(source()).toBe('新浪财经');
+    await flush(() => error?.({ code: 'unconfigured', message: '', retryable: false }));
+    expect(choices).toHaveBeenCalledWith('home:hot-stocks', [{ limit: 10 }]);
+    expect(mounted.text()).not.toContain('热门股票详情');
+    expect(mounted.query('.dsh-invest-home-card-chip')).toBeNull();
+    const setup = mounted.query('.dsh-invest-home-source-setup button') as HTMLButtonElement;
+    await flush(() => setup.click());
+    expect(open).toHaveBeenCalledWith('providers', 'main', 'ths-config');
+    await flush(() => frame({ data: {}, asOf: 2, source: 'ths:hot' }));
+    expect(source()).toBe('同花顺');
+    expect(mounted.text()).toContain('热门股票详情');
+    expect(mounted.query('.dsh-invest-home-source-setup, .dsh-invest-home-card-chip')).toBeNull();
+    expect(subscribe).toHaveBeenCalledTimes(1);
+  });
+
   it('header 右上角画状态章,详情 body 不再重复过期提示', () => {
     const data = makeData();
     const card = { ...cardOf(), resolved: { id: 'test:data', via: 'scene' } } as HomeCardView;
@@ -131,6 +172,7 @@ describe('HomeCardPage', () => {
       data: { n: 1 },
       asOf: 1,
       stale: true,
+      source: 'sina:hot',
     });
     const page = createHomeCardPage({
       slots: slotsOf([{ options: { id: card.id, priority: 0 }, component: detailOf('热门股票详情') }]),
@@ -141,6 +183,7 @@ describe('HomeCardPage', () => {
     mounted = mount(createElement(page, { params: { cardId: card.id, card }, back: () => undefined, t }));
     const chip = mounted.query('.dsh-invest-home-card-chip');
     expect(chip?.textContent).toBe('缓存');
+    expect(chip?.nextElementSibling?.textContent).toBe('新浪财经');
     expect(chip?.getAttribute('role')).toBe('status');
     expect(mounted.query('.dsh-invest-page-actions')?.contains(chip ?? null)).toBe(true);
   });

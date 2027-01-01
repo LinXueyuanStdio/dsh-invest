@@ -279,7 +279,8 @@ describe('CardFrame:数据状态', () => {
     const render = (data: HomeCardData) => createElement(CardFrame, {
       card, openable: true, data, onOpen: () => undefined,
     }, 'body');
-    mounted = mount(render({ status: 'ready', value: {}, asOf: 1, cached: true }));
+    mounted = mount(render({ status: 'ready', value: {}, asOf: 1, cached: true, source: 'sina:hot' }));
+    expect(mounted.query('.dsh-invest-home-card-chip + .dsh-invest-home-card-source')?.textContent).toBe('新浪财经');
     expect(mounted.query('.dsh-invest-home-card-chip')?.textContent).toBe('缓存');
     mounted.rerender(render({ status: 'ready', value: {}, asOf: Date.now(), source: 'sina:hot' }));
     expect(mounted.query('.dsh-invest-home-card-chip')).toBeNull();

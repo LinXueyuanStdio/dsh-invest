@@ -14,7 +14,6 @@
 import type { ReactElement } from 'react';
 import type { HomeCardProps } from '../../../shared/cards.ts';
 import type { HomeCardDetailProps } from '../detail-props.ts';
-import type { DictKey } from '../../i18nZh.ts';
 import {
   GLOBAL_ASSET_IDS,
   GLOBAL_COMMODITY_IDS,
@@ -155,24 +154,6 @@ export function formatMarketTime(value: string | undefined): string | undefined 
 /** 按 id 找行情；没解析出来的资产没有这一行。 */
 function findQuote(quotes: readonly GlobalQuote[], id: GlobalAssetId): GlobalQuote | undefined {
   return quotes.find((one) => one.id === id);
-}
-
-/**
- * 数据来源标注：场景会在两个源之间切换，固定写「新浪」会在换源后说错。
- * 认不出源就不画。
- */
-function SourceNote(props: { readonly locale?: string; readonly source?: string }): ReactElement | null {
-  const key: DictKey | undefined = props.source === 'tencent:global'
-    ? 'card.global.source.tencent'
-    : props.source === 'sina:global'
-      ? 'card.global.source.sina'
-      : undefined;
-  if (key === undefined) return null;
-  return (
-    <span className="dsh-invest-home-tencent-source" data-global-source={props.source}>
-      {translator(props.locale)(key)}
-    </span>
-  );
 }
 
 /** 涨/跌/平家数只用作一句概览;缺失的资产不参与统计。 */
@@ -399,7 +380,6 @@ export function GlobalDetail(props: HomeCardDetailProps): ReactElement {
         ready={(value, _stale, asOf) => {
           const snapshot = snapshotOf(value);
           if (snapshot === undefined) return stateBlock(t, 'card.empty');
-          const source = props.data.status === 'ready' ? props.data.source : undefined;
           return (
             <>
               <p className="dsh-invest-home-tencent-caption">
@@ -431,7 +411,6 @@ export function GlobalDetail(props: HomeCardDetailProps): ReactElement {
                 <span className="dsh-invest-home-tencent-asof" data-global-asof>
                   {t('card.global.asOf', { time: formatAsOf(asOf) })}
                 </span>
-                <SourceNote locale={props.locale} {...(source === undefined ? {} : { source })} />
               </p>
             </>
           );

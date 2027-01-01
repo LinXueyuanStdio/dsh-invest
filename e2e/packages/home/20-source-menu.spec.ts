@@ -7,8 +7,23 @@ test.use({ hasTouch: true });
 test('发现页选源支持点击、右键和触摸长按，缺凭据时预选提供商', async ({ page }, info) => {
   test.setTimeout(100_000);
   const points = [{ date: '2026-12-31', amount: 13500e8 }];
-  await routeDataset(page, id => id === 'home:turnover' ? { points } : undefined,
-    { 'home:turnover': 'tencent:turnover' });
+  let pushTurnover: (source: string) => void;
+  await routeDataset(page, (id, _params, push) => {
+    if (id !== 'home:turnover') return undefined;
+    pushTurnover = source => push({ points }, source);
+    return { points };
+  }, { 'home:turnover': 'tencent:turnover' });
+  // 成交趋势由本用例推帧，隔离前序实网用例触发的临时熔断。候选、固定项和写入仍走宿主。
+  await page.route('**/scenes/*turnover/choices', async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const option of json.data.candidates) {
+      if (option.status === 'blocked' && ['eastmoney:turnover', 'tencent:turnover'].includes(option.source)) {
+        option.status = 'available';
+      }
+    }
+    await route.fulfill({ response, json });
+  });
   const home = await openDiscover(page);
   await page.locator('[data-sidebar-right-mode="fullscreen"]').first().click();
   const card = home.locator('article[data-card-local="turnover"]');
@@ -30,7 +45,35 @@ test('发现页选源支持点击、右键和触摸长按，缺凭据时预选�
   const [cleared] = await Promise.all([pin(), auto.click()]);
   expect(cleared.request().postDataJSON()).toEqual({ source: null });
   await expect(auto).toBeHidden();
+
+  await title.click();
+  const detail = page.locator('.dsh-invest-home-detail[data-card-id="dsh-invest-home:turnover"]');
+  const detailSource = detail.locator('.dsh-invest-page-actions button.dsh-invest-home-card-source');
+  await expect(detailSource).toHaveText(/腾讯财经|Tencent Finance/);
+  const choices = page.waitForRequest(req => req.url().endsWith('turnover/choices'));
+  await detailSource.click();
+  expect((await choices).postDataJSON()).toEqual({ queries: [{ limit: 60 }] });
+  await expect(auto).toBeVisible();
+  await page.screenshot({ path: info.outputPath('detail-menu.png') });
+  const [selected] = await Promise.all([pin(), page.getByRole('menuitem', { name: /东方财富|East ?money/i }).click()]);
+  expect(selected.request().postDataJSON()).toEqual({ source: 'eastmoney:turnover' });
+  await expect(auto).toBeHidden();
+  pushTurnover!('eastmoney:turnover');
+  await expect(detailSource).toHaveText(/东方财富|East ?money/i);
+  await expect(detail.locator('.dsh-invest-home-card-chip')).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(detailSource).toBeInViewport();
+  await expect.poll(() => detailSource.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await detail.locator('.dsh-invest-page-title').click({ button: 'right' });
+  await expect(auto).toBeVisible();
+  await page.screenshot({ path: info.outputPath('detail-mobile.png') });
+  const [reset] = await Promise.all([pin(), auto.click()]);
+  expect(reset.request().postDataJSON()).toEqual({ source: null });
+  pushTurnover!('tencent:turnover');
+  await expect(detailSource).toHaveText(/腾讯财经|Tencent Finance/);
+  await detail.locator('.dsh-invest-page-back').tap();
+  await expect(detail).toBeHidden();
+
   await card.evaluate(el => el.scrollIntoView({ block: 'center' }));
   await title.scrollIntoViewIfNeeded();
   const box = (await title.boundingBox())!;

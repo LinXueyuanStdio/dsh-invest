@@ -36,7 +36,7 @@ import type { HomeOpenTarget, HomeCardProps } from '../shared/cards.ts';
 import { createElement, useState, type ReactElement } from 'react';
 import { startCreatorSession } from 'dsh-invest/client';
 import type { InvestPagesApi, InstrumentDetailFace, InvestDataApi, InvestNavPageProps } from 'dsh-invest/client/service';
-import { createHomeCardPage } from './pages/card-page.tsx';
+import { createHomeCardPage, type HomeCardPageParams } from './pages/card-page.tsx';
 import { House } from 'lucide-react';
 import { createInvestHomeRegistry } from './account.ts';
 import {
@@ -160,7 +160,7 @@ function makeHomeNavPage(deps: {
   readonly report?: (event: string, fields: Record<string, string | number | boolean>) => void;
 }): (props: InvestNavPageProps) => ReactElement {
   return function HomeNavPage(props: InvestNavPageProps): ReactElement {
-    const value = { preferences: deps.sources.preferences, sceneSelection: deps.sources.sceneSelection, seat: props.seat };
+    const value = { ...deps.sources, seat: props.seat };
     return createElement(HomeSources.Provider, { value }, createElement(HomePage, {
       slots: deps.slots,
       registry: deps.registry,
@@ -760,6 +760,8 @@ export function apply(ctx: ClientCtx): void {
     }
 
     const openers = makeDiscoverOpeners(invest);
+    const { sceneSelection, preferences } = invest as HomeSourceServices;
+    const sources = { sceneSelection, preferences };
     const pages = asRecord(asRecord(invest)?.['pages']) !== null
       ? (asRecord(invest)?.['pages'] as unknown as InvestPagesApi)
       : undefined;
@@ -774,7 +776,7 @@ export function apply(ctx: ClientCtx): void {
         description: () => t('nav.description'),
         icon: (size: number, selected) => homeIcon(size, selected),
         component: makeHomeNavPage({
-          sources: invest as HomeSourceServices,
+          sources,
           slots,
           registry,
           localeSource,
@@ -803,10 +805,14 @@ export function apply(ctx: ClientCtx): void {
     let disposeHomeCardPage = (): void => { /* 没有页面栈时无事可撤 */ };
     if (data !== undefined && pages !== undefined) {
       try {
-        disposeHomeCardPage = pages.register({
+        // 页面栈在首页之外，详情按当前栈所在的席位打开数据源偏好。
+        const CardPage = createHomeCardPage({ slots, data, openInstrument: openers.openInstrument, openPage: openers.openPage });
+        disposeHomeCardPage = pages.register<HomeCardPageParams>({
           kind: 'home-card',
           sharedId: (params) => `card-${params.cardId}-title`,
-          component: createHomeCardPage({ slots, data, openInstrument: openers.openInstrument, openPage: openers.openPage }),
+          component: props => createElement(HomeSources.Provider, {
+            value: { ...sources, seat: pages.seat?.() },
+          }, createElement(CardPage, props)),
         });
       } catch (error) {
         warn(`home-card 页面注册被拒(详情退回 target 回退):${messageOf(error)}`);

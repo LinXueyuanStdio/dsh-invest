@@ -516,6 +516,10 @@ ${STORY_CSS}
   min-width: 0;
 }
 
+.dsh-invest-home-card-head-text > :is(.dsh-invest-home-card-chip, .dsh-invest-home-card-dot) {
+  margin-inline-start: 6px;
+}
+
 .dsh-invest-home-card-title {
   flex: 1 1 auto;
   min-width: 0;
@@ -1203,6 +1207,25 @@ ${STORY_CSS}
  */
 .dsh-invest-home-detail {
   background: var(--dsw-alias-bg-base, #fff);
+}
+
+.dsh-invest-home-detail-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex: none;
+}
+
+.dsh-invest-home-detail-head .dsh-invest-page-actions {
+  min-width: 0;
+  max-width: 52%;
+  align-items: center;
+}
+
+.dsh-invest-home-detail-head .dsh-invest-home-card-source {
+  max-width: 100%;
+  margin-left: 0;
+  font-size: 12px;
 }
 
 .dsh-invest-home-detail-body {

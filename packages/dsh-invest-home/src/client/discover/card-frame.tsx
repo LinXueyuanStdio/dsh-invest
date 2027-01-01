@@ -38,7 +38,7 @@ import { useReorderHandle } from 'dsh-invest-ui-primitives';
 import { interpolate } from '../i18n.ts';
 import { DICT_EN } from '../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
-import { useHomeSources } from './scene-sources.tsx';
+import { useCardSources } from './scene-sources.tsx';
 import { StatusChip } from './status-chip.tsx';
 
 /**
@@ -125,9 +125,7 @@ export function CardFrame(props: CardFrameProps): ReactElement {
   const handle = useReorderHandle(onReorder, onHandleActivate);
   const handleLabel = interpolate(dictionaryFor(locale)['card.drag'], { title });
   const description = descriptionOf(card, locale);
-  const unconfigured = data?.status === 'error' && data.code === 'unconfigured';
-  const source = data?.status === 'ready' || data?.status === 'empty' ? data.source : undefined;
-  const { events, menu, badge, setup } = useHomeSources(card.resolved, source, unconfigured, locale, title, onHandleActivate);
+  const { source, events, menu, badge, setup } = useCardSources(card.resolved, data, locale, title, onHandleActivate);
   const openable = props.openable && !setup;
   const credit = !card.resolved && sourceOf(card, locale);
   const available = card.available;
@@ -165,6 +163,15 @@ export function CardFrame(props: CardFrameProps): ReactElement {
       layoutId: `card-${card.id}-title`,
     }, title);
 
+  const status = data === undefined || data.status === 'static'
+    ? createElement('span', {
+      className: 'dsh-invest-home-card-dot',
+      'data-status': available ? 'available' : 'unavailable',
+      role: 'img',
+      'aria-label': statusLabelOf(available, locale),
+    })
+    : setup ? null : createElement(StatusChip, { data, locale });
+
   return createElement('article', {
     className: 'dsh-invest-home-card',
     role: 'group',
@@ -184,6 +191,7 @@ export function CardFrame(props: CardFrameProps): ReactElement {
   createElement('header', { className: 'dsh-invest-home-card-head' },
     createElement('div', { className: 'dsh-invest-home-card-head-text' },
       titleNode,
+      status,
       badge || (credit && createElement('span', { className: 'dsh-invest-home-card-source' }, credit))),
     menu,
     variants.length > 1 && onSelectVariant !== undefined
@@ -214,14 +222,6 @@ export function CardFrame(props: CardFrameProps): ReactElement {
         }, createElement(ChevronDown, { size: 13, 'aria-hidden': 'true' })),
       })
       : null,
-    data === undefined || data.status === 'static'
-      ? createElement('span', {
-        className: 'dsh-invest-home-card-dot',
-        'data-status': available ? 'available' : 'unavailable',
-        role: 'img',
-        'aria-label': statusLabelOf(available, locale),
-      })
-      : setup ? null : createElement(StatusChip, { data, locale }),
     !onReorder ? null : createElement('button', {
       type: 'button',
       className: 'dsh-invest-home-card-handle',

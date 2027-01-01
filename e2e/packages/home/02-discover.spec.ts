@@ -347,7 +347,7 @@ test.describe('US-2 首页发现卡片', () => {
       await expect(globalDetail).toBeVisible({ timeout: 15_000 });
       await expect(globalDetail.locator('[data-home-card-detail="global"]')).toBeVisible();
       await expect(globalDetail.locator('[data-global-detail-index]')).toHaveCount(7);
-      await expect(globalDetail).toContainText(/新浪财经|腾讯行情|Sina Finance|Tencent quotes/);
+      await expect(globalDetail.locator('.dsh-invest-page-actions .dsh-invest-home-card-source')).toHaveText(/新浪财经|腾讯财经|Sina Finance|Tencent Finance/);
       await shot(page, testInfo, 'us2-global-detail');
       await page.keyboard.press('Escape');
       await expect(globalDetail).toBeHidden({ timeout: 15_000 });

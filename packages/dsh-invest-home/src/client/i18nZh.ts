@@ -313,8 +313,6 @@ export const DICT_ZH = {
   'card.global.group.indices': '全球指数',
   'card.global.group.commodities': '商品',
   'card.global.asOf': '更新于 {time}',
-  'card.global.source.sina': '数据来源：新浪财经',
-  'card.global.source.tencent': '数据来源：腾讯行情',
   'card.global.unavailable': '暂无行情',
   'card.global.detailCaption': '全球市场：{count} 个资产的最新行情',
   'card.global.asset': '资产',

@@ -311,8 +311,6 @@ export const DICT_EN = {
   'card.global.group.indices': 'Global indices',
   'card.global.group.commodities': 'Commodities',
   'card.global.asOf': 'As of {time}',
-  'card.global.source.sina': 'Source: Sina Finance',
-  'card.global.source.tencent': 'Source: Tencent quotes',
   'card.global.unavailable': 'No quote',
   'card.global.detailCaption': 'Global markets: latest quotes for {count} assets',
   'card.global.asset': 'Asset',

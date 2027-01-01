@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react';
 import { KeyRound } from 'lucide-react';
 import { SceneSourceSetup, useSceneCardMenu, type SceneCardContext } from 'dsh-invest/client';
 import type { TabSceneSourceProps } from '../tab.ts';
-import type { HomeCardResolved } from '../../shared/cards.ts';
+import type { HomeCardData, HomeCardResolved } from '../../shared/cards.ts';
 import { interpolate } from '../i18n.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
 import { DICT_EN } from '../i18nEn.ts';
@@ -44,6 +44,15 @@ export function useHomeSources(scene: HomeCardResolved | undefined, source: stri
         requests={[{ scene: scene.id, key: paramsKey }]} />
     : null;
   return { events: actions.events, menu: actions.menu, badge, setup };
+}
+
+/** 发现页卡片和详情页从同一类数据帧读取来源与配置状态。 */
+export function useCardSources(scene: HomeCardResolved | undefined, data: HomeCardData | undefined,
+  locale: string | undefined, title: string, customize?: () => void) {
+  const unconfigured = data?.status === 'error' && data.code === 'unconfigured';
+  const source = data?.status === 'ready' || data?.status === 'empty' ? data.source : undefined;
+  const actions = useHomeSources(scene, source, unconfigured, locale, title, customize);
+  return { source, ...actions };
 }
 
 /** 供首页扩展 tab 与资讯子场景使用。入口和配置提示都沿用当前首页的席位。 */
