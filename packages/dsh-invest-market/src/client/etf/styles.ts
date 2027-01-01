@@ -3,13 +3,9 @@ export const ETF_FLOW_CSS = `
 .dsh-invest-market-flow {
   container: etf-flow / inline-size;
   min-width: 0;
-  padding: 14px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  border: 1px solid var(--market-sheet-stroke);
-  background: var(--market-sheet);
-  border-radius: 14px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
@@ -252,7 +248,7 @@ export const ETF_FLOW_CSS = `
 @keyframes etf-reveal { from { opacity: 0; transform: translateY(3px); } }
 @keyframes etf-trace { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
 @container market-root (max-width: 560px) {
-  .dsh-invest-market-flow { padding: 8px; gap: 6px; }
+  .dsh-invest-market-flow { gap: 6px; }
   .dsh-invest-market-flow .etf-tools { gap: 4px; }
   .dsh-invest-market-flow .etf-assets { flex-wrap: nowrap; }
   .dsh-invest-market-flow .etf-assets > button { flex: none; }
