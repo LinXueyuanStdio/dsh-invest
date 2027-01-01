@@ -2209,9 +2209,23 @@ ${ETF_FLOW_CSS}
 
 .dsh-invest-market-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   gap: 8px;
-  margin-bottom: 12px;
+}
+
+@container (width < 390px) {
+  .dsh-invest-market-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dsh-invest-market-stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+
+@container (390px <= width < 600px) {
+  .dsh-invest-market-stats { grid-template-columns: repeat(3, minmax(max-content, 1fr)); }
+}
+
+@container (min-width: 600px) {
+  .dsh-invest-market-stats {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(max-content, 1fr);
+  }
 }
 
 .dsh-invest-market-stat {
@@ -2219,7 +2233,7 @@ ${ETF_FLOW_CSS}
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  padding: 8px 10px;
+  padding: 0;
   border-radius: 8px;
   background: var(--market-card);
   text-align: center;
@@ -3942,11 +3956,6 @@ ${ETF_FLOW_CSS}
   .dsh-invest-market-lists.is-two {
     grid-template-columns: minmax(0, 1fr);
   }
-
-  .dsh-invest-market-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .dsh-invest-market-stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
   .dsh-invest-market-global-grid,
   .dsh-invest-market-quote-grid {
