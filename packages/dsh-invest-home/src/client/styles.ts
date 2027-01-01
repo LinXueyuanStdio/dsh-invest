@@ -550,7 +550,7 @@ ${STORY_CSS}
   border-radius: 4px;
 }
 
-/* 数据状态章:实时/缓存/读取中/离线;颜色只承载状态,不装饰。 */
+/* 数据状态章:缓存/过期/读取中/失败/空;颜色只承载状态,不装饰。 */
 .dsh-invest-home-card-chip {
   display: inline-flex;
   flex: none;
@@ -574,20 +574,6 @@ ${STORY_CSS}
   height: 4px;
   border-radius: 50%;
   background: currentColor;
-}
-
-/*
- * 实时是默认态:只用一个小绿点 + 灰字,不再给一整枚彩色胶囊。缓存/离线才是
- * 异常,它们保留边框与底色 —— 一张页面上不该有十枚都在喊的胶囊。
- */
-.dsh-invest-home-card-chip[data-tone='live'] {
-  border-color: transparent;
-  color: var(--home-muted);
-  background: transparent;
-}
-
-.dsh-invest-home-card-chip[data-tone='live'] .dsh-invest-home-card-chip-dot {
-  background: var(--home-down);
 }
 
 .dsh-invest-home-card-chip[data-tone='cached'] {
@@ -627,11 +613,6 @@ ${STORY_CSS}
 
 .dsh-invest-home-card-dot[data-status='available'] {
   background: var(--home-down);
-}
-
-/* 有状态章时不再单画一个「可用」圆点:同一件事被说两遍,右侧会挤成三个点。 */
-.dsh-invest-home-card-chip + .dsh-invest-home-card-dot {
-  display: none;
 }
 
 .dsh-invest-home-card-variant {

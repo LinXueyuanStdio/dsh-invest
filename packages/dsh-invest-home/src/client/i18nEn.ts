@@ -159,7 +159,6 @@ export const DICT_EN = {
   'card.switchVariant': 'Switch card source',
   'card.retry': 'Retry',
   'card.stale': 'Data may be out of date',
-  'card.live': 'Live',
   'card.cached': 'Cached',
   'card.cachedHint': 'Last updated {time}',
   'card.staleShort': 'May be stale',

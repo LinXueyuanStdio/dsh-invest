@@ -18,6 +18,8 @@ test('发现页选源支持点击、右键和触摸长按，缺凭据时预选�
   const pin = () => page.waitForResponse(res => res.url().endsWith('turnover/pin') && res.ok());
   await card.evaluate(el => el.scrollIntoView({ block: 'center' }));
   await expect(source).toHaveText(/腾讯财经|Tencent Finance/);
+  await expect(card).toHaveAttribute('data-cached', 'false');
+  await expect(card.locator('.dsh-invest-home-card-chip, .dsh-invest-home-card-dot')).toHaveCount(0);
   await source.click();
   await expect(auto).toBeVisible();
   await page.screenshot({ path: info.outputPath('discover-menu.png') });

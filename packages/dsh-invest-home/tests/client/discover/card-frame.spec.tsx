@@ -274,23 +274,19 @@ describe('CardFrame:数据状态', () => {
     expect(mounted.query('.dsh-invest-home-card-chip')?.textContent).toBe('正在读取');
   });
 
-  it('实时帧画「实时」章,失败画「读取失败」并把原因留在 title 里', () => {
-    mounted = mount(createElement(CardFrame, {
-      card: cardOf(),
-      openable: true,
-      data: { status: 'ready', value: { n: 1 }, asOf: Date.now() },
-      onOpen: () => undefined,
-    }, createElement('div', null, 'body')));
-    expect(mounted.query('.dsh-invest-home-card-chip')?.getAttribute('data-tone')).toBe('live');
-    // 实时章不播报:每次推送都会变的是数字,不是状态。
-    expect(mounted.query('.dsh-invest-home-card-chip')?.getAttribute('role')).toBeNull();
+  it('缓存更新后移除状态章和圆点，保留来源，失败时重新显示提示', () => {
+    const card = cardOf({ resolved: { id: 'home:hot-stocks', via: 'scene' } });
+    const render = (data: HomeCardData) => createElement(CardFrame, {
+      card, openable: true, data, onOpen: () => undefined,
+    }, 'body');
+    mounted = mount(render({ status: 'ready', value: {}, asOf: 1, cached: true }));
+    expect(mounted.query('.dsh-invest-home-card-chip')?.textContent).toBe('缓存');
+    mounted.rerender(render({ status: 'ready', value: {}, asOf: Date.now(), source: 'sina:hot' }));
+    expect(mounted.query('.dsh-invest-home-card-chip')).toBeNull();
+    expect(mounted.query('.dsh-invest-home-card-dot')).toBeNull();
+    expect(mounted.query('.dsh-invest-home-card-source')?.textContent).toBe('新浪财经');
 
-    mounted.rerender(createElement(CardFrame, {
-      card: cardOf(),
-      openable: true,
-      data: { status: 'error', code: 'upstream-error', message: '上游挂了', retry: () => undefined },
-      onOpen: () => undefined,
-    }, createElement('div', null, 'body')));
+    mounted.rerender(render({ status: 'error', code: 'upstream-error', message: '上游挂了', retry: () => undefined }));
     const chip = mounted.query('.dsh-invest-home-card-chip');
     expect(chip?.getAttribute('data-tone')).toBe('error');
     expect(chip?.textContent).toBe('读取失败');

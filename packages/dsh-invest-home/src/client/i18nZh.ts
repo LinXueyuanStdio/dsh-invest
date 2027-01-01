@@ -160,7 +160,6 @@ export const DICT_ZH = {
   'card.switchVariant': '切换卡片来源',
   'card.retry': '重试',
   'card.stale': '数据可能已过期',
-  'card.live': '实时',
   'card.cached': '缓存',
   'card.cachedHint': '上次更新 {time}',
   'card.staleShort': '可能过期',

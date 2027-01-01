@@ -1,5 +1,5 @@
 /**
- * 卡片外框:标题、状态点、缓存/实时状态、拖拽把手与「整卡点击」。
+ * 卡片外框:标题、可用性、数据状态、拖拽把手与「整卡点击」。
  *
  * 卡片组件只画 body(见 `HomeCardProps`);外框负责所有交互与可达性,这样每张卡
  * 打开详情的入口、状态点与键盘行为只有一份实现。
@@ -214,16 +214,14 @@ export function CardFrame(props: CardFrameProps): ReactElement {
         }, createElement(ChevronDown, { size: 13, 'aria-hidden': 'true' })),
       })
       : null,
-    setup ? null : createElement(StatusChip, {
-      data,
-      ...(locale === undefined ? {} : { locale }),
-    }),
-    setup ? null : createElement('span', {
-      className: 'dsh-invest-home-card-dot',
-      'data-status': available ? 'available' : 'unavailable',
-      role: 'img',
-      'aria-label': statusLabelOf(available, locale),
-    }),
+    data === undefined || data.status === 'static'
+      ? createElement('span', {
+        className: 'dsh-invest-home-card-dot',
+        'data-status': available ? 'available' : 'unavailable',
+        role: 'img',
+        'aria-label': statusLabelOf(available, locale),
+      })
+      : setup ? null : createElement(StatusChip, { data, locale }),
     !onReorder ? null : createElement('button', {
       type: 'button',
       className: 'dsh-invest-home-card-handle',
