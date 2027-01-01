@@ -95,6 +95,7 @@ interface Bar {
 
 /** `spec.json` 校验后的形状。 */
 interface Spec {
+  readonly fillMode?: 'bars' | 'trades';
   readonly margin?: unknown;
   readonly source: string;
   readonly cash: number;
@@ -349,12 +350,15 @@ async function readSpec(path: string): Promise<Spec> {
     }
     signalPlot = raw.signalPlot;
   }
+  if (raw.fillMode !== undefined && raw.fillMode !== 'bars' && raw.fillMode !== 'trades') throw badArgs('无效的回测撮合模式');
+  if (raw.fillMode === 'trades' && !raw.margin) throw badArgs('逐笔全仓需要保证金参数');
   const from = readBound(raw.from, 'spec.from');
   const to = readBound(raw.to, 'spec.to');
   return {
     source,
     cash,
     cashExplicit,
+    ...(raw.fillMode === undefined ? {} : { fillMode: raw.fillMode }),
     ...(raw.margin === undefined ? {} : { margin: raw.margin }),
     ...(raw.series ? { series: raw.series as unknown as ScriptSeries } : {}),
     ...(raw.props ? { props: raw.props } : {}),
@@ -638,7 +642,7 @@ async function runEngine(engine: ScriptEngine, spec: Spec, bars: readonly Bar[],
     const prepared = await engine.prepare(spec.source, { inputs: spec.inputs, props: spec.props });
     if (requireStrategy && prepared.kind !== 'strategy') throw badArgs('回测入口需要 strategy() 声明');
     const step = velaTimeframeMs(market.timeframe);
-    if (deps.contractReplay && step && series.market && prepared.kind === 'strategy') {
+    if (spec.fillMode !== 'bars' && deps.contractReplay && step && series.market && prepared.kind === 'strategy') {
       try {
         const contract = await deps.contractReplay(series.venue, {
           ticker: series.ticker, market: series.market, step, from: bars[0]!.time,

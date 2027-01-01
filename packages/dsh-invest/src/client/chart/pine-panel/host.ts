@@ -192,6 +192,7 @@ export function createPinePanelHost(deps: PinePanelHostDeps): PinePanelHost {
         slug: deps.slug,
         study: request.study,
         stage: true,
+        fillMode: request.fillMode,
         ...(request.margin ? { margin: request.margin } : {}),
         source: request.source,
         inputs: request.inputs,

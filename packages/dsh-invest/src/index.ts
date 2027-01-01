@@ -2846,6 +2846,7 @@ export function createInvestHandler(
             const reply = await runChartBacktest(deps, slug, {
               study: body['study'],
               stage: body['stage'],
+              fillMode: body['fillMode'],
               margin: body['margin'],
               source: body['source'],
               inputs: body['inputs'],

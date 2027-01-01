@@ -382,7 +382,7 @@ export const PINE_PANEL_CSS = `
   overflow-y: auto;
   scrollbar-width: thin;
 }
-.dsh-invest-pine-runview { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.dsh-invest-pine-runview { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow-y: auto; }
 .dsh-invest-pine-form { flex: 1 1 auto; min-height: 54px; overflow-y: auto; padding: 9px 10px 6px; scrollbar-width: thin; }
 .dsh-invest-pine-form-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
 .dsh-invest-pine-form-head .t { font-size: 10px; font-weight: 650; color: var(--dsh-pine-ink-2); }
@@ -419,7 +419,9 @@ export const PINE_PANEL_CSS = `
 .dsh-invest-pine-range { margin: 2px 0 8px; padding-top: 7px; border-top: 1px dashed var(--dsh-pine-line); }
 .dsh-invest-pine-range-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
 .dsh-invest-pine-range-head .t { font-size: 10px; font-weight: 650; color: var(--dsh-pine-ink-2); }
-.dsh-invest-pine-range-presets { display: flex; gap: 3px; margin-bottom: 4px; }
+.dsh-invest-pine-mode { margin-bottom: 8px; }
+.dsh-invest-pine-mode-note { font-size: 11px; line-height: 1.5; color: var(--dsh-pine-ink-2); }
+.dsh-invest-pine-range-presets { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 4px; }
 .dsh-invest-pine-range-presets button {
   height: 20px;
   padding: 0 6px;
@@ -437,6 +439,7 @@ export const PINE_PANEL_CSS = `
   background: color-mix(in srgb, var(--dsh-pine-accent) 10%, transparent);
   color: var(--dsh-pine-accent);
 }
+.dsh-invest-pine-mode .dsh-invest-pine-range-presets button { height: 25px; font-size: 11px; }
 .dsh-invest-pine-margin { padding: 7px 0; border-top: 1px solid var(--dsh-pine-line); }
 .dsh-invest-pine-margin-row { display: flex; align-items: end; gap: 6px; margin: 5px 0; }
 .dsh-invest-pine-margin-row label { flex: 1; min-width: 0; font-size: 10px; color: var(--dsh-pine-muted); }
@@ -608,6 +611,16 @@ export const PINE_PANEL_CSS = `
 .dsh-invest-pine-confirm-btn.is-danger { border-color: transparent; background: var(--dsh-pine-down); color: #fff; }
 .dsh-invest-pine-confirm-btn.is-danger:hover { filter: brightness(1.06); }
 @container (min-width: 560px) {
+  .dsh-invest-pine-runview {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max(240px, 39%);
+    grid-template-rows: minmax(54px, 1fr) auto;
+  }
+  .dsh-invest-pine-history {
+    grid-area: 1 / 2 / 3 / 3;
+    border-top: 0;
+    border-left: 1px solid var(--dsh-pine-line);
+  }
   .dsh-invest-pine-result-overview {
     display: grid;
     grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);

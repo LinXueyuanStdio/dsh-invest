@@ -4,6 +4,7 @@
  * @module dsh-invest/client/chart/pine-panel/editor
  */
 
+import { EditorState } from '@codemirror/state';
 import { basicSetup } from 'codemirror';
 import { StreamLanguage } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
@@ -63,19 +64,17 @@ export const DEFAULT_PINE = [
 
 /**
  * 造一个代码编辑器。
- * @param parent - 挂载点。
+ * 每个标签独立持有选区与撤销历史。
  * @param source - 初始源码。
  * @param onChange - 文档变化。
- * @returns CodeMirror 视图。
+ * @returns CodeMirror 文档状态。
  */
-export function createPineEditor(
-  parent: HTMLElement,
+export function pineEditorState(
   source: string,
   onChange: () => void,
-): EditorView {
-  const view = new EditorView({
+): EditorState {
+  return EditorState.create({
     doc: source,
-    parent,
     extensions: [
       basicSetup,
       pineLanguage,
@@ -86,5 +85,4 @@ export function createPineEditor(
       }),
     ],
   });
-  return view;
 }

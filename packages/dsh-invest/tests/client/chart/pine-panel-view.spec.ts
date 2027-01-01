@@ -1,6 +1,7 @@
 /**
  * Pine 面板视图:标签、运行顺序、历史与结果视图。
  */
+import { EditorView } from '@codemirror/view';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountPinePanel } from '../../../src/client/chart/pine-panel/view.ts';
 import { PINE_PANEL_SYNC_EVENT } from '../../../src/client/chart/pine-panel/events.ts';
@@ -101,6 +102,129 @@ function fakeHost(overrides: Partial<PinePanelHost> = {}, snapshotReports: Repor
 beforeEach(() => { document.body.replaceChildren(); });
 
 describe('mountPinePanel', () => {
+  async function mountEditor(host: PinePanelHost) {
+    const body = document.createElement('div');
+    document.body.append(body);
+    const mounted = mountPinePanel({ ctx: { host: document.createElement('div') } as never, body, host, locale: 'zh' });
+    const get = (selector: string) => body.querySelector<HTMLInputElement>(selector)!;
+    await vi.waitFor(() => expect(get('[data-pp="run"]')?.disabled).toBe(false));
+    get('[data-pp="toggle-drawer"]').click();
+    return { ...mounted, body, get };
+  }
+
+  it('永续合约默认 K 线模拟，逐笔模式无需逐项点击即可提交参数', async () => {
+    const host = fakeHost();
+    const snapshot = await host.snapshot();
+    vi.mocked(host.snapshot).mockResolvedValue({
+      ...snapshot, document: { ...snapshot.document, instrument: { venue: 'binance', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' } },
+    });
+    const { get, body, destroy } = await mountEditor(host);
+    expect(body.textContent).toContain('K 线模拟');
+    get('[data-pp="run"]').click();
+    await vi.waitFor(() => expect(host.commitRun).toHaveBeenCalled());
+    expect(host.stageRun).toHaveBeenCalledWith(expect.objectContaining({ fillMode: 'bars', inputs: { length: 20 } }));
+    expect(vi.mocked(host.stageRun).mock.calls[0]![0].margin).toBeUndefined();
+    get('[data-fill-mode="trades"]').click();
+    for (const key of ['leverage', 'makerBps', 'takerBps', 'cap', 'maintenanceBps', 'maxLeverage']) {
+      expect(get('[data-margin="' + key + '"]').valueAsNumber).toBeGreaterThan(0);
+    }
+    const leverage = get('[data-margin="leverage"]');
+    leverage.value = '';
+    leverage.dispatchEvent(new Event('input'));
+    leverage.dispatchEvent(new Event('change'));
+    expect(leverage.value).toBe('2');
+    get('[data-pp="run"]').click();
+    await vi.waitFor(() => expect(host.commitRun).toHaveBeenCalledTimes(2));
+    expect(host.stageRun).toHaveBeenLastCalledWith(expect.objectContaining({
+      fillMode: 'trades', margin: expect.objectContaining({ leverage: expect.any(Number) }),
+      from: expect.any(Number), to: expect.any(Number),
+    }));
+    destroy();
+  });
+
+  it('参数切换与运行快照相互独立，布尔值重绘后保持选中', async () => {
+    const host = fakeHost();
+    vi.mocked(host.prepare).mockResolvedValue({ kind: 'strategy', meta: {}, inputs: [
+      { key: 'flag', title: '启用', type: 'bool', defval: false },
+      { key: 'length', title: '长度', type: 'int', defval: 10, min: 1 },
+    ] });
+    const staged = await fakeHost().stageRun({ source: '', study: '', inputs: {} });
+    let release!: (value: typeof staged) => void;
+    vi.mocked(host.stageRun).mockReturnValue(new Promise(resolve => { release = resolve; }));
+    const { get, destroy } = await mountEditor(host);
+    get('[data-pp-input="flag"]').click();
+    expect(get('[data-pp-input="flag"]').checked).toBe(true);
+    get('[data-pp="run"]').click();
+    const length = get('[data-pp-input="length"]');
+    length.value = '42';
+    length.dispatchEvent(new Event('change'));
+    release(staged);
+    await vi.waitFor(() => expect(host.applyStudy).toHaveBeenCalledWith(expect.objectContaining({ inputs: { flag: true, length: 20 } })));
+    expect(get('[data-pp-input="length"]').value).toBe('42');
+    destroy();
+  });
+
+  it('切图快照不会覆盖刚新建的标签，立即卸载也保存', async () => {
+    const host = fakeHost();
+    const { get, body, destroy, onChart } = await mountEditor(host);
+    get('[data-pp="new"]').click();
+    onChart();
+    await vi.waitFor(() => expect(host.prepare).toHaveBeenCalledTimes(2));
+    expect(body.querySelectorAll('.dsh-invest-pine-tab')).toHaveLength(2);
+    destroy();
+    expect(vi.mocked(host.savePanel).mock.calls.at(-1)?.[0].tabs).toHaveLength(2);
+  });
+
+  it('历史明细晚到不会覆盖用户后点开的结果', async () => {
+    const host = fakeHost({}, [REPORT, { ...REPORT, name: 'run-2', id: 'r_run-2', createdAt: 1 }]);
+    let release!: (value: PineRunDetail) => void;
+    vi.mocked(host.readRun).mockReturnValueOnce(new Promise(resolve => { release = resolve; }))
+      .mockResolvedValueOnce({ ...DETAIL, name: 'run-2', inputs: { length: 42 } });
+    const { get, body, destroy } = await mountEditor(host);
+    get('[data-name="run-1"]').click();
+    get('[data-pp="back"]').click();
+    get('[data-name="run-2"]').click();
+    get('[data-tab="settings"]').click();
+    await vi.waitFor(() => expect(body.textContent).toContain('42'));
+    release(DETAIL);
+    await Promise.resolve();
+    expect(get('.dsh-invest-pine-result').textContent).toContain('42');
+    destroy();
+  });
+
+  it('每个脚本独立保留光标和撤销记录，新建默认标签不提示丢失修改', async () => {
+    const host = fakeHost();
+    const { get, body, destroy } = await mountEditor(host);
+    const editor = EditorView.findFromDOM(get('.cm-content'))!;
+    editor.dispatch({ changes: { from: 0, insert: '// note\n' }, selection: { anchor: 4 } });
+    get('[data-pp="new"]').click();
+    await vi.waitFor(() => expect(get('[data-pp="run"]').disabled).toBe(false));
+    expect(editor.state.doc.toString()).toContain('双均线示例');
+    editor.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+    expect(editor.state.doc.toString()).toContain('双均线示例');
+    get('.dsh-invest-pine-tab.is-active .close').click();
+    expect(body.querySelector('[data-testid="pine-close-confirm"]')).toBeNull();
+    expect(editor.state.selection.main.head).toBe(4);
+    expect(editor.state.doc.toString()).toBe('// note\n' + STUDY.source);
+    editor.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+    expect(editor.state.doc.toString()).toBe(STUDY.source);
+    destroy();
+  });
+
+  it('日期冲突与恢复时顶部和底部运行按钮同步', async () => {
+    const { get, destroy } = await mountEditor(fakeHost());
+    for (const [index, date] of [[1, '2026-01-02'], [2, '2026-01-01']] as const) {
+      const input = get('.dsh-invest-pine-range-dates input:nth-child(' + index + ')');
+      input.value = date + 'T00:00';
+      input.dispatchEvent(new Event('change'));
+    }
+    expect(get('[data-testid="pine-run-top"]').disabled).toBe(true);
+    expect(get('[data-testid="pine-run"]').disabled).toBe(true);
+    get('.dsh-invest-pine-range-presets button:last-child').click();
+    expect(get('[data-testid="pine-run-top"]').disabled).toBe(false);
+    destroy();
+  });
+
   it('渲染标签、编辑器和状态行；运行按 stage → apply → commit 推进', async () => {
     const host = fakeHost() as PinePanelHost & { calls: string[] };
     const ctx = { host: document.createElement('div') };

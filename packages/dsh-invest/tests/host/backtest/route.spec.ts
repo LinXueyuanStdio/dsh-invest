@@ -108,6 +108,7 @@ function strategyEngine(): ScriptEngine {
 async function depsOf(options: {
   readonly document?: ChartDocument;
   readonly feed?: HostFeed;
+  readonly contractReplay?: Parameters<typeof createBacktest>[0]['contractReplay'];
   readonly engine?: ScriptEngine | false;
 } = {}): Promise<ChartBacktestDeps> {
   const document = options.document ?? documentWith(STRATEGY_SOURCE);
@@ -119,6 +120,7 @@ async function depsOf(options: {
   const backtest: Backtest = createBacktest({
     root: investDir(root),
     scriptEngines,
+    contractReplay: options.contractReplay,
     now: () => BASE + 10 * STEP,
     documents: async (slug) => {
       const store = createDocumentStore({ file: join(root, '.dsh', 'invest', 'chart.json') });
@@ -141,6 +143,44 @@ async function readRun(name: string, file: string): Promise<string> {
 }
 
 describe('POST /charts/:slug/backtests', () => {
+  test('永续 K 线模拟只用已收盘行情，保留市场身份，明细记录实际区间', async () => {
+    const document = documentWith(STRATEGY_SOURCE);
+    document.instrument = { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' };
+    const deps = await depsOf({ document, contractReplay: async () => { throw new Error('不应读取全仓数据'); } });
+    for (const from of [undefined, BASE + STEP]) {
+      const reply = await runChartBacktest(deps, 'main', {
+        study: 's1', fillMode: 'bars', from, to: from === undefined ? undefined : BASE + 19 * STEP,
+      });
+      expect(reply).toMatchObject({ status: 200 });
+      const name = String(reply.body.name);
+      expect(JSON.parse(await readRun(name, 'spec.json'))).toMatchObject({ series: document.instrument, fillMode: 'bars' });
+      expect((await readChartBacktest(deps, 'main', name)).body).toMatchObject({
+        from: from ?? BASE, to: BASE + STEP * 9,
+      });
+    }
+  });
+
+  test('逐笔全仓必须有参数，不能静默切换到 K 线模拟', async () => {
+    const deps = await depsOf();
+    for (const options of [{ fillMode: 'trades' }, { fillMode: 'bars', margin: {} }, { fillMode: 'other' }]) {
+      expect((await runChartBacktest(deps, 'main', { study: 's1', ...options })).status).toBe(400);
+    }
+  });
+
+  test('只选开始时间也从指定起点分页，不丢掉前面几页', async () => {
+    const starts: number[] = [];
+    const feed = {
+      venues: [{ id: 'BINANCE', maxLimit: 3 }],
+      bars: async (query: { from: number; to: number }) => {
+        starts.push(query.from);
+        return { bars: bars().filter(row => row.time >= query.from && row.time <= query.to) };
+      },
+    } as unknown as HostFeed;
+    const reply = await runChartBacktest(await depsOf({ feed }), 'main', { study: 's1', from: BASE });
+    expect(reply.status).toBe(200);
+    expect(starts).toEqual([BASE, BASE + 3 * STEP, BASE + 6 * STEP, BASE + 9 * STEP]);
+  });
+
   test('按上游容量分段请求完整历史，包含最后一根且各页互斥', async () => {
     const pages: unknown[] = [];
     const feed = {

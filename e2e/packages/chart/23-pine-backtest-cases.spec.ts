@@ -49,18 +49,9 @@ async function openCase(page: Page, market?: { chart: string; ticker: string; ti
 
 async function newScript(panel: Locator): Promise<void> {
   const tabs = panel.getByTestId('pine-tabs').getByRole('tab');
+  await expect(tabs.first()).toBeVisible();
   const before = await tabs.count();
-  /*
-   * 面板打开时可能还有一次图切换的异步快照在收口；它落到旧标签列表时会把刚
-   * 点出的新标签覆盖掉。新建动作本身是同步的，没加上就再点一次。
-   */
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    if (await tabs.count() !== before) break;
-    await panel.locator('[data-pp="new"]').click();
-    const added = await expect.poll(async () => tabs.count(), { timeout: 5_000 })
-      .not.toBe(before).then(() => true, () => false);
-    if (added) break;
-  }
+  await panel.locator('[data-pp="new"]').click();
   await expect(tabs).toHaveCount(before + 1);
   await expect(tabs.last()).toHaveClass(/is-active/);
   // 运行面板展开时会顶满编辑区（设计如此，只留状态行）；要编辑新脚本就把它收起。
@@ -75,7 +66,6 @@ async function runForHistory(page: Page, panel: Locator): Promise<Locator> {
   const history = panel.getByTestId('pine-history-row');
   await expect(history).toHaveCount(0);
   await runTop(page, panel);
-  // 新建标签与前一标签源码相同时，面板可能仍显示上次的“运行完成”。只认本标签产生的新记录。
   const status = panel.getByTestId('pine-status');
   const error = status.filter({ hasText: /运行失败|Run failed|有错误|Has errors/ });
   await expect(history.first().or(error).first()).toBeVisible({ timeout: 120_000 });
@@ -199,6 +189,7 @@ async function runFlow(page: Page, panel: Locator, source: string, start: number
   await replaceSource(page, panel, source);
   await panel.locator('.dsh-invest-pine-dtab').filter({ hasText: /Run|运行/ }).click();
 
+  if (margin) await panel.locator('[data-fill-mode="trades"]').click();
   await resizeDrawer(page, panel, -280);
   const utc = (ms: number) => new Date(ms).toISOString().slice(0, 16);
   const dates = panel.locator('.dsh-invest-pine-range-dates input');
@@ -387,6 +378,60 @@ test.describe('Pine 回测面板用例', () => {
     await expect(panel.locator('.dsh-invest-pine-trade tbody tr')).toHaveCount(2);
     await resizeDrawer(page, panel, 300);
     await page.locator('.dsh-invest-chart-root').screenshot({ path: testInfo.outputPath('footprint-trades.png') });
+  });
+
+  test('永续默认 K 线模拟，逐笔全仓自动填写参数且不回退', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    const hour = 3_600_000;
+    const end = Math.floor(Date.now() / hour) * hour;
+    const bars = Array.from({ length: 300 }, (_, i) => ({
+      time: end - (300 - i) * hour, open: 100, high: 102, low: 99, close: 101, volume: 10,
+    }));
+    await page.route('**/dsh-invest/router/history?*', route => route.fulfill({
+      json: { ok: true, asOf: Date.now(), data: { venue: 'binance', bars } },
+    }));
+    await page.route('**/dsh-invest/charts/*/backtests', route => route.fulfill({
+      status: 502, json: { code: 'data-unavailable', message: '缺少逐笔归档' },
+    }));
+    const panel = await openCase(page, {
+      chart: 'pine-bars-' + Date.now(), ticker: 'BTC/USDT:USDT', timeframe: '60', market: 'linear-usdt',
+    });
+    await panel.locator('.dsh-invest-pine-dtab[data-tab="run"]').click();
+    await expect(panel.locator('[data-fill-mode="bars"]')).toHaveAttribute('aria-pressed', 'true');
+    await panel.locator('[data-fill-mode="trades"]').click();
+    const fields = panel.locator('[data-margin]');
+    await expect(fields).toHaveCount(6);
+    for (const input of await fields.all()) expect(Number(await input.inputValue())).toBeGreaterThan(0);
+    await panel.locator('.dsh-invest-pine-margin').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath('pine-cross.png') });
+    await panel.locator('[data-fill-mode="bars"]').click();
+    await expect(panel.locator('.dsh-invest-pine-range-dates input').first()).toHaveValue('');
+    await page.screenshot({ path: testInfo.outputPath('pine-bars-form.png') });
+    await panel.locator('[data-fill-mode="trades"]').click();
+    const replay = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/backtests'));
+    await runTop(page, panel);
+    expect((await replay).postDataJSON()).toMatchObject({ fillMode: 'trades', margin: { leverage: 2 } });
+    await expect(panel.getByTestId('pine-drawer')).toContainText('缺少逐笔归档');
+    await panel.locator('.dsh-invest-pine-dtab[data-tab="run"]').click();
+    await expect(panel.locator('[data-fill-mode="trades"]')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('永续默认 K 线模拟可直接运行并查看结果', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    if (!(await requireServices('linearData'))) return;
+    const panel = await openCase(page, {
+      chart: 'pine-run-bars-' + Date.now(), ticker: 'BTC/USDT:USDT', timeframe: '60', market: 'linear-usdt',
+    });
+    const stage = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/backtests'));
+    const history = await runForHistory(page, panel);
+    const request = (await stage).postDataJSON();
+    expect(request.fillMode).toBe('bars');
+    expect(request).not.toHaveProperty('margin');
+    await page.screenshot({ path: testInfo.outputPath('pine-bars.png') });
+    await history.first().click();
+    await expect(panel.getByTestId('pine-result')).toContainText(/K 线模拟|Bar simulation/);
+    await expect(panel.locator('[data-tab="margin"]')).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('pine-bars-result.png') });
   });
 
   for (const spec of [
