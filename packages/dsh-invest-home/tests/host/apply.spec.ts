@@ -463,6 +463,7 @@ describe('host 入口', () => {
       scene: 'home:ranking:dsh-invest-home.ths-hot',
     });
     expect(cards.get('ma')?.dataset?.scene).toBe('home:ma');
+    expect(cards.get('turnover')?.dataset).toMatchObject({ scene: 'home:turnover', params: { limit: 60 } });
     expect(cards.get('data-center')?.dataset).toBeUndefined();
   });
 

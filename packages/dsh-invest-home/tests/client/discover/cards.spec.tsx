@@ -315,6 +315,37 @@ const TURNOVER = {
 };
 
 describe('成交趋势卡', () => {
+  it('默认 60 日，切到 5 日后仍用窗口外的数据计算前日变化和均额', () => {
+    const points = Array.from({ length: 60 }, (_, i) => ({
+      date: new Date(Date.UTC(2026, 8, 1 + i)).toISOString().slice(0, 10), amount: (i + 1) * 1e8,
+    }));
+    const container = mount(createElement(TurnoverDetail, detailProps('turnover', { data: ready({ points }) })));
+    expect(container.querySelectorAll('[data-turnover-bar]')).toHaveLength(60);
+    expect(container.querySelector('[aria-pressed=true]')?.textContent).toBe('60 日');
+    click(container.querySelector('button[aria-pressed]')!);
+    expect(container.querySelectorAll('[data-turnover-index]')).toHaveLength(5);
+    const chart = container.querySelector('[role=slider]')!;
+    function key(key: string) {
+      act(() => { chart.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); });
+    }
+    key('Home');
+    expect(chart.getAttribute('aria-valuetext')).toContain(points[55]!.date);
+    expect(container.querySelector('[data-turnover-delta]')?.textContent).toBe('+1.00亿 +1.82%');
+    expect(container.textContent).toContain('前 5 日均额 53.00亿');
+    expect(container.textContent).toContain('区间均额 58.00亿');
+    expect(container.querySelector('[data-turnover-index="4"][data-active=true]')?.textContent).toContain('+1.82%');
+    key('Escape');
+    expect(chart.getAttribute('aria-valuenow')).toBe('5');
+  });
+
+  it('前日为零只显示增量，历史不足五日不给均值', () => {
+    const points = [{ date: '2026-11-26', amount: 0 }, { date: '2026-11-27', amount: 1e8 }];
+    const container = mount(createElement(TurnoverCard, props('turnover', { data: ready({ points }) })));
+    expect(container.querySelector('[data-turnover-delta]')?.textContent).toBe('+1.00亿');
+    expect(container.textContent).toContain('前 5 日均额 —');
+    expect(container.querySelector('[data-turnover-bar="0"]')?.getAttribute('height')).toBe('0');
+  });
+
   it('最新值 + 日期 + 较前日变化，走势图画每个点', () => {
     const container = mount(createElement(TurnoverCard, props('turnover', { data: ready(TURNOVER) })));
     expect(container.textContent).toContain('最新');

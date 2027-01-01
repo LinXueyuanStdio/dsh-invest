@@ -316,7 +316,7 @@ test.describe('US-2 首页发现卡片', () => {
       const turnoverDetail = page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('turnover')}"]`);
       await expect(turnoverDetail).toBeVisible({ timeout: 15_000 });
       await expect(turnoverDetail.locator('[data-home-card-detail="turnover"]')).toBeVisible();
-      // 上游缺一根时是 29 行，不把「最近 30 个交易日」绑成固定行数。
+      // 上游可能缺少部分交易日。
       await expect.poll(async () => turnoverDetail.locator('[data-turnover-index]').count(), {
         timeout: 15_000,
       }).toBeGreaterThan(0);

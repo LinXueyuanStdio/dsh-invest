@@ -13,6 +13,8 @@
 
 import type { HomeCardSeed } from './cards.ts';
 
+export const TURNOVER_DATASET = { id: 'tencent:turnover', scene: 'home:turnover', params: { limit: 60 } } as const;
+
 /** seed 的归属插件（注册并画这张卡的那一个）；缺省首页自己。 */
 export function seedOwnerOf(seed: HomeCardSeed): string {
   return seed.owner ?? 'dsh-invest-home';
@@ -62,7 +64,7 @@ export const HOME_CARD_SEED: readonly HomeCardSeed[] = Object.freeze([
     description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
     defaultOrder: 5,
     defaultSpan: 1,
-    dataset: { id: 'tencent:turnover', scene: 'home:turnover', params: { limit: 30 } },
+    dataset: TURNOVER_DATASET,
     provider: 'dsh-invest-provider-tencent-finance',
   },
   {
