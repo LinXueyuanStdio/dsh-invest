@@ -780,6 +780,19 @@ it('U 本位离线下单表单、预演和开空平空都使用模拟盘标的�
   expect((await ex.snapshotExecutorSession(account(), 'r1')).positions).toEqual([]);
 });
 
+it('模拟盘按标的优先用账户档位，缺失时按公开上限收敛默认值', async () => {
+  const ex = createBinanceUsdmPaperExecutor({
+    scope: scope(), id: 'paper:binance:linear-usdt', venue: 'binance',
+    accountData: { source: 'live', fees: async () => undefined,
+      leverageBracket: async symbol => symbol === 'BTCUSDT' ? { maxLeverage: 50 } : undefined },
+    publicData: { filters: async () => ({}), markPrice: async () => undefined, leverageMax: async () => 25 },
+  });
+  for (const [ticker, max] of [['BTC/USDT:USDT', 50], ['TSLA/USDT:USDT', 25]] as const) {
+    expect(await ex.orderForm!({ account: { ...account(), leverage: 100 }, ticker }))
+      .toMatchObject({ leverage: { max }, effectiveLeverage: max });
+  }
+});
+
 it('U 本位永续表单：杠杆与四条行情', async () => {
   const ex = createBinanceUsdmPaperExecutor({
     scope: scope(),

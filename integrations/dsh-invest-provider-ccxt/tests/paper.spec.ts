@@ -132,6 +132,21 @@ describe('CCXT paper 执行器', () => {
     expect(snapshot.positions[0]?.markPrice).toBe(50_000);
   });
 
+  it('模拟合约取市场限制与账户档位交集，表单和成交一致', async () => {
+    const ex = createCcxtPaperExecutor({
+      scope: scope({ 'BTC%2FUSDT': 50_000 }),
+      id: 'paper:ccxt.gate:linear-usdt', venue: 'ccxt.gate', market: 'linear-usdt', now: () => T0,
+      publicData: {
+        market: async () => ({ kind: 'linear', leverage: { min: 2, max: 15 } }),
+        instrument: async () => undefined, markPrice: async () => undefined, funding: async () => undefined,
+      },
+      accountData: { source: 'live', fees: async () => undefined, leverageBracket: async () => ({ maxLeverage: 30 }) },
+    });
+    expect((await ex.orderForm!({ account: account(), ticker: 'BTC/USDT' }))?.leverage).toEqual({ min: 2, max: 15, step: 1 });
+    await ex.place(intent({ qty: 1, leverage: 20 }), account(10_000));
+    expect((await ex.snapshotExecutorSession(account(10_000), 'es1')).positions[0]?.leverage).toBe(15);
+  });
+
   it('账户级只读数据：费率覆盖 preset，杠杆收敛到该标的档位', async () => {
     const ex = createCcxtPaperExecutor({
       scope: scope({ 'BTC%2FUSDT': 50_000 }),
@@ -262,6 +277,7 @@ it('永续表单带杠杆与标记价 / 资金费订阅', async () => {
   const ex = perp();
   const form = await ex.orderForm!({ account: account(), ticker: 'BTC/USDT' });
   expect(form?.leverage).toMatchObject({ min: 1 });
+  expect(form?.hints?.[0]?.zh).toContain('执行器上限');
   expect(form?.feeds).toEqual(['book', 'ticker', 'markPrice', 'fundingRate']);
   expect(form?.entries[0]?.fields).toContain('leverage');
 });

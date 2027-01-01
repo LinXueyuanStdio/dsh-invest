@@ -23,13 +23,13 @@ const price = () => container.querySelector<HTMLInputElement>('[data-ticket-pric
 const buy = () => container.querySelector<HTMLButtonElement>('[data-ticket-submit-long]')!;
 const mid = () => container.querySelector('[data-ob-mid]')?.textContent;
 
-function mount(type: 'limit' | 'market' = 'limit') {
+function mount(type: 'limit' | 'market' = 'limit', cap?: number) {
   act(() => root.render(<BinancePerpTicket
     executor={{ executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok', marketType: 'linear-usdt' }}
-    account={{ accountId: 'a1', executorId: 'e1', label: 'Binance', mode: 'paper', venue: 'binance', equity: '1000', currency: 'USDT' }}
+    account={{ accountId: 'a1', executorId: 'e1', label: 'Binance', mode: 'paper', venue: 'binance', equity: '1000', currency: 'USDT', leverage: 75 }}
     action={{ name: 'order.place', pluginId: 'binance', kind: 'perp' } as never}
-    form={{ currency: 'USDT', entries: [
-      { type: 'limit', fields: ['price', 'timeInForce', 'protection'], timeInForces: ['GTC', 'IOC'] },
+    form={{ currency: 'USDT', ...(cap && { leverage: { min: 1, max: cap, step: 1 } }), entries: [
+      { type: 'limit', fields: ['price', 'timeInForce', 'protection', ...(cap ? ['leverage' as const] : [])], timeInForces: ['GTC', 'IOC'] },
       { type: 'market', reference: 'last', fields: ['protection'] },
     ], quantity: { unit: 'coin', minQty: 0.001, step: 0.001 }, price: { tick: 0.1, maxSlippageRate: 0.05 },
     feeds: ['book', 'ticker', 'markPrice', 'fundingRate'] }}
@@ -90,6 +90,43 @@ it('止盈触发价选择只更新选中的来源，关闭弹窗后保留草稿'
 function depth(timestamp = Date.now()) {
   book([{ side: 'ask', price: '47935.1', qty: '1', timestamp }, { side: 'bid', price: '47934.9', qty: '1', timestamp }]);
 }
+
+it('杠杆按合约上限收敛，能选非预设倍数，预演与提交一致', async () => {
+  mount('limit', 12);
+  const select = container.querySelector<HTMLSelectElement>('[data-ticket-leverage-select]')!;
+  expect(select.value).toBe('12');
+  expect(Array.from(select.options, option => Number(option.value))).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
+  act(() => {
+    depth();
+    select.value = '7';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await act(() => vi.advanceTimersByTimeAsync(310));
+  expect(preview).toHaveBeenCalledWith(expect.objectContaining({ leverage: 7 }));
+  act(() => buy().click());
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ args: expect.objectContaining({ leverage: 7 }) }));
+});
+
+it('独立报价可在无深度时点选，按 tick 填限价，过期后不覆盖用户选价', () => {
+  mount();
+  const buttons = () => container.querySelectorAll<HTMLButtonElement>('[data-ob-mid] button');
+  expect(buttons()).toHaveLength(0);
+  act(() => {
+    ticker({ last: 47935.1, timestamp: Date.now() });
+    mark({ markPrice: 47936.276, timestamp: Date.now() });
+  });
+  act(() => buttons()[1]!.click());
+  expect(price().value).toBe('47936.3');
+  act(() => buttons()[0]!.click());
+  expect(price().value).toBe('47935.1');
+  vi.setSystemTime(Date.now() + 7000);
+  act(() => buttons()[1]!.click());
+  expect(price().value).toBe('47935.1');
+  act(() => depth());
+  expect(buttons()).toHaveLength(0);
+  expect(price().value).toBe('47935.1');
+  expect(submit).not.toHaveBeenCalled();
+});
 
 const retryQuote = () => container.querySelector<HTMLButtonElement>('[data-ticket-retry-quote]');
 
@@ -187,6 +224,7 @@ it('推送逐项优先，断流后只用仍有效的 REST，结算后不沿用�
   expect(container.textContent).not.toContain('0.01000%');
   act(() => premium({ asOf: Date.now(), data: { ...old, at: Date.now(), nextFundingTime: now + 60000 } }));
   expect(mid()).toContain('47,935.1');
+  expect(container.querySelector('[data-ob-mid] button')).toBeNull();
   expect(mid()).toContain('47,936.2');
   expect(container.textContent).toContain('0.00158%');
   act(() => vi.advanceTimersByTime(4000));

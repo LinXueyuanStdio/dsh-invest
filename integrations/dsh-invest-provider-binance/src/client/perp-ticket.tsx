@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import {
   createOrderFormDraft,
   CryptoOrderBook,
+  executorText,
   LOCAL_TRANSLATE,
   numberLocale,
   orderFormCall,
@@ -40,9 +41,6 @@ type OrderType = Extract<TicketOrderType,
   'limit' | 'market' | 'stop-limit' | 'stop-market' | 'take-profit-limit' | 'take-profit-market' | 'trailing-stop'>;
 
 type Side = 'buy' | 'sell';
-
-/** 币安永续的杠杆档位；1–125，与 order.place 的 leverage 校验一致。 */
-const LEVERAGES = [1, 2, 3, 5, 10, 20, 25, 50, 75, 100, 125] as const;
 
 interface Copy {
   readonly open: string;
@@ -336,6 +334,12 @@ function modeLabel(mode: string, t: TicketUiProps['t']): string {
   return t?.('executor.ticket.mode.paper') ?? '模拟';
 }
 
+function leverageFor(value: number | undefined, range: TicketUiProps['form']['leverage']) {
+  if (value === undefined || !range) return value;
+  const bounded = Math.max(range.min, Math.min(range.max, value));
+  return range.min + Math.floor((bounded - range.min) / range.step) * range.step;
+}
+
 function positiveQty(props: TicketUiProps, instrument: string): number | undefined {
   if (props.position === undefined || props.position.instrument !== instrument) return undefined;
   const qty = numeric(props.position.qty);
@@ -439,16 +443,22 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   const available = numeric(props.account.availableCash);
   const balance = inverse && props.account.currency && props.account.currency !== settlement
     ? undefined : available ?? numeric(props.account.equity);
-  const accountLeverage = props.account.leverage ?? (props.account.mode === 'paper' ? form.leverage?.min ?? 1 : undefined);
-  const [leverage, setLeverage] = useState<number | undefined>(accountLeverage);
+  const range = form.leverage;
+  const leverageOptions = useMemo(() => {
+    if (!range || range.step <= 0) return [];
+    const count = Math.floor((range.max - range.min) / range.step) + 1;
+    return Array.from({ length: count }, (_, i) => {
+      const value = range.min + i * range.step;
+      return <option key={value} value={value}>{value}x</option>;
+    });
+  }, [range]);
+  const accountLeverage = form.effectiveLeverage ?? props.account.leverage
+    ?? (props.account.mode === 'paper' ? range?.min ?? 1 : undefined);
+  const [selectedLeverage, setLeverage] = useState<number>();
+  const requested = selectedLeverage ?? accountLeverage;
+  const leverage = leverageFor(requested, range);
   const [showBalance, setShowBalance] = useState(false);
   const [typeOpen, setTypeOpen] = useState(false);
-  const range = form.leverage;
-  const leverageOptions = range === undefined ? [] : Array.from(new Set<number>([
-    range.min, ...LEVERAGES, range.max, ...(leverage === undefined ? [] : [leverage]),
-  ])).filter(value => value >= range.min && value <= range.max
-    && (range.step <= 0 || Number.isInteger((value - range.min) / range.step))).sort((a, b) => a - b);
-  useEffect(() => { setLeverage(accountLeverage); }, [accountLeverage]);
   const marginMode = props.account.marginMode ?? 'cross';
   const positionMode = props.account.positionMode ?? 'one-way';
   const positionQty = positiveQty(props, draft.instrument);
@@ -727,14 +737,14 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
                   value={leverage === undefined ? '' : String(leverage)}
                   onChange={(event) => {
                     const next = Number(event.target.value);
-                    if (Number.isFinite(next) && next > 0) {
+                    if (leverageFor(next, range) === next) {
                       setLeverage(next);
                       setTouched(true);
                     }
                   }}
                 >
                   {leverage === undefined ? <option value="">—</option> : null}
-                  {leverageOptions.map((value) => <option key={value} value={value}>{value}x</option>)}
+                  {leverageOptions}
                 </select>
               </div>
             ) : null}
@@ -916,6 +926,9 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
               <b data-ticket-order-qty>{nativeQty === undefined ? '—' : `${formatNumber(nativeQty, t, 8)} ${nativeUnit}`}</b>
               {closeMode ? null : <><span>{copy.margin}</span><b data-ticket-margin-value>{marginValue}</b></>}
             </div>
+            {form.hints?.map((hint, index) => (
+              <p key={index} className="dsh-invest-binance-perp-notice" role="note">{executorText(hint, t.locale ?? 'zh')}</p>
+            ))}
             {quotes.retryPremium && (
               <button type="button" className="dsh-invest-binance-perp-notice" data-ticket-retry-quote
                 onClick={quotes.retryPremium}>{copy.retryQuote}</button>
@@ -953,8 +966,10 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
             priceUnit={quoteUnit}
             instrument={draft.instrument}
             loading={book.loading}
-            {...(draft.instrument !== '' && hasPrice ? { onPickPrice: (price: string) => {
-              if (Date.now() < quotes.bookUntil) editPrice(price);
+            {...(form.price.tick !== undefined && { tick: form.price.tick })}
+            {...(!props.disabled && draft.instrument !== '' && hasPrice ? { onPickPrice: (price, source) => {
+              const until = source === 'last' ? quotes.lastUntil : source === 'mark' ? quotes.markUntil : quotes.bookUntil;
+              if (Date.now() < until) editPrice(price);
             } } : {})}
             {...(effectiveLast === undefined ? {} : { last: effectiveLast })}
             lastTone={lastTone}

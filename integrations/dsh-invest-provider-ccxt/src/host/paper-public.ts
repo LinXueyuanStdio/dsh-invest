@@ -34,6 +34,7 @@ export interface CcxtPaperMarketSpec {
   /** 反向/合约市场每张合约的价值；现货/线性一般为 1 或不填。 */
   readonly contractSize?: number;
   readonly settle?: string;
+  readonly leverage?: { readonly min?: number; readonly max?: number };
 }
 
 /** paper 公开数据面。 */
@@ -171,6 +172,7 @@ export function createCcxtPaperPublic(options: CcxtPaperPublicOptions): CcxtPape
         const { contractSize } = instrumentSpecOf(market, exchange.precisionMode);
         const spec: CcxtPaperMarketSpec = {
           kind,
+          ...(market.limits?.leverage && { leverage: market.limits.leverage }),
           ...(contractSize !== undefined && { contractSize }),
           ...(market.settle === undefined || market.settle === '' ? {} : { settle: market.settle }),
         };

@@ -5,6 +5,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { EgressFetch, EgressResponse } from 'dsh-invest';
+import sample from './fixtures/tsla-usdm.json';
 import { createBinancePaperPublic } from '../src/host/binance-paper-public.ts';
 
 function response(body: unknown, status = 200): EgressResponse {
@@ -35,6 +36,13 @@ const EXCHANGE_INFO = {
 };
 
 describe('binance paper public data', () => {
+  it('无密钥时按合约匹配公开首档，共用同一次行情读取', async () => {
+    const calls = egressOf(sample.brackets);
+    const data = createBinancePaperPublic({ egress: calls.egress, kind: 'usdm' });
+    expect(await Promise.all([data.leverageMax!('TSLAUSDT'), data.leverageMax!('BTCUSDT')])).toEqual([25, undefined]);
+    expect(calls.urls).toHaveLength(1);
+  });
+
   it('现货模拟盘的交易规则走公开行情端点', async () => {
     const calls = egressOf(EXCHANGE_INFO);
     const data = createBinancePaperPublic({ egress: calls.egress, kind: 'spot' });

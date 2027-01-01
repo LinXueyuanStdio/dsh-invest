@@ -45,6 +45,7 @@ import { algoOrderRow, algoStatusOf, conditionalOrder, placeConditionalOrder } f
 import { executionError } from './execution-error.ts';
 import { binanceOrderFormOf, binancePreviewOf, coinmNotional } from './order-form.ts';
 import { INVERSE_MARKET, binanceCoinmInstrument, binanceCoinmSymbol, canonicalTradingTicker } from '../shared/market.ts';
+import { createLeverageCap } from './leverage.ts';
 import { liveProtection } from './protective-orders.ts';
 import { parseFuturesUserFrame } from './binance-futures.ts';
 import {
@@ -193,31 +194,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
    */
   const protection = liveProtection(rest, now, '/dapi/v1');
   const applied = new Map<string, string>();
-  const leverageCaps = new Map<string, number | undefined>();
-
-  async function leverageCapOf(
-    account: TradingAccount,
-    credentials: BinanceCredentials,
-    symbol: string,
-  ): Promise<number | undefined> {
-    const key = JSON.stringify([account.mode, account.connectionId, account.id, symbol]);
-    if (leverageCaps.has(key)) return leverageCaps.get(key);
-    let cap: number | undefined;
-    try {
-      const body = await rest.request(account, 'GET', '/dapi/v1/leverageBracket', { symbol }, credentials);
-      const rows = Array.isArray(body) ? body : [];
-      const row = rows.find((item): item is Record<string, unknown> => typeof item === 'object' && item !== null
-        && String(item['symbol'] ?? '').toUpperCase() === symbol);
-      const brackets = Array.isArray(row?.['brackets']) ? row['brackets'] as unknown[] : [];
-      const first = brackets.find((item): item is Record<string, unknown> => typeof item === 'object' && item !== null);
-      cap = first === undefined ? undefined : rest.numberField(first, 'initialLeverage');
-    } catch {
-      // 读不到档位就按账户设定发,让交易所自己判 —— 不能因此阻断下单。
-      cap = undefined;
-    }
-    leverageCaps.set(key, cap);
-    return cap;
-  }
+  const leverageCapOf = createLeverageCap(rest, 'coinm', now);
 
   async function alignAccount(
     account: TradingAccount,
@@ -370,11 +347,12 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       const symbol = binanceCoinmSymbol(input.ticker);
       const filters: SymbolFilters = await rest.filtersFor(input.account, symbol, '/dapi/v1/exchangeInfo');
       let leverageMax = 125;
+      let hasBracket = false;
       try {
         const credentials = rest.credentialsOf(input.account, await readCredentials(input.account));
         if (credentials !== undefined) {
           const cap = await leverageCapOf(input.account, credentials, symbol);
-          if (cap !== undefined && cap > 0) leverageMax = cap;
+          if (cap !== undefined && cap > 0) { leverageMax = cap; hasBracket = true; }
         }
       } catch {
         // 档位读不到时用执行器的上限，具体由下单时的交易所校验兜底。
@@ -388,6 +366,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
         postOnly: false,
         reduceOnly: true,
         leverageMax,
+        hasBracket,
       });
     },
 

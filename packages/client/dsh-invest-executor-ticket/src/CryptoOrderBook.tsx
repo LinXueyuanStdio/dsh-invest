@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { OrderBookPrice, type OrderBookLevel } from './OrderBook.tsx';
 import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
-import { decimalText } from './order-form.ts';
+import { decimalText, priceAtTick } from './order-form.ts';
 
 export interface CryptoOrderBookProps {
   readonly t?: Translate;
@@ -18,7 +18,8 @@ export interface CryptoOrderBookProps {
   readonly rateLabel?: string;
   readonly countdownLabel?: string;
   readonly showMark: boolean;
-  readonly onPickPrice?: (price: string) => void;
+  readonly tick?: number;
+  readonly onPickPrice?: (price: string, source: 'book' | 'last' | 'mark') => void;
   readonly last?: number;
   readonly lastTone?: 'up' | 'down' | 'flat';
   readonly mark?: number;
@@ -134,10 +135,25 @@ export function CryptoOrderBook(props: CryptoOrderBookProps): ReactElement {
   const stepDigits = Math.max(0, Math.min(8, -Math.floor(Math.log10(step))));
   const last = props.last;
   // 盘口中价只用于委托估算，不能冒充最新成交。无盘口时仍显示独立报价。
-  const quoteDigits = levels.length ? digits : Math.min(8, Math.max(
-    String(last).split('.')[1]?.length ?? 0, String(props.mark).split('.')[1]?.length ?? 0,
-  ));
+  const quoteDigits = props.tick ? (decimalText(props.tick).split('.')[1]?.length ?? 0)
+    : levels.length ? digits : Math.min(8, Math.max(
+      String(last).split('.')[1]?.length ?? 0, String(props.mark).split('.')[1]?.length ?? 0,
+    ));
   const tone = props.lastTone ?? 'flat';
+
+  function quote(source: 'last' | 'mark', amount: number | undefined): ReactElement {
+    const price = amount === undefined ? '' : priceAtTick(amount, props.tick);
+    const value = amount === undefined ? '—' : formatPrice(amount, quoteDigits, locale);
+    const label = t(source === 'last' ? 'executor.ticket.ticker.last' : 'executor.book.mark');
+    return (
+      <OrderBookPrice t={t} price={price} value={label + ' ' + value}
+        {...(props.onPickPrice && { onPickPrice: (next: string) => props.onPickPrice?.(next, source) })}>
+        {source === 'last'
+          ? <b data-testid={testIds?.last} title={label} data-tone={last === undefined ? 'flat' : tone}>{value}</b>
+          : <span data-testid={testIds?.mark} className="dsh-invest-ticket-crypto-book-mark" title={label}>{label} {value}</span>}
+      </OrderBookPrice>
+    );
+  }
 
   const row = (entry: Row, sideMax: number, level: number): ReactElement => {
     const value = formatPrice(entry.price, stepDigits, locale);
@@ -148,7 +164,7 @@ export function CryptoOrderBook(props: CryptoOrderBookProps): ReactElement {
         <OrderBookPrice
           value={value} price={entry.price.toFixed(stepDigits)}
           t={t}
-          {...(props.onPickPrice === undefined ? {} : { onPickPrice: props.onPickPrice })}
+          {...(props.onPickPrice === undefined ? {} : { onPickPrice: (price: string) => props.onPickPrice?.(price, 'book') })}
         >
           <span className="dsh-invest-ticket-crypto-book-price" data-ob-price data-testid={level === 1 ? (entry.side === 'ask' ? testIds?.bestAsk : testIds?.bestBid) : undefined} data-side={entry.side}>{value}</span>
         </OrderBookPrice>
@@ -181,12 +197,8 @@ export function CryptoOrderBook(props: CryptoOrderBookProps): ReactElement {
         <div className="dsh-invest-ticket-crypto-book-asks" data-ob-asks>{asks.map((entry, index) => row(entry, askMax, asks.length - index))}</div>
       )}
       <div className="dsh-invest-ticket-crypto-book-mid" data-ob-mid data-testid={testIds?.mid}>
-        <b data-testid={testIds?.last} title={t('executor.ticket.ticker.last')} data-tone={last === undefined ? 'flat' : tone}>{last === undefined ? '—' : formatPrice(last, quoteDigits, locale)}</b>
-        {props.showMark ? (
-          <span data-testid={testIds?.mark} className="dsh-invest-ticket-crypto-book-mark" title={t('executor.book.mark')}>
-            {t('executor.book.mark')} {props.mark === undefined ? '—' : formatPrice(props.mark, quoteDigits, locale)}
-          </span>
-        ) : null}
+        {quote('last', last)}
+        {props.showMark ? quote('mark', props.mark) : null}
       </div>
       {levels.length > 0 ? (
         <div className="dsh-invest-ticket-crypto-book-bids" data-ob-bids>{bids.map((entry, index) => row(entry, bidMax, index + 1))}</div>

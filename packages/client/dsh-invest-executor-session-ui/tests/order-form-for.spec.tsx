@@ -178,6 +178,30 @@ it('provider 票据也要进入改单态', async () => {
   }
 });
 
+it('切回合约时重新读取杠杆档位', async () => {
+  const base = sessionView();
+  const instruments = ['BTCUSDT', 'ETHUSDT'].map(symbol => ({ symbol }));
+  const view = { ...base, approvals: [], actions: base.actions.map(action => ({ ...action, capabilities: { instruments } })) };
+  const ui = { ...createSessionUiState({ executorIds: [HM], accountIds: ['a1'] }), collapsed: false };
+  let max = 75;
+  const dom = buildDockViews({ view, ui, t: key => key, onSubmitTicket: () => {},
+    loadOrderForm: async () => ({ ...FORM, leverage: { min: 1, max, step: 1 }, entries: [{ type: 'limit', fields: ['price', 'leverage'] }] }),
+  });
+  const shell = mount(<>{dom.order}</>);
+  await flush(() => {});
+  expect(shell.text()).toContain('1–75×');
+  for (const [ticker, cap] of [['ETHUSDT', 17], ['BTCUSDT', 50]] as const) {
+    max = cap;
+    await flush(() => {
+      const picker = shell.query('[data-ticket-instrument]') as HTMLSelectElement;
+      picker.value = ticker;
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(shell.text()).toContain('1–' + cap + '×');
+  }
+  shell.unmount();
+});
+
 it.each([false, true])('切换标的保留布局，锁住旧单并忽略过期响应（provider=%s）', async provider => {
   const dispose = provider ? registerExecutorUi({
     pluginId: 'binance', kind: 'perp',

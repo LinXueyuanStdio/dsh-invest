@@ -139,8 +139,8 @@ export function binanceOrderFormOf(input: BinanceOrderFormInput): OrderForm {
   const minQty = input.filters.minQty ?? input.filters.marketMinQty ?? 0;
   const hints = [];
   if (input.hasBracket === false) hints.push({
-    zh: '杠杆档位未取得，max 仅为执行器上限。公开档位请查 data.view_instrument 的 leverage 分区。',
-    en: 'Tier unavailable. The maximum is an executor limit only. See leverage in data.view_instrument for public tiers.',
+    zh: '未取得此合约的杠杆档位，显示的是执行器上限。',
+    en: 'Leverage tiers unavailable for this contract. The maximum shown is the executor limit.',
   });
   if (stepSize === undefined || stepSize <= 0) hints.push({
     zh: '数量步长未确认，零值表示缺数据。请核对完整交易代码与合约规格。',

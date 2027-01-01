@@ -765,6 +765,20 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     await expect(rejected.orderStatus?.(account('testnet'), order)).rejects.toThrow('binance-error--2013: Order does not exist.');
   });
 
+  it('接受单合约对象响应，档位查询失败后可恢复', async () => {
+    let available = false;
+    const { fetch } = exchange({
+      '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/fapi/v1/leverageBracket': () => available
+        ? reply({ symbol: 'BTCUSDT', brackets: [{ initialLeverage: 17 }] }) : reply({}, 503),
+    });
+    const executor = createBinanceFuturesExecutor({ env: creds, fetch });
+    const request = { account: account('testnet'), ticker: 'BTC/USDT:USDT' };
+    expect((await executor.orderForm!(request))?.hints?.[0]?.zh).toContain('执行器上限');
+    available = true;
+    expect((await executor.orderForm!(request))?.leverage?.max).toBe(17);
+  });
+
   it('下单前按账户设置对齐杠杆与保证金，并且只对齐一次', async () => {
     const { fetch, calls } = exchange({
       '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),

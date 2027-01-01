@@ -7,7 +7,7 @@ import { exchangeIncrements, isUsdmPerpetual, optionalNumberOf, positiveOf, soft
 type Row = Record<string, unknown>;
 const market = FUTURES_BASE + '/fapi/v1/';
 const exchange = market + 'exchangeInfo';
-const brackets = 'https://www.binance.com/bapi/futures/v1/friendly/future/common/brackets';
+export const PUBLIC_BRACKETS = 'https://www.binance.com/bapi/futures/v1/friendly/future/common/brackets';
 const terms = market + 'fundingInfo';
 const sections = ['specification', 'underlying', 'leverage', 'margin', 'funding'];
 
@@ -112,7 +112,11 @@ function specification(row: Row) {
   };
 }
 
-function tiersOf(row: Row) {
+export function publicBracketRows(body: unknown): Row[] {
+  return rowsOf(rowOf(rowOf(body).data).brackets);
+}
+
+export function tiersOf(row: Row) {
   let previousCap = 0;
   const tiers = rowsOf(row.riskBrackets).map(item => {
     const floor = optionalNumberOf(item.bracketNotionalFloor);
@@ -208,7 +212,7 @@ async function funding(ctx: DatasetReadContext, { ticker, limit }: Query, readTe
 
 export function instrumentDatasets(now = Date.now): DatasetProvider[] {
   const instruments = batch(exchange, body => rowOf(body).symbols, now);
-  const limits = batch(brackets, body => rowOf(rowOf(body).data).brackets, now);
+  const limits = batch(PUBLIC_BRACKETS, publicBracketRows, now);
   const readTerms = batch(terms, body => body, now);
   return [{
     id: 'binance:underlyings', strategyPublic: true,
@@ -252,7 +256,7 @@ export function instrumentDatasets(now = Date.now): DatasetProvider[] {
         if (!query.supported) return unavailable('unsupported-market');
         if (key === 'funding') return funding(ctx, query, readTerms);
         if (key === 'leverage' || key === 'margin') {
-          return part(ctx, brackets, async () => {
+          return part(ctx, PUBLIC_BRACKETS, async () => {
             const row = (await limits(ctx)).get(query.ticker);
             return row ? risk(row, query, key) : unavailable('no-public-brackets');
           });

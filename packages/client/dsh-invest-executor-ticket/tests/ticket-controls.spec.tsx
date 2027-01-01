@@ -75,6 +75,8 @@ it('respects contract range and passes only the chosen leverage and available op
     },
   });
   expect(view.query('[data-ticket-mark]')?.textContent).toBe('10.12');
+  view.click('[data-ticket-mark]');
+  expect((view.query('[data-ticket-price]') as HTMLInputElement).value).toBe('10.12');
   expect(view.query('[data-ticket-funding]')?.textContent).toBe('-0.0100%');
   expect(view.query('[data-ticket-multiple="2"]')).toBeNull();
   expect(view.query('[data-ticket-multiple="10"]')).toBeNull();

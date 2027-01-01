@@ -19,7 +19,7 @@
 import { marketOfKey } from 'dsh-invest/identity';
 import { quoteAmount } from './amount.ts';
 import { createFlowOrders, readDepthState } from 'dsh-invest-executor-paper';
-import { ccxtOrderFormOf, settlementOf } from './order-form.ts';
+import { ccxtOrderFormOf, leverageRange, settlementOf } from './order-form.ts';
 import type {
   ExecutorScope,
   HoldingView,
@@ -211,9 +211,18 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
   const inverse = marketOfKey(options.market)?.contract?.margin === 'inverse';
   const exchangeId = options.venue.includes('.') ? options.venue.split('.').pop() ?? '' : options.venue;
   const feeBps = PAPER_FEE_BPS[exchangeId] ?? DEFAULT_FEE_BPS;
-  const MAX_LEVERAGE = 125;
   const feeBpsBySymbol = new Map<string, number>();
-  const maxLeverageBySymbol = new Map<string, number>();
+  const leverageBySymbol = new Map<string, ReturnType<typeof leverageRange>>();
+
+  async function loadLeverage(symbol: string) {
+    const [market, bracket] = await Promise.all([
+      options.publicData?.market(symbol).catch(() => undefined),
+      options.accountData?.leverageBracket(symbol).catch(() => undefined),
+    ]);
+    const range = leverageRange(market?.leverage, bracket?.maxLeverage);
+    if (!range.estimated || !leverageBySymbol.has(symbol) && market?.leverage?.min) leverageBySymbol.set(symbol, range);
+    return leverageBySymbol.get(symbol) ?? range;
+  }
 
   /** 账本按 unified symbol 存仓位；结构化身份由执行器的 venue + 市场键还原。 */
   function instrumentOfSymbol(symbol: string): InstrumentRef {
@@ -431,8 +440,8 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     const signed = intent.side === 'buy' ? intent.qty : -intent.qty;
     const notionalUsd = inverse ? Math.abs(signed) * size : Math.abs(signed) * size * price;
     const fee = feeOf(symbol, notionalUsd, price);
-    const maxLeverage = maxLeverageBySymbol.get(symbol) ?? MAX_LEVERAGE;
-    const leverage = Math.min(maxLeverage, Math.max(1, intent.leverage ?? current?.leverage ?? fallbackLeverage ?? 1));
+    const range = leverageBySymbol.get(symbol) ?? leverageRange(undefined);
+    const leverage = Math.min(range.max, Math.max(range.min, intent.leverage ?? current?.leverage ?? fallbackLeverage ?? 1));
 
     if (intent.reduceOnly === true) {
       if (held === 0) throw Object.assign(new Error('reduce-only-no-position'), { code: 'rejected' });
@@ -614,15 +623,6 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       } catch {
         instrument = undefined;
       }
-      let leverageMax: number | undefined;
-      if (derivative) {
-        try {
-          const bracket = await options.accountData?.leverageBracket(symbol);
-          if (bracket?.maxLeverage !== undefined && bracket.maxLeverage > 0) leverageMax = bracket.maxLeverage;
-        } catch {
-          // 杠杆档位读不到时用执行器的上限，具体由下单时的交易所校验兜底。
-        }
-      }
       return ccxtOrderFormOf({
         marketType: options.market,
         symbol,
@@ -632,7 +632,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
         reduceOnly: false,
         derivative,
         ...(instrument === undefined ? {} : { instrument }),
-        ...(leverageMax === undefined ? {} : { leverageMax }),
+        ...(derivative && { leverage: await loadLeverage(symbol) }),
       });
     },
 
@@ -651,12 +651,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
         const online = await accountData.fees(symbol);
         if (online !== undefined) feeBpsBySymbol.set(symbol, online.takerBps);
       }
-      if (accountData !== undefined && !maxLeverageBySymbol.has(symbol)) {
-        const bracket = await accountData.leverageBracket(symbol);
-        if (bracket?.maxLeverage !== undefined && bracket.maxLeverage > 0) {
-          maxLeverageBySymbol.set(symbol, bracket.maxLeverage);
-        }
-      }
+      if (derivative && !leverageBySymbol.has(symbol)) await loadLeverage(symbol);
       const contractSize = instrument?.contractSize ?? (inverse ? undefined : 1);
       if (derivative && inverse && (contractSize === undefined || !(contractSize > 0))) {
         // 反向合约没有 contractSize 就算不出名义/资金费；宁可拒单，不猜 1。

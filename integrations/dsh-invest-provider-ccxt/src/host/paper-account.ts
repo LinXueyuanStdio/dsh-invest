@@ -36,6 +36,28 @@ function numberOf(value: unknown): number | undefined {
   return undefined;
 }
 
+/** 单合约读数是数组，批量接口以 unified symbol 为键。 */
+export async function tierMaximum(exchange: CcxtExchangeLike, symbol: string): Promise<number | undefined> {
+  let tiers: unknown;
+  if (exchange.fetchMarketLeverageTiers && exchange.has?.fetchMarketLeverageTiers !== false) {
+    tiers = await exchange.fetchMarketLeverageTiers(symbol);
+  } else if (exchange.fetchLeverageTiers && exchange.has?.fetchLeverageTiers !== false) {
+    const result = await exchange.fetchLeverageTiers([symbol]);
+    tiers = Array.isArray(result)
+      ? recordOf(result.find(row => recordOf(row)?.symbol === symbol))?.tiers
+      : recordOf(result)?.[symbol];
+  }
+  if (!Array.isArray(tiers)) return undefined;
+  let max: number | undefined;
+  for (const tier of tiers) {
+    const row = recordOf(tier);
+    if (row?.symbol !== undefined && row.symbol !== symbol) continue;
+    const value = numberOf(row?.maxLeverage);
+    if (value !== undefined && value >= 1 && (max === undefined || value > max)) max = value;
+  }
+  return max;
+}
+
 /** 分数（0.0002）→ 基点。 */
 function bpsOf(value: unknown): number | undefined {
   const rate = numberOf(value);
@@ -87,21 +109,8 @@ export function createCcxtPaperAccountData(options: CcxtPaperAccountOptions): Pa
     async leverageBracket(symbol) {
       try {
         const exchange = await exchangeOf();
-        if (typeof exchange.fetchLeverageTiers !== 'function') return undefined;
-        const rows = await exchange.fetchLeverageTiers([symbol]);
-        for (const row of rows) {
-          const record = recordOf(row);
-          if (record === undefined) continue;
-          if (record['symbol'] !== undefined && record['symbol'] !== symbol) continue;
-          const tiers = Array.isArray(record['tiers']) ? record['tiers'] : [];
-          let maxLeverage: number | undefined;
-          for (const tier of tiers) {
-            const value = numberOf(recordOf(tier)?.['maxLeverage']);
-            if (value !== undefined && (maxLeverage === undefined || value > maxLeverage)) maxLeverage = value;
-          }
-          if (maxLeverage !== undefined) return { maxLeverage };
-        }
-        return undefined;
+        const maxLeverage = await tierMaximum(exchange, symbol);
+        return maxLeverage === undefined ? undefined : { maxLeverage };
       } catch (error) {
         if (!warnedBracket) {
           warnedBracket = true;

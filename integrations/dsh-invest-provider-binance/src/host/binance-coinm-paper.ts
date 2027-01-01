@@ -27,7 +27,6 @@ import type {
   PaperBar,
   PaperFundingRecord,
   PaperInstrument,
-  PaperLeverageBracket,
   PaperMarketData,
   RestingOrder,
   TradingAccount,
@@ -41,6 +40,7 @@ import {
 } from './binance-paper-shared.ts';
 import { paperProtection } from './paper-protection.ts';
 import { createPaperMarks } from './binance-paper-marks.ts';
+import { paperBrackets } from './leverage.ts';
 import type { BinancePaperPublic } from './binance-paper-public.ts';
 import {
   accumulateFill,
@@ -289,7 +289,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     takerBps: options.fees?.takerBps ?? DEFAULT_FEES.takerBps,
   };
   const feeRates = new Map<string, PaperAccountFees>();
-  const brackets = new Map<string, PaperLeverageBracket>();
+  const { cache: brackets, load: loadBracket } = paperBrackets(options);
   const books = new Map<string, CoinmExecutorSessionBook>();
   const marks = createPaperMarks(now, options.publicData, lastBar);
   /** 每个标的只提醒一次：有持仓、跨过结算点，却拿不到任何资金费记录。 */
@@ -690,14 +690,9 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     async orderForm(input) {
       const symbol = binanceCoinmSymbol(input.ticker);
       const filters = await contractFilters(symbol);
-      let leverageMax = MAX_LEVERAGE;
-      try {
-        const bracket = await options.accountData?.leverageBracket(symbol);
-        if (bracket?.maxLeverage !== undefined && bracket.maxLeverage > 0) leverageMax = bracket.maxLeverage;
-      } catch {
-        // 杠杆档位读不到：表单给执行器的上限，具体上限由下单时的交易所校验兜底。
-      }
-      return binanceOrderFormOf({
+      const cap = await loadBracket(symbol);
+      const leverageMax = cap ?? MAX_LEVERAGE;
+      const form = binanceOrderFormOf({
         marketType: INVERSE_MARKET,
         settleCurrency: 'BTC',
         filters,
@@ -706,7 +701,11 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         postOnly: true,
         reduceOnly: true,
         leverageMax,
+        hasBracket: cap !== undefined,
       });
+      const position = latestBookOf(input.account)?.positions[symbol];
+      return { ...form, effectiveLeverage: position?.leverage ?? Math.min(input.account.leverage ?? 1, leverageMax),
+        leverageSource: position ? 'position' as const : 'order-default' as const };
     },
 
     async place(intent, account) {
@@ -732,10 +731,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         const online = await accountData.fees(ticker);
         if (online !== undefined) feeRates.set(ticker, online);
       }
-      if (accountData !== undefined && !brackets.has(ticker)) {
-        const online = await accountData.leverageBracket(ticker);
-        if (online !== undefined) brackets.set(ticker, online);
-      }
+      if (!brackets.has(ticker)) await loadBracket(ticker);
       const bar = await lastBar(ticker);
       if (bar !== undefined && (!Number.isFinite(bar.close) || bar.close <= 0)) {
         throw executionError('not-covered', 'history-not-installed');

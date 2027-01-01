@@ -24,7 +24,6 @@ import type {
   PaperBar,
   PaperFundingRecord,
   PaperInstrument,
-  PaperLeverageBracket,
   PaperMarketData,
   RestingOrder,
   TradingAccount,
@@ -38,6 +37,7 @@ import {
 } from './binance-paper-shared.ts';
 import { paperProtection } from './paper-protection.ts';
 import { createPaperMarks } from './binance-paper-marks.ts';
+import { paperBrackets } from './leverage.ts';
 import type { BinancePaperPublic } from './binance-paper-public.ts';
 import {
   accumulateFill,
@@ -292,7 +292,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
   };
   /** 账户级只读数据按 symbol 缓存；没有 accountData 时使用上面的 preset。 */
   const feeRates = new Map<string, PaperAccountFees>();
-  const brackets = new Map<string, PaperLeverageBracket>();
+  const { cache: brackets, load: loadBracket } = paperBrackets(options);
   const maintenanceRate = (symbol: string) => (brackets.get(symbol)?.maintenanceMarginBps ?? maintenanceMarginBps) / 10_000;
   const books = new Map<string, PerpExecutorSessionBook>();
   const marks = createPaperMarks(now, options.publicData, lastBar);
@@ -675,14 +675,8 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       const symbol = upstreamTickerOf({ ticker: input.ticker, market: LINEAR_MARKET });
       // 与预演和撮合共用规格来源。交易所过滤器缺席时，离线拆单也能按本地步长分配。
       const instrument = await instrumentOf(symbol).catch(() => undefined);
-      let leverageMax = MAX_LEVERAGE;
-      let hasBracket = false;
-      try {
-        const bracket = await options.accountData?.leverageBracket(symbol);
-        if (bracket?.maxLeverage !== undefined && bracket.maxLeverage > 0) { leverageMax = bracket.maxLeverage; hasBracket = true; }
-      } catch {
-        // 杠杆档位读不到：表单给执行器的上限，具体上限由下单时的交易所校验兜底。
-      }
+      const cap = await loadBracket(symbol);
+      const leverageMax = cap ?? MAX_LEVERAGE;
       const form = binanceOrderFormOf({
         marketType: LINEAR_MARKET,
         settleCurrency: 'USDT',
@@ -697,7 +691,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
         postOnly: true,
         reduceOnly: true,
         leverageMax,
-        hasBracket,
+        hasBracket: cap !== undefined,
       });
       const position = latestBookOf(input.account)?.positions[symbol];
       return { ...form, effectiveLeverage: position?.leverage ?? Math.min(input.account.leverage ?? 1, leverageMax),
@@ -759,10 +753,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
         const online = await accountData.fees(ticker);
         if (online !== undefined) feeRates.set(ticker, online);
       }
-      if (accountData !== undefined && !brackets.has(ticker)) {
-        const online = await accountData.leverageBracket(ticker);
-        if (online !== undefined) brackets.set(ticker, online);
-      }
+      if (!brackets.has(ticker)) await loadBracket(ticker);
       const bar = await lastBar(ticker);
       if (bar !== undefined && (!Number.isFinite(bar.close) || bar.close <= 0)) {
         throw executionError('not-covered', 'history-not-installed');

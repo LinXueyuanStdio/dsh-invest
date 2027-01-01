@@ -91,6 +91,18 @@ function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
 }
 
 describe('Binance COIN-M paper 执行器', () => {
+  it('币本位按完整合约代码取杠杆，账户默认值不能超过合约上限', async () => {
+    const ex = createBinanceCoinmPaperExecutor({
+      scope: scope(), id: 'paper:binance:inverse-btc', venue: 'binance', now: () => T0,
+      accountData: { source: 'live', fees: async () => undefined,
+        leverageBracket: async symbol => ({ maxLeverage: symbol === 'BTCUSD_PERP' ? 20 : 7 }) },
+    });
+    for (const [ticker, max] of [['BTC/USD:BTC', 20], ['BTC/USD:BTC-250328', 7]] as const) {
+      expect(await ex.orderForm!({ account: account({ leverage: 50 }), ticker }))
+        .toMatchObject({ leverage: { max }, effectiveLeverage: max });
+    }
+  });
+
   it('与线上执行器同形状：paper 模式、永续市场、两种订单', () => {
     const ex = executor({ data: { bars: { 'BTCUSD_PERP': bar(50_000) } } });
     expect(ex.id).toBe('paper:binance:inverse-btc');

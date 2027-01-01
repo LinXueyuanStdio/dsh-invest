@@ -3,7 +3,7 @@ import { symbolIdentityOptionLabel, type SymbolIdentityOf } from './symbol-ident
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
 import {
-  decimalText, executorText, isLimitLikeOrderType, orderFormCall, orderFormEntries,
+  decimalText, priceAtTick, executorText, isLimitLikeOrderType, orderFormCall, orderFormEntries,
   orderFormEntryOf, orderFormIssueField, orderFormReferencePriceOf, orderFormValidation,
   quantityAtStep, unitNotional, type OrderFormDraft, type OrderFormErrorCode,
 } from './order-form.ts';
@@ -154,20 +154,6 @@ function numeric(value: string): number | undefined {
 
 function finiteNumber(value: number | undefined): number | undefined {
   return value !== undefined && Number.isFinite(value) ? value : undefined;
-}
-
-function decimalsOf(tick: number): number {
-  if (!Number.isFinite(tick) || tick <= 0) return 2;
-  const text = decimalText(tick);
-  const dot = text.indexOf('.');
-  return dot < 0 ? 0 : Math.min(20, text.length - dot - 1);
-}
-
-/** 行情价按最小价格变动对齐；没有 tick 时不取整（由执行器在提交时规整）。 */
-function priceAtTick(value: number, tick: number | undefined): string {
-  if (tick === undefined || !Number.isFinite(tick) || !(tick > 0)) return decimalText(value);
-  const decimals = decimalsOf(tick);
-  return (Math.round(value / tick) * tick).toFixed(decimals);
 }
 
 function displayPrice(value: number, tick: number | undefined): string {
@@ -457,7 +443,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
       { side: 'down', label: t('executor.ticket.limitDown'), price: displayPrice(prevClose * (1 - bandBps / 10_000), tick) },
     ] : undefined;
   const settlementDays = form.settlement?.days;
-  const canPickPrice = draft.instrument !== '' && fields.has('price') && isLimitLikeOrderType(draft.type);
+  const canPickPrice = !props.disabled && draft.instrument !== '' && fields.has('price') && isLimitLikeOrderType(draft.type);
   const settlement = t('executor.ticket.settlement', { mode: modeWord(t, props.executor.mode), unit: settle });
   const cycle = settlementDays === undefined ? undefined
     : settlementDays === 1 ? t('executor.ticket.t1') : t('executor.ticket.settlementDays', { days: String(settlementDays) });
@@ -551,8 +537,9 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
             </button>
           </div>
           ) : null}
-          {amend === undefined && fields.has('leverage') ? (
-            <ContractFacts key={bookKey} t={t} source={props} instrument={draft.instrument} update={update} />
+          {amend === undefined && (fields.has('leverage') || form.feeds?.includes('markPrice') || form.feeds?.includes('fundingRate')) ? (
+            <ContractFacts key={bookKey} t={t} source={props} instrument={draft.instrument} update={update}
+              {...(canPickPrice ? { onPickPrice: editPrice } : {})} />
           ) : null}
           {amend === undefined && (fields.has('triggerPrice') || fields.has('trailingPercent')) ? (
             <p className="dsh-invest-ticket-hint" role="note">
