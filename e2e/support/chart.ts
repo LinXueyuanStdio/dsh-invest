@@ -18,6 +18,14 @@ export { revealRailNav };
 
 export { dismissStartupGates };
 
+/** 搜索面板在出结果前被关闭；图表初始化完成时控制器重挂会销毁它。 */
+export class SymbolSearchClosed extends Error {
+  constructor() {
+    super('标的搜索对话框在出结果前被关闭');
+    this.name = 'SymbolSearchClosed';
+  }
+}
+
 /**
  * 打开图表顶栏的标的搜索（自选插件的搜索面板，不是 Vela 自带的旧 picker）。
  * @param page - 页面。
@@ -42,13 +50,21 @@ export async function pickChartSymbol(
   page: Page,
   options: { readonly query: string; readonly ticker: string; readonly venues?: readonly string[] },
 ): Promise<void> {
-  const dialog = await openChartSymbolSearch(page);
-  const input = dialog.getByTestId('batch-input');
-  await expect(input).toBeVisible({ timeout: 15_000 });
-  await input.fill(options.query);
-  const target = await findChartSymbolVenue(dialog, options.ticker, options.venues);
-  await target.click();
-  await expect(dialog).toBeHidden({ timeout: 15_000 });
+  for (let attempt = 0; ; attempt += 1) {
+    const dialog = await openChartSymbolSearch(page);
+    const input = dialog.getByTestId('batch-input');
+    await expect(input).toBeVisible({ timeout: 15_000 });
+    await input.fill(options.query);
+    try {
+      const target = await findChartSymbolVenue(dialog, options.ticker, options.venues);
+      await target.click();
+      await expect(dialog).toBeHidden({ timeout: 15_000 });
+      return;
+    } catch (error) {
+      // 面板被页面重渲染关掉就重开一次；其它失败（目录没这行）照常抛。
+      if (attempt >= 1 || !(error instanceof SymbolSearchClosed)) throw error;
+    }
+  }
 }
 
 /**
@@ -69,13 +85,15 @@ export async function findChartSymbolVenue(
   const deadline = Date.now() + 180_000;
   let target: Locator | undefined;
   while (Date.now() < deadline && target === undefined) {
+    // 图表初始化完成会把搜索面一起销毁；别对着已消失的面板等满 30s。
+    if (!await dialog.isVisible().catch(() => false)) throw new SymbolSearchClosed();
     /*
      * 不能直接在可能为空的 rows 上 evaluateAll：Playwright 会等到有元素才求值，
      * 搜索还没回行时会一直等到整个用例超时。dialog 本身一定在，用它一次性查子节点；
      * 索引取回后再核对一次属性，避免列表刚重建时点到别的行。
      */
     const ids = await dialog.evaluate((element) => [...element.querySelectorAll('.dsh-invest-watchlist-add-venue[data-instrument-id]')]
-      .map((node) => node.getAttribute('data-instrument-id') ?? '')).catch(() => []);
+      .map((node) => node.getAttribute('data-instrument-id') ?? ''), undefined, { timeout: 2_000 }).catch(() => []);
     for (let index = 0; index < ids.length; index += 1) {
       const parts = (ids[index] ?? '').split('\u0000');
       const venue = parts[0] ?? '';

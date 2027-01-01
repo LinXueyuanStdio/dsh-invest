@@ -11,10 +11,10 @@
  * @module e2e/support/provider-story
  */
 
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { findChartSymbolVenue, openChartSymbolSearch, openChartTabs } from './chart.ts';
+import { findChartSymbolVenue, openChartSymbolSearch, openChartTabs, SymbolSearchClosed } from './chart.ts';
 import type { Service } from './availability.ts';
 import { missingServices, restriction } from './upstream.ts';
 import { workspaceDir } from './env.ts';
@@ -301,16 +301,25 @@ async function runProviderStoryInner(page: Page, testInfo: TestInfo, story: Prov
   }
   // 顶栏标的按钮的文案随「默认标的」变：按 Vela 的类名定位，不写死 ticker。
   await expect(page.locator('.vela-widget-symbol').first()).toBeVisible({ timeout: 20_000 });
-  const dialog = await openChartSymbolSearch(page);
-  const input = dialog.getByTestId('batch-input');
-  await expect(input).toBeVisible({ timeout: 15_000 });
-  await input.fill(query);
-  await page.screenshot({ path: testInfo.outputPath(`02-search-${story.id}.png`), fullPage: true });
-  const target = await findChartSymbolVenue(
-    dialog,
-    ticker,
-    story.acceptBarsFrom === undefined ? [story.id] : [story.id, ...story.acceptBarsFrom],
-  );
+  const dialog = page.locator('.dsh-invest-watchlist-adddialog');
+  let target: Locator | undefined;
+  for (let attempt = 0; target === undefined; attempt += 1) {
+    try {
+      await openChartSymbolSearch(page);
+      const input = dialog.getByTestId('batch-input');
+      await expect(input).toBeVisible({ timeout: 15_000 });
+      await input.fill(query);
+      if (attempt === 0) await page.screenshot({ path: testInfo.outputPath(`02-search-${story.id}.png`), fullPage: true });
+      target = await findChartSymbolVenue(
+        dialog,
+        ticker,
+        story.acceptBarsFrom === undefined ? [story.id] : [story.id, ...story.acceptBarsFrom],
+      );
+    } catch (error) {
+      // 图表初始化完成会把搜索面一起销毁；重开一次仍失败才报错。
+      if (attempt >= 1 || !(error instanceof SymbolSearchClosed)) throw error;
+    }
+  }
   await expect(target).toBeVisible({ timeout: 60_000 });
   await page.screenshot({ path: testInfo.outputPath(`03-hit-${story.id}.png`), fullPage: true });
   await target.click();
