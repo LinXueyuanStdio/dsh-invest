@@ -134,7 +134,7 @@ describe('Binance COIN-M paper 执行器', () => {
       markPrice: 50_000,
       notional: CONTRACT_SIZE,
       leverage: 5,
-      margin: 0.0004,
+      marginMode: 'cross', margin: 0.0004,
       liquidationPrice: expect.closeTo(100.2995, 3),
     }]);
   });
@@ -404,4 +404,24 @@ describe('币本位永续的保护单', () => {
     expect((await ex.orderStatus(account(), fill.legs![0]!)).status).toBe('filled');
     expect((await ex.snapshot(account())).positions).toHaveLength(0);
   });
+});
+
+it('币本位逐仓空头按币计维持保证金与强平费，不损失剩余钱包', async () => {
+  let now = T0;
+  const bars = { BTCUSD_PERP: bar(50_000) };
+  const ex = createBinanceCoinmPaperExecutor({
+    scope: scope({ bars }), id: 'paper:binance:inverse-btc', venue: 'binance', now: () => now,
+    maintenanceMarginBps: 100, liquidationFeeBps: 100, fees: { makerBps: 0, takerBps: 0 },
+  });
+  const acct = account({ balance: 1, marginMode: 'isolated' });
+  await ex.place(intent({ qty: 10, leverage: 5, side: 'sell' }), acct);
+  const before = await ex.snapshotExecutorSession(acct, 'r1');
+  expect(before.maintenanceMargin).toBeCloseTo(0.0002, 10);
+  expect(before.positions[0]?.liquidationPrice).toBeCloseTo(61_875, 6);
+  now += HOUR;
+  bars.BTCUSD_PERP = bar(70_000);
+  const effects = await ex.advance(acct, 'r1', { acknowledged: [] });
+  expect(effects).toMatchObject([{ side: 'buy', currency: 'BTC', qty: 10, price: 70_000 }]);
+  expect(effects[0]?.feeNotional).toBeCloseTo(10 / 70_000, 10);
+  expect((await ex.snapshotExecutorSession(acct, 'r1')).cash).toBeCloseTo(0.996, 10);
 });

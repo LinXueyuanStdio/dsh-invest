@@ -129,7 +129,7 @@ describe('Binance paper 执行器', () => {
     expect(snapshot.equity).toBeCloseTo(999.7, 10);
     expect(snapshot.positions).toEqual([{
       instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
-      qty: 0.01, avgPrice: 60_000, markPrice: 60_000, notional: 600, leverage: 5, margin: 120,
+      qty: 0.01, avgPrice: 60_000, markPrice: 60_000, notional: 600, leverage: 5, marginMode: 'cross', margin: 120,
     }]);
     expect(snapshot.availableCash).toBeCloseTo(879.7);
   });
@@ -906,4 +906,107 @@ it('模拟 IOC 买单不超过滑点上限，价格跳空不成交也不留保�
     stopLoss: { price: 59000, source: 'last' },
   } }), account())).rejects.toMatchObject({ code: 'rejected' });
   expect(await ex.openOrders(account())).toHaveLength(0);
+});
+
+describe('永续逐仓与全仓资金边界', () => {
+  const eth = { venue: 'binance', ticker: 'ETH/USDT:USDT', market: 'linear-usdt' };
+  const isolated = account({ marginMode: 'isolated', leverage: 10 });
+  const cross = account({ marginMode: 'cross', leverage: 10 });
+  function fixture() {
+    const bars = { BTCUSDT: bar(100), ETHUSDT: bar(200) };
+    let time = T0;
+    const make = () => createBinanceUsdmPaperExecutor({
+      scope: scope({ bars }), id: 'paper:binance:linear-usdt', venue: 'binance', now: () => time,
+      fundingCheckMs: 0, fees: { makerBps: 0, takerBps: 0 }, maintenanceMarginBps: 100, liquidationFeeBps: 100,
+    });
+    return { make, bars, tick() { time += HOUR; } };
+  }
+
+  it('跳空只扣掉该逐仓抵押金，保留其他仓位和挂单；恢复与确认不重复扣款', async () => {
+    const f = fixture();
+    const ex = f.make();
+    await ex.place(intent({ qty: 1 }), isolated);
+    await ex.place(intent({ qty: 1, clientOrderId: 'eth', instrument: eth }), isolated);
+    await ex.place(intent({ clientOrderId: 'rest-btc', type: 'limit', limitPrice: 50, qty: 1 }), isolated);
+    await ex.place(intent({ clientOrderId: 'rest-eth', instrument: eth, type: 'limit', limitPrice: 100, qty: 1 }), isolated);
+    await expectExecutionFailure(ex.place(intent({
+      clientOrderId: 'over', type: 'limit', limitPrice: 50, qty: 192,
+    }), isolated), 'rejected', 'insufficient-margin');
+    const before = await ex.snapshotExecutorSession(isolated, 'r1');
+    expect(before).toMatchObject({ margin: 30, maintenanceMargin: 3, frozenCash: 15, availableCash: 955 });
+    expect(before.positions[0]?.liquidationPrice).toBeCloseTo(90 / 0.99);
+    expect(before.positions[1]?.liquidationPrice).toBeCloseTo(180 / 0.99);
+    f.tick();
+    f.bars.BTCUSDT = bar(70);
+    f.bars.ETHUSDT = bar(250);
+    const effects = await ex.advance(isolated, 'r1', { acknowledged: [] });
+    expect(effects).toHaveLength(1);
+    expect(effects[0]).toMatchObject({ side: 'sell', price: 70, qty: 1, canceledOrderIds: ['rest-btc'],
+      detail: { equity: -20, maintenanceMargin: expect.closeTo(0.7), badDebt: expect.closeTo(20.7) } });
+    const after = await ex.snapshotExecutorSession(isolated, 'r1');
+    expect(after).toMatchObject({ cash: 990, availableCash: 960, margin: 20, frozenCash: 10, equity: 1040 });
+    expect(after.positions).toMatchObject([{ instrument: eth, marginMode: 'isolated' }]);
+    expect(await ex.openOrders(isolated)).toMatchObject([{ clientOrderId: 'rest-eth' }]);
+    const restored = f.make();
+    restored.restoreState('r1', JSON.parse(JSON.stringify(ex.readState('r1'))));
+    expect(await restored.advance(isolated, 'r1', { acknowledged: [] })).toEqual(effects);
+    expect(await restored.advance(isolated, 'r1', { acknowledged: [effects[0]!.effectId] })).toEqual([]);
+    expect((await restored.snapshotExecutorSession(isolated, 'r1')).cash).toBeCloseTo(990);
+    await restored.place(intent({ qty: 1, clientOrderId: 'reopen' }), isolated);
+    expect((await restored.snapshotExecutorSession(isolated, 'r1')).positions).toHaveLength(2);
+  });
+
+  it('全仓不能动用逐仓锁定额及浮盈，全仓强平不误伤逐仓', async () => {
+    const f = fixture();
+    const ex = f.make();
+    await ex.place(intent({ qty: 80 }), isolated);
+    await ex.place(intent({ qty: 10, clientOrderId: 'eth', instrument: eth }), cross);
+    const before = await ex.snapshotExecutorSession(cross, 'r1');
+    expect(before.availableCash).toBeCloseTo(0);
+    expect(before.positions[1]?.liquidationPrice).toBeCloseTo(180 / 0.99);
+    await expectExecutionFailure(ex.place(intent({ qty: 1, clientOrderId: 'more' }), isolated), 'rejected', 'insufficient-margin');
+    f.tick();
+    f.bars.BTCUSDT = bar(200);
+    f.bars.ETHUSDT = bar(160);
+    expect(await ex.advance(cross, 'r1', { acknowledged: [] })).toMatchObject([{ instrument: eth, detail: { equity: -200 } }]);
+    expect(await ex.snapshotExecutorSession(cross, 'r1')).toMatchObject({ cash: 800, margin: 800, availableCash: 0,
+      positions: [{ marginMode: 'isolated', qty: 80 }] });
+  });
+
+  it('刚好到达快照强平价时触发，确认后同标的重开得到独立事件', async () => {
+    const f = fixture();
+    const ex = f.make();
+    await ex.place(intent({ qty: 1 }), isolated);
+    const price = (await ex.snapshotExecutorSession(isolated, 'r1')).positions[0]!.liquidationPrice!;
+    f.tick();
+    f.bars.BTCUSDT = bar(price + 0.01);
+    expect(await ex.advance(isolated, 'r1', { acknowledged: [] })).toHaveLength(0);
+    f.tick();
+    f.bars.BTCUSDT = bar(price);
+    const first = await ex.advance(isolated, 'r1', { acknowledged: [] });
+    expect(first).toHaveLength(1);
+    await ex.place(intent({ qty: 1, clientOrderId: 'second' }), isolated);
+    f.tick();
+    f.bars.BTCUSDT = bar(50);
+    const second = await ex.advance(isolated, 'r1', { acknowledged: [first[0]!.effectId] });
+    expect(second).toHaveLength(1);
+    expect(second[0]!.effectId).not.toBe(first[0]!.effectId);
+  });
+
+  it('逐仓资金费只降低本仓抵押金，部分平仓按比例释放，反手使用新的模式', async () => {
+    let now = T0;
+    const ex = createBinanceUsdmPaperExecutor({
+      scope: scope({ bars: { BTCUSDT: bar(100) }, funding: () => [{ at: T0 + HOUR, rate: 0.01, markPrice: 100 }] }),
+      id: 'paper:binance:linear-usdt', venue: 'binance', now: () => now, fundingCheckMs: 0,
+      fees: { makerBps: 0, takerBps: 0 },
+    });
+    await ex.place(intent({ qty: 2 }), isolated);
+    now += HOUR;
+    expect(await ex.snapshotExecutorSession(isolated, 'r1')).toMatchObject({ cash: 998, margin: 18, availableCash: 980 });
+    await ex.place(intent({ qty: 1, clientOrderId: 'trim', side: 'sell' }), cross);
+    expect(await ex.snapshotExecutorSession(cross, 'r1')).toMatchObject({ cash: 998, margin: 9, availableCash: 989,
+      positions: [{ marginMode: 'isolated', qty: 1 }] });
+    await ex.place(intent({ qty: 2, clientOrderId: 'flip', side: 'sell' }), cross);
+    expect(await ex.snapshotExecutorSession(cross, 'r1')).toMatchObject({ margin: 10, positions: [{ marginMode: 'cross', qty: -1 }] });
+  });
 });

@@ -259,7 +259,7 @@ import { timeframeMsOf } from './shared/timeframe.ts';
 import { createLiveBarRecorder, type LiveBarRecorder } from './host/trading/live-bar-recorder.ts';
 import { EQUITY_LIVE_POINTS, buildEquityHistory, pageEquity, positionMarksOf, type AccountEquityPoint, type EquityPage, type EquityQuery } from './host/trading/executor-session-equity.ts';
 import { reconcileSession } from './host/trading/executor-session-reconcile.ts';
-import { paperTradingAccountOf } from './host/trading/executor-session-paper-account.ts';
+import { paperMarginModes, paperTradingAccountOf } from './host/trading/executor-session-paper-account.ts';
 import { createExecutorRiskGate } from './host/trading/executor-session-risk.ts';
 import { shouldWakeOnSubmit } from './host/trading/executor-session-contract.ts';
 import { executorIdentityOf } from './host/trading/executor-host.ts';
@@ -4728,14 +4728,17 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     ): Promise<readonly Executor[]> => {
       // 账本恢复必须先于装配：执行器在第一次下单时才读自己的 state。
       // 初建阶段日志可能尚未物化。已有日志损坏时不能用空账本继续交易。
-      const states = executorStatesOf(await persistence.read(header.sessionId).catch((error: unknown) => {
+      const history = await persistence.read(header.sessionId).catch((error: unknown) => {
         if (error instanceof PersistenceError && error.code === 'not-found') return [];
         throw error;
-      }));
+      });
+      const states = executorStatesOf(history);
+      const paperModes = paperMarginModes(history);
       const executors: Executor[] = [];
       for (const account of header.accounts) {
         if (account.mode === 'backtest') { executors.push(inertExecutorOf(account)); continue; }
-        const opened = await openTradingExecution(account);
+        const mode = account.mode === 'paper' ? paperModes.get(account.accountId) : undefined;
+        const opened = await openTradingExecution(mode === undefined ? account : { ...account, marginMode: mode });
         const state = states.get(account.executorId);
         if (state !== undefined) opened.trading.restoreState?.(header.sessionId, state);
         executors.push(adaptTradingExecutor({

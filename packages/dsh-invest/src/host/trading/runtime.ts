@@ -156,6 +156,7 @@ export interface ExecutorProjection {
     readonly accountId: string;
     readonly instrument?: OrderInstrumentRef;
     readonly fillId?: string;
+    readonly executorId?: string;
     readonly mode?: string;
     readonly source?: 'session' | 'external' | 'reconciled';
     readonly side?: 'buy' | 'sell';
@@ -227,7 +228,11 @@ function projectionFillOf(
   // seed_positions 写入的纸面期初仓也标为 external，只有这条会话自己的期初基线参与归因。
   const seeded = fill.mode === 'paper' && fill.source === 'external'
     && fill.fillId?.startsWith('seed:' + view.executorSessionId + ':');
-  if (!seeded && fill.source && fill.source !== 'session') return undefined;
+  // 模拟强平由执行器合成并记作 external；只接受当前执行器与当前会话的清算成交。
+  const liquidation = fill.mode === 'paper' && fill.source === 'external' && fill.executorId
+    && fill.fillId?.startsWith('liq:' + fill.executorId + ':' + view.executorSessionId + ':')
+    && fill.fillId.endsWith(':fill');
+  if (!seeded && !liquidation && fill.source && fill.source !== 'session') return undefined;
   const instrument = projectionSymbol(view, fill);
   if (instrument === undefined || fill.side === undefined) return undefined;
   const qty = Number(fill.qty);

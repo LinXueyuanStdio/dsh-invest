@@ -45,10 +45,10 @@ describe('ccxt paper account data', () => {
     const data = createCcxtPaperAccountData({
       egress: egress(), exchange: 'gate',
       load: async () => exchangeOf({ fetchLeverageTiers: async () => ({
-        'BTC/USDT:USDT': [{ maxLeverage: 125 }], 'ETH/USDT:USDT': [{ maxLeverage: 15 }, { maxLeverage: 5 }],
+        'BTC/USDT:USDT': [{ maxLeverage: 125 }], 'ETH/USDT:USDT': [{ maxLeverage: 15, maintenanceMarginRate: '0.006' }, { maxLeverage: 5, maintenanceMarginRate: 0.02 }],
       }) }),
     });
-    expect(await data.leverageBracket('ETH/USDT:USDT')).toEqual({ maxLeverage: 15 });
+    expect(await data.leverageBracket('ETH/USDT:USDT')).toEqual({ maxLeverage: 15, maintenanceMarginBps: 60 });
     expect(await data.leverageBracket('OTHER/USDT:USDT')).toBeUndefined();
   });
 

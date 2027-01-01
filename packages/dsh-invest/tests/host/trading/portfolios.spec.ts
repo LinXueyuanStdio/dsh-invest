@@ -232,6 +232,14 @@ describe('组合视图', () => {
     expect(net.leverage).toBeUndefined();
   });
 
+  it('模拟强平从策略移除已平持仓，不计其他会话的外部成交', async () => {
+    const own = perpSession('a');
+    const close = { ...own.fills[0]!, mode: 'paper', executorId: 'paper:perp', source: 'external' as const,
+      side: 'buy' as const, price: '120', fee: '1', fillId: 'liq:paper:perp:a:BTC/USDT:1:fill' };
+    await setup([{ ...own, positions: [], fills: [...own.fills, close, { ...close, fillId: 'liq:paper:perp:b:BTC/USDT:1:fill' }] }]);
+    expect(await runtime.portfolioViews('pf1')).toMatchObject({ portfolios: [{ positions: [], realizedPnl: -61 }] });
+  });
+
   it('策略会话读取失败不返回虚假的零敞口', async () => {
     await setup([live, { ...live, executorSessionId: 'missing', strategyId: 'pf1', failed: true }]);
     expect(await runtime.portfolioViews('pf1')).toMatchObject({ failures: [{ id: 'strat:pf1' }], portfolios: [] });

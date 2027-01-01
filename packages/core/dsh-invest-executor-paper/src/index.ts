@@ -23,3 +23,4 @@ export { cashPaperExecution, type CashPaperMarket } from './execution.ts';
 
 export { advanceQueue, joinQueue, parseQueue, queueFields, sweepDepth, readDepthState, restoreDepthState, type QueuePosition } from './order-flow.ts';
 export { createFlowOrders } from './flow-orders.ts';
+export { initialMargin, perpRisk, perpTrade, settleLiquidations, type PerpPosition, type PerpSettlement } from './perp-risk.ts';

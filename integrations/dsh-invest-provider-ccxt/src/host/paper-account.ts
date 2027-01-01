@@ -7,7 +7,7 @@
  * @module dsh-invest-provider-ccxt/host/paper-account
  */
 
-import type { EgressFetch, PaperAccountData, PaperAccountFees } from 'dsh-invest';
+import type { EgressFetch, PaperAccountData, PaperAccountFees, PaperLeverageBracket } from 'dsh-invest';
 import { loadCcxtExchange, type CcxtExchangeLike, type CcxtLoader } from './venue.ts';
 
 /** 构造参数。 */
@@ -37,7 +37,7 @@ function numberOf(value: unknown): number | undefined {
 }
 
 /** 单合约读数是数组，批量接口以 unified symbol 为键。 */
-export async function tierMaximum(exchange: CcxtExchangeLike, symbol: string): Promise<number | undefined> {
+async function tierBracket(exchange: CcxtExchangeLike, symbol: string): Promise<PaperLeverageBracket | undefined> {
   let tiers: unknown;
   if (exchange.fetchMarketLeverageTiers && exchange.has?.fetchMarketLeverageTiers !== false) {
     tiers = await exchange.fetchMarketLeverageTiers(symbol);
@@ -49,13 +49,25 @@ export async function tierMaximum(exchange: CcxtExchangeLike, symbol: string): P
   }
   if (!Array.isArray(tiers)) return undefined;
   let max: number | undefined;
+  let maintenanceMarginBps: number | undefined;
   for (const tier of tiers) {
     const row = recordOf(tier);
     if (row?.symbol !== undefined && row.symbol !== symbol) continue;
     const value = numberOf(row?.maxLeverage);
-    if (value !== undefined && value >= 1 && (max === undefined || value > max)) max = value;
+    const bps = bpsOf(row?.maintenanceMarginRate);
+    if (value !== undefined && value >= 1 && (max === undefined || value > max)) {
+      max = value;
+      maintenanceMarginBps = bps !== undefined && bps >= 0 && bps < 10_000 ? bps : undefined;
+    } else if (max === undefined && bps !== undefined && bps >= 0 && bps < 10_000) {
+      maintenanceMarginBps ??= bps;
+    }
   }
-  return max;
+  if (max === undefined && maintenanceMarginBps === undefined) return undefined;
+  return { ...(max !== undefined && { maxLeverage: max }), ...(maintenanceMarginBps !== undefined && { maintenanceMarginBps }) };
+}
+
+export async function tierMaximum(exchange: CcxtExchangeLike, symbol: string): Promise<number | undefined> {
+  return (await tierBracket(exchange, symbol))?.maxLeverage;
 }
 
 /** 分数（0.0002）→ 基点。 */
@@ -109,8 +121,7 @@ export function createCcxtPaperAccountData(options: CcxtPaperAccountOptions): Pa
     async leverageBracket(symbol) {
       try {
         const exchange = await exchangeOf();
-        const maxLeverage = await tierMaximum(exchange, symbol);
-        return maxLeverage === undefined ? undefined : { maxLeverage };
+        return await tierBracket(exchange, symbol);
       } catch (error) {
         if (!warnedBracket) {
           warnedBracket = true;
