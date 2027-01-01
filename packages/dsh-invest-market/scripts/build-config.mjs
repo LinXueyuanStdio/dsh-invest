@@ -2,8 +2,7 @@
  * dsh-invest-market 的两份 esbuild 配置(与执行分离,测试可读)。
  *
  * externals 与 factory 外壳来自核心构建配置,不复制:宿主平台的种子模块表只有一份。
- * 本包只 value-import 核心的浏览器半 `dsh-invest/client`(头部 symbol search 面板),
- * 且由宿主模块表提供,不进产物。
+ * 身份解析纯函数在构建时打包，只有浏览器半的 `dsh-invest/client` 由宿主模块表提供。
  *
  * @module dsh-invest-market/scripts/build-config
  */
@@ -29,6 +28,16 @@ export const CLIENT_BANNER = clientBanner(pkg.name);
 /** 按需 chunk 的 banner:同一个包名,多一个 `chunk` 字段。 */
 export const CLIENT_CHUNK_BANNER = clientChunkBanner(pkg.name, CLIENT_CHUNK_FILE);
 
+// esbuild 的 external 包名也会匹配子路径。仅允许身份纯函数随场景打包。
+const identityOnly = {
+  name: 'market-identity-only',
+  setup(build) {
+    build.onResolve({ filter: /^dsh-invest(?:\/|$)/ }, ({ path }) => {
+      if (path !== 'dsh-invest/identity') throw new Error(`行情场景不可导入 ${path} 的运行时代码`);
+    });
+  },
+};
+
 /** host 半:node 20 ESM。 */
 export const HOST_BUILD = {
   entryPoints: ['src/index.ts'],
@@ -38,7 +47,8 @@ export const HOST_BUILD = {
   platform: 'node',
   target: 'node20',
   sourcemap: true,
-  external: ['dsh-invest', '@deepseek-ai/*'],
+  plugins: [identityOnly],
+  external: ['@deepseek-ai/*'],
   charset: 'utf8',
 };
 
@@ -51,7 +61,8 @@ export const SCENES_BUILD = {
   platform: 'neutral',
   target: 'es2022',
   sourcemap: false,
-  external: ['dsh-invest', '@deepseek-ai/*'],
+  plugins: [identityOnly],
+  external: ['@deepseek-ai/*'],
   charset: 'utf8',
 };
 

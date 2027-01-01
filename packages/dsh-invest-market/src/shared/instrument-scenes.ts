@@ -11,6 +11,7 @@
 
 import type { SceneDeclaration } from 'dsh-invest';
 import { scenePath } from './scene-title.ts';
+import { companyParamsOf, indexCodeOfInstrument, sectorParamsOf } from './stock-identity.ts';
 
 /** 指数成分股。 */
 export const SCENE_INDEX_CONSTITUENTS = 'instrument:index-constituents';
@@ -387,6 +388,7 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_FINANCIALS,
+    symbolSections: { financials: companyParamsOf },
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('index', { zh: '个股财务', en: 'Company financials' }),
     validate: validateFinancials,
@@ -418,12 +420,19 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_STOCK_SECTORS,
+    symbolSections: { themes: sectorParamsOf, industry: sectorParamsOf },
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('index', { zh: '个股所属板块', en: 'Stock sectors' }),
     validate: validateStockSectors,
   },
   {
     id: SCENE_STOCK_RESEARCH,
+    symbolSections: {
+      reports(symbol, limit) {
+        const stock = symbol.market === 'stock' && sectorParamsOf(symbol);
+        return stock ? { ...stock, limit } : undefined;
+      },
+    },
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('index', { zh: '个股研报', en: 'Stock research' }),
     validate: validateStockResearch,
@@ -478,6 +487,7 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_COMPANY_FUNDAMENTAL,
+    symbolSections: { valuation: companyParamsOf },
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('index', { zh: '个股估值', en: 'Company valuation' }),
     validate: validateCompanyFundamental,
@@ -485,6 +495,13 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_TRACKING_FUND,
+    symbolSections: {
+      related(symbol) {
+        if (symbol.market !== 'stock' || !['tencent.index', 'eastmoney.index'].includes(symbol.venue)) return undefined;
+        const index = indexCodeOfInstrument(symbol);
+        return index ? { index } : undefined;
+      },
+    },
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('index', { zh: '关联 ETF', en: 'Tracking funds' }),
     validate: validateTrackingFund,

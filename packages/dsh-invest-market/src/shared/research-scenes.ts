@@ -1,6 +1,7 @@
 import type { SceneDeclaration } from 'dsh-invest';
 import { isNumber, isRecord, isText } from './scene-validate.ts';
 import { scenePath, type SceneCategoryId } from './scene-title.ts';
+import { companyParamsOf } from './stock-identity.ts';
 
 export interface Manager {
   id?: string;
@@ -103,7 +104,7 @@ export const MEMBER_REPORTS = {
   cashFlow: 'instrument:member-cash-flow',
 } as const;
 
-export const RESEARCH_SCENES = [
+export const RESEARCH_SCENES: readonly SceneDeclaration[] = [
   entry('market:auction-dates', 'a-share', '竞价可选交易日', 'Auction trading dates'),
   entry('market:auction-opportunities', 'a-share', '竞价机会', 'Auction opportunities'),
   entry('market:fund-rsi', 'etf', '基金 RSI 走势', 'Fund RSI history'),
@@ -195,5 +196,13 @@ export const RESEARCH_SCENES = [
   entry('market:option-varieties', 'options', '期权品种', 'Option classes'),
   entry('market:option-contracts', 'options', '期权合约', 'Option contracts'),
   entry('instrument:auction', 'a-share', '个股集合竞价', 'Stock opening auction'),
-  entry('instrument:stock-events', 'a-share', '近期异动解读', 'Recent stock events'),
+  {
+    ...entry('instrument:stock-events', 'a-share', '近期异动解读', 'Recent stock events'),
+    symbolSections: {
+      events(symbol) {
+        const company = companyParamsOf(symbol);
+        return company?.market === 'cn' ? company : undefined;
+      },
+    },
+  },
 ];
