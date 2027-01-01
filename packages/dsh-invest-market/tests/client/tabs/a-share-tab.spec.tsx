@@ -460,10 +460,12 @@ describe('AShareTab', () => {
     mounted = mountAShare({ fake });
     await flush();
     expect(fake.callsOf('market:sector-flow')).toBe(0);
+    expect(fake.callsOf('market:hotspots')).toBe(1);
 
     const button = mounted.query('[data-segment="sectors"]') as HTMLElement;
     await flush(() => { button.click(); });
     expect(fake.callsOf('market:sector-flow')).toBe(1);
+    expect(fake.callsOf('market:hotspots')).toBe(1);
     expect(mounted.queryAll('.dsh-invest-market-heat-cell')).toHaveLength(2);
   });
 

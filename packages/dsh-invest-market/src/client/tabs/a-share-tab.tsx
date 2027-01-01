@@ -86,8 +86,6 @@ import {
 import { TurnoverBody } from '../components/modules/turnover.tsx';
 import { ValuationSection, type ValuationSpec } from '../components/modules/valuation.tsx';
 
-const LEADERS_PARAMS = Object.freeze({ limit: 6 });
-
 /** A 股页内导航。 */
 export type AShareSegment = 'market' | 'sectors' | 'stocks' | 'review' | 'lhb' | 'ipo';
 
@@ -166,7 +164,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const limitUp = useDataset<LimitUpPayload>(data, CARD_SCENES['a-share.limit-up'][0], LIMIT_UP_PARAMS, nonce, { enabled: stocks && stockPrefs.enabled('a-share.limit-up') });
   const lhb = useDataset<LhbPayload>(data, CARD_SCENES['a-share.billboard'][0], LHB_PARAMS, nonce, { enabled: segment === 'lhb' || (stocks && stockPrefs.enabled('a-share.billboard')) });
   const movers = useDataset<MoversPayload>(data, CARD_SCENES['a-share.movers'][0], MOVERS_PARAMS, nonce, { enabled: stocks && stockPrefs.enabled('a-share.movers') });
-  const hotspots = useDataset<HotspotsPayload>(data, CARD_SCENES['a-share.hotspots'][0], sectors ? HOTSPOTS_PARAMS : LEADERS_PARAMS, nonce, {
+  const hotspots = useDataset<HotspotsPayload>(data, CARD_SCENES['a-share.hotspots'][0], HOTSPOTS_PARAMS, nonce, {
     visible: sectors || secondaryVisible,
     enabled: (sectors && sectorPrefs.enabled('a-share.hotspots')) || (overview && marketPrefs.enabled('a-share.leaders')),
   });

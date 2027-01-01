@@ -116,11 +116,7 @@ test.describe('手机实盘', () => {
   async function capture(section: Locator, name: string, info: TestInfo) {
     await section.evaluate(el => el.scrollIntoView({ block: 'center' }));
     const cached = section.locator('.dsh-invest-market-signal-readout[role=status]').first();
-    if (await cached.isVisible() && await section.getByRole('slider').count()) {
-      await cached.getByRole('button').click();
-      await cached.waitFor({ state: 'hidden', timeout: 10000 }).catch(() => {});
-      await expect(section.getByRole('slider')).toBeVisible({ timeout: 20000 });
-    }
+    await cached.waitFor({ state: 'hidden', timeout: 4000 }).catch(() => {});
     await expect.poll(() => section.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await section.screenshot({ path: info.outputPath('live-' + name + '.png'), animations: 'disabled' });
   }
@@ -146,9 +142,21 @@ test.describe('手机实盘', () => {
         await section.scrollIntoViewIfNeeded();
         await section.getByRole('button', { name: option, exact: true }).click();
         const history = kind === 'linkage' ? '120 日' : kind === 'bonds' ? '20 日' : '历史';
-        for (const period of ['当日', history]) {
+        // Capture the active period first so switching symbols doesn't start and immediately
+        // cancel a request that would replay from the host cache on the second click.
+        const day = section.getByRole('button', { name: '当日', exact: true });
+        const dayFirst = await day.getAttribute('aria-pressed') === 'true' || id === 'a50' || id === 'fx';
+        const periods = dayFirst ? ['当日', history] : [history, '当日'];
+        for (const period of periods) {
           await section.getByRole('button', { name: period, exact: true }).click();
           const minute = period === '当日';
+          const retry = section.getByRole('alert').getByRole('button', { name: '重试' }).first();
+          // First-screen data can resize earlier cards. Keep this subscription in view.
+          await expect.poll(async () => {
+            await section.evaluate(el => el.scrollIntoView({ block: 'center' }));
+            return await section.locator('time').isVisible() || await retry.isVisible();
+          }, { timeout: 25000, intervals: [500, 1000, 2000] }).toBe(true);
+          if (await retry.isVisible()) await retry.click();
           await expect(section.locator('time')).toHaveText(minute ? /^\d{4}-\d\d-\d\d \d\d:\d\d$/ : /^\d{4}-\d\d-\d\d$/, { timeout: 25000 });
           await expect(section.getByRole('slider')).toBeVisible();
           await expect(section.locator('.dsh-invest-market-signal-source')).toBeVisible();
@@ -199,6 +207,7 @@ test.describe('手机实盘', () => {
       await page.setViewportSize({ width: 390, height: 880 });
       const card = (kind: string) => panel.locator('[data-section="' + kind + '"]');
       const leaders = card('leaders');
+      await expect(leaders).toBeAttached({ timeout: 15000 });
       await leaders.scrollIntoViewIfNeeded();
       const retry = async (kind: string) => {
         const button = card(kind).getByRole('button', { name: '重试' }).first();

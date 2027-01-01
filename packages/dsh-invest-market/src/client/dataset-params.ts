@@ -15,8 +15,8 @@ export const TURNOVER_PARAMS = Object.freeze({ limit: 5 });
 /** 四张个股榜：每张 5 行。 */
 export const MOVERS_PARAMS = Object.freeze({ limit: 5 });
 
-/** 两组板块热点：每组 5 行。 */
-export const HOTSPOTS_PARAMS = Object.freeze({ limit: 5 });
+/** 板块领涨与板块热点共用同一订阅，每组 6 行。 */
+export const HOTSPOTS_PARAMS = Object.freeze({ limit: 6 });
 
 /** 港股 / 美股涨跌榜：各 10 行。 */
 export const HK_MOVERS_PARAMS = Object.freeze({ limit: 10 });
