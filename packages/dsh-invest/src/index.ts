@@ -3952,14 +3952,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   const tradingRuntimes = new Map<string, TradingRuntime>();
   /*
-   * 账户/策略/归因是 runtime 与执行会话装配共享的文件事实。
+   * 账户和策略是 runtime 与执行会话装配共享的文件事实。
    * 每个 `.dsh/invest` 只能有一个 `CollectionStore` 实例，否则两边各自缓存
    * revision，后写的会覆盖先写的。
    */
   const tradingStoresByPath = new Map<string, TradingStores>();
   /*
    * 账户是全机的：`~/.dsh/invest/accounts.json` 一份，所有工作区共用同一个 store。
-   * 策略与归因仍是工作区文件。
+   * 策略仍是工作区文件。
    */
   let globalAccounts: TradingStores['accounts'] | undefined;
   const globalAccountsStore = (workspaceRoot: string): TradingStores['accounts'] => {

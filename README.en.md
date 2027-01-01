@@ -559,7 +559,6 @@ Strategies, charts, watchlists and accounts are **plain files**: backup and migr
    └─ invest/                     ← ★ this plugin's workspace data directory, travels with the project
       ├─ settings.json            ← proxy settings only (everything else is in the global settings.json)
       ├─ strategies.json          ← strategy index
-      ├─ allocations.json         ← position attribution (one position split across strategies)
       ├─ strategies/<slug>/       ← one directory per strategy
       │  ├─ strategy.md           ← human-readable strategy notes
       │  ├─ signal.pine           ← signal script (Pine)

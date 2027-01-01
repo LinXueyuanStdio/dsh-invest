@@ -272,12 +272,13 @@ invest_action { "name": "strategy.create",
 - \`riskRuleConfig\` 是**整份替换**：\`strategy.update\` 只写你给的那份，不会和旧值深合并；
   要保留 \`approval\` 之类的字段就一起带上。已经启动的执行会话用创建时冻结的快照，
   改配置只影响**下一个执行会话**。
-- \`riskRuleId\` 单选一个风控规则（\`risk.list\` 看当前注册表）：
+- \`riskRuleId\` 单选一个风控规则（\`executor.list_risk_rules\` 看当前注册表）：
   - \`full-access\`：硬上限内你直接下单。
   - \`human-approval\`：每张单都要人在对话里点一次。**这是下单链路上唯一需要人介入的
     地方**，你没法自己批（没有 \`approval.decide\` 这个动作），也不该反复重试。
-  - 插件规则（例如应用层的自动审查）各有自己的判定；\`risk.list\` 会给出 label/description。
+  - 插件规则（例如应用层的自动审查）各有自己的判定；\`executor.list_risk_rules\` 会给出 label/description。
   - 规则缺失时 \`executor.create\` 会拒绝；只有人明确同意后才能带 \`riskMode: "human-approval"\` 启动，不要自己决定。
+- 用 \`executor.list_reconcile_policies\` 查看对账差异处理策略，将选中的 \`reconcilePolicyId\` 传给 \`strategy.create\` 或 \`strategy.update\`。
 
 ## 5b. 可选：写 Pine，把行情变成自己的信号
 

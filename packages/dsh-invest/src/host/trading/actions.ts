@@ -1,5 +1,5 @@
 /**
- * 交易动作：`account.*` / `strategy.*` / `allocation.*` / `risk.*`。
+ * 交易动作：账户、策略及执行器目录（执行器、风控规则、对账策略）。
  * 执行会话与下单走 `executor.*`（见 `executor-actions.ts`）。
  *
  * 全部动作进同一个 `invest_action` 工具，**没有人类专属动作**：界面能做的，agent
@@ -18,10 +18,8 @@ import { pageOf, pagination } from '../data/pagination.ts';
 import { optionalEnum, optionalText, requiredText, stringsOf } from '../actions/inputs.ts';
 import {
   parseAccount,
-  parseAllocation,
   parseStrategy,
   slugOf,
-  type Allocation,
   type RiskApprovalRequest,
   type ApprovalOutcome,
   type Strategy,
@@ -247,7 +245,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   const disposers: Array<() => void> = [];
   disposers.push(registry.describe(
     'trading',
-    '交易前用 executor.list_accounts 查询账户，再按 executorSessionId 和 accountId 调 executor.read_account 或 executor.list_positions。策略归因先 strategy.list，再用 strategy.status 选择分区。账户管理用 account.*，策略与风控用 strategy.* / allocation.* / risk.* / reconcile.*。',
+    '交易前用 executor.list_accounts 查询账户，再按 executorSessionId 和 accountId 调 executor.read_account 或 executor.list_positions。策略归因先 strategy.list，再用 strategy.status 选择分区。账户管理用 account.*，策略管理用 strategy.*。用 executor.list_risk_rules 查风控规则，用 executor.list_reconcile_policies 查对账策略。',
   ));
   const add = (
     action: Parameters<ActionRegistry['register']>[0],
@@ -553,7 +551,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   }));
   add({
-    name: 'risk.list', side: 'host', title: '列出已注册风控规则', idempotency: 'pure', args: { type: 'object' },
+    name: 'executor.list_risk_rules', side: 'host', title: '列出已注册风控规则', idempotency: 'pure', args: { type: 'object' },
     /*
      * 带 label：agent 要把「这条规则会拦什么」讲给用户听，只有 id 它只能照念一串标识符。
      * 缺省 label 由消费方退回 id（与界面同一条规则）。
@@ -567,9 +565,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     })),
   });
   add({
-    name: 'reconcile.list', side: 'host', title: '列出对账解决策略', idempotency: 'pure', args: { type: 'object' },
-    // 与 risk.list 同一形状：id + label + description，agent 才能把「差异交给谁」
-    // 讲清楚，而不是念一串标识符。
+    name: 'executor.list_reconcile_policies', side: 'host', title: '列出对账差异处理策略', idempotency: 'pure', args: { type: 'object' },
     run: async () => RECONCILE_POLICIES.map((policy) => ({
       reconcilePolicyId: policy.id,
       label: policy.label,
@@ -861,37 +857,6 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     name: 'account.test', side: 'host', title: '测一个账户的连接', idempotency: 'pure', class: 'display',
     args: { type: 'object', required: ['accountId'], properties: { accountId: { type: 'string' } } },
     run: async (args, context) => (await runtime(context)).testAccount((args as { accountId: string }).accountId),
-  });
-  add({
-    name: 'allocation.list', side: 'host', title: '读归因表', idempotency: 'pure', args: { type: 'object' },
-    run: async (_args, context) => {
-      const { items, revision } = await (await runtime(context)).allocations.read();
-      return { allocations: items, revision };
-    },
-  });
-  add({
-    name: 'allocation.replace', side: 'host', title: '整表替换归因', idempotency: 'mutable', class: 'display',
-    args: {
-      type: 'object', required: ['allocations', 'baseRevision'],
-      properties: { allocations: { type: 'array', items: {
-        type: 'object', required: ['accountId', 'strategyId', 'instrument', 'share'],
-        properties: {
-          strategyId: { type: 'string' }, accountId: { type: 'string' }, instrument: INSTRUMENT_ARGS,
-          share: { type: 'number', minimum: 0, maximum: 1, description: '归因比例，大于 0 且不超过 1' },
-        },
-      } }, baseRevision: { type: 'number' } },
-    },
-    run: async (args, context) => {
-      const value = args as { allocations: unknown[]; baseRevision: number };
-      const items: Allocation[] = [];
-      for (const entry of value.allocations) {
-        const parsed = parseAllocation(entry);
-        if (!parsed.ok) throw new Error(parsed.message);
-        items.push(parsed.value);
-      }
-      const result = await (await runtime(context)).replaceAllocations(items, value.baseRevision);
-      return { allocations: result.items, revision: result.revision };
-    },
   });
   return () => {
     for (const dispose of disposers) dispose();

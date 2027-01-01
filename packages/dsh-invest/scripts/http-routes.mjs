@@ -163,7 +163,6 @@ export const HTTP_ROUTES = [
   { methods: ['GET'], path: '/trading', group: 'trading' },
   { methods: ['GET'], path: '/trading/state', group: 'trading' },
   { methods: ['GET'], path: '/trading/portfolios', group: 'trading' },
-  { methods: ['GET', 'PUT'], path: '/trading/allocations', group: 'trading' },
   { methods: ['POST'], path: '/trading/accounts', group: 'trading' },
   { methods: ['POST'], path: '/trading/strategies', group: 'trading' },
   { methods: ['GET'], path: '/trading/risk-rules', group: 'trading' },

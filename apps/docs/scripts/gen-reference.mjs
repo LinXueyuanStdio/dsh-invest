@@ -625,7 +625,7 @@ writePage("provider-manifest-fields.mdx", "title: VenueManifest 字段\ndescript
 function actionSection({ name, side }) {
   if (side === "tool") return "工具元操作";
   switch (name.split(".")[0]) {
-    case "account": case "allocation": case "reconcile": case "risk": return "账户、组合与风控";
+    case "account": return "账户管理";
     case "data": case "research": case "finnhub": return "目录、行情与研究";
     case "chart": case "backtest": case "indicator": return "图表、指标与回测";
     case "detail": return "标的详情";

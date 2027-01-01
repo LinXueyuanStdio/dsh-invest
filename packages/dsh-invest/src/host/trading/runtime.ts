@@ -26,8 +26,6 @@ import {
   type PaperAccountSpec,
   type StrategyFiles,
   type NavPoint,
-  type Allocation,
-  checkAllocations,
   type NavFill,
   type NavMark,
   navSeries,
@@ -79,8 +77,6 @@ export interface TradingRuntime {
   readonly workspaceRoot: string;
   readonly accounts: CollectionStore<TradingAccount>;
   readonly strategies: CollectionStore<Strategy>;
-  /** 归因表（M—N）：一笔持仓拆给多个策略。不进 portfolioViews。 */
-  readonly allocations: CollectionStore<Allocation>;
   readonly executors: ExecutorRegistry;
   createAccount(account: TradingAccount, baseRevision: number, credentials?: CredentialValues): Promise<{ value: TradingAccount; revision: number }>;
   createStrategy(strategy: Strategy, baseRevision: number): Promise<{ value: Strategy; revision: number }>;
@@ -119,8 +115,6 @@ export interface TradingRuntime {
    * 拿我方成交冒充账户净值会把外部活动算丢。
    */
   strategyNav(strategyId: string, options?: { readonly from?: number; readonly to?: number; readonly maxPoints?: number }): Promise<{ readonly strategyId: string; readonly points: readonly NavPoint[] }>;
-  /** 整表替换归因；校验账户/策略存在与份额之和。 */
-  replaceAllocations(items: readonly Allocation[], baseRevision: number): Promise<{ readonly items: readonly Allocation[]; readonly revision: number }>;
   /** 账户的执行器 id;行情订阅需要它区分 spot / futures。 */
   accountExecutor(accountId: string): Promise<string | undefined>;
 }
@@ -174,7 +168,7 @@ export interface TradingRuntimeOptions {
   readonly wakeup?: () => WakeupSink | undefined;
   /** 共享执行器注册表；缺省时每个 runtime 自己建一个（测试/单工作区）。 */
   readonly executors?: ExecutorRegistry;
-  /** 共享的账户/策略/归因表；缺省时按 root 现建一份（测试/单运行时）。 */
+  /** 共享的账户和策略表；缺省时按 root 现建一份（测试/单运行时）。 */
   readonly stores?: TradingStores;
   /** host 侧账户采样间隔（毫秒）；缺省 60_000。0 或负数表示不采样（测试用）。 */
   readonly sampleIntervalMs?: number;
@@ -282,7 +276,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   const now = options.now ?? (() => Date.now());
   const root = options.root;
   const store: FileStore = createFileStore({ root });
-  const { accounts, strategies, allocations } = options.stores ?? createTradingStores({ root });
+  const { accounts, strategies } = options.stores ?? createTradingStores({ root });
   /*
    * 待审批属于某条 Executor Session，`approvals.json` 落在那个 Executor Session 的目录里；队列本身仍是
    * 工作区级的（inbox 要跨 Executor Session 列出「现在有什么等人处理」）。
@@ -485,7 +479,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     workspaceRoot: root,
     accounts,
     strategies,
-    allocations,
     executors,
 
     async createAccount(account, baseRevision, credentials) {
@@ -807,16 +800,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     watchChanges(listener) {
       portfolioListeners.add(listener);
       return () => { portfolioListeners.delete(listener); };
-    },
-
-    async replaceAllocations(items, baseRevision) {
-      const [accountsSnapshot, strategiesSnapshot] = await Promise.all([accounts.read(), strategies.read()]);
-      const checked = checkAllocations(items, {
-        accountIds: accountsSnapshot.items.map((item) => item.id),
-        strategyIds: strategiesSnapshot.items.map((item) => item.id),
-      });
-      if (!checked.ok) throw new Error(checked.message);
-      return await allocations.replaceAll(checked.allocations, baseRevision);
     },
 
     async strategyNav(strategyId, navOptions = {}) {

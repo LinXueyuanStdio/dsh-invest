@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -47,14 +47,5 @@ describe('交易集合 store', () => {
 
     const snapshot = await runtime.strategies.read();
     expect(snapshot.items.map((strategy) => strategy.id)).toEqual(['s1']);
-  });
-
-  it('归因表写进 allocations.json，而不是账户或策略文件', async () => {
-    const stores = createTradingStores({ root });
-
-    await stores.allocations.replaceAll([], 0);
-
-    const body = JSON.parse(await readFile(join(root, 'allocations.json'), 'utf8')) as Record<string, unknown>;
-    expect(body).toMatchObject({ allocations: [], revision: 1 });
   });
 });

@@ -141,8 +141,7 @@ export interface TradingWorkspacePageProps {
  * - `account.` —— 账户段
  * - `approval.` —— 面包屑上的待处理徽标
  *
- * 刻意**不含** `chart.`(图表页自己订阅同一个事件)、`allocation.`(本页不画)、
- * `signal.`(本页不画)。多认一个前缀的代价是每次动作白读一遍本页状态。
+ * 刻意**不含** `chart.`(图表页自己订阅同一个事件)、`signal.`(本页不画)。多认一个前缀的代价是每次动作白读一遍本页状态。
  * @param action - 动作名,例如 `session.start`。
  * @returns 是否属于本页关心的一类。
  */

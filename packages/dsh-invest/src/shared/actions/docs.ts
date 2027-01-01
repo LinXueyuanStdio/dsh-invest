@@ -227,7 +227,6 @@ const strategyView = fields(
   ['strategyId', 'name', 'slug', 'revision'],
 );
 const strategyFile = { strategyId: str, ...file };
-const allocations = fields({ revision: int, allocations: rows });
 const actionListing = {
   actionName: str,
   owner: str,
@@ -379,39 +378,6 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     links: ['executor.read_account', 'provider.configure'],
     errors: ['bad-args', 'data-unavailable'],
   },
-  'allocation.list': {
-    examples: [{}],
-    returns: { ...allocations, description: '分配项与 revision' },
-    links: ['allocation.replace'],
-  },
-  'allocation.replace': {
-    examples: [
-      {
-        baseRevision: 1,
-        allocations: [
-          {
-            strategyId: 'strat_xxx',
-            accountId: 'acct_xxx',
-            share: 0.4,
-            instrument: { venue: 'binance', ticker: 'BTCUSDT', market: 'spot' },
-          },
-        ],
-      },
-    ],
-    returns: { ...allocations, description: '替换后的分配项与 revision' },
-    links: ['allocation.list'],
-    errors: ['bad-args', 'stale-revision'],
-  },
-  'risk.list': {
-    examples: [{}],
-    returns: array(
-      fields({ riskRuleId: str, label: str, description: str, version: str, builtin: bool }, ['riskRuleId']),
-    ),
-  },
-  'reconcile.list': {
-    examples: [{}],
-    returns: array(fields({ reconcilePolicyId: str, label: str, description: str, builtin: bool })),
-  },
   'network.egress_ip': {
     examples: [{}],
     returns: fields({ ip: str, ipv4: str, ipv6: str, source: str, at: int }, ['ip', 'source', 'at']),
@@ -513,6 +479,18 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'executor.automation.start': { examples: [plan], returns: automation },
   'executor.automation.stop': { examples: [{ ...session, automationId: plan.automationId }], returns: automation },
   'executor.automation.list': { examples: [session], returns: array(automation) },
+  'executor.list_risk_rules': {
+    examples: [{}],
+    returns: array(
+      fields({ riskRuleId: str, label: str, description: str, version: str, builtin: bool }, ['riskRuleId']),
+    ),
+    links: ['strategy.create', 'strategy.update', 'executor.create'],
+  },
+  'executor.list_reconcile_policies': {
+    examples: [{}],
+    returns: array(fields({ reconcilePolicyId: str, label: str, description: str, builtin: bool })),
+    links: ['strategy.create', 'strategy.update', 'executor.reconcile'],
+  },
   'executor.link': {
     examples: [session],
     returns: fields({ ok: bool, executorSessionId: str, alreadyLinked: bool, title: str }, ['ok']),

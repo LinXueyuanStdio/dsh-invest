@@ -1217,7 +1217,7 @@ describe('apply 的接线', () => {
     const host = fakeHost();
     apply(host.ctx as never);
     for (const name of [
-      'account.create', 'strategy.create', 'allocation.replace', 'source.configure',
+      'account.create', 'strategy.create', 'source.configure',
       'download.create', 'backtest.run', 'data.view_instrument',
     ]) {
       const manifest = manifestOf(await host.tools[0]!.execute({
@@ -1251,8 +1251,8 @@ describe('apply 的接线', () => {
     expect(names).toEqual(expect.arrayContaining([
       'executor.list_accounts', 'executor.read_account', 'account.create', 'strategy.list', 'strategy.status',
       'strategy.create', 'strategy.update', 'strategy.attach', 'strategy.detach',
-      'executor.list', 'risk.list', 'reconcile.list', 'strategy.nav',
-      'allocation.list', 'allocation.replace', 'network.egress_ip', 'backtest.run',
+      'executor.list', 'executor.list_risk_rules', 'executor.list_reconcile_policies', 'strategy.nav',
+      'network.egress_ip', 'backtest.run',
       'data.view_instrument', 'data.search_instrument', 'data.list_catalogs', 'data.refresh_catalog', 'data.screen_instruments',
       'data.read_quotes', 'data.read_bars', 'data.read_trades', 'data.read_orderbook',
     ]));

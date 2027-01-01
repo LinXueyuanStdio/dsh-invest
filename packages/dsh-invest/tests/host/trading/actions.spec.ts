@@ -86,13 +86,24 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-it('在临时工作区管理策略、归因与规则', async () => {
+it('通过执行器目录查询内置与插件风控规则、对账差异处理策略', async () => {
+  runtime.riskRules.register({
+    id: 'review', version: '1', label: 'Review', description: 'Check orders',
+    evaluate: () => ({ decision: 'ask', code: 'review', detail: 'Check orders' }),
+  });
+  expect(await registry.get('executor.list_risk_rules')!.run({})).toEqual(expect.arrayContaining([
+    expect.objectContaining({ riskRuleId: 'human-approval', builtin: true }),
+    expect.objectContaining({ riskRuleId: 'full-access', builtin: true }),
+    { riskRuleId: 'review', version: '1', label: 'Review', description: 'Check orders' },
+  ]));
+  expect(await registry.get('executor.list_reconcile_policies')!.run({})).toEqual(expect.arrayContaining(
+    ['record', 'auto-review', 'halt'].map(reconcilePolicyId => expect.objectContaining({ reconcilePolicyId, builtin: true })),
+  ));
+});
+
+it('在临时工作区管理策略及其关联文件', async () => {
   const target = { strategyId: 'strat_b' };
   const run = (name: string, args = {}) => registry.get(name)!.run(args, { sessionId: 'agent-1' });
-  await run('risk.list');
-  await run('reconcile.list');
-  const { revision } = await run('allocation.list') as { revision: number };
-  await run('allocation.replace', { baseRevision: revision, allocations: [] });
   await run('strategy.update', { ...target, name: 'New title' });
   await run('strategy.attach', target);
   await run('strategy.document.set', { ...target, markdown: '# Test' });

@@ -142,9 +142,9 @@ it('参考页逐条对应注册表和工具元操作，示例、输入输出与�
   expect(batch({ operationType: 'move_card', cardId: 'c', x: 1, y: 2 })).toBeUndefined();
   expect(batch({ operationType: 'move_card', cardId: 'c', x: 1 })).toMatch(/operations\[1\].*y/);
   expect(batch({ operationType: 'remove_card', cardId: 'c', x: 1 })).toContain('operations[1].x');
-  const allocation = all.find(a => a.name === 'allocation.replace')!;
-  expect(validateArgs(allocation.args, {
-    allocations: [{ accountId: 'a', strategyId: 's', share: 1, instrument: { venue: 'v', market: 'm' } }],
-    baseRevision: 0,
-  }, allocation.name)).toMatch(/allocations\[0\].instrument.*ticker/);
+  const update = all.find(a => a.name === 'strategy.update')!;
+  expect(validateArgs(update.args, {
+    strategyId: 's',
+    riskRuleConfig: { limits: { instrumentAllowlist: [{ venue: 'v', market: 'm' }] } },
+  }, update.name)).toMatch(/instrumentAllowlist\[0\].*ticker/);
 }, 30_000);

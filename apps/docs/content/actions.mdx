@@ -5,7 +5,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 {/* 由 scripts/gen-reference.mjs 生成，不要手改 */}
 
-本页收录仓库内置的 199 个动作和 3 个元操作。展开条目即可复制完整调用，查看参数与成功返回的 JSON Schema。首次使用请看 [invest_action 调用指南](./invest-action)。
+本页收录仓库内置的 197 个动作和 3 个元操作。展开条目即可复制完整调用，查看参数与成功返回的 JSON Schema。首次使用请看 [invest_action 调用指南](./invest-action)。
 
 <Callout type="warning" title="写入前核对工作区、账户和执行模式">
   示例中的标识符和凭据均为占位值。不要把真实密钥贴进对话。标有 `mutable` 的操作可能修改数据、发起交易或扣费，请先取得用户确认。超时后先核对状态，不要重复提交。
@@ -423,7 +423,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </Accordion>
 
-## 账户、组合与风控（8）
+## 账户管理（4）
 
 <Accordion>
 
@@ -838,288 +838,6 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```
 
 相关动作 [`executor.read_account`](#action-executor-read_account)
-
-</AccordionItem>
-
-<AccordionItem id="action-allocation-list" title="allocation.list · 读归因表">
-
-`host` · `headless` · `pure`
-
-**调用示例**
-
-```json
-{
-  "name": "allocation.list",
-  "args": {}
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object"
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "revision": {
-      "type": "integer"
-    },
-    "allocations": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    }
-  },
-  "required": [
-    "revision",
-    "allocations"
-  ],
-  "additionalProperties": false,
-  "description": "分配项与 revision"
-}
-```
-
-相关动作 [`allocation.replace`](#action-allocation-replace)
-
-</AccordionItem>
-
-<AccordionItem id="action-allocation-replace" title="allocation.replace · 整表替换归因">
-
-`host` · `display` · `mutable`
-
-**调用示例**
-
-```json
-{
-  "name": "allocation.replace",
-  "args": {
-    "baseRevision": 1,
-    "allocations": [
-      {
-        "strategyId": "strat_xxx",
-        "accountId": "acct_xxx",
-        "share": 0.4,
-        "instrument": {
-          "venue": "binance",
-          "ticker": "BTCUSDT",
-          "market": "spot"
-        }
-      }
-    ]
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "required": [
-    "allocations",
-    "baseRevision"
-  ],
-  "properties": {
-    "allocations": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": [
-          "accountId",
-          "strategyId",
-          "instrument",
-          "share"
-        ],
-        "properties": {
-          "strategyId": {
-            "type": "string"
-          },
-          "accountId": {
-            "type": "string"
-          },
-          "instrument": {
-            "type": "object",
-            "required": [
-              "venue",
-              "ticker"
-            ],
-            "properties": {
-              "venue": {
-                "type": "string",
-                "description": "交易场馆（数据源 / 交易所 id），如 binance"
-              },
-              "ticker": {
-                "type": "string",
-                "description": "源侧代码，不含场馆或市场前缀"
-              },
-              "market": {
-                "type": "string",
-                "description": "规范市场键（spot / linear-usdt / …）；单市场场馆可省略"
-              }
-            }
-          },
-          "share": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1,
-            "description": "归因比例，大于 0 且不超过 1"
-          }
-        }
-      }
-    },
-    "baseRevision": {
-      "type": "number"
-    }
-  }
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "revision": {
-      "type": "integer"
-    },
-    "allocations": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    }
-  },
-  "required": [
-    "revision",
-    "allocations"
-  ],
-  "additionalProperties": false,
-  "description": "替换后的分配项与 revision"
-}
-```
-
-可能的错误码包括 `bad-args`、`stale-revision`。
-
-相关动作 [`allocation.list`](#action-allocation-list)
-
-</AccordionItem>
-
-<AccordionItem id="action-reconcile-list" title="reconcile.list · 列出对账解决策略">
-
-`host` · `headless` · `pure`
-
-**调用示例**
-
-```json
-{
-  "name": "reconcile.list",
-  "args": {}
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object"
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "array",
-  "items": {
-    "type": "object",
-    "properties": {
-      "reconcilePolicyId": {
-        "type": "string"
-      },
-      "label": {
-        "type": "string"
-      },
-      "description": {
-        "type": "string"
-      },
-      "builtin": {
-        "type": "boolean"
-      }
-    },
-    "required": [
-      "reconcilePolicyId",
-      "label",
-      "description",
-      "builtin"
-    ],
-    "additionalProperties": false
-  }
-}
-```
-
-</AccordionItem>
-
-<AccordionItem id="action-risk-list" title="risk.list · 列出已注册风控规则">
-
-`host` · `headless` · `pure`
-
-**调用示例**
-
-```json
-{
-  "name": "risk.list",
-  "args": {}
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object"
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "array",
-  "items": {
-    "type": "object",
-    "properties": {
-      "riskRuleId": {
-        "type": "string"
-      },
-      "label": {
-        "type": "string"
-      },
-      "description": {
-        "type": "string"
-      },
-      "version": {
-        "type": "string"
-      },
-      "builtin": {
-        "type": "boolean"
-      }
-    },
-    "required": [
-      "riskRuleId"
-    ],
-    "additionalProperties": false
-  }
-}
-```
 
 </AccordionItem>
 
@@ -11842,7 +11560,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </Accordion>
 
-## 执行会话（33）
+## 执行会话（35）
 
 <Accordion>
 
@@ -14612,6 +14330,120 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 可能的错误码包括 `bad-args`、`unknown-path`、`not-implemented`、`data-unavailable`。
 
 相关动作 [`executor.list_accounts`](#action-executor-list_accounts)、[`executor.read_account`](#action-executor-read_account)
+
+</AccordionItem>
+
+<AccordionItem id="action-executor-list_reconcile_policies" title="executor.list_reconcile_policies · 列出对账差异处理策略">
+
+`host` · `headless` · `pure`
+
+**调用示例**
+
+```json
+{
+  "name": "executor.list_reconcile_policies",
+  "args": {}
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object"
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "reconcilePolicyId": {
+        "type": "string"
+      },
+      "label": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "builtin": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "reconcilePolicyId",
+      "label",
+      "description",
+      "builtin"
+    ],
+    "additionalProperties": false
+  }
+}
+```
+
+相关动作 [`strategy.create`](#action-strategy-create)、[`strategy.update`](#action-strategy-update)、[`executor.reconcile`](#action-executor-reconcile)
+
+</AccordionItem>
+
+<AccordionItem id="action-executor-list_risk_rules" title="executor.list_risk_rules · 列出已注册风控规则">
+
+`host` · `headless` · `pure`
+
+**调用示例**
+
+```json
+{
+  "name": "executor.list_risk_rules",
+  "args": {}
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object"
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "riskRuleId": {
+        "type": "string"
+      },
+      "label": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string"
+      },
+      "builtin": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "riskRuleId"
+    ],
+    "additionalProperties": false
+  }
+}
+```
+
+相关动作 [`strategy.create`](#action-strategy-create)、[`strategy.update`](#action-strategy-update)、[`executor.create`](#action-executor-create)
 
 </AccordionItem>
 

@@ -8,7 +8,7 @@
  */
 import { kindOfExecutor } from './execution-kind.ts';
 
-import { parseAccount, parseAllocation, parseStrategy, type Allocation, type TradingAccount } from '../../shared/trading/index.ts';
+import { parseAccount, parseStrategy, type TradingAccount } from '../../shared/trading/index.ts';
 import { RECONCILE_POLICIES } from './reconcile-policy.ts';
 import type { TradingRuntime } from './runtime.ts';
 import { LOCALE_HEADER } from '../../shared/session.ts';
@@ -662,40 +662,6 @@ export async function handleTradingRoute(
       }
       const result = await runtime.createStrategy(parsed.value, typeof raw.baseRevision === 'number' ? raw.baseRevision : 0);
       send(res, 200, result);
-      return true;
-    }
-
-    if (path === '/allocations') {
-      if (method === 'GET' || method === 'HEAD') {
-        const snapshot = await runtime.allocations.read();
-        send(res, 200, { allocations: snapshot.items, revision: snapshot.revision });
-        return true;
-      }
-      if (method === 'PUT') {
-        const body = await readJson(req);
-        if (!body.ok) {
-          send(res, 400, { code: 'bad-args', message: body.message });
-          return true;
-        }
-        const raw = typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
-        if (!Array.isArray(raw.allocations) || typeof raw.baseRevision !== 'number') {
-          send(res, 400, { code: 'bad-args', message: 'allocations/baseRevision are required' });
-          return true;
-        }
-        const items: Allocation[] = [];
-        for (const entry of raw.allocations) {
-          const parsed = parseAllocation(entry);
-          if (!parsed.ok) {
-            send(res, 400, { code: 'bad-args', message: parsed.message });
-            return true;
-          }
-          items.push(parsed.value);
-        }
-        const result = await runtime.replaceAllocations(items, raw.baseRevision);
-        send(res, 200, { allocations: result.items, revision: result.revision });
-        return true;
-      }
-      send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
       return true;
     }
 

@@ -90,6 +90,7 @@ search:
 | 场景或数据集 | 用 `data.search_scene` 或 `data.search_dataset` 找到 ID。用 `data.view_scene` 或 `data.view_dataset` 核对来源与参数，再把 `sceneId` 或 `datasetId` 和对应的 `params` 传给 `data.read_scene` 或 `data.read_dataset`。 |
 | 盘口或公开成交 | `data.read_orderbook` 读买卖盘快照，`data.read_trades` 读公开成交的首帧。个人成交记录用 `executor.list_fills`。 |
 | 账户资产 | 从 `executor.list_accounts` 的同一行取 `executorSessionId` 和 `accountId`。用 `executor.read_account` 选 `summary`、`exposure`、`performance` 或 `reconciliation` 分区，用 `executor.list_positions` 查持仓。若 `complete` 为 `false`，先看账户列表的 `failures`。 |
+| 风控与对账 | 用 `executor.list_risk_rules` 查风控规则，用 `executor.list_reconcile_policies` 查对账差异处理策略。创建或更新策略时，分别填写 `riskRuleId` 和 `reconcilePolicyId`。 |
 | 策略归因 | 从 `strategy.list` 取 `strategyId`，用 `strategy.status` 查归属于策略的持仓、敞口和盈亏，用 `strategy.nav` 查净值序列。 |
 
 只查一次用读取动作即可。需要持续跟踪时，临时研究订阅用 `data.subscribe`，账户、成交和策略信号用 `executor.subscribe`。用 `data.list_subscriptions` 查当前助手的研究订阅，带上 `executorSessionId` 则查该执行会话中的订阅。结束时分别用 `data.unsubscribe` 或 `executor.unsubscribe` 退订。

@@ -151,8 +151,6 @@ export const HTTP_ROUTE_INDEX = [
   "GET /dsh-invest/trading",
   "GET /dsh-invest/trading/state",
   "GET /dsh-invest/trading/portfolios",
-  "GET /dsh-invest/trading/allocations",
-  "PUT /dsh-invest/trading/allocations",
   "POST /dsh-invest/trading/accounts",
   "POST /dsh-invest/trading/strategies",
   "GET /dsh-invest/trading/risk-rules",

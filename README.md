@@ -563,7 +563,6 @@ dsh plugin --profile web add dsh-invest-app-world
    └─ invest/                     ← ★ 本插件的工作区数据目录，跟着项目走
       ├─ settings.json            ← 只有代理设置（其余设置在全机的 settings.json）
       ├─ strategies.json          ← 策略索引
-      ├─ allocations.json         ← 仓位归因（一笔持仓拆给多个策略）
       ├─ strategies/<slug>/       ← 一条策略一个目录
       │  ├─ strategy.md           ← 人读的策略说明
       │  ├─ signal.pine           ← 信号脚本（Pine）

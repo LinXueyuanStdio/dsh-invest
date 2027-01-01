@@ -396,7 +396,7 @@ td,th{min-width:0;padding:4px}
 <tr><th scope="row">策略模板与风控</th><td data-label="字段与执行语义">strategyId 可带入规则、限额、标的和初始 Pine 脚本。显式 riskMode 优先。符合条件的纯 Paper 会话可按初始资金推导限额。宿主内部 policies 对象没有作为 executor.create 参数透出。建好后核对实际快照。</td></tr>
 <tr><th scope="row">环境</th><td data-label="字段与执行语义">create 仅接收 paper / testnet。live 是保留会话，实盘账户从资产页连接。不能用 purpose 或 sessionId 另造 Live。接入策略时复用已有会话与审批。</td></tr>
 </tbody></table></div>
-<p class="sourceLine">继续核对　<a href="../../packages/dsh-invest/src/host/trading/executor-session-create.ts">创建默认值</a> · <a href="../../packages/dsh-invest/src/host/trading/executor-session-risk.ts">执行风控</a>。另有 risk.list、executor.read_account、executor.list_positions 等宿主入口。strategy.attach 处理策略档案关联，无法注册运行中的进程。</p></section>
+<p class="sourceLine">继续核对　<a href="../../packages/dsh-invest/src/host/trading/executor-session-create.ts">创建默认值</a> · <a href="../../packages/dsh-invest/src/host/trading/executor-session-risk.ts">执行风控</a>。另有 executor.list_risk_rules、executor.read_account、executor.list_positions 等宿主入口。strategy.attach 处理策略档案关联，无法注册运行中的进程。</p></section>
 
 <section class="unit" id="targets"><h3><a class="number" href="#targets">02.4</a>动作提交到哪一个目标</h3>
 <p>对照完整清单，原样保留 <code>target</code>。同名动作可能来自多个账户，单凭 name 不能选路。下表列出源码定义的动作族，注册情况和字段按目标发现。</p>
