@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { CURVES, TENORS, YIELD_SCENE, type Tenor, type YieldPayload } from '../../shared/yields.ts';
+import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { CURVES, TENORS, type Tenor, type YieldPayload } from '../../shared/yields.ts';
 import { toneOf } from '../format.ts';
 import type { Translate } from '../i18n.ts';
-import type { MarketTabProps } from '../types.ts';
-import { hiddenByConfiguration, useDataset } from '../use-dataset.ts';
-import { Section, SectionBody, SkeletonRows, dataChip, maybeChip, retryActionOf, useLocale, useReportDataTime } from './modules/shared.tsx';
+import { hiddenByConfiguration, type DatasetState } from '../use-dataset.ts';
+import { Section, SectionBody, SkeletonRows, dataChip, maybeChip, retryActionOf } from './modules/shared.tsx';
 import { basisPoints, METRICS, plotSeries, yieldBook, yieldScale, type Curve, type Metric } from './yield-model.ts';
 
 export { basisPoints };
@@ -129,6 +128,8 @@ export function YieldChart({ rows, t }: YieldPayload & { t: Translate }) {
   const [selected, select] = useState('');
   const [chosen, choose] = useState<Tenor>('y10');
   const [history, switchMode] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const tableId = useId();
   const [metric, setMetric] = useState<Metric>('yield');
   const [hover, preview] = useState<number>();
   const [focus, highlight] = useState<Curve>();
@@ -186,12 +187,16 @@ export function YieldChart({ rows, t }: YieldPayload & { t: Translate }) {
         </div>
         <YieldPlot {...{ t, lines, metric, history, position, caption, focus, preview, commit }} />
         {history && <DateAxis dates={dates} day={day} />}
-        <div className="dsh-invest-market-tenors" role="group" aria-label={t('depth.pick')}>
-          {TENORS.map(k => <button type="button" key={k} aria-pressed={tenor === k} onClick={() => choose(k)}>{label(t, k)}</button>)}
+        <div className="dsh-invest-market-yield-axis">
+          <button type="button" aria-expanded={expanded} aria-controls={tableId}
+            onClick={() => setExpanded(!expanded)}>{t('yield.table')}</button>
+          <div className="dsh-invest-market-tenors" role="group" aria-label={t('depth.pick')}>
+            {TENORS.map(k => <button type="button" key={k} aria-pressed={tenor === k} onClick={() => choose(k)}>{label(t, k)}</button>)}
+          </div>
         </div>
       </div>
       <DateStrip dates={dates} selected={selectedDay} day={day} pick={pickDate} t={t} />
-      <div className="dsh-invest-market-yield-table" data-metric={metric} role="group" aria-label={t('yield.' + metric)}>
+      <div className="dsh-invest-market-yield-table" id={tableId} data-expanded={expanded} data-metric={metric} role="group" aria-label={t('yield.' + metric)}>
         <div>
           <span>{t('yield.tenor')}</span>
           {lines.map(({ curve }) => <span key={curve}><i style={{ background: colors[curve] }} />{t('depth.' + curve)}
@@ -214,10 +219,7 @@ export function YieldChart({ rows, t }: YieldPayload & { t: Translate }) {
   </div>;
 }
 
-export function BondCurves({ page }: { page: MarketTabProps }) {
-  const { locale, t } = useLocale(page.localeSource);
-  const state = useDataset<YieldPayload>(page.data, YIELD_SCENE.id, { curve: 'all' }, page.nonce, { enabled: page.active });
-  useReportDataTime([state], page.onDataTime);
+export function BondCurves({ state, t, locale }: { state: DatasetState<YieldPayload>; t: Translate; locale: string }) {
   return <Section kind="yield-curves" title={t('depth.source')} chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
     {hiddenByConfiguration(state) && <p className="dsh-invest-market-research-hint">{t('depth.curveMissing')}</p>}
     <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={6} />}>

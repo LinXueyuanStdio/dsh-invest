@@ -10,9 +10,9 @@
  */
 
 import { ScenePanel } from '../components/module-slot.tsx';
-import { YIELD_SCENE } from '../../shared/yields.ts';
+import { YIELD_SCENE, type YieldPayload } from '../../shared/yields.ts';
 import { CARD_SCENES, type CardId } from '../card-scenes.ts';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { PriceBars } from '../components/rank-bars.tsx';
 import { BondCurves } from '../components/yield-curves.tsx';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
@@ -95,27 +95,14 @@ function ConvertibleRows(props: {
  * @returns 页面内容。
  */
 export function ConvertibleTab(props: MarketTabProps): ReactNode {
-  const [curve, choose] = useState(false);
-  const { t } = useLocale(props.localeSource);
-  return <div className="dsh-invest-market-page">
-    <div className="dsh-invest-market-segments" role="group" aria-label={t('category.convertible')}>
-      {[false, true].map(value => <button type="button" className="dsh-invest-market-segment"
-        data-segment={value ? 'curve' : 'convertibles'} key={String(value)} aria-pressed={value === curve}
-        onClick={() => choose(value)}>{t(value ? 'depth.curve' : 'section.convertibles')}</button>)}
-    </div>
-    {curve ? <ScenePanel scene={YIELD_SCENE.id}><BondCurves page={props} /></ScenePanel> : <Convertibles {...props} />}
-  </div>;
-}
-
-function Convertibles(props: MarketTabProps) {
   const { data, nonce, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
   const prefs = useModulePrefs('convertible');
+  const curves = useDataset<YieldPayload>(data, YIELD_SCENE.id, { curve: 'all' }, nonce, { enabled: props.active });
   const amount = useDataset<ConvertiblesPayload>(data, CARD_SCENES['convertible.amount'][0], CONVERTIBLE_AMOUNT_PARAMS, nonce, { enabled: prefs.enabled('convertible.amount') });
   const gainers = useDataset<ConvertiblesPayload>(data, CARD_SCENES['convertible.gainers'][0], CONVERTIBLE_GAINERS_PARAMS, nonce, { enabled: prefs.enabled('convertible.gainers') });
   const losers = useDataset<ConvertiblesPayload>(data, CARD_SCENES['convertible.losers'][0], CONVERTIBLE_LOSERS_PARAMS, nonce, { enabled: prefs.enabled('convertible.losers') });
-  const states = [amount, gainers, losers] as const;
-  useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
+  useReportDataTime([curves, amount, gainers, losers], props.onDataTime);
 
   const open = props.onOpenInstrument;
   const board = (id: CardId, title: string, module: string, state: DatasetState<ConvertiblesPayload>) => ({
@@ -137,15 +124,20 @@ function Convertibles(props: MarketTabProps) {
   });
 
   return (
-    <>
-      <Section kind="convertibles" title={t('section.convertibles')}>
-        <RankingLanes prefs={prefs} t={t} lanes={[
-          board('convertible.amount', t('convertible.byAmount'), 'cb-amount', amount),
-          board('convertible.gainers', t('convertible.gainers'), 'cb-gainers', gainers),
-          board('convertible.losers', t('convertible.losers'), 'cb-losers', losers),
-        ]} />
-      </Section>
+    <div className="dsh-invest-market-page dsh-invest-market-bonds">
+      <div className="dsh-invest-market-bond-grid">
+        <ScenePanel scene={YIELD_SCENE.id}>
+          <BondCurves state={curves} t={t} locale={locale} />
+        </ScenePanel>
+        <Section kind="convertibles" title={t('section.convertibles')}>
+          <RankingLanes prefs={prefs} t={t} lanes={[
+            board('convertible.amount', t('convertible.byAmount'), 'cb-amount', amount),
+            board('convertible.gainers', t('convertible.gainers'), 'cb-gainers', gainers),
+            board('convertible.losers', t('convertible.losers'), 'cb-losers', losers),
+          ]} />
+        </Section>
+      </div>
       <LayoutFooter pageKey="convertible" localeSource={localeSource} />
-    </>
+    </div>
   );
 }

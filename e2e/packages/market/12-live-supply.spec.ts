@@ -11,7 +11,6 @@ const segments: Record<string, string[]> = {
   etf: 'otc managers performance drawdowns navLatest navHistory navVolatility fundIndicators positionsGroup industries stockDates bondDates holders topHolders reports fundIncome fundBalance payouts fundNews distribution quota quotaList'.split(' '),
   futures: 'main basis catalog futContracts continuous secondary commodities plates positionList brokers'.split(' '),
   options: ['contracts', 'chain'],
-  convertible: ['curve'],
 };
 
 type Params = Record<string, unknown>;

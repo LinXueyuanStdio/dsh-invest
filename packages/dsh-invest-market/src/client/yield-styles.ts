@@ -1,4 +1,54 @@
 export const YIELD_CSS = `
+.dsh-invest-market-bonds { container: bonds / inline-size; }
+.dsh-invest-market-bond-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  column-gap: 14px;
+}
+.dsh-invest-market-bond-grid > .dsh-invest-market-section {
+  container: bond-ranks / inline-size;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+.dsh-invest-market-bond-grid > .dsh-invest-market-section > * { grid-column: 1 / -1; }
+@container bond-ranks (min-width: 660px) {
+  .dsh-invest-market-bonds .dsh-invest-market-rankings > .dsh-invest-market-module-grid {
+    grid-template-columns: repeat(var(--market-columns), minmax(0, 1fr));
+  }
+}
+@container bond-ranks (360px <= width < 660px) {
+  .dsh-invest-market-bond-grid > .dsh-invest-market-section > .dsh-invest-market-section-head { grid-column: 1; }
+  .dsh-invest-market-bonds .dsh-invest-market-rankings { display: contents; }
+  .dsh-invest-market-bonds .dsh-invest-market-rankings > .dsh-invest-market-segments {
+    grid-column: 2;
+    margin-block: 0;
+    justify-self: end;
+  }
+  .dsh-invest-market-bonds .dsh-invest-market-rankings > .dsh-invest-market-module-grid { grid-column: 1 / -1; }
+}
+@container bond-ranks (width < 660px) {
+  .dsh-invest-market-bonds .dsh-invest-market-rankings:not([data-count="1"]) .dsh-invest-market-card-head:has(.dsh-invest-market-chips:empty) { display: none; }
+}
+.dsh-invest-market-yield-axis { position: relative; }
+.dsh-invest-market-yield-axis > button { display: none; }
+@container bonds (min-width: 800px) {
+  .dsh-invest-market-bond-grid { grid-template-columns: max(490px, 46%) minmax(0, 1fr); }
+}
+@container bonds (width < 800px) {
+  .dsh-invest-market-bonds .dsh-invest-market-yield-axis > button {
+    display: block;
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: calc(var(--yield-axis) - 4px);
+    padding-inline: 0;
+    color: var(--market-accent);
+    background: var(--market-accent-bg);
+  }
+  .dsh-invest-market-yield-table[data-expanded=false] { display: none; }
+  .dsh-invest-market-bonds .dsh-invest-market-yield-graph { min-height: 128px; }
+}
 .dsh-invest-market-yield {
   --yield-bank: color-mix(in srgb, var(--market-warn) 85%, var(--market-text));
   --yield-mtn: color-mix(in srgb, var(--market-accent) 30%, var(--dsw-alias-state-success-primary, #0ecb81));
