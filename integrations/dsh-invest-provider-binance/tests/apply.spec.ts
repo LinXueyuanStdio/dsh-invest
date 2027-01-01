@@ -38,6 +38,7 @@ describe('binance apply', () => {
     apply(fake.ctx);
     expect(fake.datasets.map(one => one.id)).toEqual(expect.arrayContaining([
       BINANCE_TOP_TICKERS_DATASET, 'binance:usdm-settlements', 'binance:usdm-public', 'binance:usdm-testnet',
+      'binance:symbol-context', 'binance:underlyings',
     ]));
     const rankings = fake.bindings.filter(one => one.scene.startsWith('home:ranking:'));
     // 成交额与涨幅两榜：涨幅榜的市值列 Binance 没有，消费端会按实际数据隐藏。

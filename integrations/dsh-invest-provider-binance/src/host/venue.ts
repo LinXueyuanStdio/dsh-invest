@@ -18,6 +18,7 @@ import {
 } from '../shared/market.ts';
 import {
   exchangeEntriesOf,
+  isUsdmPerpetual,
   normalizeBars,
   numberOf,
   optionalNumberOf,
@@ -141,7 +142,7 @@ function binanceSymbolOf(entry: Record<string, unknown>, perpetual: boolean): Ve
 function binanceSymbols(payload: unknown, perpetual: boolean): VenueSymbol[] {
   return exchangeEntriesOf(payload)
     .filter((entry) => entry['status'] === 'TRADING'
-      && (!perpetual || entry['contractType'] === 'PERPETUAL' || entry['contractType'] === 'TRADIFI_PERPETUAL'))
+      && (!perpetual || isUsdmPerpetual(entry['contractType'])))
     .map((entry) => binanceSymbolOf(entry, perpetual));
 }
 

@@ -32,6 +32,7 @@ import { createBinanceCoinmPaperExecutor } from './host/binance-coinm-paper.ts';
 import { createBinanceUsdmPaperExecutor } from './host/binance-usdm-paper.ts';
 import { createBinanceOnlineFunding } from './host/binance-online-funding.ts';
 import { usdmMarketDataset, usdmSettlements } from './host/usdm-market.ts';
+import { symbolDatasets } from './host/symbol-context.ts';
 import { createBinancePaperPublic } from './host/binance-paper-public.ts';
 import { createBinancePaperAccountData } from './host/binance-paper-account.ts';
 import { BINANCE_CREDENTIAL_FIELDS, createBinanceExchange } from './host/binance-exchange.ts';
@@ -483,6 +484,7 @@ export function apply(ctx: InvestHostCtx): void {
       { ...usdmSettlements, plugin: PLUGIN_NAME },
       { ...usdmMarketDataset(false), plugin: PLUGIN_NAME },
       { ...usdmMarketDataset(true), plugin: PLUGIN_NAME },
+      ...symbolDatasets().map(provider => ({ ...provider, plugin: PLUGIN_NAME })),
     ].map(createDatasetGate()));
   }, 'binance:datasets');
 

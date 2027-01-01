@@ -3,6 +3,7 @@ import { LINEAR_MARKET, upstreamTickerOf } from '../shared/market.ts';
 import { FUTURES_BASE, FUTURES_TESTNET_BASE } from '../shared/descriptor.ts';
 import { symbolFiltersOf } from './binance-rest.ts';
 import { readJson } from './dataset-http.ts';
+import { isUsdmPerpetual } from './parse.ts';
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid Binance market record');
@@ -82,7 +83,7 @@ async function readPage(origin: string, { params: query, port }: DatasetReadCont
         const base = row['baseAsset'];
         const quote = row['quoteAsset'];
         return {
-          ticker, tradable: row['status'] === 'TRADING', perpetual: row['contractType'] === 'PERPETUAL',
+          ticker, tradable: row['status'] === 'TRADING', perpetual: isUsdmPerpetual(row['contractType']),
           ...(typeof base === 'string' ? { baseAsset: base } : {}),
           ...(typeof quote === 'string' ? { quoteAsset: quote } : {}),
           ...symbolFiltersOf({ symbols: [row] }, ticker),

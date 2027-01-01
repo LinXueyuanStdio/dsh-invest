@@ -14,6 +14,11 @@ import type { FeedBar, InstrumentFile, Venue } from 'dsh-invest';
 /** 裸 `FeedBar`,不依赖核心的导出面。 */
 export type Bar = FeedBar;
 
+/** Binance uses the same perpetual endpoints for crypto and traditional assets. */
+export function isUsdmPerpetual(contractType: unknown): boolean {
+  return contractType === 'PERPETUAL' || contractType === 'TRADIFI_PERPETUAL';
+}
+
 /** 把上游的一个数字字段读成有限数。 */
 export function optionalNumberOf(value: unknown): number | undefined {
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
