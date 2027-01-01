@@ -60,6 +60,8 @@ export interface PublishFrame {
 }
 
 export interface MuxSessionSubscriptions extends SubscriptionPort {
+  /** 工具回合的取消信号只约束打开过程，成功之后由订阅者明确退订。 */
+  open(input: Parameters<SubscriptionPort['open']>[0] & { signal?: AbortSignal }): Promise<{ subscriptionId: string }>;
   /**
    * 把一帧非上游事件（trigger/fired）投给匹配 kind+key 的订阅者；返回投递条数。
    * 只走已经存在的订阅，不开新上游，也不校验工作区。
@@ -117,6 +119,8 @@ export interface MuxSessionSubscriptionsOptions {
   readonly maxPending?: number;
   /** 每个 agent 的行情通知地板；缺省 60s。 */
   readonly marketFloorMs?: number;
+  /** 可由宿主把行情型 dataset 和 scene 纳入同一会话限频。 */
+  readonly rateLimitDataset?: (key: unknown) => boolean;
 }
 
 /** 一条待投递的帧。 */
@@ -299,7 +303,7 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
   }
 
   function enqueue(record: Subscription, frame: PendingFrame): void {
-    if (MARKET_KINDS.has(record.kind)) {
+    if (MARKET_KINDS.has(record.kind) || (record.kind === 'dataset' && options.rateLimitDataset?.(record.key))) {
       enqueueMarket(record, frame);
       return;
     }
@@ -441,7 +445,7 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
       }
       return delivered;
     },
-    async open({ agentSessionId, kind, key, subscriptionId, executorSessionId }) {
+    async open({ agentSessionId, kind, key, subscriptionId, executorSessionId, signal }) {
       if (!isKindId(kind)) {
         throw Object.assign(new Error(`未知订阅 kind '${kind}'`), { code: 'unsupported' });
       }
@@ -449,10 +453,11 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
       if (denial !== undefined) {
         throw Object.assign(new Error(denial), { code: 'forbidden' });
       }
-      // 工作区只在这里当授权判据；转发给 kind 的是 agent 会话 id（见下）。
-      if ((await workspaceFor(agentSessionId)) === undefined) {
+      const agentWorkspace = await workspaceFor(agentSessionId);
+      if (!agentWorkspace) {
         throw Object.assign(new Error(`agent 会话 ${agentSessionId} 没有工作区`), { code: 'forbidden' });
       }
+      signal?.throwIfAborted();
       if (subscriptionId !== undefined) {
         const existing = records.get(subscriptionId);
         if (existing !== undefined) {
@@ -487,6 +492,11 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
       const local = executorSessionId === undefined
         ? undefined
         : options.localSourceOf?.({ executorSessionId, agentSessionId, kind, key });
+      const cancel = (): void => {
+        if (records.get(record.subscriptionId) === record) records.delete(record.subscriptionId);
+        stop(record);
+      };
+      signal?.addEventListener('abort', cancel, { once: true });
       try {
         if (local !== undefined) {
           record.localStop = local.start((payload) => { sink.push(payload); }, record.abort.signal);
@@ -498,15 +508,17 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
           record.handle = await options.broker.subscribe({
             kind,
             key,
+            agentWorkspace,
             sessionId: agentSessionId,
             sink,
             signal: record.abort.signal,
           });
         }
       } catch (error) {
-        record.stopped = true;
-        records.delete(record.subscriptionId);
+        cancel();
         throw error;
+      } finally {
+        signal?.removeEventListener('abort', cancel);
       }
       /*
        * 开的过程中被 closeAll/dispose 收走（agent 会话在订阅还没开好时就结束了）：

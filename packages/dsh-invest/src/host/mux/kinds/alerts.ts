@@ -64,10 +64,12 @@ export function createAlertsPlanner(options: AlertsPlannerOptions): MuxPlanner {
       throw Object.assign(new Error('预警事件流未就绪'), { code: 'not-covered' });
     }
     return {
-      identity: alertIdentity(key),
+      identity: request.agentWorkspace === undefined ? alertIdentity(key)
+        : JSON.stringify(['alerts', request.agentWorkspace, key.alertId]),
       delivery: 'journal',
       open: async (sink: MuxSink) => {
-        const handle = stream.subscribe(key, (event) => {
+        const handle = stream.subscribe(key, ({ workspace, ...event }) => {
+          if (request.agentWorkspace !== undefined && workspace !== undefined && request.agentWorkspace !== workspace) return;
           sink.push(event);
         });
         return {

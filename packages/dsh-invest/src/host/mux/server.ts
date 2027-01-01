@@ -94,6 +94,8 @@ export interface MuxHandle {
 
 /** 一次开订阅的请求。 */
 export interface MuxOpenRequest {
+  /** 仅由宿主 Agent 订阅端口设置，页面不能自报。 */
+  readonly agentWorkspace?: string;
   readonly kind: KindId;
   readonly key: unknown;
   readonly schemaVersion?: number;
