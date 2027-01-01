@@ -121,26 +121,29 @@ async function resizeDrawer(page: Page, panel: Locator, offset: number): Promise
 // 以交易所原始逐笔独立核算。这里只选择数据完整的标的，不把成交注入宿主。
 async function orderFlowWindow() {
   const minute = 60_000;
-  for (const base of ['AVAX', 'LTC', 'LINK', 'DOT']) {
-    const url = 'https://data-api.binance.vision/api/v3/trades?symbol=' + base + 'USDT&limit=1000';
-    const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-    expect(response.status).toBe(200);
-    const tape = await response.json() as { time: number; id: number; qty: string; price: string; isBuyerMaker: boolean }[];
-    if (!tape.length) continue;
-    const end = Math.floor(tape.at(-1)!.time / minute) * minute;
-    const start = end - 5 * minute;
-    // 为提交脚本与加载 K 线留出余量，避免第一个分钟落到 1000 笔快照以外。
-    if (tape[0]!.time >= start - minute || Date.now() - end > 2 * minute) continue;
-    const rows = tape.filter(t => t.time >= start && t.time < end);
-    const flow = Array.from({ length: 5 }, (_, i) => {
-      const time = start + i * minute;
-      const ticks = rows.filter(t => t.time >= time && t.time < time + minute);
-      const buy = ticks.reduce((sum, t) => sum + (t.isBuyerMaker ? 0 : Number(t.qty)), 0);
-      const sell = ticks.reduce((sum, t) => sum + (t.isBuyerMaker ? Number(t.qty) : 0), 0);
-      return { time, count: ticks.length, buy, sell, delta: buy - sell, open: Number(ticks[0]?.price) };
-    });
-    if (flow.some(row => !row.count || Math.abs(row.delta) < 1e-8)) continue;
-    return { base, url, start, end, rows, flow };
+  // 最新的完整分钟可能还没进宿主的逐笔窗口；优先提前一分钟，找不到足够长的快照再退回。
+  for (const skew of [minute, 0]) {
+    for (const base of ['AVAX', 'LTC', 'LINK', 'DOT']) {
+      const url = 'https://data-api.binance.vision/api/v3/trades?symbol=' + base + 'USDT&limit=1000';
+      const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+      expect(response.status).toBe(200);
+      const tape = await response.json() as { time: number; id: number; qty: string; price: string; isBuyerMaker: boolean }[];
+      if (!tape.length) continue;
+      const end = Math.floor(tape.at(-1)!.time / minute) * minute - skew;
+      const start = end - 5 * minute;
+      // 为提交脚本与加载 K 线留出余量，避免第一个分钟落到 1000 笔快照以外。
+      if (tape[0]!.time >= start - minute || Date.now() - end > 2 * minute) continue;
+      const rows = tape.filter(t => t.time >= start && t.time < end);
+      const flow = Array.from({ length: 5 }, (_, i) => {
+        const time = start + i * minute;
+        const ticks = rows.filter(t => t.time >= time && t.time < time + minute);
+        const buy = ticks.reduce((sum, t) => sum + (t.isBuyerMaker ? 0 : Number(t.qty)), 0);
+        const sell = ticks.reduce((sum, t) => sum + (t.isBuyerMaker ? Number(t.qty) : 0), 0);
+        return { time, count: ticks.length, buy, sell, delta: buy - sell, open: Number(ticks[0]?.price) };
+      });
+      if (flow.some(row => !row.count || Math.abs(row.delta) < 1e-8)) continue;
+      return { base, url, start, end, rows, flow };
+    }
   }
   throw new Error('Binance 最近 1000 笔成交无法提供连续 5 根完整且有方向的分钟线');
 }

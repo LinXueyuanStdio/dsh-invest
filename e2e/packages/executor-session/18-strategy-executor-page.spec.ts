@@ -109,8 +109,11 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(row.locator('[data-col="duration"]')).toBeVisible();
     await expect(row.locator('[data-col="trades"]')).toBeVisible();
-    await expect(row.locator('[data-col="strategy"] button')).toBeInViewport();
-    await row.locator('[data-col="strategy"] button').click({ trial: true });
+    // 之前用例建的策略越来越多时，会话行会被推到折叠线以下；先滚到按钮再量。
+    const strategyButton = row.locator('[data-col="strategy"] button');
+    await strategyButton.scrollIntoViewIfNeeded();
+    await expect(strategyButton).toBeInViewport();
+    await strategyButton.click({ trial: true });
     await page.screenshot({ path: testInfo.outputPath('us29-strategy-390.png'), fullPage: true });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByRole('button', { name: /^(Exit fullscreen|退出全屏)$/u }).first().click();

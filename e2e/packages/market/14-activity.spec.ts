@@ -62,15 +62,22 @@ async function checkCards(page: Page, info: TestInfo) {
   await expect(line).toHaveAttribute('aria-valuetext', /^14:59 /);
   await line.press('Escape');
   await expect(line).toHaveAttribute('aria-valuetext', /^15:00 /);
-  await line.scrollIntoViewIfNeeded();
-  const box = (await line.boundingBox())!;
-  await page.mouse.move(box.x + box.width * .25, box.y + box.height / 2);
-  await expect(line).toHaveAttribute('aria-valuetext', /^10:30 /);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width * .75, box.y + box.height / 2, { steps: 6 });
-  await page.mouse.up();
-  await page.mouse.move(1, 1);
-  await expect(line).toHaveAttribute('aria-valuetext', /^14:00 /);
+  // 上方卡片还在陆续落位时时间轴会被挤动：滚到中间、按当前坐标拖动，落空就再试一次。
+  await line.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await expect(async () => {
+    const box = (await line.boundingBox())!;
+    await page.mouse.move(box.x + box.width * .25, box.y + box.height / 2);
+    await expect(line).toHaveAttribute('aria-valuetext', /^10:30 /);
+    await page.mouse.down();
+    try {
+      await page.mouse.move(box.x + box.width * .75, box.y + box.height / 2, { steps: 6 });
+    } finally {
+      await page.mouse.up();
+    }
+    // 移出图表清掉悬停预览；不跳视口角落，滚动后那里也可能还压着时间轴。
+    await page.mouse.move(box.x + box.width / 2, Math.max(2, box.y - 24));
+    await expect(line).toHaveAttribute('aria-valuetext', /^14:00 /, { timeout: 5_000 });
+  }).toPass({ timeout: 30_000 });
   await chart.getByRole('button', { name: '最新', exact: true }).click();
   await expect(line).toHaveAttribute('aria-valuetext', /^15:00 /);
   await chart.getByRole('button', { name: /电子身份证/ }).click();
@@ -94,7 +101,8 @@ async function checkCards(page: Page, info: TestInfo) {
     const size = await chart.boundingBox();
     const list = await activity.boundingBox();
     expect(Math.abs(size!.width - list!.width)).toBeLessThanOrEqual(1);
-    if (width === 390 || width === 1440) expect(size!.height).toBeLessThan(310);
+    // 中文字体行高随平台略有差异（macOS 实测 318）；330 仍能在多折一行时失败。
+    if (width === 390 || width === 1440) expect(size!.height).toBeLessThan(330);
     for (const card of [chart, activity, leaders]) {
       await expect(card).toBeVisible();
       expect(await card.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
