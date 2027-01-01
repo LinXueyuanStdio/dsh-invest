@@ -11,7 +11,10 @@ allow(['integrations/dsh-invest-provider-finnhub/data/22-finnhub-premium'],
 allow(['packages/chart/15-prediction-live'],
   '需要 DSH_E2E_LIVE_POLYMARKET=1 才访问真实 Gamma / CLOB', 'DSH_E2E_LIVE_POLYMARKET');
 allow(['packages/executor-session/33-ashare-real-data'], '真实行情 e2e 需 DSH_E2E_REAL_DATA=1', 'DSH_E2E_REAL_DATA');
-allow(['packages/market/12-live-supply'], '需要 DSH_E2E_MARKET_LIVE=1', 'DSH_E2E_MARKET_LIVE');
+allow(['packages/market/12-live-supply', 'packages/market/18-global-insights'],
+  '需要 DSH_E2E_MARKET_LIVE=1', 'DSH_E2E_MARKET_LIVE');
+allow(['packages/market/14-activity'], '设置 DSH_E2E_ACTIVITY_DAY 为预期交易日 YYYY-MM-DD', 'DSH_E2E_ACTIVITY_DAY');
+allow(['packages/market/16-a-share-signals'], '需要 DSH_E2E_SIGNAL_LIVE=1', 'DSH_E2E_SIGNAL_LIVE');
 allow(['packages/market/13-offline-supply'], '仅隔离的离线行情宿主提供这组东财响应', 'DSH_E2E_MARKET_OFFLINE');
 allow(['07-real-provider', '13-crypto-info', '14-binance-live'].map(name => 'packages/stock-detail/' + name),
   '需要 DSH_E2E_REAL_DETAIL=1 与公网', 'DSH_E2E_REAL_DETAIL');

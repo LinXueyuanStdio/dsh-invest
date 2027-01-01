@@ -4,7 +4,7 @@ import { marketPanel, openMarket, openMarketTab } from '../../support/market.ts'
 import { useChinese, restorePreferences } from '../../support/watchlist.ts';
 
 test('全球分析卡片真实供数、周期切换、详情和财经日历', async ({ page }, info) => {
-  test.skip(process.env.DSH_E2E_MARKET_LIVE !== '1');
+  test.skip(process.env.DSH_E2E_MARKET_LIVE !== '1', '需要 DSH_E2E_MARKET_LIVE=1');
   test.setTimeout(150000);
   const frames = new Map<string, string>();
   const failed: string[] = [];
@@ -230,7 +230,7 @@ for (const mobile of [false, true]) {
   test.describe(mobile ? '触屏' : '桌面', () => {
     test.use({ hasTouch: mobile, viewport: { width: 1440, height: 960 } });
     test('全球默认布局按方案 A 排列，首屏与日历不溢出', async ({ page }, info) => {
-      test.skip(process.env.DSH_E2E_MARKET_LIVE !== '1');
+      test.skip(process.env.DSH_E2E_MARKET_LIVE !== '1', '需要 DSH_E2E_MARKET_LIVE=1');
       test.setTimeout(100000);
       const root = await openMarket(page);
       await useChinese(page);

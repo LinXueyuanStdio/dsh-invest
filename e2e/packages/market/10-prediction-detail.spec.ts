@@ -15,12 +15,14 @@ for (const venue of ['polymarket', 'kalshi', 'fortytwo']) {
     }
 
     const question = await outcome.locator('span').first().textContent();
+    // 榜单会实时刷新并重排；按刚读到的那条问题去点，别让 first() 在刷新后落到另一条。
+    const picked = board.locator('.dsh-invest-market-outcome').filter({ hasText: question! }).first();
     const [history] = await Promise.all([
       page.waitForResponse((response) => {
         const request = new URL(response.url());
         return request.pathname === '/dsh-invest/router/history' && request.searchParams.get('venue') === venue;
       }),
-      outcome.click({ timeout: 15_000 }),
+      picked.click({ timeout: 15_000 }),
     ]);
     const detail = page.locator('[data-testid="instrument-detail-page"][data-variant="page"]').last();
     await expect(detail).toHaveAttribute('data-tab', 'core:profile');
