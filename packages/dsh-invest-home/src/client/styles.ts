@@ -509,19 +509,85 @@ ${STORY_CSS}
   border-bottom: 1px solid color-mix(in srgb, var(--home-border) 72%, transparent);
 }
 
-.dsh-invest-home-card-head-text {
+.dsh-invest-home-card-meta {
+  position: relative;
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: min(30%, 92px);
+  min-height: 22px;
+}
+
+.dsh-invest-home-card-meta > .dsh-invest-home-card-source {
+  min-width: 0;
+  max-width: 100%;
+  margin-left: 0;
+}
+
+/* 覆盖把手前的整组操作，状态变化不参与标题行排版。 */
+.dsh-invest-home-card-status {
+  position: absolute;
+  inset-inline-end: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  white-space: nowrap;
+  opacity: var(--home-status-opacity, 0);
+  pointer-events: none;
+}
+
+.dsh-invest-home-card-status > .dsh-invest-home-card-chip {
+  flex: 0 1 auto;
   min-width: 0;
 }
 
-.dsh-invest-home-card-head-text > :is(.dsh-invest-home-card-chip, .dsh-invest-home-card-dot) {
-  margin-inline-start: 6px;
+.dsh-invest-home-card-status .dsh-invest-home-card-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dsh-invest-home-card-retry {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--home-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--home-accent);
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.6;
+  cursor: pointer;
+  pointer-events: var(--home-retry-events, none);
+}
+
+.dsh-invest-home-card-status:not(:empty) ~ * {
+  opacity: calc(1 - var(--home-status-opacity, 0));
+}
+
+.dsh-invest-home-card-meta:has(> .dsh-invest-home-card-status :focus-visible) {
+  --home-status-opacity: 1;
+  --home-retry-events: auto;
+}
+
+@media (hover: hover) {
+  /* 直接指向来源或切换按钮、菜单已展开时，让出原操作。 */
+  .dsh-invest-home-card:hover > .dsh-invest-home-card-head
+    > .dsh-invest-home-card-meta:not(:has(:focus-visible, [aria-haspopup][aria-expanded="true"], > :not(.dsh-invest-home-card-status):hover)) {
+    --home-status-opacity: 1;
+    --home-retry-events: auto;
+  }
+
+  /* 触屏保留正文里的失败重试入口。 */
+  .dsh-invest-home-card[data-state="error"] > .dsh-invest-home-card-body .dsh-invest-home-card-state-action { display: none; }
 }
 
 .dsh-invest-home-card-title {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   margin: 0;
   padding: 0;

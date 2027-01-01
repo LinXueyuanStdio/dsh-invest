@@ -101,3 +101,67 @@ test('发现页选源支持点击、右键和触摸长按，缺凭据时预选�
   await expect(page.getByTestId('provider-config-picker-trigger')).toContainText(/同花顺|THS|iFinD|HiThink/i);
   await expect(page.getByTestId('provider-config-form-apiKey')).toBeVisible();
 });
+
+test.describe('发现页悬停操作', () => {
+  test.use({ hasTouch: false });
+
+  test('发现页选源与悬停重试共用把手左侧，窄屏首行不跳动', async ({ page }, info) => {
+    test.setTimeout(65_000);
+    const points = [{ date: '2026-12-31', amount: 13500e8 }];
+    let markStale: () => void;
+    await routeDataset(page, (id, _params, push) => {
+      if (id !== 'home:turnover') return id.startsWith('home:') ? null : undefined;
+      markStale = () => push({ points }, 'tencent:turnover', true);
+      return { points };
+    }, { 'home:turnover': 'tencent:turnover' });
+
+    const home = await openDiscover(page);
+    await page.locator('[data-sidebar-right-mode="fullscreen"]').first().click();
+    const card = home.locator('article[data-card-local="turnover"]');
+    const head = card.locator('.dsh-invest-home-card-head');
+    const title = head.locator('.dsh-invest-home-card-title');
+    const source = head.locator('button.dsh-invest-home-card-source');
+    const status = head.locator('.dsh-invest-home-card-status');
+    const retry = status.getByRole('button', { name: /重试|Retry/i });
+    const layout = () => head.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return [box.height, ...['title', 'source', 'handle'].map(part =>
+        el.querySelector('.dsh-invest-home-card-' + part)!.getBoundingClientRect().x - box.x)];
+    });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.mouse.move(2, 3);
+      await head.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      await expect(source).toHaveText(/腾讯财经|Tencent Finance/);
+      await expect(card).toHaveAttribute('data-cached', 'false');
+      await expect(status).toBeEmpty();
+      const before = await layout();
+      markStale!();
+      await expect(retry).toHaveCount(1);
+      await expect(status).toHaveCSS('opacity', '0');
+      await expect(source).toHaveCSS('opacity', '1');
+      await title.hover();
+      await expect(status).toHaveCSS('opacity', '1');
+      await expect(source).toHaveCSS('opacity', '0');
+      expect(await layout()).toEqual(before);
+      const gap = await head.evaluate(el => el.querySelector('.dsh-invest-home-card-handle')!.getBoundingClientRect().left
+        - el.querySelector('.dsh-invest-home-card-status')!.getBoundingClientRect().right);
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThanOrEqual(6);
+      await head.screenshot({ path: info.outputPath('home-hover-' + width + '.png') });
+      await retry.click();
+      await expect(status).toBeEmpty();
+      await expect(source).toHaveCSS('opacity', '1');
+      expect(await layout()).toEqual(before);
+      await expect(page.locator('[data-home-card-detail="turnover"]')).toHaveCount(0);
+    }
+
+    markStale!();
+    await title.hover();
+    await expect(status).toHaveCSS('opacity', '1');
+    await source.click();
+    await expect(page.getByRole('menuitem', { name: /自动选择|Automatic/ })).toBeVisible();
+    await expect(source).toHaveCSS('opacity', '1');
+    await expect(status).toHaveCSS('opacity', '0');
+  });
+});

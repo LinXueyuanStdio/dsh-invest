@@ -274,20 +274,30 @@ describe('CardFrame:数据状态', () => {
     expect(mounted.query('.dsh-invest-home-card-chip')?.textContent).toBe('正在读取');
   });
 
-  it('缓存更新后移除状态章和圆点，保留来源，失败时重新显示提示', () => {
+  it('把手前的状态层重试不打开详情，最新数据只保留来源', async () => {
+    const retry = vi.fn();
+    const onOpen = vi.fn();
     const card = cardOf({ resolved: { id: 'home:hot-stocks', via: 'scene' } });
     const render = (data: HomeCardData) => createElement(CardFrame, {
-      card, openable: true, data, onOpen: () => undefined,
+      card, openable: true, data, onOpen, onReorder: vi.fn(),
     }, 'body');
-    mounted = mount(render({ status: 'ready', value: {}, asOf: 1, cached: true, source: 'sina:hot' }));
-    expect(mounted.query('.dsh-invest-home-card-chip + .dsh-invest-home-card-source')?.textContent).toBe('新浪财经');
+    mounted = mount(render({ status: 'ready', value: {}, asOf: 1, cached: true, source: 'sina:hot', retry }));
+    expect(mounted.query('.dsh-invest-home-card-status + .dsh-invest-home-card-source')?.textContent).toBe('新浪财经');
     expect(mounted.query('.dsh-invest-home-card-chip')?.textContent).toBe('缓存');
+    expect(mounted.query('.dsh-invest-home-card-meta + .dsh-invest-home-card-handle')).not.toBeNull();
+    await click(mounted.query('.dsh-invest-home-card-status button'));
+    expect(retry).toHaveBeenCalledOnce();
+    expect(onOpen).not.toHaveBeenCalled();
     mounted.rerender(render({ status: 'ready', value: {}, asOf: Date.now(), source: 'sina:hot' }));
+    expect(mounted.query('.dsh-invest-home-card-retry')).toBeNull();
     expect(mounted.query('.dsh-invest-home-card-chip')).toBeNull();
     expect(mounted.query('.dsh-invest-home-card-dot')).toBeNull();
     expect(mounted.query('.dsh-invest-home-card-source')?.textContent).toBe('新浪财经');
 
-    mounted.rerender(render({ status: 'error', code: 'upstream-error', message: '上游挂了', retry: () => undefined }));
+    mounted.rerender(render({ status: 'error', code: 'upstream-error', message: '上游挂了', retry }));
+    await click(mounted.query('.dsh-invest-home-card-retry'));
+    expect(retry).toHaveBeenCalledTimes(2);
+    expect(onOpen).not.toHaveBeenCalled();
     const chip = mounted.query('.dsh-invest-home-card-chip');
     expect(chip?.getAttribute('data-tone')).toBe('error');
     expect(chip?.textContent).toBe('读取失败');

@@ -139,7 +139,10 @@ function Probe(props: ProbeProps): ReactElement {
     ...(props.minIntervalMs === undefined ? {} : { minIntervalMs: props.minIntervalMs }),
     active: props.active,
   });
-  return createElement('div', { 'data-status': card.status }, stateBody(card));
+  return createElement('div', { 'data-status': card.status }, stateBody(card),
+    card.status === 'ready' && card.retry && createElement('button', {
+      type: 'button', 'aria-label': DICT_ZH['card.retry'], onClick: card.retry,
+    }));
 }
 
 /** 带观察目标的探针(IntersectionObserver 用例)。 */
@@ -696,7 +699,7 @@ describe('缓存', () => {
     expect(mounted.text()).toContain('ready:');
   });
 
-  it('先渲染持久层的旧数据(带 stale),推送到达后覆盖', async () => {
+  it('缓存上重试复用订阅，新帧到达前保留原数据', async () => {
     vi.useFakeTimers();
     const data = makeData({
       peekScene: (dataset) => (dataset === 'x:y'
@@ -714,8 +717,13 @@ describe('缓存', () => {
     expect(data.subscribeScene).not.toHaveBeenCalled();
 
     await advance(300);
+    await flush(() => { (mounted!.query('button') as HTMLButtonElement).click(); });
+    expect(data.refreshScene).toHaveBeenCalledWith('x:y', { limit: 20 });
+    expect(data.subscribeScene).toHaveBeenCalledOnce();
+    expect(mounted.text()).toBe('ready:{"n":0}:1:stale:cached');
     await flush(() => { data.emit('x:y', { data: { n: 1 }, asOf: 5 }); });
     expect(mounted.text()).toBe('ready:{"n":1}:5');
+    expect(mounted.query('button')).toBeNull();
   });
 
   it('缺凭据时让出缓存画面，保存后原订阅的新帧直接恢复卡片', async () => {

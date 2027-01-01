@@ -25,7 +25,7 @@
  * @module dsh-invest-home/client/discover/use-card-data
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import type { HomeCardData, HomeCardResolved } from '../../shared/cards.ts';
 import { HOME_CARD_SCENES } from '../../shared/card-scenes.ts';
@@ -290,10 +290,13 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
   const retry = useCallback((): void => {
     const current = dataTargetRef.current;
     if (current === undefined) return;
-    const loading: HomeCardData = { status: 'loading' };
-    // 先更新 ref:同一 tick 内紧跟的 onStatus('down') 不该把刚点下的重试又判成错误。
-    stateRef.current = loading;
-    setState(loading);
+    // 刷新缓存或过期帧时继续展示已有内容。
+    if (stateRef.current.status !== 'ready') {
+      const loading: HomeCardData = { status: 'loading' };
+      // 先更新 ref:同一 tick 内紧跟的 onStatus('down') 不该把刚点下的重试又判成错误。
+      stateRef.current = loading;
+      setState(loading);
+    }
     if (!subscribed.current) {
       setAttempt(n => n + 1);
       return;
@@ -481,5 +484,7 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
     };
   }, [data, key, active, visible, docVisible, retry, attempt, immediate]);
 
-  return state;
+  return useMemo(() => state.status === 'ready' && (state.cached || state.stale)
+    ? { ...state, retry }
+    : state, [state, retry]);
 }

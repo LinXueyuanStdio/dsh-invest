@@ -172,6 +172,8 @@ export function CardFrame(props: CardFrameProps): ReactElement {
     })
     : setup ? null : createElement(StatusChip, { data, locale });
 
+  const retry = !setup && (data?.status === 'error' || data?.status === 'ready') ? data.retry : undefined;
+
   return createElement('article', {
     className: 'dsh-invest-home-card',
     role: 'group',
@@ -189,39 +191,46 @@ export function CardFrame(props: CardFrameProps): ReactElement {
     onClick: onCardClick,
   },
   createElement('header', { className: 'dsh-invest-home-card-head' },
-    createElement('div', { className: 'dsh-invest-home-card-head-text' },
-      titleNode,
-      status,
-      badge || (credit && createElement('span', { className: 'dsh-invest-home-card-source' }, credit))),
-    menu,
-    variants.length > 1 && onSelectVariant !== undefined
-      ? createElement(Menu, {
-        open: variantOpen,
-        align: 'end',
-        portal: true,
-        selection: 'fill',
-        selectedId: card.id,
-        items: variants.map((variant) => ({
-          id: variant.id,
-          label: locale === 'en' ? variant.ownerLabel.en : variant.ownerLabel.zh,
-        })),
-        onSelect: (id: string) => {
-          setVariantOpen(false);
-          if (id !== card.id) onSelectVariant(id);
-        },
-        onClose: () => { setVariantOpen(false); },
-        anchor: createElement('button', {
+    titleNode,
+    createElement('div', { className: 'dsh-invest-home-card-meta' },
+      createElement('span', { className: 'dsh-invest-home-card-status' },
+        retry && createElement('button', {
           type: 'button',
-          className: 'dsh-invest-home-card-variant',
+          className: 'dsh-invest-home-card-retry',
           'data-card-interactive': 'true',
-          'aria-haspopup': 'menu',
-          'aria-expanded': variantOpen,
-          'aria-label': dictionaryFor(locale)['card.switchVariant'],
-          title: dictionaryFor(locale)['card.switchVariant'],
-          onClick: () => { setVariantOpen((open) => !open); },
-        }, createElement(ChevronDown, { size: 13, 'aria-hidden': 'true' })),
-      })
-      : null,
+          onClick: retry,
+        }, dictionaryFor(locale)['card.retry']),
+        status),
+      badge || (credit && createElement('span', { className: 'dsh-invest-home-card-source' }, credit)),
+      variants.length > 1 && onSelectVariant !== undefined
+        ? createElement(Menu, {
+          open: variantOpen,
+          align: 'end',
+          portal: true,
+          selection: 'fill',
+          selectedId: card.id,
+          items: variants.map((variant) => ({
+            id: variant.id,
+            label: locale === 'en' ? variant.ownerLabel.en : variant.ownerLabel.zh,
+          })),
+          onSelect: (id: string) => {
+            setVariantOpen(false);
+            if (id !== card.id) onSelectVariant(id);
+          },
+          onClose: () => { setVariantOpen(false); },
+          anchor: createElement('button', {
+            type: 'button',
+            className: 'dsh-invest-home-card-variant',
+            'data-card-interactive': 'true',
+            'aria-haspopup': 'menu',
+            'aria-expanded': variantOpen,
+            'aria-label': dictionaryFor(locale)['card.switchVariant'],
+            title: dictionaryFor(locale)['card.switchVariant'],
+            onClick: () => { setVariantOpen((open) => !open); },
+          }, createElement(ChevronDown, { size: 13, 'aria-hidden': 'true' })),
+        })
+        : null),
+    menu,
     !onReorder ? null : createElement('button', {
       type: 'button',
       className: 'dsh-invest-home-card-handle',
