@@ -5,9 +5,11 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 
 {/* 由 scripts/gen-reference.mjs 生成，不要手改 */}
 
-下表列出核心和数据源插件源码中声明的动作。要查当前安装的插件、动态动作和参数，读取 `GET /dsh-invest/action-catalog`。不带 `sessionId` 时只列宿主动作，指定会话后可查看该会话已连接的客户端动作。
+下表按功能列出核心和数据源插件的动作。在对话中用 [invest_action](./invest-action) 的 `list_actions` 查当前会话可用的动作，用 `view_action` 查参数和示例。
 
-- `host` 在宿主执行，`client` 需要对应页面在线。`display` 表示结果适合在界面查看。
+通过 HTTP 查询时，`GET /dsh-invest/action-catalog` 默认只列宿主动作。指定 `sessionId` 后还可查看该会话已就绪的客户端动作。
+
+- `host` 在宿主执行，`client` 在客户端执行。`headless` 可在后台运行，`display` 可在后台执行并提示用户去相应页面查看，`render` 需要当前会话的页面就绪。
 - `pure` 可重复读取，`mutable` 会改变状态。写入超时先核对结果，尤其不要重复提交订单。`—` 表示静态分析未能确定。
 
 ## 账户、组合与风控

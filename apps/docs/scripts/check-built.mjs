@@ -70,6 +70,7 @@ const queries = [
   ["执行会话", "/trading"],
   ["备份", "/privacy"],
   ["VenueManifest", "/provider-manifest-fields"],
+  ["invest_action", "/invest-action"],
   ["pinToSidebar", "/config"],
 ];
 for (const [term, route] of queries) {

@@ -71,7 +71,7 @@ export default defineConfig({
         ],
       },
       { label: "测试与发布", icon: "flask-conical", items: ["/testing", "/publishing"] },
-      { label: "接口参考", icon: "book-open", items: ["/provider-manifest-fields", "/actions", "/http-routes", "/config"] },
+      { label: "接口参考", icon: "book-open", items: ["/provider-manifest-fields", "/invest-action", "/actions", "/http-routes", "/config"] },
     ],
   },
   deployment: {
