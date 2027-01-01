@@ -16,7 +16,7 @@
 
 import { expect, test } from '@playwright/test';
 import { TOKEN_PLAN_PASSWORD, TOKEN_PLAN_USERNAME } from '../../fixtures/mock-token-plan.mjs';
-import { selectAcross, touchDrag } from '../../support/touch.ts';
+import { touchDrag } from '../../support/touch.ts';
 import { openHome } from '../../support/home.ts';
 
 test.describe('US-1 首页', () => {
@@ -111,16 +111,15 @@ test.describe('US-1 首页', () => {
     await expect.poll(() => discoverCards.count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(1);
     await page.waitForTimeout(350);
 
-    // 状态章现在悬停时才显示且不可选中；改用它旁边可拖选的成交趋势正文。
-    const text = activePanel.locator('.dsh-invest-home-tencent-turnover-meta span:visible').filter({ hasText: /\S/ }).first();
-    // 数据到达会重排瀑布流。每次拖选前重新定位，且必须选到目标内的文字。
-    await expect(async () => {
-      await text.scrollIntoViewIfNeeded({ timeout: 3_000 });
-      await page.evaluate(() => window.getSelection()?.removeAllRanges());
-      const selected = (await selectAcross(page, text)).trim();
-      expect(selected.length).toBeGreaterThan(0);
-      expect(await text.innerText()).toContain(selected);
-    }).toPass({ timeout: 30_000 });
+    // 鼠标横拖不翻页；只有触屏手势才翻页（上面已用 touchDrag 切到第三页）。
+    // 卡片正文可能一直在加载，这里不依赖上游是否到达。
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+    await page.mouse.move(box!.x + box!.width * 0.8, box!.y + 120);
+    await page.mouse.down();
+    await page.mouse.move(box!.x + box!.width * 0.2, box!.y + 120, { steps: 6 });
+    // 卡片自己带点击行为；松手前移到聊天区空白，别把这次拖动当成点击打开详情。
+    await page.mouse.move(400, 500, { steps: 5 });
+    await page.mouse.up();
     await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('[data-dsh-invest-page-stack]')).toHaveCount(0);
     await page.evaluate(() => { window.getSelection()?.removeAllRanges(); });

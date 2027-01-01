@@ -357,14 +357,18 @@ for (const one of HOME_CASES) {
       if (one.chip !== undefined) {
         const chip = panel.locator('.dsh-invest-home-ranking-chip').filter({ hasText: one.chip });
         await expect(chip).toHaveCount(1, { timeout: 20_000 });
-        await chip.click();
+        // 已是当前榜时按钮上叠着标题状态条（失败时的重试），不要再点它。
+        if (await chip.getAttribute('aria-pressed') !== 'true') await chip.click();
       }
       const rows = panel.locator('.dsh-invest-home-ranking-row');
       const content = rows.first().or(panel.getByRole('alert')).first();
+      // 锁定的源需要凭据但此部署没配（例如没有 INFOWAY_API_KEY）：面板只给配置入口。
+      const setup = panel.locator('.dsh-invest-home-source-setup');
       if (one.scene === 'home:ranking:eastmoney.a-share-limit-up') {
         // 盘前可以没有涨停股。必须是目标订阅的明确空数组，且当前榜单也展示空态。
         const empty = panel.locator('.dsh-invest-home-ranking-state').filter({ hasText: /^(暂无数据|No data)$/ });
         await expect.poll(async () => await content.isVisible()
+          || await setup.isVisible().catch(() => false)
           || (watched.receivedEmpty(one.source) && await empty.isVisible()), { timeout: 90_000 }).toBe(true);
         if (watched.receivedEmpty(one.source) && await empty.isVisible()) {
           await expect(rows).toHaveCount(0);
@@ -372,7 +376,16 @@ for (const one of HOME_CASES) {
           return;
         }
       } else {
-        await expect(content).toBeVisible({ timeout: 90_000 });
+        await expect.poll(async () => await setup.isVisible().catch(() => false)
+          || await content.isVisible(), { timeout: 90_000 }).toBe(true);
+      }
+      if (await setup.isVisible().catch(() => false)) {
+        testInfo.annotations.push({
+          type: 'upstream-restriction',
+          description: `${one.source} 未配置凭据，页面停在数据源配置引导`,
+        });
+        await page.screenshot({ path: testInfo.outputPath(one.slug + '-unconfigured.png'), fullPage: true });
+        return;
       }
       if (!await rows.first().isVisible()) {
         const failure = await pinnedUpstreamFailure(page, panel, one, headers, sampleAt, watched);
