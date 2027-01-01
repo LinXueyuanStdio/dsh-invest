@@ -61,7 +61,7 @@ describe('Twelve Data provider 配置', () => {
       .rejects.toThrow(/凭据域/);
   });
 
-  it('数据面认证也读凭据缝：provider.configure 写入后取数路径拿得到 Key', async () => {
+  it('数据面认证也读凭据缝：settings.configure_provider 写入后取数路径拿得到 Key', async () => {
     const { seam } = seamOf('vault-key');
     const auth = createTwelveAuth({ environment: () => ({}), credentials: () => seam as never });
     expect(await auth.resolve(undefined)).toBe('vault-key');

@@ -70,12 +70,12 @@ const CHART_ARG = {
   description: '图的 slug;省略 = 当前图(索引里的 active)',
 } as const;
 
-/** 画线锚点:时间取 `chart.bars` 的 time,价格用原始价。 */
+/** 画线锚点:时间取 `chart.read_bars` 的 time,价格用原始价。 */
 const DRAWING_POINT_ARGS = {
   type: 'object',
   required: ['time', 'price'],
   properties: {
-    time: { type: 'integer', description: 'bar 时间(epoch 毫秒,取 chart.bars 的 time)' },
+    time: { type: 'integer', description: 'bar 时间(epoch 毫秒,取 chart.read_bars 的 time)' },
     price: { type: 'number' },
   },
 } as const;
@@ -95,7 +95,7 @@ const DRAWING_ID_ARGS = {
 } as const;
 
 /**
- * `chart.bars` 的缺省与上限。
+ * `chart.read_bars` 的缺省与上限。
  *
  * 一根 bar 约 100 字符,200 根就是 20KB —— 工具结果只有 4000 字符预算,超出会
  * 截成半段 JSON。默认给最近 30 根,`barOffset` 往更早翻页,单次 `limit` 上限 200。
@@ -770,7 +770,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       },
       examples: [{}, { chartSlug: 'main' }],
       errors: ['bad-args', 'stale-revision'],
-      links: ['chart.close_intraday', 'chart.get_state', 'chart.bars'],
+      links: ['chart.close_intraday', 'chart.get_state', 'chart.read_bars'],
       idempotency: 'mutable',
       async run(args, context) {
         const store = await deps.charts(context ?? {});
@@ -857,7 +857,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       },
     },
     {
-      name: 'chart.bars',
+      name: 'chart.read_bars',
       side: 'host',
       class: 'headless',
       title: '读最近 N 根 K 线(默认 30 根;barOffset 往更早翻页)',

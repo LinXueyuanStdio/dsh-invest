@@ -51,7 +51,7 @@ MCP 的 `tools/list` 返回一个工具 `invest_action`。这样客户端只需�
 
 ## 权限
 
-默认只开放宿主标为 `pure` 的 `data.*` 和 `source.list`。查询可能使用工作台配置的付费数据源和配额。要读取图表或策略，在启动命令末尾按完整动作名追加授权，例如 `--allow chart.list --allow strategy.list`。更新配置后重启 MCP 连接。可用的宿主动作可用 `dsh-invest list --no-spawn` 查看。
+默认只开放宿主标为 `pure` 的 `data.*` 和 `settings.list_sources`。查询可能使用工作台配置的付费数据源和配额。要读取图表或策略，在启动命令末尾按完整动作名追加授权，例如 `--allow chart.list --allow strategy.list`。更新配置后重启 MCP 连接。可用的宿主动作可用 `dsh-invest list --no-spawn` 查看。
 
 **只给可信的客户端授权。** `--allow` 对整条连接生效，按动作名放行，无法限制动作的参数。授权账户查询可能让模型看到私有数据，授权写入或交易动作可能改变工作区或产生真实委托。MCP 不额外提供逐次审批，工作台自身的校验仍生效。签发密钥的 `executor.api_key.create` 不通过 MCP 开放。工作台内要求真实 DSH 会话或页面的功能可能拒绝外部调用。
 

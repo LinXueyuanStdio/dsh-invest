@@ -375,7 +375,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
       ...fields({ ok: bool, state: str, code: str, message: str }, ['ok', 'state']),
       description: '连通性结果与失败原因',
     },
-    links: ['executor.read_account', 'provider.configure'],
+    links: ['executor.read_account', 'settings.configure_provider'],
     errors: ['bad-args', 'data-unavailable'],
   },
   'network.egress_ip': {
@@ -653,7 +653,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
       ],
     },
   },
-  'live.detach': { examples: [{}], returns: fields({ ok: bool, sessionId: str }) },
+  'executor.detach_live': { examples: [{}], returns: fields({ ok: bool, executorSessionId: str }) },
 
   'backtest.engines': {
     examples: [{}],
@@ -777,7 +777,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
       },
       ['charts', 'openChartSlugs'],
     ),
-    links: ['chart.bars'],
+    links: ['chart.read_bars'],
   },
   'chart.set_instrument': { examples: [{ instrument }], returns: fields({ ...chart, instrument: obj }) },
   'chart.set_timeframe': { examples: [{ timeframe: '1d' }], returns: fields({ ...chart, timeframe: str }) },
@@ -822,7 +822,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
       anyOf: [fields({ path: str, bytes: int }), fields({ error: str }), fields({ dataUrl: str })],
       description: '工具将客户端返回的 dataUrl 保存为 PNG，成功返回 path 和 bytes，保存失败返回 error。',
     },
-    links: ['chart.bars'],
+    links: ['chart.read_bars'],
     errors: ['client-unavailable', 'ui-not-ready'],
   },
 
@@ -907,7 +907,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'download.series': {
     examples: [{ ...intent, limit: 20 }],
     returns: { ...series, description: '已落盘的序列与分页' },
-    links: ['chart.bars'],
+    links: ['chart.read_bars'],
   },
   'download.progress': {
     examples: [intent],
@@ -1044,7 +1044,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
       },
     ],
     returns: revision,
-    links: ['watchlist.list', 'chart.bars'],
+    links: ['watchlist.list', 'chart.read_bars'],
     errors: ['bad-args'],
   },
   'watchlist.remove': { examples: [membership], returns: revision, links: ['watchlist.list'] },
@@ -1080,30 +1080,30 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
       outputs: strings,
     }),
   },
-  'world.focus': { examples: [{ country: 'CHN', indicatorCode: 'NY.GDP.MKTP.CD' }], returns: focus },
-  'world.compare': { examples: [{ countries: ['CHN', 'USA'], indicatorCode: 'NY.GDP.MKTP.CD' }], returns: focus },
-  'research.download_pdf': {
+  'world.focus': { examples: [{ country: 'CHN', indicatorCode: 'NY.GDP.MKTP.CD' }, { country: 'CHN', compare: ['CHN', 'USA'] }], returns: focus },
+
+  'research.eastmoney.download_pdf': {
     examples: [{ infoCode: 'AP202601010000000001' }],
     returns: fields({ file: str, bytes: int, url: str, infoCode: str }, ['file', 'bytes']),
   },
-  'finnhub.download_filing': {
+  'research.finnhub.download_filing': {
     examples: [{ documentId: 'filing_demo' }],
     returns: fields({ path: str, bytes: int }),
   },
 
-  'chart.indicator_list': { examples: [{}] },
-  'chart.indicator_search': { examples: [{ query: 'RSI', limit: 10 }] },
-  'chart.indicator_open': { examples: [{ tabId: 'all', query: 'RSI' }] },
-  'chart.indicator_add': { examples: [{ indicatorId: 'native:rsi' }] },
-  'chart.indicator_remove': { examples: [{ handleId: 'handle_demo' }] },
-  'chart.indicator_favorite': { examples: [{ ...indicator, favorite: true }] },
+  'chart.list_indicators': { examples: [{}] },
+  'chart.search_indicators': { examples: [{ query: 'RSI', limit: 10 }] },
+  'chart.open_indicator_picker': { examples: [{ tabId: 'all', query: 'RSI' }] },
+  'chart.add_indicator': { examples: [{ indicatorId: 'native:rsi' }] },
+  'chart.remove_indicator': { examples: [{ handleId: 'handle_demo' }] },
+  'indicator.set_favorite': { examples: [{ ...indicator, favorite: true }] },
   'indicator.search': { examples: [{ query: '均线', limit: 10 }] },
   'indicator.get': { examples: [indicator] },
-  'indicator.attach_strategy': { examples: [{ ...strategy, ...indicator }] },
-  'executor.indicator_attach': { examples: [{ ...session, ...indicator }] },
+  'strategy.attach_indicator': { examples: [{ ...strategy, ...indicator }] },
+  'executor.attach_indicator': { examples: [{ ...session, ...indicator }] },
 
-  'me.schedule.event-alert.list': { examples: [{}], returns: fields({ tasks: array(taskView) }) },
-  'me.schedule.event-alert.create': {
+  'schedule.event_alert.list': { examples: [{}], returns: fields({ tasks: array(taskView) }) },
+  'schedule.event_alert.create': {
     examples: [
       {
         title: '回购公告',
@@ -1112,35 +1112,34 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     ],
     returns: taskView,
   },
-  'me.schedule.event-alert.update': { examples: [{ ...task, title: '回购进展' }], returns: taskView },
-  'me.schedule.event-alert.pause': { examples: [task], returns: taskView },
-  'me.schedule.event-alert.resume': { examples: [task], returns: taskView },
-  'me.schedule.event-alert.run': { examples: [task], returns: runView },
-  'me.schedule.event-alert.lastResult': {
+  'schedule.event_alert.update': { examples: [{ ...task, title: '回购进展' }], returns: taskView },
+  'schedule.event_alert.pause': { examples: [task], returns: taskView },
+  'schedule.event_alert.resume': { examples: [task], returns: taskView },
+  'schedule.event_alert.run': { examples: [task], returns: runView },
+  'schedule.event_alert.read_history': {
     examples: [task],
     returns: fields({ task: taskView, runs: array(runView) }),
   },
-  'me.schedule.price-alert.list': { examples: [{}], returns: fields({ alerts: array(alertView) }) },
-  'me.schedule.price-alert.create': {
+  'schedule.price_alert.list': { examples: [{}], returns: fields({ alerts: array(alertView) }) },
+  'schedule.price_alert.create': {
     examples: [{ title: '价格提醒', rule: { instrument, direction: 'above', level: 100, timeframe: '5m' } }],
     returns: alertView,
   },
-  'me.schedule.price-alert.update': { examples: [{ ...alert, title: '价格观察' }], returns: alertView },
-  'me.schedule.price-alert.pause': { examples: [alert], returns: alertView },
-  'me.schedule.price-alert.resume': { examples: [alert], returns: alertView },
-  'me.schedule.price-alert.remove': { examples: [alert], returns: fields({ deleted: bool }) },
-  'me.schedule.price-alert.lastEvent': { examples: [alert], returns: fields({ view: alertView, hits: rows }) },
+  'schedule.price_alert.update': { examples: [{ ...alert, title: '价格观察' }], returns: alertView },
+  'schedule.price_alert.pause': { examples: [alert], returns: alertView },
+  'schedule.price_alert.resume': { examples: [alert], returns: alertView },
+  'schedule.price_alert.remove': { examples: [alert], returns: fields({ deleted: bool }) },
+  'schedule.price_alert.read_history': { examples: [alert], returns: fields({ view: alertView, hits: rows }) },
 
-  'me.token_plan.status': { examples: [{}], returns: ai },
-  'me.token_plan.balance': { examples: [{}], returns: ai },
-  'me.token_plan.login': { examples: [{ username: '<用户名>', password: '<密码>' }], returns: login },
-  'me.token_plan.login_2fa': { examples: [{ flowToken: '<验证流程标识>', code: '<验证码>' }], returns: login },
-  'me.token_plan.logout': { examples: [{}], returns: ai },
-  'me.token_plan.register': { examples: [{}], returns: opened },
-  'me.token_plan.models': { examples: [{}], returns: fields({ models: strings, count: int }) },
-  'me.token_plan.plans': { examples: [{}], returns: fields({ plans: rows }) },
-  'me.token_plan.open_recharge': { examples: [{}], returns: opened },
-  'me.token_plan.recharge_balance': { examples: [{ planId: 1 }], returns: fields({ planId: int, status: ai }) },
+  'token_plan.status': { examples: [{}, { refresh: true }], returns: ai },
+  'token_plan.login': { examples: [{ username: '<用户名>', password: '<密码>' }], returns: login },
+  'token_plan.login_2fa': { examples: [{ flowToken: '<验证流程标识>', code: '<验证码>' }], returns: login },
+  'token_plan.logout': { examples: [{}], returns: ai },
+  'token_plan.open_registration': { examples: [{}], returns: opened },
+  'token_plan.models': { examples: [{}], returns: fields({ models: strings, count: int }) },
+  'token_plan.plans': { examples: [{}], returns: fields({ plans: rows }) },
+  'token_plan.open_recharge': { examples: [{}], returns: opened },
+  'token_plan.purchase_with_balance': { examples: [{ planId: 1 }], returns: fields({ planId: int, status: ai }) },
   'settings.get': { examples: [{}], returns: settings, links: ['settings.set'] },
   'settings.set': {
     examples: [{ settings: { general: { compact: true } } }],
@@ -1158,7 +1157,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     returns: fields({ profile: obj }),
     links: ['profile.get'],
   },
-  'provider.configure': {
+  'settings.configure_provider': {
     examples: [{ providerId: 'binance', values: { apiKey: '…', secret: '…' } }],
     returns: {
       ...fields(
@@ -1177,13 +1176,13 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
       ),
       description: '配置结果；secret 只写不读',
     },
-    links: ['provider.list', 'account.test'],
+    links: ['settings.list_providers', 'account.test'],
     errors: ['bad-args'],
   },
-  'source.configure': {
+  'settings.configure_source': {
     examples: [{ sourceId: 'custom_source_id', enabled: true }],
     returns: { ...fields({ settings, source: obj }), description: '更新后的设置与数据源' },
-    links: ['source.list', 'provider.configure', 'account.test'],
+    links: ['settings.list_sources', 'settings.configure_provider', 'account.test'],
     errors: ['bad-args'],
   },
   'update.check': {
@@ -1199,8 +1198,8 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     },
   },
 
-  'chart.bars': { links: ['chart.screenshot'], errors: ['bad-args', 'data-unavailable'] },
-  'chart.get_state': { links: ['chart.bars'] },
+  'chart.read_bars': { links: ['chart.screenshot'], errors: ['bad-args', 'data-unavailable'] },
+  'chart.get_state': { links: ['chart.read_bars'] },
   'executor.list_accounts': { links: ['executor.read_account', 'executor.list_positions'] },
   'executor.list_inbox': { links: ['executor.submit'] },
   'executor.list_positions': { links: ['executor.read_account', 'executor.list_orders'] },
@@ -1209,10 +1208,8 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     links: ['executor.read_snapshot', 'executor.list_inbox', 'executor.list_orders'],
     errors: ['bad-args', 'action-unknown', 'blocked-session', 'timeout'],
   },
-  'executor.subscribe': { links: ['executor.unsubscribe'], errors: ['bad-args', 'unsupported'] },
-  'executor.unsubscribe': { links: ['executor.subscribe'] },
-  'provider.list': { links: ['provider.configure'] },
-  'source.list': { links: ['source.configure'] },
+  'settings.list_providers': { links: ['settings.configure_provider'] },
+  'settings.list_sources': { links: ['settings.get', 'settings.configure_source', 'settings.list_providers'] },
   'strategy.document.get': { links: ['strategy.document.set'] },
   'strategy.nav': { links: ['strategy.status'] },
   'watchlist.list': { links: ['watchlist.add', 'data.view_instrument'] },

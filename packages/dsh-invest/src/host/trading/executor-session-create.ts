@@ -1,5 +1,5 @@
 /**
- * 从策略派生「创建执行会话」的默认事实：标的清单与风控策略。
+ * 从策略派生「创建执行会话」的默认事实：标的清单、风控与对账策略。
  *
  * 客户端建会话时通常已经把这两项一起发上来（`policies.risk` 带 limits、
  * accounts 带 instruments）；这个模块只负责**缺省值**：agent 通过
@@ -18,8 +18,8 @@ import { paperRiskLimitsOf, type OrderInstrumentRef, type RiskLimits, type Strat
 
 /** 派生输入。 */
 export interface StrategySessionDefaultsInput {
-  /** 策略（只读创建所需的两个字段）；缺省表示不是策略会话。 */
-  readonly strategy: Pick<Strategy, 'riskRuleId' | 'riskRuleConfig'> | undefined;
+  /** 策略（只读创建所需的字段）；缺省表示不是策略会话。 */
+  readonly strategy: Pick<Strategy, 'riskRuleId' | 'riskRuleConfig' | 'reconcilePolicyId' | 'reconcilePolicyConfig'> | undefined;
   /** 调用方显式给的标的清单；`undefined` 才回落到策略 allowlist。 */
   readonly accountInstruments: readonly SessionInstrument[] | undefined;
   /**
@@ -95,6 +95,19 @@ export function strategySessionDefaults(input: StrategySessionDefaultsInput): St
   };
 }
 
+/** 在会话创建时冻结策略选择。显式对账策略整份优先，避免混入另一条规则的配置。 */
+export function strategySessionPolicies(
+  input: Omit<StrategySessionDefaultsInput, 'accountInstruments' | 'accountVenue'>,
+): Readonly<Record<string, SessionPolicy>> {
+  const { providedPolicies, strategy } = input;
+  const { risk } = strategySessionDefaults({ ...input, accountInstruments: undefined });
+  const id = strategy?.reconcilePolicyId;
+  return {
+    ...(id && { reconcile: { version: 1, value: { ...strategy.reconcilePolicyConfig, id } } }),
+    ...providedPolicies,
+    risk,
+  };
+}
 
 /** 推导 paper 默认上限的输入。 */
 export interface PaperSessionDefaultsInput {

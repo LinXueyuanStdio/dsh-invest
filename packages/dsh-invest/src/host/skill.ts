@@ -130,7 +130,7 @@ invest_action { "name": "executor.list_accounts" }
 invest_action { "name": "strategy.list" }
 invest_action { "name": "executor.list_sessions" }
 invest_action { "name": "settings.get" }
-invest_action { "name": "source.list" }
+invest_action { "name": "settings.list_sources" }
 \`\`\`
 
 判据：
@@ -226,11 +226,11 @@ invest_action { "name": "account.create", "args": {
   它一并告诉你该执行器要哪几个凭据字段；不带 id 的列表默认只有摘要）+ \`credentials\`。建 live 账户前先 \`network.egress_ip\` 拿到出口 IP，
   让用户把它填进交易所的 API Key 白名单 —— 不填那一步，密钥第一次用就会被拒。
   ⚠️ 凭据会留在会话记录里 —— 先告诉用户这件事，再问要不要继续。
-- 如果 provider 已经注册了**全局配置**（\`provider.list\` 能列出来，例如 CCXT 的
-  \`ccxt-binance\`），优先用 \`provider.configure\` 把 API Key 写进 DSH 官方凭据域，
+- 如果 provider 已经注册了**全局配置**（\`settings.list_providers\` 能列出来，例如 CCXT 的
+  \`ccxt-binance\`），优先用 \`settings.configure_provider\` 把 API Key 写进 DSH 官方凭据域，
   而不是在会话里贴明文：\`{"providerId":"ccxt-binance","values":{"apiKey":"…","apiSecret":"…"}}\`。
-  这些卡片声明的 \`env\` 是默认值，保存值会覆盖启动环境；secret 不会被 \`provider.list\` 回读。
-  \`provider.list { "detail": "full" }\` 的 \`fields[].env\` 可直接对照用户的 \`.env\`，
+  这些卡片声明的 \`env\` 是默认值，保存值会覆盖启动环境；secret 不会被 \`settings.list_providers\` 回读。
+  \`settings.list_providers { "detail": "full" }\` 的 \`fields[].env\` 可直接对照用户的 \`.env\`，
   \`query\` 也搜 env 名；\`secrets[].source\` 说明值来自工作区 \`.env\`、启动环境还是凭据域。
   写完用 \`data.read_quotes\` 取一次该源验证。
 - 衍生品账户（永续/合约）有三项执行设置，建账户时给全、之后用 \`account.update\` 改：
@@ -336,15 +336,15 @@ invest_action { "name": "executor.submit", "args": {
 ## 6. 数据源（只在真的取不到行情时）
 
 判据：\`settings.get\` 的 \`builtins\` / \`custom\` / \`exchangeSources\` 里一个启用的源
-都没有，**且** \`source.list\` 里也没有带 venue 的插件源 → 需要配。没有「当前源」这种
+都没有，**且** \`settings.list_sources\` 里也没有可用插件源 → 需要配。没有「当前源」这种
 全局选择：取数端点由标的（\`VENUE:TICKER\`）自己带，执行会话的行情源
 来自账户执行器或它绑定的数据源。
-\`source.list\` 列的是**已注册**的源：插件源（装了就有、没有开关）与内置/自定义源都在里面；
+\`settings.list_sources\` 列出已注册的插件源和内置源。自定义源查 \`settings.get\` 的 \`custom\`。插件配置查 \`settings.list_providers\`。
 「列表里没有」时先问用户要装哪个插件，不要自己编一个 id。
-单点开关只对**内置/自定义**源有意义，用 \`source.configure\`，不要手拼整份设置：
+单点开关只对**内置/自定义**源有意义，用 \`settings.configure_source\`，不要手拼整份设置：
 
 \`\`\`
-invest_action { "name": "source.configure", "args": { "sourceId": "<源 id>", "enabled": true } }
+invest_action { "name": "settings.configure_source", "args": { "sourceId": "<源 id>", "enabled": true } }
 \`\`\`
 
 要改代理/通用项才用 \`settings.set\`（整份合并写，只需要给你要改的那几项）：
@@ -531,7 +531,7 @@ invest_action { "name": "executor.create", "args": {
 - 已有关联执行会话时优先 executor.subscribe({executorSessionId,kind:"positions",accountId})。
   账户通道还有 orders、balance、myTrades。策略信号用 datasetId:"dsh-invest:session-signals"。
   未关联先核对身份再用 executor.link。不要把高频逐笔流投给 Agent。
-- data.list_subscriptions 传 executorSessionId 查看会话订阅，省略查看当前 Agent 的研究订阅。
+- executor.list_subscriptions 传 executorSessionId 查看当前 Agent 在该会话中的订阅。data.list_subscriptions 无参查看当前工作区的研究订阅。
   退订按归属用 executor.unsubscribe({executorSessionId,subscriptionId}) 或 data.unsubscribe({subscriptionId})。
 - **背压**：宿主对每条订阅做有界队列 + 合并（K 线按 bar，最新值 kind 只留最后一帧，
   其它 kind 队列满丢最旧）。所以 agent 看到的不是上游每 tick 一帧；不要用订阅条数
@@ -592,7 +592,7 @@ invest_action { "name": "executor.list_events", "args": {
   简况先给段落目录，\`profileSectionIds\` 读正文。
 - \`chart.get_state\` 只给标的/周期/revision 与 \`chart.json\` 绝对路径；
   要画线/指标明细用 \`include\`，整份文档用 \`detail:"full"\`。
-- \`chart.bars\` 默认最近 30 根；更早的历史用 \`offset\` 翻页（\`limit\`+\`offset\`）。
+- \`chart.read_bars\` 默认最近 30 根；更早的历史用 \`barOffset\` 翻页（\`limit\` + \`barOffset\`）。
 - \`strategy.nav\` 默认降采样到 30 点；\`detail:"full"\` 最多 1000 点。
 - strategy.document.get 直接读策略依据，长文按 next 续读。strategy.signal.get 回脚本路径和配置。
 
@@ -712,7 +712,7 @@ invest_action { "name": "executor.submit", "args": {
   （\`strategy-in-use\`）；同意之后按第 7 步的 detach → attach 做。
 - 不要把 API Key / Secret 回显在回复里；它们已经在会话记录里了，别再扩散。
 - 用户没要求时不要开 live；默认 paper。
-- 不要用 \`settings.set\` 手拼整份设置去开关一个源：用 \`source.configure\`（它只能改已有的源；
+- 不要用 \`settings.set\` 手拼整份设置去开关一个源：用 \`settings.configure_source\`（它只能改已有的源；
   要新增源才动 \`settings.set\`）。
 - 不要把 \`ask_user_question\` 和 \`invest_action\` 混起来：前者是宿主工具，后者才是交易动作。
 - **不要把 bars 当逐 tick 行情用**：它一根只投一条；要现价读 \`executor.read_snapshot\`，
@@ -807,7 +807,7 @@ invest_action { "name": "profile.set", "args": { "profile": {
 
 ## 5. 市场 → 标的推荐表
 
-先 \`invest_action { "name": "source.list" }\` 看这个部署现在有什么源，再按市场挑。
+先 \`invest_action { "name": "settings.list_sources" }\` 看这个部署现在有什么源，再按市场挑。
 返回是 \`{total,counts,sources}\` 且默认一页 20 条：用 \`marketType\` / \`assetClass\` / \`query\`
 收窄，或带 \`offset\` 翻页。
 **零配置可用**：A股/ETF、加密、资讯、币种资料、预测市场。
@@ -865,9 +865,9 @@ invest_action { "name": "list_actions", "args": { "autoOpenPath": "chart" } }
 
 ## 9. 数据源与凭据
 
-- \`invest_action { "name": "source.list" }\` / \`{ "name": "settings.get" }\` 看现状；
-  \`source.list\` 默认只回一页，按 \`marketType\` / \`assetClass\` 收窄。
-- 要 Key 的源：引导用户去插件设置里填，**不要把 Key 贴进对话**；\`provider.configure\` 优先于会话里贴明文。
+- \`invest_action { "name": "settings.list_sources" }\` / \`{ "name": "settings.get" }\` 看现状；
+  \`settings.list_sources\` 默认只回一页，按 \`marketType\` / \`assetClass\` 收窄。
+- 要 Key 的源：引导用户去插件设置里填，**不要把 Key 贴进对话**；\`settings.configure_provider\` 优先于会话里贴明文。
 - 需要代理时：先问，再用 \`settings.set\` 写 proxy；不要擅自改。
 - 美股/港股缺凭据时只解释「怎么配」，不假装已经可用。
 

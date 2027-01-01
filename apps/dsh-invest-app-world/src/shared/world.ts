@@ -3,7 +3,6 @@ export const WORLD_NAV_ID = 'world';
 export const WORLD_NAV_ORDER = 50;
 export const WORLD_PAGE_KIND = 'world:focus';
 export const WORLD_ACTION_FOCUS = 'world.focus';
-export const WORLD_ACTION_COMPARE = 'world.compare';
 
 /** 预先声明，给客户端 / 宿主的类型测试一个稳定入口。 */
-export const WORLD_ACTION_NAMES = [WORLD_ACTION_FOCUS, WORLD_ACTION_COMPARE] as const;
+export const WORLD_ACTION_NAMES = [WORLD_ACTION_FOCUS] as const;

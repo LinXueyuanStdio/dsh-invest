@@ -288,7 +288,7 @@ function groupRowOf(
 /**
  * 条目行。
  *
- * 默认是身份 + 位置 + 源 + 显示名:够模型认人、认位置,也能直接喂 `chart.bars` 与
+ * 默认是身份 + 位置 + 源 + 显示名:够模型认人、认位置,也能直接喂 `chart.read_bars` 与
  * 写操作(要 membership id)。备注、标签、加入时间不默认给。
  * @param item - 一条 membership。
  * @param include - 放大开关。

@@ -1,5 +1,5 @@
 /**
- * `me.token_plan.*` 宿主动作。
+ * `token_plan.*` 宿主动作。
  *
  * agent 与 CLI 读同一份注册表。动作只做账户操作,不画界面;「打开充值网页」也只
  * 起系统浏览器并把 URL 一起返回。
@@ -75,7 +75,7 @@ async function loginResult(
       twoFactor: true,
       flowToken: result.twoFactor.flowToken,
       methods: result.twoFactor.methods,
-      note: '需要两步验证:请让用户提供验证码,再调用 me.token_plan.login_2fa。',
+      note: '需要两步验证:请让用户提供验证码,再调用 token_plan.login_2fa。',
     };
   }
   return result.status;
@@ -91,7 +91,7 @@ export function createAiActions(account: AiAccount): readonly AiAction[] {
   const statusArgs: ArgsSchema = { type: 'object', properties: {} };
   return [
     {
-      name: 'me.token_plan.login',
+      name: 'token_plan.login',
       side: 'host',
       class: 'headless',
       title: '登录 Token Plan(用户名密码)',
@@ -111,7 +111,7 @@ export function createAiActions(account: AiAccount): readonly AiAction[] {
       },
     },
     {
-      name: 'me.token_plan.register',
+      name: 'token_plan.open_registration',
       side: 'host',
       class: 'headless',
       title: '打开 Token Plan 网页注册',
@@ -122,14 +122,14 @@ export function createAiActions(account: AiAccount): readonly AiAction[] {
       },
     },
     {
-      name: 'me.token_plan.login_2fa',
+      name: 'token_plan.login_2fa',
       side: 'host',
       class: 'headless',
       title: '完成 Token Plan 两步验证',
       args: {
         type: 'object',
         properties: {
-          flowToken: { type: 'string', description: 'me.token_plan.login 返回的 flowToken' },
+          flowToken: { type: 'string', description: 'token_plan.login 返回的 flowToken' },
           code: { type: 'string', description: '两步验证码' },
         },
         required: ['flowToken', 'code'],
@@ -142,7 +142,7 @@ export function createAiActions(account: AiAccount): readonly AiAction[] {
       },
     },
     {
-      name: 'me.token_plan.logout',
+      name: 'token_plan.logout',
       side: 'host',
       class: 'headless',
       title: '退出 Token Plan',
@@ -153,7 +153,7 @@ export function createAiActions(account: AiAccount): readonly AiAction[] {
       },
     },
     {
-      name: 'me.token_plan.models',
+      name: 'token_plan.models',
       side: 'host',
       class: 'headless',
       title: '列出 Token Plan 可用模型',
@@ -167,30 +167,21 @@ export function createAiActions(account: AiAccount): readonly AiAction[] {
       },
     },
     {
-      name: 'me.token_plan.balance',
+      name: 'token_plan.status',
       side: 'host',
       class: 'headless',
-      title: '查看 Token Plan 余额与本期用量',
-      args: statusArgs,
+      title: '读取 Token Plan 状态、余额与本期用量，refresh 为 true 时强制刷新',
+      args: { type: 'object', properties: { refresh: { type: 'boolean' } }, additionalProperties: false },
       idempotency: 'pure',
       timeoutMs: 30_000,
-      async run() {
-        return summary(await account.status({ refresh: true }));
+      async run(args) {
+        const refresh = recordOf(args).refresh;
+        if (refresh !== undefined && typeof refresh !== 'boolean') throw new ActionFailure('bad-args', 'refresh 必须是布尔值');
+        return summary(await account.status({ refresh: refresh === true }));
       },
     },
     {
-      name: 'me.token_plan.status',
-      side: 'host',
-      class: 'headless',
-      title: '读取 Token Plan 当前状态',
-      args: statusArgs,
-      idempotency: 'pure',
-      async run() {
-        return summary(await account.status());
-      },
-    },
-    {
-      name: 'me.token_plan.plans',
+      name: 'token_plan.plans',
       side: 'host',
       class: 'headless',
       title: '列出 Token Plan 可购买套餐',
@@ -202,7 +193,7 @@ export function createAiActions(account: AiAccount): readonly AiAction[] {
       },
     },
     {
-      name: 'me.token_plan.open_recharge',
+      name: 'token_plan.open_recharge',
       side: 'host',
       class: 'headless',
       title: '打开 Token Plan 充值网页',
@@ -213,14 +204,14 @@ export function createAiActions(account: AiAccount): readonly AiAction[] {
       },
     },
     {
-      name: 'me.token_plan.recharge_balance',
+      name: 'token_plan.purchase_with_balance',
       side: 'host',
       class: 'headless',
       title: '用余额购买 Token Plan 套餐',
       args: {
         type: 'object',
         properties: {
-          planId: { type: 'number', description: 'me.token_plan.plans 返回的套餐 id' },
+          planId: { type: 'number', description: 'token_plan.plans 返回的套餐 id' },
         },
         required: ['planId'],
       },

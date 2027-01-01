@@ -56,7 +56,16 @@ afterEach(() => vi.useRealTimers());
 describe('研究订阅与执行会话订阅', () => {
   it('动作示例通过各自的参数校验，研究入口指向交易订阅', () => {
     const { registry } = setup();
-    expect(registry.list()).toHaveLength(5);
+    expect(registry.list().map(action => action.name).sort()).toEqual([
+      'data.list_subscriptions', 'data.subscribe', 'data.unsubscribe',
+      'executor.list_subscriptions', 'executor.subscribe', 'executor.unsubscribe',
+    ]);
+    for (const scope of ['data', 'executor']) {
+      const list = registry.get(scope + '.list_subscriptions')!;
+      expect(Object.keys(list.args.properties ?? {})).toEqual(scope === 'executor' ? ['executorSessionId'] : []);
+      expect(registry.get(scope + '.subscribe')!.links).toContain(list.name);
+      expect(registry.get(scope + '.unsubscribe')!.links).toContain(list.name);
+    }
     for (const action of registry.list()) {
       expect(action.examples?.length).toBeGreaterThan(0);
       for (const example of action.examples!) expect(validateArgs(action.args, example, action.name)).toBeUndefined();
@@ -138,7 +147,8 @@ describe('研究订阅与执行会话订阅', () => {
     }));
     await run('executor.subscribe', { executorSessionId, kind: 'orders', accountId: 'acct' });
     expect(submit).toHaveBeenCalledWith(executorSessionId, expect.objectContaining({ args: { kind: 'orders', key: { accountId: 'acct' } } }));
-    expect(await run('data.list_subscriptions', { executorSessionId })).toEqual({ subscriptions: [
+    await expect(run('executor.list_subscriptions', {})).rejects.toMatchObject({ code: 'bad-args' });
+    expect(await run('executor.list_subscriptions', { executorSessionId })).toEqual({ subscriptions: [
       { executorSessionId, subscriptionId: 'sub_1', kind: 'orders', accountId: 'acct', status: 'open' },
     ] });
     await run('executor.unsubscribe', { executorSessionId, subscriptionId: 'sub_1' });
@@ -146,6 +156,7 @@ describe('研究订阅与执行会话订阅', () => {
     await expect(run('executor.unsubscribe', { executorSessionId, subscriptionId: 'sub_2' })).rejects.toMatchObject({ code: 'unknown-path' });
     await expect(run('executor.subscribe', { ...args, params: { sessionId: 'other' } })).rejects.toMatchObject({ code: 'bad-args' });
     link.sessionIds = [];
+    await expect(run('executor.list_subscriptions', { executorSessionId })).rejects.toMatchObject({ code: 'blocked-session' });
     await expect(run('executor.subscribe', args)).rejects.toMatchObject({ code: 'blocked-session' });
     expect(submit).toHaveBeenCalledTimes(3);
     for (const dataset of [SESSION_SIGNALS_DATASET_ID, SESSION_EXECUTION_EVENTS_DATASET_ID]) expect(rateLimitDataset({ dataset })).toBe(false);

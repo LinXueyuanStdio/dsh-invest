@@ -157,7 +157,7 @@ export function indicatorActions(deps: IndicatorActionDeps): CandidateAction[] {
   };
 
   const attach: CandidateAction = {
-    name: 'executor.indicator_attach',
+    name: 'executor.attach_indicator',
     side: 'host',
     class: 'display',
     title: '把指标库脚本写进一个执行会话，并返回 script id 与会话',
@@ -256,7 +256,7 @@ export function indicatorActions(deps: IndicatorActionDeps): CandidateAction[] {
   };
 
   const attachStrategy: CandidateAction = {
-    name: 'indicator.attach_strategy',
+    name: 'strategy.attach_indicator',
     side: 'host',
     class: 'display',
     title: '把指标库脚本写进策略模板，只影响之后新建的执行会话',

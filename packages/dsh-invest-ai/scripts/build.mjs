@@ -81,7 +81,7 @@ for (const marker of ['dsh-invest/client', 'dsh-invest.windows', 'dsh-invest-roo
 }
 
 // 稳定的对外名字:改错一个字的表现是「装了但没有这一行 / 这个 provider」。
-for (const marker of ['/dsh-invest-ai', 'dsh-invest-ai', 'me.token_plan.', 'registerAdapter']) {
+for (const marker of ['/dsh-invest-ai', 'dsh-invest-ai', 'token_plan.', 'registerAdapter']) {
   if (!indexJs.includes(marker)) problems.push(`lib/index.js 里没有稳定标记「${marker}」`);
 }
 for (const marker of ['dsh-invest-me.items', 'me:token-plan', 'dsh-invest-ai', 'investHome']) {

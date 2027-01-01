@@ -40,7 +40,7 @@ pnpm add dsh-invest-provider-finnhub
 - **行情**：全量美股目录、分钟与日线（周/月由日线聚合）、实时报价、外汇与加密目录/K 线。
 - **详情**：个股新闻、公司简况（免费版 + 付费版合并）、币种简况。
 - **dataset**：公司档案、财报与一致预期、股东与内部人、基金/ETF、债券、宏观、另类数据、全球公告搜索、AI Copilot 等 107 个端点。端点、参数和预估档位见 [ENDPOINTS](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-finnhub/src/shared/endpoints.ts)。
-- **动作**：`finnhub.download_filing` 把全球公告原文写到工作区 `.dsh/invest/filings/`。
+- **动作**：`research.finnhub.download_filing` 把全球公告原文写到工作区 `.dsh/invest/filings/`。
 - **推送**：`trades`，`wss://ws.finnhub.io`，30 秒心跳，支持退订。
 
 ## 请求预算和异常

@@ -37,7 +37,7 @@ const sources = ['worldbank:countries', 'natural-earth:countries', 'worldbank:so
 for (const marker of ['dsh-invest-app-world', 'world:focus', ...scenes]) {
   if (!clientJs.includes(JSON.stringify(marker))) problems.push(`lib/client.js 里没有「${marker}」`);
 }
-for (const marker of ['world.focus', 'world.compare', 'world:focus', ...scenes, ...sources]) {
+for (const marker of ['world.focus', 'world:focus', ...scenes, ...sources]) {
   if (!indexJs.includes(JSON.stringify(marker))) problems.push(`lib/index.js 里没有「${marker}」`);
 }
 if (/https?:\/\/[^"'\s]+\.(?:js|css)/.test(clientJs)) {

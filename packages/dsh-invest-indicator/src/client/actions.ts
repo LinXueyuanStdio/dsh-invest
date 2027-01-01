@@ -83,7 +83,7 @@ function libraryError(reason: unknown): Error {
 export function indicatorChartActions(): ChartAgentActionContribution[] {
   const search: ChartAgentActionContribution = {
     id: 'dsh-invest-indicator:agent-search',
-    name: 'chart.indicator_search',
+    name: 'chart.search_indicators',
     title: '按关键词 / 分类 / 来源 / 排序分页搜索指标，并带当前图是否已启用',
     args: {
       type: 'object',
@@ -203,7 +203,7 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
 
   const list: ChartAgentActionContribution = {
     id: 'dsh-invest-indicator:agent-list',
-    name: 'chart.indicator_list',
+    name: 'chart.list_indicators',
     title: '列出当前图表上的原生与脚本指标实例',
     args: { type: 'object' },
     class: 'headless',
@@ -232,7 +232,7 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
 
   const open: ChartAgentActionContribution = {
     id: 'dsh-invest-indicator:agent-open',
-    name: 'chart.indicator_open',
+    name: 'chart.open_indicator_picker',
     title: '打开指标选择器（默认热门）',
     args: { type: 'object', properties: { tabId: { type: 'string', enum: [...TABS] }, query: { type: 'string' } } },
     class: 'display',
@@ -259,7 +259,7 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
 
   const add: ChartAgentActionContribution = {
     id: 'dsh-invest-indicator:agent-add',
-    name: 'chart.indicator_add',
+    name: 'chart.add_indicator',
     title: '把一条指标加到当前图表（原生 type 或指标库 UUID）',
     args: {
       type: 'object', required: ['indicatorId'],
@@ -313,7 +313,7 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
 
   const remove: ChartAgentActionContribution = {
     id: 'dsh-invest-indicator:agent-remove',
-    name: 'chart.indicator_remove',
+    name: 'chart.remove_indicator',
     title: '按 handle id 移除当前图表上的一个指标实例',
     args: { type: 'object', required: ['handleId'], properties: { handleId: { type: 'string' } } },
     class: 'display',
@@ -340,7 +340,7 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
 
   const favorite: ChartAgentActionContribution = {
     id: 'dsh-invest-indicator:agent-favorite',
-    name: 'chart.indicator_favorite',
+    name: 'indicator.set_favorite',
     title: '收藏 / 取消收藏一条指标（不改图表）',
     args: {
       type: 'object', required: ['indicatorId', 'favorite'],

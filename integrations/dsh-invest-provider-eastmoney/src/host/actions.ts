@@ -89,7 +89,7 @@ function resolveDir(cwd: string, outputDir: string): string {
  */
 export function researchPdfAction(seams: ResearchPdfSeams): InvestAction {
   return {
-    name: 'research.download_pdf',
+    name: 'research.eastmoney.download_pdf',
     side: 'host',
     class: 'headless',
     title: '下载东财研报 PDF 到工作区',

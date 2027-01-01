@@ -11,7 +11,7 @@ afterEach(async () => {
   dir = undefined;
 });
 
-describe('finnhub.download_filing', () => {
+describe('research.finnhub.download_filing', () => {
   it('文档 id 必填、形状受限', async () => {
     const action = finnhubDownloadAction({ auth: envAuth('k'), fetchBytes: async () => ({ status: 200, bytes: new Uint8Array([1]) }) });
     await expect(action.run({}, { cwd: '/tmp' } as never)).rejects.toMatchObject({ code: 'bad-args' });

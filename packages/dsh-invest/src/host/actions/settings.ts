@@ -8,7 +8,7 @@
  * @module dsh-invest/host/actions/settings
  */
 
-import type { ActionRunContext } from '../../shared/actions.ts';
+import { codedError, type ActionRunContext } from '../../shared/actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 import { BUILTIN_SOURCES } from '../../shared/sources.ts';
@@ -88,7 +88,7 @@ export interface SettingsActionsOptions {
    * 永久漏掉。清单只用于「告诉 agent 有哪些 venue 可选」,不参与取数。
    */
   readonly pluginSources?: () => readonly Omit<PluginSourceInfo, 'venue'>[];
-  /** provider 注册的配置；有它才注册 `provider.*` 动作。 */
+  /** provider 注册的配置；有它才注册插件配置动作。 */
   readonly providerConfigs?: ProviderConfigRegistry;
   /**
    * 把动作的会话线索解析成工作区根（与图表/设置同一个解析器）。
@@ -97,7 +97,7 @@ export interface SettingsActionsOptions {
    * 进程 cwd，而在桌面端 cwd 是 profile 目录 —— 用户仓库里的 `.env` 会被漏掉。
    */
   readonly workspaceRoot?: (hints: WorkspaceHints) => Promise<string>;
-  /** 查 secret 字段的当前来源层；`provider.list` 把它并进 `secrets[].source`。 */
+  /** 查 secret 字段的当前来源层；`settings.list_providers` 把它并进 `secrets[].source`。 */
   readonly describeSecret?: ProviderSecretDescribe;
 }
 
@@ -124,8 +124,8 @@ export function registerSettingsActions(
   const disposers: Array<() => void> = [];
   disposers.push(registry.describe(
     'settings',
-    '设置与凭据:settings.* / source.* / provider.* / update.check;'
-    + 'provider.configure 的 secret 只写不读;provider.list 的 fields[].env 可对照 .env,secrets[].source 说明来源层;写后用 data.read_quotes 验证。',
+    'settings.list_sources 查注册源，settings.get 查自定义源，settings.configure_source 只改已有内置或自定义源。插件配置查 settings.list_providers。版本检查用 update.check。'
+    + 'settings.configure_provider 的 secret 只写不读;settings.list_providers 的 fields[].env 可对照 .env,secrets[].source 说明来源层;写后用 data.read_quotes 验证。',
   ));
   const add = (action: Parameters<ActionRegistry['register']>[0]): void => {
     disposers.push(registry.register(action));
@@ -138,7 +138,7 @@ export function registerSettingsActions(
    * 于是这一条动作只回答**被问到的那一截**。
    */
   add({
-    name: 'source.list', side: 'host', title: '列出可选的数据源(分页;默认 20 条 + 总数,用 query/marketType 收窄)', idempotency: 'pure',
+    name: 'settings.list_sources', side: 'host', title: '列出已注册的插件源和内置源，自定义源见 settings.get 的 custom', idempotency: 'pure',
     args: {
       type: 'object',
       properties: {
@@ -179,6 +179,7 @@ export function registerSettingsActions(
               sourceId: { type: 'string' },
               label: { type: 'object', description: '{zh,en}' },
               builtin: { type: 'boolean' },
+              configurable: { type: 'boolean', description: '能否调用 settings.configure_source 修改该源。插件配置另查 settings.list_providers' },
               assetClass: { type: 'string' },
               marketType: { type: 'string' },
             },
@@ -236,7 +237,7 @@ export function registerSettingsActions(
           byMarketType,
         },
         sources: page.map((source) => ({
-          sourceId: source.id, label: source.label, builtin: source.builtin === true,
+          sourceId: source.id, label: source.label, builtin: source.builtin === true, configurable: source.builtin === true,
           ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
           ...(source.marketType === undefined ? {} : { marketType: source.marketType }),
         })),
@@ -255,7 +256,7 @@ export function registerSettingsActions(
    * 拼一份整表（拼错一次就把别的源关了）。这条是它真正会用的那个动作。
    */
   add({
-    name: 'source.configure', side: 'host', title: '启用/停用一个数据源', idempotency: 'mutable',
+    name: 'settings.configure_source', side: 'host', title: '修改已有内置源或自定义源的开关与地址', idempotency: 'mutable',
     args: {
       type: 'object', required: ['sourceId'],
       properties: {
@@ -271,7 +272,9 @@ export function registerSettingsActions(
       const current = await runtime.read(hintsOf(context));
       const builtin = current.builtins.find((item) => item.id === value.sourceId);
       const custom = current.custom.find((item) => item.id === value.sourceId);
-      if (builtin === undefined && custom === undefined) throw new Error(`unknown source: ${value.sourceId}`);
+      if (!builtin && !custom) throw codedError('bad-args', '请用 settings.get 查找已有内置源或自定义源。插件配置请查 settings.list_providers。');
+      if (custom && value.baseUrl !== undefined) throw codedError('bad-args', '自定义源请使用 urlTemplate');
+      if (builtin && value.urlTemplate !== undefined) throw codedError('bad-args', '内置源请使用 baseUrl');
       /*
        * 内置与自定义是两张表，但「改这一行」是同一件事：一个 apply，两份 patch。
        * 地址字段不同（内置是 baseUrl，自定义是 urlTemplate），把它们混成一个字段
@@ -313,12 +316,12 @@ export function registerSettingsActions(
     }),
   });
   add({
-    name: 'settings.get', side: 'host', title: '读当前工作区的设置（数据源/代理）', idempotency: 'pure',
+    name: 'settings.get', side: 'host', title: '读全局设置、数据源和当前工作区代理', idempotency: 'pure',
     args: { type: 'object' },
     run: async (_args, context) => settingsResult(await runtime.read(hintsOf(context))),
   });
   add({
-    name: 'settings.set', side: 'host', title: '写设置（整份规整后落盘）', idempotency: 'mutable',
+    name: 'settings.set', side: 'host', title: '按顶层字段合并设置，数组整份替换，代理仅作用于当前工作区', idempotency: 'mutable',
     args: {
       type: 'object', required: ['settings'],
       properties: {
@@ -341,9 +344,9 @@ export function registerSettingsActions(
   });
 
   /*
-   * provider 配置：与设置页同一份注册表、同一份安全投影。`provider.configure`
+   * provider 配置：与设置页同一份注册表、同一份安全投影。`settings.configure_provider`
    * 让 agent 改 provider 的 KEY/参数时不必让用户先点开界面；secret 值不会被
-   * `provider.list` 回读（只有 configured / masked）。
+   * `settings.list_providers` 回读（只有 configured / masked）。
    *
    * 两条动作都按**调用方工作区**解析：读的是该工作区 `.env`，写仍进全局凭据域。
    * 不传根的话会退回进程 cwd，桌面端就看不到用户打开的那个仓库。
@@ -351,7 +354,7 @@ export function registerSettingsActions(
   if (options.providerConfigs !== undefined) {
     const registry = options.providerConfigs;
     add({
-      name: 'provider.list',
+      name: 'settings.list_providers',
       side: 'host',
       title: '列出 provider 配置(默认只给 id/label/是否已配置;字段与值用 providerId 或 detail:"full";query 也匹配字段的 env 名)',
       idempotency: 'pure',
@@ -445,16 +448,16 @@ export function registerSettingsActions(
       },
     });
     add({
-      name: 'provider.configure', side: 'host', title: '写一个 provider 的配置（含 API Key）', idempotency: 'mutable',
+      name: 'settings.configure_provider', side: 'host', title: '写一个 provider 的配置（含 API Key）', idempotency: 'mutable',
       args: {
         type: 'object', required: ['providerId', 'values'],
         properties: {
           providerId: { type: 'string' },
           /**
-           * 字段名来自 `provider.list`。secret 留空 = 不改；非空值写入 provider
+           * 字段名来自 `settings.list_providers`。secret 留空 = 不改；非空值写入 provider
            * 自己的后端（默认是官方凭据域）。
            */
-          values: { type: 'object', additionalProperties: { type: ['string', 'boolean', 'number'] }, description: '键名和取值见 provider.list({providerId}) 的 fields' },
+          values: { type: 'object', additionalProperties: { type: ['string', 'boolean', 'number'] }, description: '键名和取值见 settings.list_providers({providerId}) 的 fields' },
         },
       },
       run: async (args, context) => {

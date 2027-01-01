@@ -1195,7 +1195,7 @@ describe('经 apply 注册的宿主动作', () => {
     captured.backtestEngines!.register({ ...engine, info: { ...engine.info, id: 'fixture' } });
     expect(await tool.execute({ name: 'backtest.estimate', args: { sourceIds: ['TEST'] } }))
       .toMatchObject({ ok: true, result: { engine: { engineId: 'fixture' } } });
-    expect(await tool.execute({ name: 'live.detach' })).toMatchObject({ ok: true });
+    expect(await tool.execute({ name: 'executor.detach_live' })).toMatchObject({ ok: true, result: { executorSessionId: 'live' } });
 
     const estimated = (await tool.execute({ name: 'backtest.estimate', args: { sourceIds: ['BINANCE'] } })) as ActionResult;
     expect(estimated).toMatchObject({ ok: false, code: 'script-error' });

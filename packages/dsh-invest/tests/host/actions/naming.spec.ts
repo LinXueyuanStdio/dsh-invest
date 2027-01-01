@@ -13,7 +13,6 @@ const root = resolve(import.meta.dirname, '../../../../..');
 const outputFields = new Map([
   ['canvas.add_card.returns.card', 'object'],
   ['read_result.returns.parts[].offset', 'integer'],
-  ['live.detach.returns.sessionId', 'string'],
   ['data.read_trades.returns.trades[].id', 'string'],
 ]);
 const ambiguous = new Set([

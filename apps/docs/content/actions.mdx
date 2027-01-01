@@ -5,7 +5,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 {/* 由 scripts/gen-reference.mjs 生成，不要手改 */}
 
-本页收录仓库内置的 197 个动作和 3 个元操作。展开条目即可复制完整调用，查看参数与成功返回的 JSON Schema。首次使用请看 [invest_action 调用指南](./invest-action)。
+本页收录仓库内置的 196 个动作和 3 个元操作。展开条目即可复制完整调用，查看参数与成功返回的 JSON Schema。首次使用请看 [invest_action 调用指南](./invest-action)。
 
 <Callout type="warning" title="写入前核对工作区、账户和执行模式">
   示例中的标识符和凭据均为占位值。不要把真实密钥贴进对话。标有 `mutable` 的操作可能修改数据、发起交易或扣费，请先取得用户确认。超时后先核对状态，不要重复提交。
@@ -696,7 +696,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 可能的错误码包括 `bad-args`、`data-unavailable`。
 
-相关动作 [`executor.read_account`](#action-executor-read_account)、[`provider.configure`](#action-provider-configure)
+相关动作 [`executor.read_account`](#action-executor-read_account)、[`settings.configure_provider`](#action-settings-configure_provider)
 
 </AccordionItem>
 
@@ -843,7 +843,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </Accordion>
 
-## 图表、指标与回测（29）
+## 图表、指标与回测（28）
 
 <Accordion>
 
@@ -1138,7 +1138,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "properties": {
           "time": {
             "type": "integer",
-            "description": "bar 时间(epoch 毫秒,取 chart.bars 的 time)"
+            "description": "bar 时间(epoch 毫秒,取 chart.read_bars 的 time)"
           },
           "price": {
             "type": "number"
@@ -1208,6 +1208,77 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
   "additionalProperties": false
 }
 ```
+
+</AccordionItem>
+
+<AccordionItem id="action-chart-add_indicator" title="chart.add_indicator · 把一条指标加到当前图表">
+
+`client` · `display` · `mutable` · `15000 ms`
+
+目标页面 `chart`
+
+把一条指标加到当前图表（原生 type 或指标库 UUID）
+
+**调用示例**
+
+```json
+{
+  "name": "chart.add_indicator",
+  "args": {
+    "indicatorId": "native:rsi"
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "indicatorId"
+  ],
+  "properties": {
+    "indicatorId": {
+      "type": "string"
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "以指标输入参数名为键"
+    }
+  }
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "added",
+    "handleId",
+    "count"
+  ],
+  "properties": {
+    "added": {
+      "type": "boolean"
+    },
+    "handleId": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "count": {
+      "type": "integer"
+    }
+  }
+}
+```
+
+可能的错误码包括 `bad-args`、`client-unavailable`、`already-present`、`data-unavailable`、`ui-not-ready`。
 
 </AccordionItem>
 
@@ -1745,137 +1816,6 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </AccordionItem>
 
-<AccordionItem id="action-chart-bars" title="chart.bars · 读最近 N 根 K 线">
-
-`host` · `headless` · `pure`
-
-读最近 N 根 K 线(默认 30 根;barOffset 往更早翻页)
-
-**调用示例**
-
-```json
-{
-  "name": "chart.bars",
-  "args": {}
-}
-```
-
-```json
-{
-  "name": "chart.bars",
-  "args": {
-    "limit": 60
-  }
-}
-```
-
-```json
-{
-  "name": "chart.bars",
-  "args": {
-    "limit": 60,
-    "barOffset": 60
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "chartSlug": {
-      "type": "string",
-      "description": "图的 slug;省略 = 当前图(索引里的 active)"
-    },
-    "limit": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 200,
-      "description": "根数,缺省 30,最大 200"
-    },
-    "barOffset": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 4700,
-      "description": "跳过最近的多少根(0 = 最新一页);看更早的历史用它翻页"
-    }
-  }
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "required": [
-    "chartSlug",
-    "instrument",
-    "timeframe",
-    "count",
-    "limit",
-    "barOffset",
-    "bars"
-  ],
-  "properties": {
-    "chartSlug": {
-      "type": "string"
-    },
-    "instrument": {
-      "type": "object"
-    },
-    "timeframe": {
-      "type": "string"
-    },
-    "count": {
-      "type": "integer",
-      "description": "本页实际根数"
-    },
-    "limit": {
-      "type": "integer"
-    },
-    "barOffset": {
-      "type": "integer"
-    },
-    "bars": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "time": {
-            "type": "integer",
-            "description": "bar 起始时刻(epoch 毫秒),画线锚点用它"
-          },
-          "open": {
-            "type": "number"
-          },
-          "high": {
-            "type": "number"
-          },
-          "low": {
-            "type": "number"
-          },
-          "close": {
-            "type": "number"
-          },
-          "volume": {
-            "type": "number"
-          }
-        }
-      }
-    }
-  }
-}
-```
-
-可能的错误码包括 `bad-args`、`data-unavailable`。
-
-相关动作 [`chart.screenshot`](#action-chart-screenshot)
-
-</AccordionItem>
-
 <AccordionItem id="action-chart-close_intraday" title="chart.close_intraday · 从分时回到进入前的画法与周期">
 
 `host` · `display` · `mutable`
@@ -2112,443 +2052,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 }
 ```
 
-相关动作 [`chart.bars`](#action-chart-bars)
-
-</AccordionItem>
-
-<AccordionItem id="action-chart-indicator_add" title="chart.indicator_add · 把一条指标加到当前图表">
-
-`client` · `display` · `mutable` · `15000 ms`
-
-目标页面 `chart`
-
-把一条指标加到当前图表（原生 type 或指标库 UUID）
-
-**调用示例**
-
-```json
-{
-  "name": "chart.indicator_add",
-  "args": {
-    "indicatorId": "native:rsi"
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "required": [
-    "indicatorId"
-  ],
-  "properties": {
-    "indicatorId": {
-      "type": "string"
-    },
-    "inputs": {
-      "type": "object",
-      "additionalProperties": true,
-      "description": "以指标输入参数名为键"
-    }
-  }
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "required": [
-    "added",
-    "handleId",
-    "count"
-  ],
-  "properties": {
-    "added": {
-      "type": "boolean"
-    },
-    "handleId": {
-      "type": "string"
-    },
-    "title": {
-      "type": "string"
-    },
-    "count": {
-      "type": "integer"
-    }
-  }
-}
-```
-
-可能的错误码包括 `bad-args`、`client-unavailable`、`already-present`、`data-unavailable`、`ui-not-ready`。
-
-</AccordionItem>
-
-<AccordionItem id="action-chart-indicator_favorite" title="chart.indicator_favorite · 收藏 / 取消收藏一条指标">
-
-`client` · `headless` · `pure` · `15000 ms`
-
-目标页面 `chart`
-
-收藏 / 取消收藏一条指标（不改图表）
-
-**调用示例**
-
-```json
-{
-  "name": "chart.indicator_favorite",
-  "args": {
-    "indicatorId": "library_demo",
-    "favorite": true
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "required": [
-    "indicatorId",
-    "favorite"
-  ],
-  "properties": {
-    "indicatorId": {
-      "type": "string"
-    },
-    "favorite": {
-      "type": "boolean"
-    }
-  }
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "required": [
-    "indicatorId",
-    "favorite"
-  ],
-  "properties": {
-    "indicatorId": {
-      "type": "string"
-    },
-    "favorite": {
-      "type": "boolean"
-    }
-  }
-}
-```
-
-可能的错误码包括 `bad-args`、`not-found`、`client-unavailable`。
-
-</AccordionItem>
-
-<AccordionItem id="action-chart-indicator_list" title="chart.indicator_list · 列出当前图表上的原生与脚本指标实例">
-
-`client` · `headless` · `pure` · `15000 ms`
-
-目标页面 `chart`
-
-**调用示例**
-
-```json
-{
-  "name": "chart.indicator_list",
-  "args": {}
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object"
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "required": [
-    "count",
-    "items"
-  ],
-  "properties": {
-    "instrument": {
-      "type": "object"
-    },
-    "count": {
-      "type": "integer"
-    },
-    "items": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    }
-  }
-}
-```
-
-可能的错误码包括 `client-unavailable`、`ui-not-ready`。
-
-</AccordionItem>
-
-<AccordionItem id="action-chart-indicator_open" title="chart.indicator_open · 打开指标选择器">
-
-`client` · `display` · `pure` · `15000 ms`
-
-目标页面 `chart`
-
-打开指标选择器（默认热门）
-
-**调用示例**
-
-```json
-{
-  "name": "chart.indicator_open",
-  "args": {
-    "tabId": "all",
-    "query": "RSI"
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "tabId": {
-      "type": "string",
-      "enum": [
-        "onChart",
-        "popular",
-        "mine",
-        "favorites",
-        "all"
-      ]
-    },
-    "query": {
-      "type": "string"
-    }
-  }
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "required": [
-    "opened",
-    "tabId"
-  ],
-  "properties": {
-    "opened": {
-      "type": "boolean"
-    },
-    "tabId": {
-      "type": "string"
-    }
-  }
-}
-```
-
-可能的错误码包括 `bad-args`、`client-unavailable`、`ui-not-ready`。
-
-</AccordionItem>
-
-<AccordionItem id="action-chart-indicator_remove" title="chart.indicator_remove · 按 handle id 移除当前图表上的一个指标实例">
-
-`client` · `display` · `mutable` · `15000 ms`
-
-目标页面 `chart`
-
-**调用示例**
-
-```json
-{
-  "name": "chart.indicator_remove",
-  "args": {
-    "handleId": "handle_demo"
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "required": [
-    "handleId"
-  ],
-  "properties": {
-    "handleId": {
-      "type": "string"
-    }
-  }
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "required": [
-    "removed",
-    "handleId",
-    "count"
-  ],
-  "properties": {
-    "removed": {
-      "type": "boolean"
-    },
-    "handleId": {
-      "type": "string"
-    },
-    "count": {
-      "type": "integer"
-    }
-  }
-}
-```
-
-可能的错误码包括 `bad-args`、`client-unavailable`、`not-found`、`ui-not-ready`。
-
-</AccordionItem>
-
-<AccordionItem id="action-chart-indicator_search" title="chart.indicator_search · 按关键词 / 分类 / 来源 / 排序分页搜索指标，并带当前图是否已启用">
-
-`client` · `headless` · `pure` · `15000 ms`
-
-目标页面 `chart`
-
-**调用示例**
-
-```json
-{
-  "name": "chart.indicator_search",
-  "args": {
-    "query": "RSI",
-    "limit": 10
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "query": {
-      "type": "string"
-    },
-    "categories": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "enum": [
-          "trend",
-          "channel",
-          "momentum",
-          "volatility",
-          "volume",
-          "statistics",
-          "cycle",
-          "other"
-        ]
-      },
-      "maxItems": 8
-    },
-    "indicatorSource": {
-      "type": "string",
-      "enum": [
-        "all",
-        "native",
-        "library"
-      ]
-    },
-    "sort": {
-      "type": "string",
-      "enum": [
-        "relevance",
-        "title",
-        "updated"
-      ]
-    },
-    "cursor": {
-      "type": "string",
-      "description": "上次返回的 nextCursor"
-    },
-    "limit": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 100
-    },
-    "indicatorIds": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 100
-    }
-  }
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "required": [
-    "items",
-    "total",
-    "hasMore"
-  ],
-  "properties": {
-    "items": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    },
-    "total": {
-      "type": "integer"
-    },
-    "nextCursor": {
-      "type": "string"
-    },
-    "totalNative": {
-      "type": "integer"
-    },
-    "totalLibrary": {
-      "type": "integer"
-    },
-    "hasMore": {
-      "type": "boolean"
-    }
-  }
-}
-```
-
-可能的错误码包括 `bad-args`、`client-unavailable`、`ui-not-ready`、`data-unavailable`。
+相关动作 [`chart.read_bars`](#action-chart-read_bars)
 
 </AccordionItem>
 
@@ -2626,7 +2130,127 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 }
 ```
 
-相关动作 [`chart.bars`](#action-chart-bars)
+相关动作 [`chart.read_bars`](#action-chart-read_bars)
+
+</AccordionItem>
+
+<AccordionItem id="action-chart-list_indicators" title="chart.list_indicators · 列出当前图表上的原生与脚本指标实例">
+
+`client` · `headless` · `pure` · `15000 ms`
+
+目标页面 `chart`
+
+**调用示例**
+
+```json
+{
+  "name": "chart.list_indicators",
+  "args": {}
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object"
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "count",
+    "items"
+  ],
+  "properties": {
+    "instrument": {
+      "type": "object"
+    },
+    "count": {
+      "type": "integer"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  }
+}
+```
+
+可能的错误码包括 `client-unavailable`、`ui-not-ready`。
+
+</AccordionItem>
+
+<AccordionItem id="action-chart-open_indicator_picker" title="chart.open_indicator_picker · 打开指标选择器">
+
+`client` · `display` · `pure` · `15000 ms`
+
+目标页面 `chart`
+
+打开指标选择器（默认热门）
+
+**调用示例**
+
+```json
+{
+  "name": "chart.open_indicator_picker",
+  "args": {
+    "tabId": "all",
+    "query": "RSI"
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "enum": [
+        "onChart",
+        "popular",
+        "mine",
+        "favorites",
+        "all"
+      ]
+    },
+    "query": {
+      "type": "string"
+    }
+  }
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "opened",
+    "tabId"
+  ],
+  "properties": {
+    "opened": {
+      "type": "boolean"
+    },
+    "tabId": {
+      "type": "string"
+    }
+  }
+}
+```
+
+可能的错误码包括 `bad-args`、`client-unavailable`、`ui-not-ready`。
 
 </AccordionItem>
 
@@ -2721,7 +2345,138 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 可能的错误码包括 `bad-args`、`stale-revision`。
 
-相关动作 [`chart.close_intraday`](#action-chart-close_intraday)、[`chart.get_state`](#action-chart-get_state)、[`chart.bars`](#action-chart-bars)
+相关动作 [`chart.close_intraday`](#action-chart-close_intraday)、[`chart.get_state`](#action-chart-get_state)、[`chart.read_bars`](#action-chart-read_bars)
+
+</AccordionItem>
+
+<AccordionItem id="action-chart-read_bars" title="chart.read_bars · 读最近 N 根 K 线">
+
+`host` · `headless` · `pure`
+
+读最近 N 根 K 线(默认 30 根;barOffset 往更早翻页)
+
+**调用示例**
+
+```json
+{
+  "name": "chart.read_bars",
+  "args": {}
+}
+```
+
+```json
+{
+  "name": "chart.read_bars",
+  "args": {
+    "limit": 60
+  }
+}
+```
+
+```json
+{
+  "name": "chart.read_bars",
+  "args": {
+    "limit": 60,
+    "barOffset": 60
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "chartSlug": {
+      "type": "string",
+      "description": "图的 slug;省略 = 当前图(索引里的 active)"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "description": "根数,缺省 30,最大 200"
+    },
+    "barOffset": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4700,
+      "description": "跳过最近的多少根(0 = 最新一页);看更早的历史用它翻页"
+    }
+  }
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "chartSlug",
+    "instrument",
+    "timeframe",
+    "count",
+    "limit",
+    "barOffset",
+    "bars"
+  ],
+  "properties": {
+    "chartSlug": {
+      "type": "string"
+    },
+    "instrument": {
+      "type": "object"
+    },
+    "timeframe": {
+      "type": "string"
+    },
+    "count": {
+      "type": "integer",
+      "description": "本页实际根数"
+    },
+    "limit": {
+      "type": "integer"
+    },
+    "barOffset": {
+      "type": "integer"
+    },
+    "bars": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "time": {
+            "type": "integer",
+            "description": "bar 起始时刻(epoch 毫秒),画线锚点用它"
+          },
+          "open": {
+            "type": "number"
+          },
+          "high": {
+            "type": "number"
+          },
+          "low": {
+            "type": "number"
+          },
+          "close": {
+            "type": "number"
+          },
+          "volume": {
+            "type": "number"
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+可能的错误码包括 `bad-args`、`data-unavailable`。
+
+相关动作 [`chart.screenshot`](#action-chart-screenshot)
 
 </AccordionItem>
 
@@ -2789,6 +2544,67 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
   "additionalProperties": false
 }
 ```
+
+</AccordionItem>
+
+<AccordionItem id="action-chart-remove_indicator" title="chart.remove_indicator · 按 handle id 移除当前图表上的一个指标实例">
+
+`client` · `display` · `mutable` · `15000 ms`
+
+目标页面 `chart`
+
+**调用示例**
+
+```json
+{
+  "name": "chart.remove_indicator",
+  "args": {
+    "handleId": "handle_demo"
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "handleId"
+  ],
+  "properties": {
+    "handleId": {
+      "type": "string"
+    }
+  }
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "removed",
+    "handleId",
+    "count"
+  ],
+  "properties": {
+    "removed": {
+      "type": "boolean"
+    },
+    "handleId": {
+      "type": "string"
+    },
+    "count": {
+      "type": "integer"
+    }
+  }
+}
+```
+
+可能的错误码包括 `bad-args`、`client-unavailable`、`not-found`、`ui-not-ready`。
 
 </AccordionItem>
 
@@ -3024,7 +2840,127 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 可能的错误码包括 `client-unavailable`、`ui-not-ready`。
 
-相关动作 [`chart.bars`](#action-chart-bars)
+相关动作 [`chart.read_bars`](#action-chart-read_bars)
+
+</AccordionItem>
+
+<AccordionItem id="action-chart-search_indicators" title="chart.search_indicators · 按关键词 / 分类 / 来源 / 排序分页搜索指标，并带当前图是否已启用">
+
+`client` · `headless` · `pure` · `15000 ms`
+
+目标页面 `chart`
+
+**调用示例**
+
+```json
+{
+  "name": "chart.search_indicators",
+  "args": {
+    "query": "RSI",
+    "limit": 10
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string"
+    },
+    "categories": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "trend",
+          "channel",
+          "momentum",
+          "volatility",
+          "volume",
+          "statistics",
+          "cycle",
+          "other"
+        ]
+      },
+      "maxItems": 8
+    },
+    "indicatorSource": {
+      "type": "string",
+      "enum": [
+        "all",
+        "native",
+        "library"
+      ]
+    },
+    "sort": {
+      "type": "string",
+      "enum": [
+        "relevance",
+        "title",
+        "updated"
+      ]
+    },
+    "cursor": {
+      "type": "string",
+      "description": "上次返回的 nextCursor"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "indicatorIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 100
+    }
+  }
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "items",
+    "total",
+    "hasMore"
+  ],
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "total": {
+      "type": "integer"
+    },
+    "nextCursor": {
+      "type": "string"
+    },
+    "totalNative": {
+      "type": "integer"
+    },
+    "totalLibrary": {
+      "type": "integer"
+    },
+    "hasMore": {
+      "type": "boolean"
+    }
+  }
+}
+```
+
+可能的错误码包括 `bad-args`、`client-unavailable`、`ui-not-ready`、`data-unavailable`。
 
 </AccordionItem>
 
@@ -3233,7 +3169,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
         "properties": {
           "time": {
             "type": "integer",
-            "description": "bar 时间(epoch 毫秒,取 chart.bars 的 time)"
+            "description": "bar 时间(epoch 毫秒,取 chart.read_bars 的 time)"
           },
           "price": {
             "type": "number"
@@ -3303,95 +3239,6 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
   "additionalProperties": false
 }
 ```
-
-</AccordionItem>
-
-<AccordionItem id="action-indicator-attach_strategy" title="indicator.attach_strategy · 把指标库脚本写进策略模板，只影响之后新建的执行会话">
-
-`host` · `display` · `mutable`
-
-**调用示例**
-
-```json
-{
-  "name": "indicator.attach_strategy",
-  "args": {
-    "strategyId": "strat_demo",
-    "indicatorId": "library_demo"
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "required": [
-    "strategyId",
-    "indicatorId"
-  ],
-  "properties": {
-    "strategyId": {
-      "type": "string"
-    },
-    "indicatorId": {
-      "type": "string",
-      "description": "指标库 UUID；原生 id 不支持"
-    },
-    "plotId": {
-      "type": "string",
-      "description": "输出 plot id；缺省取 plots[0]"
-    },
-    "timeframe": {
-      "type": "string",
-      "description": "策略信号周期"
-    }
-  }
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "required": [
-    "attached",
-    "strategyId",
-    "indicatorId",
-    "sourceHash"
-  ],
-  "properties": {
-    "attached": {
-      "type": "boolean"
-    },
-    "strategyId": {
-      "type": "string"
-    },
-    "indicatorId": {
-      "type": "string"
-    },
-    "plotId": {
-      "type": "string"
-    },
-    "timeframe": {
-      "type": "string"
-    },
-    "sourceHash": {
-      "type": "string"
-    },
-    "version": {
-      "type": "string"
-    },
-    "result": {
-      "type": "object"
-    }
-  }
-}
-```
-
-可能的错误码包括 `bad-args`、`not-found`、`plot-not-found`、`untrusted-source`、`not-implemented`、`data-unavailable`。
 
 </AccordionItem>
 
@@ -3653,6 +3500,70 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```
 
 可能的错误码包括 `bad-args`、`data-unavailable`。
+
+</AccordionItem>
+
+<AccordionItem id="action-indicator-set_favorite" title="indicator.set_favorite · 收藏 / 取消收藏一条指标">
+
+`client` · `headless` · `pure` · `15000 ms`
+
+目标页面 `chart`
+
+收藏 / 取消收藏一条指标（不改图表）
+
+**调用示例**
+
+```json
+{
+  "name": "indicator.set_favorite",
+  "args": {
+    "indicatorId": "library_demo",
+    "favorite": true
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "indicatorId",
+    "favorite"
+  ],
+  "properties": {
+    "indicatorId": {
+      "type": "string"
+    },
+    "favorite": {
+      "type": "boolean"
+    }
+  }
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "indicatorId",
+    "favorite"
+  ],
+  "properties": {
+    "indicatorId": {
+      "type": "string"
+    },
+    "favorite": {
+      "type": "boolean"
+    }
+  }
+}
+```
+
+可能的错误码包括 `bad-args`、`not-found`、`client-unavailable`。
 
 </AccordionItem>
 
@@ -5516,7 +5427,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </Accordion>
 
-## 首页、世界与产业链（6）
+## 首页、世界与产业链（5）
 
 <Accordion>
 
@@ -5924,110 +5835,6 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </AccordionItem>
 
-<AccordionItem id="action-world-compare" title="world.compare · 把 2–3 个国家放进世界页的对照表">
-
-`host` · `display` · `pure` · `10000 ms`
-
-**调用示例**
-
-```json
-{
-  "name": "world.compare",
-  "args": {
-    "countries": [
-      "CHN",
-      "USA"
-    ],
-    "indicatorCode": "NY.GDP.MKTP.CD"
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "countries": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "minItems": 2,
-      "maxItems": 3,
-      "description": "要比较的 2–3 个国家（ISO3 / ISO2 / 名称）"
-    },
-    "indicatorCode": {
-      "type": "string",
-      "description": "World Bank WDI 指标代码；省略则保持当前指标"
-    },
-    "mode": {
-      "type": "string",
-      "enum": [
-        "level",
-        "change"
-      ],
-      "description": "level = 指标水平；change = 年度变化"
-    },
-    "year": {
-      "type": "string",
-      "description": "四位年份如 2024；latest 或不传 = 各国最新可用"
-    }
-  },
-  "required": [
-    "countries"
-  ]
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "focus": {
-      "type": "object",
-      "properties": {
-        "country": {
-          "type": "string"
-        },
-        "indicatorCode": {
-          "type": "string"
-        },
-        "mode": {
-          "type": "string"
-        },
-        "lens": {
-          "type": "string"
-        },
-        "year": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "compare": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "required": [],
-      "additionalProperties": false
-    }
-  },
-  "required": [
-    "focus"
-  ],
-  "additionalProperties": false
-}
-```
-
-</AccordionItem>
-
 <AccordionItem id="action-world-focus" title="world.focus · 把世界页定位到一个国家 / 指标 / 年份，并可选加入对比国家">
 
 `host` · `display` · `pure` · `10000 ms`
@@ -6040,6 +5847,19 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
   "args": {
     "country": "CHN",
     "indicatorCode": "NY.GDP.MKTP.CD"
+  }
+}
+```
+
+```json
+{
+  "name": "world.focus",
+  "args": {
+    "country": "CHN",
+    "compare": [
+      "CHN",
+      "USA"
+    ]
   }
 }
 ```
@@ -6306,11 +6126,9 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </AccordionItem>
 
-<AccordionItem id="action-data-list_subscriptions" title="data.list_subscriptions · 列出当前 Agent 的研究订阅">
+<AccordionItem id="action-data-list_subscriptions" title="data.list_subscriptions · 列出当前 Agent 在当前工作区的研究订阅">
 
 `host` · `headless` · `pure`
-
-列出当前 Agent 的研究订阅。传 executorSessionId 则仅列该执行会话内自己的订阅
 
 **调用示例**
 
@@ -6321,15 +6139,6 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 }
 ```
 
-```json
-{
-  "name": "data.list_subscriptions",
-  "args": {
-    "executorSessionId": "es_1"
-  }
-}
-```
-
 **参数 schema（`args`）**
 
 ```text
@@ -6337,13 +6146,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
   "type": "object",
   "additionalProperties": false,
   "required": [],
-  "properties": {
-    "executorSessionId": {
-      "type": "string",
-      "minLength": 1,
-      "description": "已通过 executor.create 或 executor.link 关联的执行会话"
-    }
-  }
+  "properties": {}
 }
 ```
 
@@ -6374,14 +6177,6 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
               "pending",
               "open"
             ]
-          },
-          "executorSessionId": {
-            "type": "string",
-            "minLength": 1
-          },
-          "accountId": {
-            "type": "string",
-            "minLength": 1
           },
           "kind": {
             "type": "string",
@@ -6415,7 +6210,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 可能的错误码包括 `bad-args`、`blocked-session`、`data-unavailable`、`unknown-path`、`superseded`。
 
-相关动作 [`data.unsubscribe`](#action-data-unsubscribe)、[`executor.unsubscribe`](#action-executor-unsubscribe)
+相关动作 [`data.subscribe`](#action-data-subscribe)、[`data.unsubscribe`](#action-data-unsubscribe)
 
 </AccordionItem>
 
@@ -8462,7 +8257,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 可能的错误码包括 `bad-args`、`blocked-session`、`data-unavailable`、`unknown-path`、`superseded`。
 
-相关动作 [`data.list_subscriptions`](#action-data-list_subscriptions)、[`executor.subscribe`](#action-executor-subscribe)、[`data.unsubscribe`](#action-data-unsubscribe)
+相关动作 [`data.list_subscriptions`](#action-data-list_subscriptions)、[`data.unsubscribe`](#action-data-unsubscribe)、[`executor.subscribe`](#action-executor-subscribe)
 
 </AccordionItem>
 
@@ -9074,7 +8869,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </AccordionItem>
 
-<AccordionItem id="action-finnhub-download_filing" title="finnhub.download_filing · 下载 Finnhub 全球公告原文到工作区">
+<AccordionItem id="action-research-eastmoney-download_pdf" title="research.eastmoney.download_pdf · 下载东财研报 PDF 到工作区">
 
 `host` · `headless` · `pure`
 
@@ -9082,66 +8877,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 ```json
 {
-  "name": "finnhub.download_filing",
-  "args": {
-    "documentId": "filing_demo"
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "documentId": {
-      "type": "string",
-      "description": "公告文档 id（全球公告搜索结果的 documents[].documentId）"
-    },
-    "outputDir": {
-      "type": "string",
-      "description": "相对工作区的目录，缺省 .dsh/invest/filings"
-    }
-  },
-  "required": [
-    "documentId"
-  ]
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "path": {
-      "type": "string"
-    },
-    "bytes": {
-      "type": "integer"
-    }
-  },
-  "required": [
-    "path",
-    "bytes"
-  ],
-  "additionalProperties": false
-}
-```
-
-</AccordionItem>
-
-<AccordionItem id="action-research-download_pdf" title="research.download_pdf · 下载东财研报 PDF 到工作区">
-
-`host` · `headless` · `pure`
-
-**调用示例**
-
-```json
-{
-  "name": "research.download_pdf",
+  "name": "research.eastmoney.download_pdf",
   "args": {
     "infoCode": "AP202601010000000001"
   }
@@ -9192,6 +8928,65 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
   },
   "required": [
     "file",
+    "bytes"
+  ],
+  "additionalProperties": false
+}
+```
+
+</AccordionItem>
+
+<AccordionItem id="action-research-finnhub-download_filing" title="research.finnhub.download_filing · 下载 Finnhub 全球公告原文到工作区">
+
+`host` · `headless` · `pure`
+
+**调用示例**
+
+```json
+{
+  "name": "research.finnhub.download_filing",
+  "args": {
+    "documentId": "filing_demo"
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "documentId": {
+      "type": "string",
+      "description": "公告文档 id（全球公告搜索结果的 documents[].documentId）"
+    },
+    "outputDir": {
+      "type": "string",
+      "description": "相对工作区的目录，缺省 .dsh/invest/filings"
+    }
+  },
+  "required": [
+    "documentId"
+  ]
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "path": {
+      "type": "string"
+    },
+    "bytes": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "path",
     "bytes"
   ],
   "additionalProperties": false
@@ -11132,7 +10927,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 }
 ```
 
-相关动作 [`chart.bars`](#action-chart-bars)
+相关动作 [`chart.read_bars`](#action-chart-read_bars)
 
 </AccordionItem>
 
@@ -11560,7 +11355,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </Accordion>
 
-## 执行会话（35）
+## 执行会话（36）
 
 <Accordion>
 
@@ -11763,6 +11558,115 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
   "additionalProperties": false
 }
 ```
+
+</AccordionItem>
+
+<AccordionItem id="action-executor-attach_indicator" title="executor.attach_indicator · 把指标库脚本写进一个执行会话，并返回 script id 与会话">
+
+`host` · `display` · `mutable`
+
+**调用示例**
+
+```json
+{
+  "name": "executor.attach_indicator",
+  "args": {
+    "executorSessionId": "es_demo",
+    "indicatorId": "library_demo"
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "executorSessionId",
+    "indicatorId"
+  ],
+  "properties": {
+    "executorSessionId": {
+      "type": "string"
+    },
+    "indicatorId": {
+      "type": "string",
+      "description": "指标库 UUID；原生 id 不支持"
+    },
+    "scriptName": {
+      "type": "string",
+      "description": "会话里的脚本名；缺省用指标标题"
+    },
+    "plotId": {
+      "type": "string",
+      "description": "输出 plot id；缺省取 plots[0]"
+    },
+    "timeframe": {
+      "type": "string",
+      "description": "默认周期；缺省沿用会话当前周期"
+    },
+    "timeline": {
+      "type": "string",
+      "description": "旧参数名，等价于 timeframe"
+    }
+  }
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "attached",
+    "executorSessionId",
+    "indicatorId",
+    "sourceHash"
+  ],
+  "properties": {
+    "attached": {
+      "type": "boolean"
+    },
+    "executorSessionId": {
+      "type": "string"
+    },
+    "indicatorId": {
+      "type": "string"
+    },
+    "scriptName": {
+      "type": "string"
+    },
+    "scriptId": {
+      "type": "string"
+    },
+    "sourceHash": {
+      "type": "string"
+    },
+    "digest": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "result": {
+      "type": "object"
+    },
+    "plotId": {
+      "type": "string"
+    },
+    "timeframe": {
+      "type": "string"
+    },
+    "chars": {
+      "type": "integer"
+    }
+  }
+}
+```
+
+可能的错误码包括 `bad-args`、`not-found`、`plot-not-found`、`untrusted-source`、`not-implemented`、`blocked-session`、`timeout`。
 
 </AccordionItem>
 
@@ -12911,19 +12815,18 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </AccordionItem>
 
-<AccordionItem id="action-executor-indicator_attach" title="executor.indicator_attach · 把指标库脚本写进一个执行会话，并返回 script id 与会话">
+<AccordionItem id="action-executor-detach_live" title="executor.detach_live · 释放实盘执行会话的写锁">
 
-`host` · `display` · `mutable`
+`host` · `headless` · `mutable`
+
+释放实盘执行会话的写锁（让另一个 DSH 实例接管）
 
 **调用示例**
 
 ```json
 {
-  "name": "executor.indicator_attach",
-  "args": {
-    "executorSessionId": "es_demo",
-    "indicatorId": "library_demo"
-  }
+  "name": "executor.detach_live",
+  "args": {}
 }
 ```
 
@@ -12931,36 +12834,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 ```text
 {
-  "type": "object",
-  "required": [
-    "executorSessionId",
-    "indicatorId"
-  ],
-  "properties": {
-    "executorSessionId": {
-      "type": "string"
-    },
-    "indicatorId": {
-      "type": "string",
-      "description": "指标库 UUID；原生 id 不支持"
-    },
-    "scriptName": {
-      "type": "string",
-      "description": "会话里的脚本名；缺省用指标标题"
-    },
-    "plotId": {
-      "type": "string",
-      "description": "输出 plot id；缺省取 plots[0]"
-    },
-    "timeframe": {
-      "type": "string",
-      "description": "默认周期；缺省沿用会话当前周期"
-    },
-    "timeline": {
-      "type": "string",
-      "description": "旧参数名，等价于 timeframe"
-    }
-  }
+  "type": "object"
 }
 ```
 
@@ -12969,54 +12843,21 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 ```text
 {
   "type": "object",
-  "required": [
-    "attached",
-    "executorSessionId",
-    "indicatorId",
-    "sourceHash"
-  ],
   "properties": {
-    "attached": {
+    "ok": {
       "type": "boolean"
     },
     "executorSessionId": {
       "type": "string"
-    },
-    "indicatorId": {
-      "type": "string"
-    },
-    "scriptName": {
-      "type": "string"
-    },
-    "scriptId": {
-      "type": "string"
-    },
-    "sourceHash": {
-      "type": "string"
-    },
-    "digest": {
-      "type": "string"
-    },
-    "version": {
-      "type": "string"
-    },
-    "result": {
-      "type": "object"
-    },
-    "plotId": {
-      "type": "string"
-    },
-    "timeframe": {
-      "type": "string"
-    },
-    "chars": {
-      "type": "integer"
     }
-  }
+  },
+  "required": [
+    "ok",
+    "executorSessionId"
+  ],
+  "additionalProperties": false
 }
 ```
-
-可能的错误码包括 `bad-args`、`not-found`、`plot-not-found`、`untrusted-source`、`not-implemented`、`blocked-session`、`timeout`。
 
 </AccordionItem>
 
@@ -14528,6 +14369,114 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </AccordionItem>
 
+<AccordionItem id="action-executor-list_subscriptions" title="executor.list_subscriptions · 列出当前 Agent 在指定执行会话内的订阅">
+
+`host` · `headless` · `pure`
+
+**调用示例**
+
+```json
+{
+  "name": "executor.list_subscriptions",
+  "args": {
+    "executorSessionId": "es_1"
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "executorSessionId"
+  ],
+  "properties": {
+    "executorSessionId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "已通过 executor.create 或 executor.link 关联的执行会话"
+    }
+  }
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "subscriptions"
+  ],
+  "properties": {
+    "subscriptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "subscriptionId",
+          "status",
+          "executorSessionId"
+        ],
+        "properties": {
+          "subscriptionId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "open"
+            ]
+          },
+          "executorSessionId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "已通过 executor.create 或 executor.link 关联的执行会话"
+          },
+          "accountId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          },
+          "instrument": {
+            "type": "object"
+          },
+          "timeframe": {
+            "type": "string",
+            "minLength": 1
+          },
+          "alertId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sceneId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "datasetId": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+可能的错误码包括 `bad-args`、`blocked-session`、`data-unavailable`、`unknown-path`、`superseded`。
+
+相关动作 [`executor.subscribe`](#action-executor-subscribe)、[`executor.unsubscribe`](#action-executor-unsubscribe)
+
+</AccordionItem>
+
 <AccordionItem id="action-executor-read_account" title="executor.read_account · 按分区读取账户余额、权益、敞口、盈亏和对账记录">
 
 `host` · `headless` · `pure`
@@ -15845,7 +15794,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 `host` · `headless` · `mutable`
 
-订阅执行会话的信号、账户或行情。提交后用 data.list_subscriptions 查询订阅号
+订阅执行会话的信号、账户或行情。提交后用 executor.list_subscriptions 查询订阅号
 
 **调用示例**
 
@@ -16021,7 +15970,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 可能的错误码包括 `bad-args`、`blocked-session`、`data-unavailable`、`unknown-path`、`superseded`。
 
-相关动作 [`data.list_subscriptions`](#action-data-list_subscriptions)、[`executor.unsubscribe`](#action-executor-unsubscribe)
+相关动作 [`executor.list_subscriptions`](#action-executor-list_subscriptions)、[`executor.unsubscribe`](#action-executor-unsubscribe)
 
 </AccordionItem>
 
@@ -16169,21 +16118,27 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 可能的错误码包括 `bad-args`、`blocked-session`、`data-unavailable`、`unknown-path`、`superseded`。
 
-相关动作 [`data.list_subscriptions`](#action-data-list_subscriptions)、[`executor.subscribe`](#action-executor-subscribe)
+相关动作 [`executor.list_subscriptions`](#action-executor-list_subscriptions)、[`executor.subscribe`](#action-executor-subscribe)
 
 </AccordionItem>
 
-<AccordionItem id="action-live-detach" title="live.detach · 释放实盘执行会话的写锁">
+</Accordion>
 
-`host` · `headless` · `mutable`
+## 设置与服务（10）
 
-释放实盘执行会话的写锁（让另一个 DSH 实例接管）
+<Accordion>
+
+<AccordionItem id="action-network-egress_ip" title="network.egress_ip · 探测宿主出口 IP">
+
+`host` · `headless` · `pure`
+
+探测宿主出口 IP（填交易所白名单用）
 
 **调用示例**
 
 ```json
 {
-  "name": "live.detach",
+  "name": "network.egress_ip",
   "args": {}
 }
 ```
@@ -16202,18 +16157,1237 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 {
   "type": "object",
   "properties": {
-    "ok": {
-      "type": "boolean"
-    },
-    "sessionId": {
+    "ip": {
       "type": "string"
+    },
+    "ipv4": {
+      "type": "string"
+    },
+    "ipv6": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string"
+    },
+    "at": {
+      "type": "integer"
     }
   },
   "required": [
-    "ok",
-    "sessionId"
+    "ip",
+    "source",
+    "at"
   ],
   "additionalProperties": false
+}
+```
+
+</AccordionItem>
+
+<AccordionItem id="action-profile-get" title="profile.get · 读取用户初步投资画像">
+
+`host` · `headless` · `pure` · `5000 ms`
+
+读取用户初步投资画像（首次引导问卷的产物）
+
+**调用示例**
+
+```json
+{
+  "name": "profile.get",
+  "args": {}
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object"
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "exists": {
+      "type": "boolean"
+    },
+    "profile": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "exists"
+  ],
+  "additionalProperties": false,
+  "description": "投资画像"
+}
+```
+
+相关动作 [`profile.set`](#action-profile-set)
+
+</AccordionItem>
+
+<AccordionItem id="action-profile-set" title="profile.set · 写入用户初步投资画像">
+
+`host` · `headless` · `mutable` · `5000 ms`
+
+写入用户初步投资画像（整份替换；未回答的字段缺席，不填默认值）
+
+**调用示例**
+
+```json
+{
+  "name": "profile.set",
+  "args": {
+    "profile": {
+      "version": 1,
+      "updatedAt": "2026-01-01T00:00:00Z",
+      "markets": [
+        "cn"
+      ],
+      "goal": "research"
+    }
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "profile"
+  ],
+  "properties": {
+    "profile": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "enum": [
+            1
+          ]
+        },
+        "updatedAt": {
+          "type": "string"
+        },
+        "markets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "cn",
+              "us",
+              "crypto",
+              "hk",
+              "prediction"
+            ]
+          }
+        },
+        "goal": {
+          "type": "string",
+          "enum": [
+            "watch",
+            "research",
+            "paper-trade",
+            "browse"
+          ]
+        },
+        "experience": {
+          "type": "string",
+          "enum": [
+            "new",
+            "some",
+            "pro"
+          ]
+        },
+        "horizon": {
+          "type": "string",
+          "enum": [
+            "intraday",
+            "swing",
+            "long"
+          ]
+        },
+        "risk": {
+          "type": "string",
+          "enum": [
+            "conservative",
+            "balanced",
+            "aggressive"
+          ]
+        },
+        "style": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "technical",
+              "fundamental",
+              "news",
+              "social"
+            ]
+          }
+        },
+        "paperCapital": {
+          "type": "object",
+          "required": [
+            "currency",
+            "amount"
+          ],
+          "properties": {
+            "currency": {
+              "type": "string"
+            },
+            "amount": {
+              "type": "number"
+            }
+          }
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "profile": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "profile"
+  ],
+  "additionalProperties": false
+}
+```
+
+相关动作 [`profile.get`](#action-profile-get)
+
+</AccordionItem>
+
+<AccordionItem id="action-settings-configure_provider" title="settings.configure_provider · 写一个 provider 的配置">
+
+`host` · `headless` · `mutable`
+
+写一个 provider 的配置（含 API Key）
+
+**调用示例**
+
+```json
+{
+  "name": "settings.configure_provider",
+  "args": {
+    "providerId": "binance",
+    "values": {
+      "apiKey": "…",
+      "secret": "…"
+    }
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "providerId",
+    "values"
+  ],
+  "properties": {
+    "providerId": {
+      "type": "string"
+    },
+    "values": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "string",
+          "boolean",
+          "number"
+        ]
+      },
+      "description": "键名和取值见 settings.list_providers({providerId}) 的 fields"
+    }
+  }
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "providerId": {
+      "type": "string"
+    },
+    "configured": {
+      "type": "boolean"
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "label": {
+      "type": "object"
+    },
+    "description": {
+      "type": "object"
+    },
+    "plugin": {
+      "type": "string"
+    },
+    "values": {
+      "type": "object"
+    },
+    "secrets": {
+      "type": "object"
+    },
+    "writable": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "providerId",
+    "configured",
+    "fields"
+  ],
+  "additionalProperties": false,
+  "description": "配置结果；secret 只写不读"
+}
+```
+
+可能的错误码包括 `bad-args`。
+
+相关动作 [`settings.list_providers`](#action-settings-list_providers)、[`account.test`](#action-account-test)
+
+</AccordionItem>
+
+<AccordionItem id="action-settings-configure_source" title="settings.configure_source · 修改已有内置源或自定义源的开关与地址">
+
+`host` · `headless` · `mutable`
+
+**调用示例**
+
+```json
+{
+  "name": "settings.configure_source",
+  "args": {
+    "sourceId": "custom_source_id",
+    "enabled": true
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "sourceId"
+  ],
+  "properties": {
+    "sourceId": {
+      "type": "string"
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "baseUrl": {
+      "type": "string"
+    },
+    "urlTemplate": {
+      "type": "string"
+    }
+  }
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "settings": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "integer"
+        },
+        "builtins": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "custom": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "exchanges": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "exchangeSources": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "proxy": {
+          "type": "object"
+        },
+        "general": {
+          "type": "object"
+        },
+        "replay": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "builtins",
+        "custom",
+        "exchanges",
+        "exchangeSources",
+        "proxy",
+        "general",
+        "replay"
+      ],
+      "additionalProperties": false
+    },
+    "source": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "settings",
+    "source"
+  ],
+  "additionalProperties": false,
+  "description": "更新后的设置与数据源"
+}
+```
+
+可能的错误码包括 `bad-args`。
+
+相关动作 [`settings.list_sources`](#action-settings-list_sources)、[`settings.configure_provider`](#action-settings-configure_provider)、[`account.test`](#action-account-test)
+
+</AccordionItem>
+
+<AccordionItem id="action-settings-get" title="settings.get · 读全局设置、数据源和当前工作区代理">
+
+`host` · `headless` · `pure`
+
+**调用示例**
+
+```json
+{
+  "name": "settings.get",
+  "args": {}
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object"
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "integer"
+    },
+    "builtins": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "custom": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "exchanges": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "exchangeSources": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "proxy": {
+      "type": "object"
+    },
+    "general": {
+      "type": "object"
+    },
+    "replay": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "builtins",
+    "custom",
+    "exchanges",
+    "exchangeSources",
+    "proxy",
+    "general",
+    "replay"
+  ],
+  "additionalProperties": false
+}
+```
+
+相关动作 [`settings.set`](#action-settings-set)
+
+</AccordionItem>
+
+<AccordionItem id="action-settings-list_providers" title="settings.list_providers · 列出 provider 配置">
+
+`host` · `headless` · `pure`
+
+列出 provider 配置(默认只给 id/label/是否已配置;字段与值用 providerId 或 detail:"full";query 也匹配字段的 env 名)
+
+**调用示例**
+
+```json
+{
+  "name": "settings.list_providers",
+  "args": {}
+}
+```
+
+```json
+{
+  "name": "settings.list_providers",
+  "args": {
+    "providerId": "lixinger"
+  }
+}
+```
+
+```json
+{
+  "name": "settings.list_providers",
+  "args": {
+    "query": "binance",
+    "detail": "full"
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "providerId": {
+      "type": "string",
+      "description": "只看这一个 provider(完整字段、值、脱敏后的 secret 状态)"
+    },
+    "query": {
+      "type": "string",
+      "description": "按 id / 双语名 / 插件名 / 字段的 env 名子串过滤"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "每页条数,默认 20,最大 100"
+    },
+    "cursor": {
+      "type": "string",
+      "description": "上次返回的 nextCursor"
+    },
+    "detail": {
+      "type": "string",
+      "enum": [
+        "compact",
+        "full"
+      ],
+      "description": "full = 整页完整字段"
+    }
+  }
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "providers",
+    "errors",
+    "revision"
+  ],
+  "properties": {
+    "providers": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "total": {
+      "type": "integer"
+    },
+    "counts": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer"
+        },
+        "configured": {
+          "type": "integer"
+        }
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "revision": {
+      "type": "integer"
+    },
+    "nextCursor": {
+      "type": "string"
+    }
+  }
+}
+```
+
+相关动作 [`settings.configure_provider`](#action-settings-configure_provider)
+
+</AccordionItem>
+
+<AccordionItem id="action-settings-list_sources" title="settings.list_sources · 列出已注册的插件源和内置源，自定义源见 settings.get 的 custom">
+
+`host` · `headless` · `pure`
+
+**调用示例**
+
+```json
+{
+  "name": "settings.list_sources",
+  "args": {
+    "query": "tencent"
+  }
+}
+```
+
+```json
+{
+  "name": "settings.list_sources",
+  "args": {
+    "marketType": "spot"
+  }
+}
+```
+
+```json
+{
+  "name": "settings.list_sources",
+  "args": {
+    "assetClass": "crypto",
+    "limit": 50
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string"
+    },
+    "assetClass": {
+      "type": "string"
+    },
+    "marketType": {
+      "type": "string"
+    },
+    "builtin": {
+      "type": "boolean"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "每页条数,默认 20,最大 200"
+    },
+    "cursor": {
+      "type": "string",
+      "description": "上次返回的 nextCursor"
+    }
+  }
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "total",
+    "sources"
+  ],
+  "properties": {
+    "total": {
+      "type": "integer",
+      "description": "过滤后的数据源总数"
+    },
+    "cursor": {
+      "type": "string",
+      "description": "上次返回的 nextCursor"
+    },
+    "limit": {
+      "type": "integer"
+    },
+    "counts": {
+      "type": "object",
+      "description": "全量(不受分页影响)的分布,用来决定往哪类收窄",
+      "properties": {
+        "builtin": {
+          "type": "integer"
+        },
+        "plugin": {
+          "type": "integer"
+        },
+        "byAssetClass": {
+          "type": "object"
+        },
+        "byMarketType": {
+          "type": "object"
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "sourceId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "object",
+            "description": "{zh,en}"
+          },
+          "builtin": {
+            "type": "boolean"
+          },
+          "configurable": {
+            "type": "boolean",
+            "description": "能否调用 settings.configure_source 修改该源。插件配置另查 settings.list_providers"
+          },
+          "assetClass": {
+            "type": "string"
+          },
+          "marketType": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "nextCursor": {
+      "type": "string",
+      "description": "还有下一页时给下一次的 cursor"
+    },
+    "hint": {
+      "type": "string"
+    }
+  }
+}
+```
+
+相关动作 [`settings.get`](#action-settings-get)、[`settings.configure_source`](#action-settings-configure_source)、[`settings.list_providers`](#action-settings-list_providers)
+
+</AccordionItem>
+
+<AccordionItem id="action-settings-set" title="settings.set · 按顶层字段合并设置，数组整份替换，代理仅作用于当前工作区">
+
+`host` · `headless` · `mutable`
+
+**调用示例**
+
+```json
+{
+  "name": "settings.set",
+  "args": {
+    "settings": {
+      "general": {
+        "compact": true
+      }
+    }
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "settings"
+  ],
+  "properties": {
+    "settings": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "integer"
+        },
+        "general": {
+          "type": "object",
+          "properties": {
+            "compact": {
+              "type": "boolean"
+            }
+          }
+        },
+        "replay": {
+          "type": "object",
+          "properties": {
+            "intervalMs": {
+              "type": "integer"
+            },
+            "autoPlay": {
+              "type": "boolean"
+            },
+            "watermark": {
+              "type": "boolean"
+            }
+          }
+        },
+        "proxy": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "url": {
+              "type": "string"
+            }
+          }
+        },
+        "builtins": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "sourceId"
+            ],
+            "properties": {
+              "sourceId": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "proxy": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "global",
+                      "none",
+                      "custom"
+                    ]
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                }
+              },
+              "baseUrl": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "custom": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "sourceId"
+            ],
+            "properties": {
+              "sourceId": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "proxy": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "global",
+                      "none",
+                      "custom"
+                    ]
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                }
+              },
+              "urlTemplate": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "exchangeSources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "sourceId"
+            ],
+            "properties": {
+              "sourceId": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "proxy": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "global",
+                      "none",
+                      "custom"
+                    ]
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                }
+              },
+              "baseUrl": {
+                "type": "string"
+              },
+              "connectionId": {
+                "type": "string"
+              },
+              "exchangeId": {
+                "type": "string"
+              },
+              "market": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "exchanges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "connectionId"
+            ],
+            "properties": {
+              "connectionId": {
+                "type": "string"
+              },
+              "exchangeId": {
+                "type": "string"
+              },
+              "exchangeLabel": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "number"
+              },
+              "updatedAt": {
+                "type": "number"
+              },
+              "credentialHint": {
+                "type": "string"
+              },
+              "proxy": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "global",
+                      "none",
+                      "custom"
+                    ]
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                }
+              },
+              "sourceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "accountIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "capabilities": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "capabilityId"
+                  ],
+                  "properties": {
+                    "capabilityId": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "market": {
+                      "type": "string"
+                    },
+                    "available": {
+                      "type": "boolean"
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "integer"
+    },
+    "builtins": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "custom": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "exchanges": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "exchangeSources": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "proxy": {
+      "type": "object"
+    },
+    "general": {
+      "type": "object"
+    },
+    "replay": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "builtins",
+    "custom",
+    "exchanges",
+    "exchangeSources",
+    "proxy",
+    "general",
+    "replay"
+  ],
+  "additionalProperties": false,
+  "description": "写入后的设置"
+}
+```
+
+可能的错误码包括 `stale-revision`。
+
+相关动作 [`settings.get`](#action-settings-get)
+
+</AccordionItem>
+
+<AccordionItem id="action-update-check" title="update.check · 检查投资插件">
+
+`host` · `headless` · `pure`
+
+检查投资插件（提供首页的 bundle）是否有新版本
+
+**调用示例**
+
+```json
+{
+  "name": "update.check",
+  "args": {
+    "force": false
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "force": {
+      "type": "boolean"
+    }
+  }
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "check": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string"
+        },
+        "bundle": {
+          "type": "object"
+        },
+        "latest": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "channel": {
+      "type": "string"
+    },
+    "checkedAt": {
+      "type": "number"
+    },
+    "cached": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "check",
+    "channel",
+    "checkedAt",
+    "cached"
+  ],
+  "additionalProperties": false,
+  "description": "版本比较结果"
 }
 ```
 
@@ -16225,7 +17399,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 <Accordion>
 
-<AccordionItem id="action-me-schedule-event-alert-create" title="me.schedule.event-alert.create · Create an event reminder">
+<AccordionItem id="action-schedule-event_alert-create" title="schedule.event_alert.create · Create an event reminder">
 
 `host` · `headless` · `mutable`
 
@@ -16233,7 +17407,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 ```json
 {
-  "name": "me.schedule.event-alert.create",
+  "name": "schedule.event_alert.create",
   "args": {
     "title": "回购公告",
     "payload": {
@@ -16625,7 +17799,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </AccordionItem>
 
-<AccordionItem id="action-me-schedule-event-alert-lastResult" title="me.schedule.event-alert.lastResult · Read the latest run of an event reminder">
+<AccordionItem id="action-schedule-event_alert-list" title="schedule.event_alert.list · List event reminders">
 
 `host` · `headless` · `pure`
 
@@ -16633,7 +17807,235 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 ```json
 {
-  "name": "me.schedule.event-alert.lastResult",
+  "name": "schedule.event_alert.list",
+  "args": {}
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "active",
+        "paused",
+        "ended",
+        "all"
+      ]
+    },
+    "query": {
+      "type": "string"
+    }
+  },
+  "required": []
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "handler": {
+            "type": "string"
+          },
+          "lastResult": {
+            "type": "object"
+          },
+          "disabledReason": {
+            "type": "string"
+          },
+          "nextAttemptAt": {
+            "type": "string"
+          },
+          "agentSessionId": {
+            "type": "string"
+          },
+          "workspace": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "object"
+          },
+          "scheduledAt": {
+            "type": "string"
+          },
+          "failures": {
+            "type": "integer"
+          },
+          "nextAt": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "payload": {
+            "type": "object"
+          },
+          "timing": {
+            "type": "object"
+          },
+          "status": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId",
+          "handler",
+          "title",
+          "status",
+          "payload",
+          "timing"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "tasks"
+  ],
+  "additionalProperties": false
+}
+```
+
+</AccordionItem>
+
+<AccordionItem id="action-schedule-event_alert-pause" title="schedule.event_alert.pause · Pause an event reminder">
+
+`host` · `headless` · `mutable`
+
+**调用示例**
+
+```json
+{
+  "name": "schedule.event_alert.pause",
+  "args": {
+    "taskId": "task_demo"
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "taskId": {
+      "type": "string",
+      "description": "Task id"
+    },
+    "expectedUpdatedAt": {
+      "type": "string",
+      "description": "Last observed updatedAt for optimistic concurrency"
+    }
+  },
+  "required": [
+    "taskId"
+  ]
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "taskId": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "handler": {
+      "type": "string"
+    },
+    "lastResult": {
+      "type": "object"
+    },
+    "disabledReason": {
+      "type": "string"
+    },
+    "nextAttemptAt": {
+      "type": "string"
+    },
+    "agentSessionId": {
+      "type": "string"
+    },
+    "workspace": {
+      "type": "string"
+    },
+    "rule": {
+      "type": "object"
+    },
+    "scheduledAt": {
+      "type": "string"
+    },
+    "failures": {
+      "type": "integer"
+    },
+    "nextAt": {
+      "type": "string"
+    },
+    "createdAt": {
+      "type": "string"
+    },
+    "payload": {
+      "type": "object"
+    },
+    "timing": {
+      "type": "object"
+    },
+    "status": {
+      "type": "string"
+    },
+    "updatedAt": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "taskId",
+    "handler",
+    "title",
+    "status",
+    "payload",
+    "timing"
+  ],
+  "additionalProperties": false
+}
+```
+
+</AccordionItem>
+
+<AccordionItem id="action-schedule-event_alert-read_history" title="schedule.event_alert.read_history · 读取事件提醒及运行记录">
+
+`host` · `headless` · `pure`
+
+**调用示例**
+
+```json
+{
+  "name": "schedule.event_alert.read_history",
   "args": {
     "taskId": "task_demo"
   }
@@ -16783,127 +18185,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </AccordionItem>
 
-<AccordionItem id="action-me-schedule-event-alert-list" title="me.schedule.event-alert.list · List event reminders">
-
-`host` · `headless` · `pure`
-
-**调用示例**
-
-```json
-{
-  "name": "me.schedule.event-alert.list",
-  "args": {}
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "status": {
-      "type": "string",
-      "enum": [
-        "active",
-        "paused",
-        "ended",
-        "all"
-      ]
-    },
-    "query": {
-      "type": "string"
-    }
-  },
-  "required": []
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "tasks": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "taskId": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "handler": {
-            "type": "string"
-          },
-          "lastResult": {
-            "type": "object"
-          },
-          "disabledReason": {
-            "type": "string"
-          },
-          "nextAttemptAt": {
-            "type": "string"
-          },
-          "agentSessionId": {
-            "type": "string"
-          },
-          "workspace": {
-            "type": "string"
-          },
-          "rule": {
-            "type": "object"
-          },
-          "scheduledAt": {
-            "type": "string"
-          },
-          "failures": {
-            "type": "integer"
-          },
-          "nextAt": {
-            "type": "string"
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "payload": {
-            "type": "object"
-          },
-          "timing": {
-            "type": "object"
-          },
-          "status": {
-            "type": "string"
-          },
-          "updatedAt": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "taskId",
-          "handler",
-          "title",
-          "status",
-          "payload",
-          "timing"
-        ],
-        "additionalProperties": false
-      }
-    }
-  },
-  "required": [
-    "tasks"
-  ],
-  "additionalProperties": false
-}
-```
-
-</AccordionItem>
-
-<AccordionItem id="action-me-schedule-event-alert-pause" title="me.schedule.event-alert.pause · Pause an event reminder">
+<AccordionItem id="action-schedule-event_alert-resume" title="schedule.event_alert.resume · Resume an event reminder">
 
 `host` · `headless` · `mutable`
 
@@ -16911,7 +18193,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 ```json
 {
-  "name": "me.schedule.event-alert.pause",
+  "name": "schedule.event_alert.resume",
   "args": {
     "taskId": "task_demo"
   }
@@ -17011,115 +18293,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </AccordionItem>
 
-<AccordionItem id="action-me-schedule-event-alert-resume" title="me.schedule.event-alert.resume · Resume an event reminder">
-
-`host` · `headless` · `mutable`
-
-**调用示例**
-
-```json
-{
-  "name": "me.schedule.event-alert.resume",
-  "args": {
-    "taskId": "task_demo"
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "taskId": {
-      "type": "string",
-      "description": "Task id"
-    },
-    "expectedUpdatedAt": {
-      "type": "string",
-      "description": "Last observed updatedAt for optimistic concurrency"
-    }
-  },
-  "required": [
-    "taskId"
-  ]
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "taskId": {
-      "type": "string"
-    },
-    "title": {
-      "type": "string"
-    },
-    "handler": {
-      "type": "string"
-    },
-    "lastResult": {
-      "type": "object"
-    },
-    "disabledReason": {
-      "type": "string"
-    },
-    "nextAttemptAt": {
-      "type": "string"
-    },
-    "agentSessionId": {
-      "type": "string"
-    },
-    "workspace": {
-      "type": "string"
-    },
-    "rule": {
-      "type": "object"
-    },
-    "scheduledAt": {
-      "type": "string"
-    },
-    "failures": {
-      "type": "integer"
-    },
-    "nextAt": {
-      "type": "string"
-    },
-    "createdAt": {
-      "type": "string"
-    },
-    "payload": {
-      "type": "object"
-    },
-    "timing": {
-      "type": "object"
-    },
-    "status": {
-      "type": "string"
-    },
-    "updatedAt": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "taskId",
-    "handler",
-    "title",
-    "status",
-    "payload",
-    "timing"
-  ],
-  "additionalProperties": false
-}
-```
-
-</AccordionItem>
-
-<AccordionItem id="action-me-schedule-event-alert-run" title="me.schedule.event-alert.run · Run an event reminder now">
+<AccordionItem id="action-schedule-event_alert-run" title="schedule.event_alert.run · Run an event reminder now">
 
 `host` · `headless` · `mutable` · `70000 ms`
 
@@ -17127,7 +18301,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 ```json
 {
-  "name": "me.schedule.event-alert.run",
+  "name": "schedule.event_alert.run",
   "args": {
     "taskId": "task_demo"
   }
@@ -17199,7 +18373,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </AccordionItem>
 
-<AccordionItem id="action-me-schedule-event-alert-update" title="me.schedule.event-alert.update · Update an event reminder">
+<AccordionItem id="action-schedule-event_alert-update" title="schedule.event_alert.update · Update an event reminder">
 
 `host` · `headless` · `mutable`
 
@@ -17207,7 +18381,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 ```json
 {
-  "name": "me.schedule.event-alert.update",
+  "name": "schedule.event_alert.update",
   "args": {
     "taskId": "task_demo",
     "title": "回购进展"
@@ -17601,7 +18775,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </AccordionItem>
 
-<AccordionItem id="action-me-schedule-price-alert-create" title="me.schedule.price-alert.create · Create a price alert">
+<AccordionItem id="action-schedule-price_alert-create" title="schedule.price_alert.create · Create a price alert">
 
 `host` · `headless` · `mutable`
 
@@ -17609,7 +18783,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 ```json
 {
-  "name": "me.schedule.price-alert.create",
+  "name": "schedule.price_alert.create",
   "args": {
     "title": "价格提醒",
     "rule": {
@@ -17818,7 +18992,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </AccordionItem>
 
-<AccordionItem id="action-me-schedule-price-alert-lastEvent" title="me.schedule.price-alert.lastEvent · Read a price alert and its latest hits">
+<AccordionItem id="action-schedule-price_alert-list" title="schedule.price_alert.list · List price alerts">
 
 `host` · `headless` · `pure`
 
@@ -17826,144 +19000,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 ```json
 {
-  "name": "me.schedule.price-alert.lastEvent",
-  "args": {
-    "alertId": "alert_demo"
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "alertId": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "alertId"
-  ]
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "view": {
-      "type": "object",
-      "properties": {
-        "record": {
-          "type": "object",
-          "properties": {
-            "alertId": {
-              "type": "string"
-            },
-            "title": {
-              "type": "string"
-            },
-            "rule": {
-              "type": "object"
-            },
-            "agentSessionIds": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "enabled": {
-              "type": "boolean"
-            },
-            "createdAt": {
-              "type": "string"
-            },
-            "updatedAt": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "alertId",
-            "rule",
-            "enabled"
-          ],
-          "additionalProperties": false
-        },
-        "status": {
-          "type": "object",
-          "properties": {
-            "alertId": {
-              "type": "string"
-            },
-            "state": {
-              "type": "string"
-            },
-            "attempts": {
-              "type": "integer"
-            },
-            "transport": {
-              "type": "string"
-            },
-            "lastBarAt": {
-              "type": "string"
-            },
-            "lastClose": {
-              "type": "number"
-            },
-            "lastError": {
-              "type": "string"
-            },
-            "retryAt": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "alertId",
-            "state",
-            "attempts"
-          ],
-          "additionalProperties": false
-        },
-        "lastEvent": {
-          "type": "object"
-        }
-      },
-      "required": [
-        "record",
-        "status"
-      ],
-      "additionalProperties": false
-    },
-    "hits": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    }
-  },
-  "required": [
-    "view",
-    "hits"
-  ],
-  "additionalProperties": false
-}
-```
-
-</AccordionItem>
-
-<AccordionItem id="action-me-schedule-price-alert-list" title="me.schedule.price-alert.list · List price alerts">
-
-`host` · `headless` · `pure`
-
-**调用示例**
-
-```json
-{
-  "name": "me.schedule.price-alert.list",
+  "name": "schedule.price_alert.list",
   "args": {}
 }
 ```
@@ -18093,7 +19130,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </AccordionItem>
 
-<AccordionItem id="action-me-schedule-price-alert-pause" title="me.schedule.price-alert.pause · Pause a price alert">
+<AccordionItem id="action-schedule-price_alert-pause" title="schedule.price_alert.pause · Pause a price alert">
 
 `host` · `headless` · `mutable`
 
@@ -18101,7 +19138,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 ```json
 {
-  "name": "me.schedule.price-alert.pause",
+  "name": "schedule.price_alert.pause",
   "args": {
     "alertId": "alert_demo"
   }
@@ -18217,7 +19254,144 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </AccordionItem>
 
-<AccordionItem id="action-me-schedule-price-alert-remove" title="me.schedule.price-alert.remove · Delete a price alert">
+<AccordionItem id="action-schedule-price_alert-read_history" title="schedule.price_alert.read_history · 读取价格预警及触发记录">
+
+`host` · `headless` · `pure`
+
+**调用示例**
+
+```json
+{
+  "name": "schedule.price_alert.read_history",
+  "args": {
+    "alertId": "alert_demo"
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "alertId": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "alertId"
+  ]
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "view": {
+      "type": "object",
+      "properties": {
+        "record": {
+          "type": "object",
+          "properties": {
+            "alertId": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "rule": {
+              "type": "object"
+            },
+            "agentSessionIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "createdAt": {
+              "type": "string"
+            },
+            "updatedAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "alertId",
+            "rule",
+            "enabled"
+          ],
+          "additionalProperties": false
+        },
+        "status": {
+          "type": "object",
+          "properties": {
+            "alertId": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string"
+            },
+            "attempts": {
+              "type": "integer"
+            },
+            "transport": {
+              "type": "string"
+            },
+            "lastBarAt": {
+              "type": "string"
+            },
+            "lastClose": {
+              "type": "number"
+            },
+            "lastError": {
+              "type": "string"
+            },
+            "retryAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "alertId",
+            "state",
+            "attempts"
+          ],
+          "additionalProperties": false
+        },
+        "lastEvent": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "record",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "hits": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "required": [
+    "view",
+    "hits"
+  ],
+  "additionalProperties": false
+}
+```
+
+</AccordionItem>
+
+<AccordionItem id="action-schedule-price_alert-remove" title="schedule.price_alert.remove · Delete a price alert">
 
 `host` · `headless` · `mutable`
 
@@ -18225,7 +19399,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 ```json
 {
-  "name": "me.schedule.price-alert.remove",
+  "name": "schedule.price_alert.remove",
   "args": {
     "alertId": "alert_demo"
   }
@@ -18267,7 +19441,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </AccordionItem>
 
-<AccordionItem id="action-me-schedule-price-alert-resume" title="me.schedule.price-alert.resume · Resume a price alert">
+<AccordionItem id="action-schedule-price_alert-resume" title="schedule.price_alert.resume · Resume a price alert">
 
 `host` · `headless` · `mutable`
 
@@ -18275,7 +19449,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 ```json
 {
-  "name": "me.schedule.price-alert.resume",
+  "name": "schedule.price_alert.resume",
   "args": {
     "alertId": "alert_demo"
   }
@@ -18391,7 +19565,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </AccordionItem>
 
-<AccordionItem id="action-me-schedule-price-alert-update" title="me.schedule.price-alert.update · Update a price alert">
+<AccordionItem id="action-schedule-price_alert-update" title="schedule.price_alert.update · Update a price alert">
 
 `host` · `headless` · `mutable`
 
@@ -18399,7 +19573,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 ```json
 {
-  "name": "me.schedule.price-alert.update",
+  "name": "schedule.price_alert.update",
   "args": {
     "alertId": "alert_demo",
     "title": "价格观察"
@@ -18610,2045 +19784,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </Accordion>
 
-## Token Plan（10）
-
-<Accordion>
-
-<AccordionItem id="action-me-token_plan-balance" title="me.token_plan.balance · 查看 Token Plan 余额与本期用量">
-
-`host` · `headless` · `pure` · `30000 ms`
-
-**调用示例**
-
-```json
-{
-  "name": "me.token_plan.balance",
-  "args": {}
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {}
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "loggedIn": {
-      "type": "boolean"
-    },
-    "oauth": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
-    },
-    "lastFailure": {
-      "type": "object"
-    },
-    "turnstile": {
-      "type": "boolean"
-    },
-    "error": {
-      "type": "object"
-    },
-    "endpoints": {
-      "type": "object"
-    },
-    "user": {
-      "type": "object"
-    },
-    "credentials": {
-      "type": "string"
-    },
-    "balance": {
-      "type": "object"
-    },
-    "subscription": {
-      "type": "object"
-    },
-    "models": {
-      "type": "object"
-    },
-    "key": {
-      "type": "object"
-    }
-  },
-  "required": [
-    "loggedIn"
-  ],
-  "additionalProperties": false
-}
-```
-
-</AccordionItem>
-
-<AccordionItem id="action-me-token_plan-login" title="me.token_plan.login · 登录 Token Plan">
-
-`host` · `headless` · `mutable` · `30000 ms`
-
-登录 Token Plan(用户名密码)
-
-**调用示例**
-
-```json
-{
-  "name": "me.token_plan.login",
-  "args": {
-    "username": "<用户名>",
-    "password": "<密码>"
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "username": {
-      "type": "string",
-      "description": "站点用户名"
-    },
-    "password": {
-      "type": "string",
-      "description": "站点密码;只用于这一次登录,不会保存"
-    }
-  },
-  "required": [
-    "username",
-    "password"
-  ]
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "anyOf": [
-    {
-      "type": "object",
-      "properties": {
-        "loggedIn": {
-          "type": "boolean"
-        },
-        "oauth": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "lastFailure": {
-          "type": "object"
-        },
-        "turnstile": {
-          "type": "boolean"
-        },
-        "error": {
-          "type": "object"
-        },
-        "endpoints": {
-          "type": "object"
-        },
-        "user": {
-          "type": "object"
-        },
-        "credentials": {
-          "type": "string"
-        },
-        "balance": {
-          "type": "object"
-        },
-        "subscription": {
-          "type": "object"
-        },
-        "models": {
-          "type": "object"
-        },
-        "key": {
-          "type": "object"
-        }
-      },
-      "required": [
-        "loggedIn"
-      ],
-      "additionalProperties": false
-    },
-    {
-      "type": "object",
-      "properties": {
-        "twoFactor": {
-          "type": "boolean"
-        },
-        "flowToken": {
-          "type": "string"
-        },
-        "methods": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "note": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "twoFactor",
-        "flowToken"
-      ],
-      "additionalProperties": false
-    }
-  ]
-}
-```
-
-</AccordionItem>
-
-<AccordionItem id="action-me-token_plan-login_2fa" title="me.token_plan.login_2fa · 完成 Token Plan 两步验证">
-
-`host` · `headless` · `mutable` · `30000 ms`
-
-**调用示例**
-
-```json
-{
-  "name": "me.token_plan.login_2fa",
-  "args": {
-    "flowToken": "<验证流程标识>",
-    "code": "<验证码>"
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "flowToken": {
-      "type": "string",
-      "description": "me.token_plan.login 返回的 flowToken"
-    },
-    "code": {
-      "type": "string",
-      "description": "两步验证码"
-    }
-  },
-  "required": [
-    "flowToken",
-    "code"
-  ]
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "anyOf": [
-    {
-      "type": "object",
-      "properties": {
-        "loggedIn": {
-          "type": "boolean"
-        },
-        "oauth": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "lastFailure": {
-          "type": "object"
-        },
-        "turnstile": {
-          "type": "boolean"
-        },
-        "error": {
-          "type": "object"
-        },
-        "endpoints": {
-          "type": "object"
-        },
-        "user": {
-          "type": "object"
-        },
-        "credentials": {
-          "type": "string"
-        },
-        "balance": {
-          "type": "object"
-        },
-        "subscription": {
-          "type": "object"
-        },
-        "models": {
-          "type": "object"
-        },
-        "key": {
-          "type": "object"
-        }
-      },
-      "required": [
-        "loggedIn"
-      ],
-      "additionalProperties": false
-    },
-    {
-      "type": "object",
-      "properties": {
-        "twoFactor": {
-          "type": "boolean"
-        },
-        "flowToken": {
-          "type": "string"
-        },
-        "methods": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "note": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "twoFactor",
-        "flowToken"
-      ],
-      "additionalProperties": false
-    }
-  ]
-}
-```
-
-</AccordionItem>
-
-<AccordionItem id="action-me-token_plan-logout" title="me.token_plan.logout · 退出 Token Plan">
-
-`host` · `headless` · `mutable`
-
-**调用示例**
-
-```json
-{
-  "name": "me.token_plan.logout",
-  "args": {}
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {}
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "loggedIn": {
-      "type": "boolean"
-    },
-    "oauth": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
-    },
-    "lastFailure": {
-      "type": "object"
-    },
-    "turnstile": {
-      "type": "boolean"
-    },
-    "error": {
-      "type": "object"
-    },
-    "endpoints": {
-      "type": "object"
-    },
-    "user": {
-      "type": "object"
-    },
-    "credentials": {
-      "type": "string"
-    },
-    "balance": {
-      "type": "object"
-    },
-    "subscription": {
-      "type": "object"
-    },
-    "models": {
-      "type": "object"
-    },
-    "key": {
-      "type": "object"
-    }
-  },
-  "required": [
-    "loggedIn"
-  ],
-  "additionalProperties": false
-}
-```
-
-</AccordionItem>
-
-<AccordionItem id="action-me-token_plan-models" title="me.token_plan.models · 列出 Token Plan 可用模型">
-
-`host` · `headless` · `pure` · `30000 ms`
-
-**调用示例**
-
-```json
-{
-  "name": "me.token_plan.models",
-  "args": {}
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {}
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "models": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
-    },
-    "count": {
-      "type": "integer"
-    }
-  },
-  "required": [
-    "models",
-    "count"
-  ],
-  "additionalProperties": false
-}
-```
-
-</AccordionItem>
-
-<AccordionItem id="action-me-token_plan-open_recharge" title="me.token_plan.open_recharge · 打开 Token Plan 充值网页">
-
-`host` · `headless` · `mutable`
-
-**调用示例**
-
-```json
-{
-  "name": "me.token_plan.open_recharge",
-  "args": {}
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {}
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "url": {
-      "type": "string"
-    },
-    "opened": {
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "url",
-    "opened"
-  ],
-  "additionalProperties": false
-}
-```
-
-</AccordionItem>
-
-<AccordionItem id="action-me-token_plan-plans" title="me.token_plan.plans · 列出 Token Plan 可购买套餐">
-
-`host` · `headless` · `pure` · `30000 ms`
-
-**调用示例**
-
-```json
-{
-  "name": "me.token_plan.plans",
-  "args": {}
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {}
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "plans": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    }
-  },
-  "required": [
-    "plans"
-  ],
-  "additionalProperties": false
-}
-```
-
-</AccordionItem>
-
-<AccordionItem id="action-me-token_plan-recharge_balance" title="me.token_plan.recharge_balance · 用余额购买 Token Plan 套餐">
-
-`host` · `headless` · `mutable` · `60000 ms`
-
-**调用示例**
-
-```json
-{
-  "name": "me.token_plan.recharge_balance",
-  "args": {
-    "planId": 1
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "planId": {
-      "type": "number",
-      "description": "me.token_plan.plans 返回的套餐 id"
-    }
-  },
-  "required": [
-    "planId"
-  ]
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "planId": {
-      "type": "integer"
-    },
-    "status": {
-      "type": "object",
-      "properties": {
-        "loggedIn": {
-          "type": "boolean"
-        },
-        "oauth": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "lastFailure": {
-          "type": "object"
-        },
-        "turnstile": {
-          "type": "boolean"
-        },
-        "error": {
-          "type": "object"
-        },
-        "endpoints": {
-          "type": "object"
-        },
-        "user": {
-          "type": "object"
-        },
-        "credentials": {
-          "type": "string"
-        },
-        "balance": {
-          "type": "object"
-        },
-        "subscription": {
-          "type": "object"
-        },
-        "models": {
-          "type": "object"
-        },
-        "key": {
-          "type": "object"
-        }
-      },
-      "required": [
-        "loggedIn"
-      ],
-      "additionalProperties": false
-    }
-  },
-  "required": [
-    "planId",
-    "status"
-  ],
-  "additionalProperties": false
-}
-```
-
-</AccordionItem>
-
-<AccordionItem id="action-me-token_plan-register" title="me.token_plan.register · 打开 Token Plan 网页注册">
-
-`host` · `headless` · `mutable`
-
-**调用示例**
-
-```json
-{
-  "name": "me.token_plan.register",
-  "args": {}
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {}
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "url": {
-      "type": "string"
-    },
-    "opened": {
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "url",
-    "opened"
-  ],
-  "additionalProperties": false
-}
-```
-
-</AccordionItem>
-
-<AccordionItem id="action-me-token_plan-status" title="me.token_plan.status · 读取 Token Plan 当前状态">
-
-`host` · `headless` · `pure`
-
-**调用示例**
-
-```json
-{
-  "name": "me.token_plan.status",
-  "args": {}
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {}
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "loggedIn": {
-      "type": "boolean"
-    },
-    "oauth": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
-    },
-    "lastFailure": {
-      "type": "object"
-    },
-    "turnstile": {
-      "type": "boolean"
-    },
-    "error": {
-      "type": "object"
-    },
-    "endpoints": {
-      "type": "object"
-    },
-    "user": {
-      "type": "object"
-    },
-    "credentials": {
-      "type": "string"
-    },
-    "balance": {
-      "type": "object"
-    },
-    "subscription": {
-      "type": "object"
-    },
-    "models": {
-      "type": "object"
-    },
-    "key": {
-      "type": "object"
-    }
-  },
-  "required": [
-    "loggedIn"
-  ],
-  "additionalProperties": false
-}
-```
-
-</AccordionItem>
-
-</Accordion>
-
-## 设置与服务（10）
-
-<Accordion>
-
-<AccordionItem id="action-network-egress_ip" title="network.egress_ip · 探测宿主出口 IP">
-
-`host` · `headless` · `pure`
-
-探测宿主出口 IP（填交易所白名单用）
-
-**调用示例**
-
-```json
-{
-  "name": "network.egress_ip",
-  "args": {}
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object"
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "ip": {
-      "type": "string"
-    },
-    "ipv4": {
-      "type": "string"
-    },
-    "ipv6": {
-      "type": "string"
-    },
-    "source": {
-      "type": "string"
-    },
-    "at": {
-      "type": "integer"
-    }
-  },
-  "required": [
-    "ip",
-    "source",
-    "at"
-  ],
-  "additionalProperties": false
-}
-```
-
-</AccordionItem>
-
-<AccordionItem id="action-profile-get" title="profile.get · 读取用户初步投资画像">
-
-`host` · `headless` · `pure` · `5000 ms`
-
-读取用户初步投资画像（首次引导问卷的产物）
-
-**调用示例**
-
-```json
-{
-  "name": "profile.get",
-  "args": {}
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object"
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "exists": {
-      "type": "boolean"
-    },
-    "profile": {
-      "type": "object"
-    }
-  },
-  "required": [
-    "exists"
-  ],
-  "additionalProperties": false,
-  "description": "投资画像"
-}
-```
-
-相关动作 [`profile.set`](#action-profile-set)
-
-</AccordionItem>
-
-<AccordionItem id="action-profile-set" title="profile.set · 写入用户初步投资画像">
-
-`host` · `headless` · `mutable` · `5000 ms`
-
-写入用户初步投资画像（整份替换；未回答的字段缺席，不填默认值）
-
-**调用示例**
-
-```json
-{
-  "name": "profile.set",
-  "args": {
-    "profile": {
-      "version": 1,
-      "updatedAt": "2026-01-01T00:00:00Z",
-      "markets": [
-        "cn"
-      ],
-      "goal": "research"
-    }
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "required": [
-    "profile"
-  ],
-  "properties": {
-    "profile": {
-      "type": "object",
-      "properties": {
-        "version": {
-          "type": "integer",
-          "enum": [
-            1
-          ]
-        },
-        "updatedAt": {
-          "type": "string"
-        },
-        "markets": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "enum": [
-              "cn",
-              "us",
-              "crypto",
-              "hk",
-              "prediction"
-            ]
-          }
-        },
-        "goal": {
-          "type": "string",
-          "enum": [
-            "watch",
-            "research",
-            "paper-trade",
-            "browse"
-          ]
-        },
-        "experience": {
-          "type": "string",
-          "enum": [
-            "new",
-            "some",
-            "pro"
-          ]
-        },
-        "horizon": {
-          "type": "string",
-          "enum": [
-            "intraday",
-            "swing",
-            "long"
-          ]
-        },
-        "risk": {
-          "type": "string",
-          "enum": [
-            "conservative",
-            "balanced",
-            "aggressive"
-          ]
-        },
-        "style": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "enum": [
-              "technical",
-              "fundamental",
-              "news",
-              "social"
-            ]
-          }
-        },
-        "paperCapital": {
-          "type": "object",
-          "required": [
-            "currency",
-            "amount"
-          ],
-          "properties": {
-            "currency": {
-              "type": "string"
-            },
-            "amount": {
-              "type": "number"
-            }
-          }
-        },
-        "notes": {
-          "type": "string"
-        }
-      }
-    }
-  }
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "profile": {
-      "type": "object"
-    }
-  },
-  "required": [
-    "profile"
-  ],
-  "additionalProperties": false
-}
-```
-
-相关动作 [`profile.get`](#action-profile-get)
-
-</AccordionItem>
-
-<AccordionItem id="action-provider-configure" title="provider.configure · 写一个 provider 的配置">
-
-`host` · `headless` · `mutable`
-
-写一个 provider 的配置（含 API Key）
-
-**调用示例**
-
-```json
-{
-  "name": "provider.configure",
-  "args": {
-    "providerId": "binance",
-    "values": {
-      "apiKey": "…",
-      "secret": "…"
-    }
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "required": [
-    "providerId",
-    "values"
-  ],
-  "properties": {
-    "providerId": {
-      "type": "string"
-    },
-    "values": {
-      "type": "object",
-      "additionalProperties": {
-        "type": [
-          "string",
-          "boolean",
-          "number"
-        ]
-      },
-      "description": "键名和取值见 provider.list({providerId}) 的 fields"
-    }
-  }
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "providerId": {
-      "type": "string"
-    },
-    "configured": {
-      "type": "boolean"
-    },
-    "fields": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    },
-    "label": {
-      "type": "object"
-    },
-    "description": {
-      "type": "object"
-    },
-    "plugin": {
-      "type": "string"
-    },
-    "values": {
-      "type": "object"
-    },
-    "secrets": {
-      "type": "object"
-    },
-    "writable": {
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "providerId",
-    "configured",
-    "fields"
-  ],
-  "additionalProperties": false,
-  "description": "配置结果；secret 只写不读"
-}
-```
-
-可能的错误码包括 `bad-args`。
-
-相关动作 [`provider.list`](#action-provider-list)、[`account.test`](#action-account-test)
-
-</AccordionItem>
-
-<AccordionItem id="action-provider-list" title="provider.list · 列出 provider 配置">
-
-`host` · `headless` · `pure`
-
-列出 provider 配置(默认只给 id/label/是否已配置;字段与值用 providerId 或 detail:"full";query 也匹配字段的 env 名)
-
-**调用示例**
-
-```json
-{
-  "name": "provider.list",
-  "args": {}
-}
-```
-
-```json
-{
-  "name": "provider.list",
-  "args": {
-    "providerId": "lixinger"
-  }
-}
-```
-
-```json
-{
-  "name": "provider.list",
-  "args": {
-    "query": "binance",
-    "detail": "full"
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "providerId": {
-      "type": "string",
-      "description": "只看这一个 provider(完整字段、值、脱敏后的 secret 状态)"
-    },
-    "query": {
-      "type": "string",
-      "description": "按 id / 双语名 / 插件名 / 字段的 env 名子串过滤"
-    },
-    "limit": {
-      "type": "integer",
-      "minimum": 1,
-      "description": "每页条数,默认 20,最大 100"
-    },
-    "cursor": {
-      "type": "string",
-      "description": "上次返回的 nextCursor"
-    },
-    "detail": {
-      "type": "string",
-      "enum": [
-        "compact",
-        "full"
-      ],
-      "description": "full = 整页完整字段"
-    }
-  }
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "required": [
-    "providers",
-    "errors",
-    "revision"
-  ],
-  "properties": {
-    "providers": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    },
-    "total": {
-      "type": "integer"
-    },
-    "counts": {
-      "type": "object",
-      "properties": {
-        "total": {
-          "type": "integer"
-        },
-        "configured": {
-          "type": "integer"
-        }
-      }
-    },
-    "errors": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    },
-    "revision": {
-      "type": "integer"
-    },
-    "nextCursor": {
-      "type": "string"
-    }
-  }
-}
-```
-
-相关动作 [`provider.configure`](#action-provider-configure)
-
-</AccordionItem>
-
-<AccordionItem id="action-settings-get" title="settings.get · 读当前工作区的设置">
-
-`host` · `headless` · `pure`
-
-读当前工作区的设置（数据源/代理）
-
-**调用示例**
-
-```json
-{
-  "name": "settings.get",
-  "args": {}
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object"
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "schemaVersion": {
-      "type": "integer"
-    },
-    "builtins": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    },
-    "custom": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    },
-    "exchanges": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    },
-    "exchangeSources": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    },
-    "proxy": {
-      "type": "object"
-    },
-    "general": {
-      "type": "object"
-    },
-    "replay": {
-      "type": "object"
-    }
-  },
-  "required": [
-    "schemaVersion",
-    "builtins",
-    "custom",
-    "exchanges",
-    "exchangeSources",
-    "proxy",
-    "general",
-    "replay"
-  ],
-  "additionalProperties": false
-}
-```
-
-相关动作 [`settings.set`](#action-settings-set)
-
-</AccordionItem>
-
-<AccordionItem id="action-settings-set" title="settings.set · 写设置">
-
-`host` · `headless` · `mutable`
-
-写设置（整份规整后落盘）
-
-**调用示例**
-
-```json
-{
-  "name": "settings.set",
-  "args": {
-    "settings": {
-      "general": {
-        "compact": true
-      }
-    }
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "required": [
-    "settings"
-  ],
-  "properties": {
-    "settings": {
-      "type": "object",
-      "properties": {
-        "schemaVersion": {
-          "type": "integer"
-        },
-        "general": {
-          "type": "object",
-          "properties": {
-            "compact": {
-              "type": "boolean"
-            }
-          }
-        },
-        "replay": {
-          "type": "object",
-          "properties": {
-            "intervalMs": {
-              "type": "integer"
-            },
-            "autoPlay": {
-              "type": "boolean"
-            },
-            "watermark": {
-              "type": "boolean"
-            }
-          }
-        },
-        "proxy": {
-          "type": "object",
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            },
-            "url": {
-              "type": "string"
-            }
-          }
-        },
-        "builtins": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "sourceId"
-            ],
-            "properties": {
-              "sourceId": {
-                "type": "string"
-              },
-              "label": {
-                "type": "string"
-              },
-              "enabled": {
-                "type": "boolean"
-              },
-              "proxy": {
-                "type": "object",
-                "properties": {
-                  "mode": {
-                    "type": "string",
-                    "enum": [
-                      "global",
-                      "none",
-                      "custom"
-                    ]
-                  },
-                  "url": {
-                    "type": "string"
-                  }
-                }
-              },
-              "baseUrl": {
-                "type": "string"
-              }
-            }
-          }
-        },
-        "custom": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "sourceId"
-            ],
-            "properties": {
-              "sourceId": {
-                "type": "string"
-              },
-              "label": {
-                "type": "string"
-              },
-              "enabled": {
-                "type": "boolean"
-              },
-              "proxy": {
-                "type": "object",
-                "properties": {
-                  "mode": {
-                    "type": "string",
-                    "enum": [
-                      "global",
-                      "none",
-                      "custom"
-                    ]
-                  },
-                  "url": {
-                    "type": "string"
-                  }
-                }
-              },
-              "urlTemplate": {
-                "type": "string"
-              }
-            }
-          }
-        },
-        "exchangeSources": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "sourceId"
-            ],
-            "properties": {
-              "sourceId": {
-                "type": "string"
-              },
-              "label": {
-                "type": "string"
-              },
-              "enabled": {
-                "type": "boolean"
-              },
-              "proxy": {
-                "type": "object",
-                "properties": {
-                  "mode": {
-                    "type": "string",
-                    "enum": [
-                      "global",
-                      "none",
-                      "custom"
-                    ]
-                  },
-                  "url": {
-                    "type": "string"
-                  }
-                }
-              },
-              "baseUrl": {
-                "type": "string"
-              },
-              "connectionId": {
-                "type": "string"
-              },
-              "exchangeId": {
-                "type": "string"
-              },
-              "market": {
-                "type": "string"
-              }
-            }
-          }
-        },
-        "exchanges": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "connectionId"
-            ],
-            "properties": {
-              "connectionId": {
-                "type": "string"
-              },
-              "exchangeId": {
-                "type": "string"
-              },
-              "exchangeLabel": {
-                "type": "string"
-              },
-              "mode": {
-                "type": "string"
-              },
-              "label": {
-                "type": "string"
-              },
-              "createdAt": {
-                "type": "number"
-              },
-              "updatedAt": {
-                "type": "number"
-              },
-              "credentialHint": {
-                "type": "string"
-              },
-              "proxy": {
-                "type": "object",
-                "properties": {
-                  "mode": {
-                    "type": "string",
-                    "enum": [
-                      "global",
-                      "none",
-                      "custom"
-                    ]
-                  },
-                  "url": {
-                    "type": "string"
-                  }
-                }
-              },
-              "sourceIds": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "accountIds": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "capabilities": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "required": [
-                    "capabilityId"
-                  ],
-                  "properties": {
-                    "capabilityId": {
-                      "type": "string"
-                    },
-                    "label": {
-                      "type": "string"
-                    },
-                    "kind": {
-                      "type": "string"
-                    },
-                    "market": {
-                      "type": "string"
-                    },
-                    "available": {
-                      "type": "boolean"
-                    },
-                    "state": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "schemaVersion": {
-      "type": "integer"
-    },
-    "builtins": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    },
-    "custom": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    },
-    "exchanges": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    },
-    "exchangeSources": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    },
-    "proxy": {
-      "type": "object"
-    },
-    "general": {
-      "type": "object"
-    },
-    "replay": {
-      "type": "object"
-    }
-  },
-  "required": [
-    "schemaVersion",
-    "builtins",
-    "custom",
-    "exchanges",
-    "exchangeSources",
-    "proxy",
-    "general",
-    "replay"
-  ],
-  "additionalProperties": false,
-  "description": "写入后的设置"
-}
-```
-
-可能的错误码包括 `stale-revision`。
-
-相关动作 [`settings.get`](#action-settings-get)
-
-</AccordionItem>
-
-<AccordionItem id="action-source-configure" title="source.configure · 启用/停用一个数据源">
-
-`host` · `headless` · `mutable`
-
-**调用示例**
-
-```json
-{
-  "name": "source.configure",
-  "args": {
-    "sourceId": "custom_source_id",
-    "enabled": true
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "required": [
-    "sourceId"
-  ],
-  "properties": {
-    "sourceId": {
-      "type": "string"
-    },
-    "enabled": {
-      "type": "boolean"
-    },
-    "baseUrl": {
-      "type": "string"
-    },
-    "urlTemplate": {
-      "type": "string"
-    }
-  }
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "settings": {
-      "type": "object",
-      "properties": {
-        "schemaVersion": {
-          "type": "integer"
-        },
-        "builtins": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "custom": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "exchanges": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "exchangeSources": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "proxy": {
-          "type": "object"
-        },
-        "general": {
-          "type": "object"
-        },
-        "replay": {
-          "type": "object"
-        }
-      },
-      "required": [
-        "schemaVersion",
-        "builtins",
-        "custom",
-        "exchanges",
-        "exchangeSources",
-        "proxy",
-        "general",
-        "replay"
-      ],
-      "additionalProperties": false
-    },
-    "source": {
-      "type": "object"
-    }
-  },
-  "required": [
-    "settings",
-    "source"
-  ],
-  "additionalProperties": false,
-  "description": "更新后的设置与数据源"
-}
-```
-
-可能的错误码包括 `bad-args`。
-
-相关动作 [`source.list`](#action-source-list)、[`provider.configure`](#action-provider-configure)、[`account.test`](#action-account-test)
-
-</AccordionItem>
-
-<AccordionItem id="action-source-list" title="source.list · 列出可选的数据源">
-
-`host` · `headless` · `pure`
-
-列出可选的数据源(分页;默认 20 条 + 总数,用 query/marketType 收窄)
-
-**调用示例**
-
-```json
-{
-  "name": "source.list",
-  "args": {
-    "query": "tencent"
-  }
-}
-```
-
-```json
-{
-  "name": "source.list",
-  "args": {
-    "marketType": "spot"
-  }
-}
-```
-
-```json
-{
-  "name": "source.list",
-  "args": {
-    "assetClass": "crypto",
-    "limit": 50
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "query": {
-      "type": "string"
-    },
-    "assetClass": {
-      "type": "string"
-    },
-    "marketType": {
-      "type": "string"
-    },
-    "builtin": {
-      "type": "boolean"
-    },
-    "limit": {
-      "type": "integer",
-      "minimum": 1,
-      "description": "每页条数,默认 20,最大 200"
-    },
-    "cursor": {
-      "type": "string",
-      "description": "上次返回的 nextCursor"
-    }
-  }
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "required": [
-    "total",
-    "sources"
-  ],
-  "properties": {
-    "total": {
-      "type": "integer",
-      "description": "过滤后的数据源总数"
-    },
-    "cursor": {
-      "type": "string",
-      "description": "上次返回的 nextCursor"
-    },
-    "limit": {
-      "type": "integer"
-    },
-    "counts": {
-      "type": "object",
-      "description": "全量(不受分页影响)的分布,用来决定往哪类收窄",
-      "properties": {
-        "builtin": {
-          "type": "integer"
-        },
-        "plugin": {
-          "type": "integer"
-        },
-        "byAssetClass": {
-          "type": "object"
-        },
-        "byMarketType": {
-          "type": "object"
-        }
-      }
-    },
-    "sources": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "sourceId": {
-            "type": "string"
-          },
-          "label": {
-            "type": "object",
-            "description": "{zh,en}"
-          },
-          "builtin": {
-            "type": "boolean"
-          },
-          "assetClass": {
-            "type": "string"
-          },
-          "marketType": {
-            "type": "string"
-          }
-        }
-      }
-    },
-    "nextCursor": {
-      "type": "string",
-      "description": "还有下一页时给下一次的 cursor"
-    },
-    "hint": {
-      "type": "string"
-    }
-  }
-}
-```
-
-相关动作 [`source.configure`](#action-source-configure)
-
-</AccordionItem>
-
-<AccordionItem id="action-update-check" title="update.check · 检查投资插件">
-
-`host` · `headless` · `pure`
-
-检查投资插件（提供首页的 bundle）是否有新版本
-
-**调用示例**
-
-```json
-{
-  "name": "update.check",
-  "args": {
-    "force": false
-  }
-}
-```
-
-**参数 schema（`args`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "force": {
-      "type": "boolean"
-    }
-  }
-}
-```
-
-**成功返回 schema（`returns`）**
-
-```text
-{
-  "type": "object",
-  "properties": {
-    "check": {
-      "type": "object",
-      "properties": {
-        "state": {
-          "type": "string"
-        },
-        "bundle": {
-          "type": "object"
-        },
-        "latest": {
-          "type": "string"
-        },
-        "reason": {
-          "type": "string"
-        },
-        "code": {
-          "type": "string"
-        },
-        "message": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "state"
-      ],
-      "additionalProperties": false
-    },
-    "channel": {
-      "type": "string"
-    },
-    "checkedAt": {
-      "type": "number"
-    },
-    "cached": {
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "check",
-    "channel",
-    "checkedAt",
-    "cached"
-  ],
-  "additionalProperties": false,
-  "description": "版本比较结果"
-}
-```
-
-</AccordionItem>
-
-</Accordion>
-
-## 策略（14）
+## 策略（15）
 
 <Accordion>
 
@@ -20766,6 +19902,95 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 可能的错误码包括 `strategy-in-use`、`blocked-session`。
 
 相关动作 [`executor.create`](#action-executor-create)、[`executor.read_snapshot`](#action-executor-read_snapshot)
+
+</AccordionItem>
+
+<AccordionItem id="action-strategy-attach_indicator" title="strategy.attach_indicator · 把指标库脚本写进策略模板，只影响之后新建的执行会话">
+
+`host` · `display` · `mutable`
+
+**调用示例**
+
+```json
+{
+  "name": "strategy.attach_indicator",
+  "args": {
+    "strategyId": "strat_demo",
+    "indicatorId": "library_demo"
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "strategyId",
+    "indicatorId"
+  ],
+  "properties": {
+    "strategyId": {
+      "type": "string"
+    },
+    "indicatorId": {
+      "type": "string",
+      "description": "指标库 UUID；原生 id 不支持"
+    },
+    "plotId": {
+      "type": "string",
+      "description": "输出 plot id；缺省取 plots[0]"
+    },
+    "timeframe": {
+      "type": "string",
+      "description": "策略信号周期"
+    }
+  }
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "required": [
+    "attached",
+    "strategyId",
+    "indicatorId",
+    "sourceHash"
+  ],
+  "properties": {
+    "attached": {
+      "type": "boolean"
+    },
+    "strategyId": {
+      "type": "string"
+    },
+    "indicatorId": {
+      "type": "string"
+    },
+    "plotId": {
+      "type": "string"
+    },
+    "timeframe": {
+      "type": "string"
+    },
+    "sourceHash": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "result": {
+      "type": "object"
+    }
+  }
+}
+```
+
+可能的错误码包括 `bad-args`、`not-found`、`plot-not-found`、`untrusted-source`、`not-implemented`、`data-unavailable`。
 
 </AccordionItem>
 
@@ -22152,6 +21377,708 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 </Accordion>
 
+## Token Plan（9）
+
+<Accordion>
+
+<AccordionItem id="action-token_plan-login" title="token_plan.login · 登录 Token Plan">
+
+`host` · `headless` · `mutable` · `30000 ms`
+
+登录 Token Plan(用户名密码)
+
+**调用示例**
+
+```json
+{
+  "name": "token_plan.login",
+  "args": {
+    "username": "<用户名>",
+    "password": "<密码>"
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "username": {
+      "type": "string",
+      "description": "站点用户名"
+    },
+    "password": {
+      "type": "string",
+      "description": "站点密码;只用于这一次登录,不会保存"
+    }
+  },
+  "required": [
+    "username",
+    "password"
+  ]
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "loggedIn": {
+          "type": "boolean"
+        },
+        "oauth": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lastFailure": {
+          "type": "object"
+        },
+        "turnstile": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "object"
+        },
+        "endpoints": {
+          "type": "object"
+        },
+        "user": {
+          "type": "object"
+        },
+        "credentials": {
+          "type": "string"
+        },
+        "balance": {
+          "type": "object"
+        },
+        "subscription": {
+          "type": "object"
+        },
+        "models": {
+          "type": "object"
+        },
+        "key": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "loggedIn"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "twoFactor": {
+          "type": "boolean"
+        },
+        "flowToken": {
+          "type": "string"
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "twoFactor",
+        "flowToken"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}
+```
+
+</AccordionItem>
+
+<AccordionItem id="action-token_plan-login_2fa" title="token_plan.login_2fa · 完成 Token Plan 两步验证">
+
+`host` · `headless` · `mutable` · `30000 ms`
+
+**调用示例**
+
+```json
+{
+  "name": "token_plan.login_2fa",
+  "args": {
+    "flowToken": "<验证流程标识>",
+    "code": "<验证码>"
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "flowToken": {
+      "type": "string",
+      "description": "token_plan.login 返回的 flowToken"
+    },
+    "code": {
+      "type": "string",
+      "description": "两步验证码"
+    }
+  },
+  "required": [
+    "flowToken",
+    "code"
+  ]
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "loggedIn": {
+          "type": "boolean"
+        },
+        "oauth": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lastFailure": {
+          "type": "object"
+        },
+        "turnstile": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "object"
+        },
+        "endpoints": {
+          "type": "object"
+        },
+        "user": {
+          "type": "object"
+        },
+        "credentials": {
+          "type": "string"
+        },
+        "balance": {
+          "type": "object"
+        },
+        "subscription": {
+          "type": "object"
+        },
+        "models": {
+          "type": "object"
+        },
+        "key": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "loggedIn"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "twoFactor": {
+          "type": "boolean"
+        },
+        "flowToken": {
+          "type": "string"
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "twoFactor",
+        "flowToken"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}
+```
+
+</AccordionItem>
+
+<AccordionItem id="action-token_plan-logout" title="token_plan.logout · 退出 Token Plan">
+
+`host` · `headless` · `mutable`
+
+**调用示例**
+
+```json
+{
+  "name": "token_plan.logout",
+  "args": {}
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "loggedIn": {
+      "type": "boolean"
+    },
+    "oauth": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "lastFailure": {
+      "type": "object"
+    },
+    "turnstile": {
+      "type": "boolean"
+    },
+    "error": {
+      "type": "object"
+    },
+    "endpoints": {
+      "type": "object"
+    },
+    "user": {
+      "type": "object"
+    },
+    "credentials": {
+      "type": "string"
+    },
+    "balance": {
+      "type": "object"
+    },
+    "subscription": {
+      "type": "object"
+    },
+    "models": {
+      "type": "object"
+    },
+    "key": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "loggedIn"
+  ],
+  "additionalProperties": false
+}
+```
+
+</AccordionItem>
+
+<AccordionItem id="action-token_plan-models" title="token_plan.models · 列出 Token Plan 可用模型">
+
+`host` · `headless` · `pure` · `30000 ms`
+
+**调用示例**
+
+```json
+{
+  "name": "token_plan.models",
+  "args": {}
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "count": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "models",
+    "count"
+  ],
+  "additionalProperties": false
+}
+```
+
+</AccordionItem>
+
+<AccordionItem id="action-token_plan-open_recharge" title="token_plan.open_recharge · 打开 Token Plan 充值网页">
+
+`host` · `headless` · `mutable`
+
+**调用示例**
+
+```json
+{
+  "name": "token_plan.open_recharge",
+  "args": {}
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "url": {
+      "type": "string"
+    },
+    "opened": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "url",
+    "opened"
+  ],
+  "additionalProperties": false
+}
+```
+
+</AccordionItem>
+
+<AccordionItem id="action-token_plan-open_registration" title="token_plan.open_registration · 打开 Token Plan 网页注册">
+
+`host` · `headless` · `mutable`
+
+**调用示例**
+
+```json
+{
+  "name": "token_plan.open_registration",
+  "args": {}
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "url": {
+      "type": "string"
+    },
+    "opened": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "url",
+    "opened"
+  ],
+  "additionalProperties": false
+}
+```
+
+</AccordionItem>
+
+<AccordionItem id="action-token_plan-plans" title="token_plan.plans · 列出 Token Plan 可购买套餐">
+
+`host` · `headless` · `pure` · `30000 ms`
+
+**调用示例**
+
+```json
+{
+  "name": "token_plan.plans",
+  "args": {}
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "plans": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "required": [
+    "plans"
+  ],
+  "additionalProperties": false
+}
+```
+
+</AccordionItem>
+
+<AccordionItem id="action-token_plan-purchase_with_balance" title="token_plan.purchase_with_balance · 用余额购买 Token Plan 套餐">
+
+`host` · `headless` · `mutable` · `60000 ms`
+
+**调用示例**
+
+```json
+{
+  "name": "token_plan.purchase_with_balance",
+  "args": {
+    "planId": 1
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "planId": {
+      "type": "number",
+      "description": "token_plan.plans 返回的套餐 id"
+    }
+  },
+  "required": [
+    "planId"
+  ]
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "planId": {
+      "type": "integer"
+    },
+    "status": {
+      "type": "object",
+      "properties": {
+        "loggedIn": {
+          "type": "boolean"
+        },
+        "oauth": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lastFailure": {
+          "type": "object"
+        },
+        "turnstile": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "object"
+        },
+        "endpoints": {
+          "type": "object"
+        },
+        "user": {
+          "type": "object"
+        },
+        "credentials": {
+          "type": "string"
+        },
+        "balance": {
+          "type": "object"
+        },
+        "subscription": {
+          "type": "object"
+        },
+        "models": {
+          "type": "object"
+        },
+        "key": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "loggedIn"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "planId",
+    "status"
+  ],
+  "additionalProperties": false
+}
+```
+
+</AccordionItem>
+
+<AccordionItem id="action-token_plan-status" title="token_plan.status · 读取 Token Plan 状态、余额与本期用量，refresh 为 true 时强制刷新">
+
+`host` · `headless` · `pure` · `30000 ms`
+
+**调用示例**
+
+```json
+{
+  "name": "token_plan.status",
+  "args": {}
+}
+```
+
+```json
+{
+  "name": "token_plan.status",
+  "args": {
+    "refresh": true
+  }
+}
+```
+
+**参数 schema（`args`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "refresh": {
+      "type": "boolean"
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+**成功返回 schema（`returns`）**
+
+```text
+{
+  "type": "object",
+  "properties": {
+    "loggedIn": {
+      "type": "boolean"
+    },
+    "oauth": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "lastFailure": {
+      "type": "object"
+    },
+    "turnstile": {
+      "type": "boolean"
+    },
+    "error": {
+      "type": "object"
+    },
+    "endpoints": {
+      "type": "object"
+    },
+    "user": {
+      "type": "object"
+    },
+    "credentials": {
+      "type": "string"
+    },
+    "balance": {
+      "type": "object"
+    },
+    "subscription": {
+      "type": "object"
+    },
+    "models": {
+      "type": "object"
+    },
+    "key": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "loggedIn"
+  ],
+  "additionalProperties": false
+}
+```
+
+</AccordionItem>
+
+</Accordion>
+
 ## 自选与选股（16）
 
 <Accordion>
@@ -22277,7 +22204,7 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
 
 可能的错误码包括 `bad-args`。
 
-相关动作 [`watchlist.list`](#action-watchlist-list)、[`chart.bars`](#action-chart-bars)
+相关动作 [`watchlist.list`](#action-watchlist-list)、[`chart.read_bars`](#action-chart-read_bars)
 
 </AccordionItem>
 

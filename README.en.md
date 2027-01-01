@@ -530,7 +530,7 @@ dsh plugin --profile web add dsh-invest-app-world
 
 - **Explore the data.** Choose from 70 indicators across ten topics or search the World Development Indicators catalog. Hover over a table row to locate that country.
 - **Compare countries.** View twelve indicators and annual trends in a country profile. Compare up to three countries side by side and check their observation years.
-- **Continue in chat.** Ask DSH to show a country, indicator and year, or start a research prompt from the current view. The app exposes `world.focus` and `world.compare`.
+- **Continue in chat.** Ask DSH to show a country, indicator and year, or start a research prompt from the current view. Use `world.focus` with `compare` to compare countries.
 
 ## 🏗️ Architecture: a small core, everything else registers in
 
@@ -661,7 +661,7 @@ cash/positions ride in that session's checkpoint — never shared across Executo
 - **Secrets live only in the official DSH credential store** (default `~/.dsh/.credentials.yaml`, `0600`), and
   the API **never returns them**. Each provider writes into its own credential store when a connection/account is
   created, and environment variables / `.env` are defaults only; the Providers settings page (and the agent's
-  `provider.configure`) can override them. Backing up the workspace never carries secrets — they were never there.
+  `settings.configure_provider`) can override them. Backing up the workspace never carries secrets — they were never there.
 - These endpoints listen on **loopback only**; anything off-machine gets a `403`.
 
 ## 🩺 Diagnostics and telemetry

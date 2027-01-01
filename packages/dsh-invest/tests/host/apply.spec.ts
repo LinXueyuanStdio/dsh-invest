@@ -650,10 +650,10 @@ describe('工具描述的动态注入', () => {
       apply(fake as ApplyCtx, {});
       const actions = fake.services.get('investActions') as { describe(id: string, text: string): () => void };
       const before = definitions.at(-1)?.description ?? '';
-      expect(before).not.toContain('me.token_plan.*');
-      actions.describe('me.token_plan', 'me.token_plan.*:Token Plan 账户');
+      expect(before).not.toContain('token_plan.*');
+      actions.describe('token_plan', 'token_plan.*:Token Plan 账户');
       const after = definitions.at(-1)?.description ?? '';
-      expect(after).toContain('me.token_plan.*:Token Plan 账户');
+      expect(after).toContain('token_plan.*:Token Plan 账户');
     } finally {
       fake.disposeAll();
     }
@@ -1050,7 +1050,7 @@ describe('全局实盘会话', () => {
     })}\n`, 'utf8');
 
     /*
-     * 替身「另一个宿主」：只实现 `/actions/live.detach`，收到后把锁删掉（真宿主是
+     * 替身「另一个宿主」：只实现 `/actions/executor.detach_live`，收到后把锁删掉（真宿主是
      * close 掉会话，锁随 writer 一起释放），再回一条成功的 ActionResult 信封。
      */
     const requests: Array<{ url?: string; token?: string; body: string }> = [];
@@ -1097,7 +1097,7 @@ describe('全局实盘会话', () => {
       expect(JSON.parse(forced.body)).toEqual({ ok: true, reused: true, tookOver: true });
 
       expect(requests).toHaveLength(1);
-      expect(requests[0]?.url).toBe('/dsh-invest/actions/live.detach');
+      expect(requests[0]?.url).toBe('/dsh-invest/actions/executor.detach_live');
       expect(requests[0]?.token).toBe('secret-token');
       expect(JSON.parse(requests[0]?.body ?? '{}')).toMatchObject({ args: {} });
       // writer 锁已经归本进程。
@@ -1109,7 +1109,7 @@ describe('全局实盘会话', () => {
        * 走它自己的带 token 路由，确认动作真的把实盘栈关掉、锁也释放。
        */
       const endpoint = await readRecord();
-      const detached = await callRoute(ctx.routes, '/actions/live.detach', {
+      const detached = await callRoute(ctx.routes, '/actions/executor.detach_live', {
         'x-dsh-invest-token': endpoint.token,
         'content-type': 'application/json',
       }, { method: 'POST', body: JSON.stringify({ args: {} }) });

@@ -44,7 +44,7 @@ function resolveDir(cwd: string, outputDir: string): string {
 /**
  * 造下载动作。
  * @param options - 认证面与出站字节面。
- * @returns `finnhub.download_filing`。
+ * @returns `research.finnhub.download_filing`。
  */
 export function finnhubDownloadAction(options: {
   readonly auth: FinnhubAuthOptions;
@@ -52,7 +52,7 @@ export function finnhubDownloadAction(options: {
   readonly fetchBytes?: FetchBytesLike;
 }): InvestAction {
   return {
-    name: 'finnhub.download_filing',
+    name: 'research.finnhub.download_filing',
     side: 'host',
     class: 'headless',
     title: '下载 Finnhub 全球公告原文到工作区',

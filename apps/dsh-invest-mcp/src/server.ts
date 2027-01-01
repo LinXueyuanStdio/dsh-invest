@@ -20,7 +20,7 @@ function permitted(action: InvestActionInfo, allow: ReadonlySet<string>): boolea
   // pure 只描述重试语义。账户、脚本执行等即使标为 pure 也需要显式授权。
   if (action.side !== 'host' || action.class === 'render' || action.name === 'executor.api_key.create') return false;
   if (allow.has(action.name)) return true;
-  return action.idempotency === 'pure' && (action.name.startsWith('data.') || action.name === 'source.list');
+  return action.idempotency === 'pure' && (action.name.startsWith('data.') || action.name === 'settings.list_sources');
 }
 
 function reply(value: Record<string, unknown>, isError = false): CallToolResult {

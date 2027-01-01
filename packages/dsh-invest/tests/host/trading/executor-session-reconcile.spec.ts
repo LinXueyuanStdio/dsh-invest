@@ -2,6 +2,8 @@ import { expect, it } from 'vitest';
 import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import type { ComposedAccount, ExecutorEvent, ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
+import { strategySessionPolicies } from '../../../src/host/trading/executor-session-create.ts';
+import { buildExecutorSessionHeader } from '../../../src/host/trading/executor-session-header.ts';
 import { reconcileSession } from '../../../src/host/trading/executor-session-reconcile.ts';
 import type { OpenedExecution } from '../../../src/host/trading/executor-host.ts';
 
@@ -45,6 +47,7 @@ const orderIntent: ExecutorEvent = {
 };
 
 function rig(options: {
+  sessionHeader?: ExecutorSessionHeader;
   policyId?: string;
   events?: readonly ExecutorEvent[];
   openOrders?: ReadonlyArray<unknown>;
@@ -55,7 +58,7 @@ function rig(options: {
   const appended: PendingExecutorEvent[] = [];
   const handle = {
     id: 'exs_1',
-    header: header(options.policyId ?? 'auto-review'),
+    header: options.sessionHeader ?? header(options.policyId ?? 'auto-review'),
     lastSeq: 1,
     state: 'running',
     async *events() { for (const event of options.events ?? [orderIntent]) yield event; },
@@ -240,6 +243,33 @@ it('本地账本与交易所一致时仍回写一帧 venue book，供详情页�
   expect(appended.some((event) => event.type === 'reconcile/drift')).toBe(false);
   // 没有漂移也要回写：视图里的账户/持仓只认 book，不回写就永远停在旧快照。
   expect(appended.filter((event) => event.type === 'book/snapshot')).toHaveLength(1);
+});
+
+it.each([
+  ['halt', 'halt'],
+  ['auto-review', 'ignore'],
+  [undefined, 'escalate'],
+] as const)('新会话对本地多出的挂单按策略 %s 处理', async (reconcilePolicyId, decision) => {
+  const policies = strategySessionPolicies({
+    strategy: { reconcilePolicyId }, riskMode: undefined, providedPolicies: undefined,
+  });
+  const sessionHeader = buildExecutorSessionHeader({ sessionId: 'exs_1', by: 'human', accounts: [ACCOUNT], policies });
+  const { appended, run } = rig({ sessionHeader, openOrders: [] });
+  await run();
+  expect(appended.find(event => event.type === 'reconcile/resolved')?.data).toMatchObject({
+    policyId: reconcilePolicyId ?? 'record', decision,
+  });
+  expect(typesOf(appended).includes('risk/kill-switch')).toBe(decision === 'halt');
+});
+
+it('对账配置随会话冻结，显式会话策略优先于模板', () => {
+  const strategy = { reconcilePolicyId: 'auto-review', reconcilePolicyConfig: { timeoutMs: 3000 } };
+  const input = { strategy, riskMode: undefined, providedPolicies: undefined };
+  const frozen = strategySessionPolicies(input);
+  strategy.reconcilePolicyConfig.timeoutMs = 5000;
+  expect(frozen['reconcile']).toEqual({ version: 1, value: { id: 'auto-review', timeoutMs: 3000 } });
+  const reconcile = { version: 2, value: { id: 'halt' } };
+  expect(strategySessionPolicies({ ...input, providedPolicies: { reconcile } })['reconcile']).toEqual(reconcile);
 });
 
 it('halts on drift: latches the kill switch before resolving', async () => {

@@ -22,7 +22,7 @@ import type { ActionArgsSchema, InvestActionInfo } from '../../shared/actions.ts
  */
 export function validateArgs(schema: ActionArgsSchema, args: unknown, name?: string): string | undefined {
   const invalid = validate(schema, args, 'args', name !== undefined);
-  if (invalid && (name === 'data.subscribe' || name === 'data.unsubscribe')) {
+  if (invalid && (name === 'data.subscribe' || name === 'data.unsubscribe' || name === 'data.list_subscriptions')) {
     return `${invalid}。账户和执行会话的订阅请改用 executor.${name.slice(5)}`;
   }
   return invalid;

@@ -196,13 +196,13 @@ function watchTemplateCall(messages) {
   if (count === 1) return { action: 'chart.set_instrument', args: { instrument: { venue: 'tencent', market: 'stock', ticker: '600519' } } };
   if (count === 2) return { action: 'chart.set_timeframe', args: { timeframe: 'D' } };
   if (count === 3) return { action: 'chart.apply_script', args: { scriptSource: ma, title: 'MA 20' } };
-  if (count === 4) return { action: 'chart.bars', args: { limit: 2 } };
+  if (count === 4) return { action: 'chart.read_bars', args: { limit: 2 } };
   if (count === 5) {
     const bar = lastBar(messages);
     const close = bar?.close ?? 1400;
     const level = Math.round(close * 0.97 * 100) / 100;
     return {
-      action: 'me.schedule.price-alert.create',
+      action: 'schedule.price_alert.create',
       args: {
         title: '600519 跌破 3%',
         rule: { instrument: { venue: 'tencent', ticker: '600519', market: 'stock' }, timeframe: '1h', direction: 'below', level },
@@ -270,7 +270,7 @@ function chartTemplateCall(messages) {
   if (count === 0) return { action: 'list_actions', args: { autoOpenPath: 'chart' } };
   if (count === 1) return { action: 'chart.apply_script', args: { scriptSource: bollinger, title: 'Bollinger Bands (BB)' } };
   if (count === 2) return { action: 'chart.apply_script', args: { scriptSource: macd, title: 'MACD' } };
-  if (count === 3) return { action: 'chart.bars', args: { limit: 2 } };
+  if (count === 3) return { action: 'chart.read_bars', args: { limit: 2 } };
   if (count === 4) {
     const bar = lastBar(messages);
     return {

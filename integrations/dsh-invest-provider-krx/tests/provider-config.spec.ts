@@ -62,7 +62,7 @@ describe('KRX provider 配置', () => {
       .rejects.toThrow(/凭据域/);
   });
 
-  it('数据面认证读凭据缝：provider.configure 写入后日线能拿到 Key', async () => {
+  it('数据面认证读凭据缝：settings.configure_provider 写入后日线能拿到 Key', async () => {
     const { seam } = seamOf('vault-key');
     const port = fakePort(() => ({
       status: 200,

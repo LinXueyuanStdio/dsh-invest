@@ -243,7 +243,7 @@ import { createExecutorMembership } from './host/trading/executor-session-servic
 import { createExecutorSessionHost, type ExecutorSessionHost } from './host/trading/executor-session-host.ts';
 import { pruneDeadLinks } from './host/trading/executor-link-view.ts';
 import { buildExecutorSessionHeader, scheduleOfHeader } from './host/trading/executor-session-header.ts';
-import { defaultPaperRiskLimits, strategySessionDefaults } from './host/trading/executor-session-create.ts';
+import { defaultPaperRiskLimits, strategySessionDefaults, strategySessionPolicies } from './host/trading/executor-session-create.ts';
 import { recordStrategySession } from './host/trading/strategy-sessions.ts';
 import { createExecutorSessionMarket, type ExecutorSessionMarket } from './host/trading/executor-session-market.ts';
 import { createPineSignalWatch, type PineSignalWatch } from './host/trading/executor-session-pine.ts';
@@ -5783,12 +5783,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 value: { mode: input.riskMode ?? 'full-access', limits: derivedPaperLimits },
               },
             };
-          const riskDefaults = strategySessionDefaults({
-            strategy,
-            accountInstruments: undefined,
-            riskMode: input.riskMode,
-            providedPolicies: effectivePolicies,
-          });
           const header = buildExecutorSessionHeader({
             sessionId: input.sessionId ?? `es_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
             by: input.by ?? 'human',
@@ -5824,8 +5818,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               ? {}
               : { strategy: { strategyId: input.strategyId, revision: 1, digest: 'runtime' } }),
             policies: {
-              ...providedPolicies,
-              risk: riskDefaults.risk,
+              ...strategySessionPolicies({ strategy, riskMode: input.riskMode, providedPolicies: effectivePolicies }),
               scheduler: providedPolicies['scheduler'] ?? {
                 version: 1,
                 value: input.scheduler ?? { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS },
@@ -6094,7 +6087,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     if (record === undefined) return 'no-endpoint';
     const base = record.origin.replace(/\/+$/u, '');
     try {
-      const response = await fetch(`${base}/dsh-invest/actions/${encodeURIComponent('live.detach')}`, {
+      const response = await fetch(`${base}/dsh-invest/actions/${encodeURIComponent('executor.detach_live')}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-dsh-invest-token': record.token },
         body: JSON.stringify({ args: {}, cwd: workspace }),
@@ -6290,7 +6283,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 本机 DSH 之间唯一带 token 鉴权的调用面。
    */
   ctx.effect(() => hostActions.register({
-    name: 'live.detach',
+    name: 'executor.detach_live',
     side: 'host',
     title: '释放实盘执行会话的写锁（让另一个 DSH 实例接管）',
     idempotency: 'mutable',
@@ -6306,7 +6299,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         if (!key.startsWith(prefix)) continue;
         await stack.host.close(LIVE_EXECUTOR_SESSION_ID);
       }
-      return { ok: true, sessionId: LIVE_EXECUTOR_SESSION_ID };
+      return { ok: true, executorSessionId: LIVE_EXECUTOR_SESSION_ID };
     },
   }), 'dsh-invest: live detach action');
   /* v8 ignore stop */

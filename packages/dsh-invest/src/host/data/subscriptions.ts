@@ -204,15 +204,15 @@ function declaration(operation: Operation, trading: boolean): Omit<InvestAction,
   const schema = { type: 'object', additionalProperties: false, required };
   if (operation === 'list_subscriptions') return {
     ...common, idempotency: 'pure',
-    title: '列出当前 Agent 的研究订阅。传 executorSessionId 则仅列该执行会话内自己的订阅',
-    args: { ...schema, properties: scope }, examples: [{}, { executorSessionId }],
+    title: trading ? '列出当前 Agent 在指定执行会话内的订阅' : '列出当前 Agent 在当前工作区的研究订阅',
+    args: { ...schema, properties }, examples: [trading ? { executorSessionId } : {}],
     returns: { type: 'object', required: ['subscriptions'], properties: { subscriptions: { type: 'array', items: {
-      type: 'object', required: ['subscriptionId', 'status'], properties: {
-        subscriptionId: text, status: { enum: ['pending', 'open'] }, executorSessionId: text, accountId: text,
+      type: 'object', required: ['subscriptionId', 'status', ...required], properties: {
+        subscriptionId: text, status: { enum: ['pending', 'open'] }, ...properties, ...(trading && { accountId: text }),
         kind: text, instrument: { type: 'object' }, timeframe: text, alertId: text, sceneId: text, datasetId: text,
       },
     } } } },
-    links: ['data.unsubscribe', 'executor.unsubscribe'],
+    links: trading ? ['executor.subscribe', 'executor.unsubscribe'] : ['data.subscribe', 'data.unsubscribe'],
   };
   const returns = trading
     ? { type: 'object', required: ['ok', 'actionId', 'status'], properties: { ok: { type: 'boolean' }, actionId: text, status: { const: 'queued' }, code: text } }
@@ -222,11 +222,11 @@ function declaration(operation: Operation, trading: boolean): Omit<InvestAction,
     title: trading ? '退订当前 Agent 在指定执行会话内已打开的订阅' : '退订当前 Agent 的研究订阅。执行会话请用 executor.unsubscribe',
     args: { ...schema, required: [...required, 'subscriptionId'], properties: { ...properties, subscriptionId: text } },
     examples: [trading ? { executorSessionId, subscriptionId: 'sub_1' } : { subscriptionId: 'data_1' }],
-    links: ['data.list_subscriptions', trading ? 'executor.subscribe' : 'data.subscribe'],
+    links: trading ? ['executor.list_subscriptions', 'executor.subscribe'] : ['data.list_subscriptions', 'data.subscribe'],
   };
   return {
     ...common, returns,
-    title: trading ? '订阅执行会话的信号、账户或行情。提交后用 data.list_subscriptions 查询订阅号'
+    title: trading ? '订阅执行会话的信号、账户或行情。提交后用 executor.list_subscriptions 查询订阅号'
       : '当前 Agent 临时订阅研究数据。' + executorHint,
     args: {
       ...schema,
@@ -243,7 +243,7 @@ function declaration(operation: Operation, trading: boolean): Omit<InvestAction,
     },
     examples: trading ? [{ executorSessionId, datasetId: signals }, { executorSessionId, kind: 'orders' }, { executorSessionId, ...bars }]
       : [bars, { kind: 'alerts' }],
-    links: ['data.list_subscriptions', ...trading ? ['executor.unsubscribe'] : ['executor.subscribe', 'data.unsubscribe']],
+    links: trading ? ['executor.list_subscriptions', 'executor.unsubscribe'] : ['data.list_subscriptions', 'data.unsubscribe', 'executor.subscribe'],
   };
 }
 
@@ -272,7 +272,7 @@ export function registerDataSubscriptionActions(registry: ActionRegistry, deps: 
         }
         const sessionId = context.sessionId?.trim();
         if (!sessionId) throw codedError('blocked-session', '订阅需要当前 Agent 会话');
-        const id = input.executorSessionId !== undefined ? requiredText(input, 'executorSessionId') : undefined;
+        const id = trading ? requiredText(input, 'executorSessionId') : undefined;
         const subscriptionId = operation === 'unsubscribe' ? requiredText(input, 'subscriptionId') : undefined;
         const topic = operation === 'subscribe' ? topicOf(deps.runtime, input, id) : undefined;
         try {
@@ -322,8 +322,8 @@ export function registerDataSubscriptionActions(registry: ActionRegistry, deps: 
     for (const trading of [false, true]) {
       register('subscribe', trading);
       register('unsubscribe', trading);
+      register('list_subscriptions', trading);
     }
-    register('list_subscriptions', false);
     return dispose;
   } catch (error) {
     dispose();

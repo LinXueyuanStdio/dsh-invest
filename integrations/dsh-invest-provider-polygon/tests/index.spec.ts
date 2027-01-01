@@ -14,7 +14,7 @@ describe('插件入口', () => {
     expect(batches[0]![0]!.plugin).toBe(name);
     expect(inject).toEqual(['invest']);
   });
-  it('注册 provider 配置后端，供 provider.list / provider.configure 使用', () => {
+  it('注册 provider 配置后端，供 settings.list_providers / settings.configure_provider 使用', () => {
     const backends: Array<{ id: string }> = [];
     const ctx = {
       effect(callback: () => (() => void) | void) { callback(); },

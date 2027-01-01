@@ -626,16 +626,17 @@ function actionSection({ name, side }) {
   if (side === "tool") return "工具元操作";
   switch (name.split(".")[0]) {
     case "account": return "账户管理";
-    case "data": case "research": case "finnhub": return "目录、行情与研究";
+    case "data": case "research": return "目录、行情与研究";
     case "chart": case "backtest": case "indicator": return "图表、指标与回测";
     case "detail": return "标的详情";
     case "download": return "数据下载";
-    case "executor": case "live": return "执行会话";
+    case "executor": return "执行会话";
     case "strategy": return "策略";
     case "watchlist": return "自选与选股";
     case "canvas": return "投资画布";
     case "world": case "chain": case "home": return "首页、世界与产业链";
-    case "me": return name.startsWith("me.schedule.") ? "提醒与自动化" : "Token Plan";
+    case "schedule": return "提醒与自动化";
+    case "token_plan": return "Token Plan";
     default: return "设置与服务";
   }
 }

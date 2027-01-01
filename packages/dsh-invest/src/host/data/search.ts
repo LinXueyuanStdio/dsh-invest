@@ -80,7 +80,7 @@ export function registerDataSearch(registry: ActionRegistry, deps: ResourceDeps)
         if (
           !name.startsWith('data.') &&
           !['strategy.list', 'strategy.status', 'strategy.nav'].includes(name) &&
-          !/^executor\.(?:list|subscribe|unsubscribe|list_accounts|read_account|list_positions|list_orders|list_fills|list_ledger_entries|read_market|read_order_form)$/.test(
+          !/^executor\.(?:list|subscribe|unsubscribe|list_subscriptions|list_risk_rules|list_reconcile_policies|list_accounts|read_account|list_positions|list_orders|list_fills|list_ledger_entries|read_market|read_order_form)$/.test(
             name,
           )
         )

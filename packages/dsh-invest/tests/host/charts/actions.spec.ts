@@ -129,11 +129,11 @@ describe('动作分类', () => {
     expect([...byName.keys()].sort()).toEqual([
       'chart.add_drawing',
       'chart.apply_script',
-      'chart.bars',
       'chart.close_intraday',
       'chart.get_state',
       'chart.list',
       'chart.open_intraday',
+      'chart.read_bars',
       'chart.remove_drawing',
       'chart.run_script',
       'chart.set_instrument',
@@ -149,13 +149,13 @@ describe('动作分类', () => {
       expect(byName.get(name)?.class).toBe('display');
       expect(byName.get(name)?.displayAt).toBe('chart');
     }
-    for (const name of ['chart.list', 'chart.get_state', 'chart.run_script', 'chart.bars']) {
+    for (const name of ['chart.list', 'chart.get_state', 'chart.run_script', 'chart.read_bars']) {
       expect(byName.get(name)?.class).toBe('headless');
       expect(byName.get(name)?.displayAt).toBeUndefined();
     }
     expect(byName.get('chart.set_instrument')?.idempotency).toBe('mutable');
     expect(byName.get('chart.run_script')?.idempotency).toBe('pure');
-    expect(byName.get('chart.bars')?.idempotency).toBe('pure');
+    expect(byName.get('chart.read_bars')?.idempotency).toBe('pure');
     // 分时动作要能只靠动作面被 agent 用起来:参数/返回/示例/错误/联动都在。
     for (const name of ['chart.open_intraday', 'chart.close_intraday']) {
       const action = byName.get(name);
@@ -578,24 +578,24 @@ describe('画线动作', () => {
     }) as { revision: number; drawing: Omit<Drawing, 'id' | 'type'> & { drawingId: string; drawingType: string } };
   }
 
-  it('chart.bars 默认 30 根;offset 往更早翻页;越界拒绝', async () => {
+  it('chart.read_bars 默认 30 根;offset 往更早翻页;越界拒绝', async () => {
     const bars = Array.from({ length: 100 }, (_, index) => ({
       time: index, open: 1, high: 2, low: 0.5, close: 1.5,
     }));
     // 真行情面按 limit 截断;替身照做,offset 的切片才和线上一致。
     const feed = fakeFeed(async (query) => ({ bars: bars.slice(-(query.limit ?? 30)), asOf: 1 }));
     const { run, failureOf } = harness({ feed });
-    const first = await run('chart.bars') as { bars: Array<{ time: number }>; count: number; limit: number };
+    const first = await run('chart.read_bars') as { bars: Array<{ time: number }>; count: number; limit: number };
     expect(first).toMatchObject({ chartSlug: 'main', count: 30, limit: 30 });
     expect(first.bars.at(-1)?.time).toBe(99);
     expect(feed.calls[0]).toMatchObject({ limit: 30 });
 
-    const older = await run('chart.bars', { limit: 10, barOffset: 10 }) as { bars: Array<{ time: number }> };
+    const older = await run('chart.read_bars', { limit: 10, barOffset: 10 }) as { bars: Array<{ time: number }> };
     expect(older.bars.map((bar) => bar.time)).toEqual([80, 81, 82, 83, 84, 85, 86, 87, 88, 89]);
     expect(feed.calls[1]).toMatchObject({ limit: 20 });
 
-    expect((await failureOf(run('chart.bars', { limit: 0 }))).code).toBe('bad-args');
-    expect((await failureOf(run('chart.bars', { limit: 201 }))).code).toBe('bad-args');
+    expect((await failureOf(run('chart.read_bars', { limit: 0 }))).code).toBe('bad-args');
+    expect((await failureOf(run('chart.read_bars', { limit: 201 }))).code).toBe('bad-args');
   });
 
   it('加一条:落盘、返回 id 与 revision', async () => {

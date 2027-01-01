@@ -498,13 +498,13 @@ export function apply(ctx: HostCtx): void {
     ctx.inject(['investActions'], (injected) => {
       const registry = actionsOf(injected.get('investActions'));
       if (registry === undefined) {
-        log.warn?.('investActions 未就绪：research.download_pdf 未注册。');
+        log.warn?.('investActions 未就绪：research.eastmoney.download_pdf 未注册。');
         return;
       }
       registerEffect(ctx, log, 'eastmoney:actions', () => {
         const disposeAction = registry.register(researchPdfAction(seams));
         const disposeHint = typeof registry.describe === 'function'
-          ? registry.describe('research', '研究资料:research.download_pdf;把研报 PDF 下载到工作区。')
+          ? registry.describe('research', '研究资料:research.eastmoney.download_pdf;把研报 PDF 下载到工作区。')
           : undefined;
         return () => {
           disposeHint?.();

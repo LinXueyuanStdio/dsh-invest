@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ruleInputSchema } from '../shared/schedule.ts';
 
 /**
- * 事件提醒的 `me.schedule.event-alert.*` 动作 —— 列订阅、暂停/恢复、立即触发、看上次结果。
+ * 事件提醒的 `schedule.event_alert.*` 动作 —— 列订阅、暂停/恢复、立即触发、看上次结果。
  *
  * 执行体在 invest 的 schedule 服务上,不碰对话、不碰 Session。动作失败用封闭集合里的码
  * 抛给核心,由代理翻成 `ActionResult`;本包不 import 核心的运行期。
@@ -207,7 +207,7 @@ function eventTimingOf(payload: Readonly<Record<string, unknown>>, now = new Dat
 }
 
 /**
- * 注册 `me.schedule.event-alert.*`。
+ * 注册 `schedule.event_alert.*`。
  * @param registry - 核心的 `investActions` 注册表。
  * @param service - 自动化任务服务。
  * @returns 撤销器。
@@ -221,14 +221,14 @@ function describeGroup(registry: ActionRegistry, id: string, text: string): (() 
 
 export function registerScheduleActions(registry: ActionRegistry, service: ScheduleService): () => void {
   const disposers: Array<() => void> = [];
-  const hint = describeGroup(registry, 'me.schedule.event-alert', '事件提醒:me.schedule.event-alert.*;新建只需 title + payload.spec(节奏在 spec.everyMs);run 只跑一次。');
+  const hint = describeGroup(registry, 'schedule.event_alert', '事件提醒:schedule.event_alert.*;新建只需 title + payload.spec(节奏在 spec.everyMs);run 只跑一次。');
   if (hint !== undefined) disposers.push(hint);
   const add = (action: InvestAction): void => {
     disposers.push(registry.register(action));
   };
 
   add({
-    ...actionMeta('me.schedule.event-alert.list', 'List event reminders', 'pure'),
+    ...actionMeta('schedule.event_alert.list', 'List event reminders', 'pure'),
     args: {
       type: 'object',
       properties: {
@@ -254,7 +254,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
   });
 
   add({
-    ...actionMeta('me.schedule.event-alert.create', 'Create an event reminder', 'mutable'),
+    ...actionMeta('schedule.event_alert.create', 'Create an event reminder', 'mutable'),
     args: {
       type: 'object',
       properties: {
@@ -293,7 +293,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
   });
 
   add({
-    ...actionMeta('me.schedule.event-alert.update', 'Update an event reminder', 'mutable'),
+    ...actionMeta('schedule.event_alert.update', 'Update an event reminder', 'mutable'),
     args: {
       type: 'object',
       properties: {
@@ -329,7 +329,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
   });
 
   add({
-    ...actionMeta('me.schedule.event-alert.pause', 'Pause an event reminder', 'mutable'),
+    ...actionMeta('schedule.event_alert.pause', 'Pause an event reminder', 'mutable'),
     args: EDIT_ARGS,
     async run(args: unknown): Promise<unknown> {
       return taskResult(settled(await service.pause(idOf(args), expectedOf(args))));
@@ -337,7 +337,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
   });
 
   add({
-    ...actionMeta('me.schedule.event-alert.resume', 'Resume an event reminder', 'mutable'),
+    ...actionMeta('schedule.event_alert.resume', 'Resume an event reminder', 'mutable'),
     args: EDIT_ARGS,
     async run(args: unknown): Promise<unknown> {
       return taskResult(settled(await service.resume(idOf(args), expectedOf(args))));
@@ -345,7 +345,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
   });
 
   add({
-    ...actionMeta('me.schedule.event-alert.run', 'Run an event reminder now', 'mutable'),
+    ...actionMeta('schedule.event_alert.run', 'Run an event reminder now', 'mutable'),
     timeoutMs: 70_000,
     args: ID_ARGS,
     async run(args: unknown): Promise<unknown> {
@@ -354,7 +354,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
   });
 
   add({
-    ...actionMeta('me.schedule.event-alert.lastResult', 'Read the latest run of an event reminder', 'pure'),
+    ...actionMeta('schedule.event_alert.read_history', '读取事件提醒及运行记录', 'pure'),
     args: ID_ARGS,
     async run(args: unknown): Promise<unknown> {
       const id = idOf(args);

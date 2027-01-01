@@ -29,7 +29,7 @@ check(clientJs.includes('dsh-invest-app-world'), 'client 产物带命名空间')
 check(clientJs.includes('world:snapshot') && clientJs.includes('world:boundaries'), 'client 产物带世界页场景 id');
 check(indexJs.includes('worldbank:snapshot') && indexJs.includes('natural-earth:countries'), 'host 产物带数据源 id');
 check(clientJs.includes('world:focus') && clientJs.includes('world.focus') === false, 'client 产物带页面栈 kind');
-check(indexJs.includes('world.focus') && indexJs.includes('world.compare'), 'host 产物带两条动作');
+check(indexJs.includes('world.focus'), 'host 产物带世界页动作');
 check(!/(?:from\s+|require\(\s*|import\s+)["']dsh-invest["']/.test(indexJs), 'host 产物没有运行期 import 核心');
 check(!/(?:from\s+|require\(\s*|import\s+)["']dsh-invest["']/.test(clientJs), 'client 产物没有运行期 import 核心本体');
 check(!/https?:\/\/[^"'\s]+\.(?:js|css)/.test(clientJs), '运行时零 CDN');

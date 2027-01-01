@@ -126,7 +126,7 @@ const fetchImpl: typeof fetch = async (url, init) => {
 
   if (init?.method === 'POST' && route.startsWith('/actions/')) {
     const name = decodeURIComponent(route.slice('/actions/'.length));
-    if (name === 'source.list') return json({ ok: true, result: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] });
+    if (name === 'settings.list_sources') return json({ ok: true, result: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] });
     if (name === 'executor.list') return json({ ok: true, result: [{ id: 'paper' }] });
     return json({ ok: false, code: 'action-unknown', message: `没有 ${name}`, retryable: false });
   }
@@ -555,7 +555,7 @@ it('doctor 读分页总数，保留零值，JSON 不回显令牌和 health 的�
   const { io, out } = capture({
     fetchImpl: async (url, init) => {
       if (init?.method !== 'POST') return fetchImpl(url, init);
-      const result = String(url).endsWith('source.list')
+      const result = String(url).endsWith('settings.list_sources')
         ? { sources: [{ id: 'a' }], total: 128 }
         : { executors: [], total: 0 };
       return json({ ok: true, result });
@@ -583,7 +583,7 @@ it('doctor --json 区分不可用和空清单，读不到 health 时仍返回诊
   const { io, out } = capture({
     fetchImpl: async (url, init) => {
       if (String(url).endsWith('/health')) return new Response('', { status: 503 });
-      if (String(url).endsWith('/source.list')) return json({ ok: true, result: { sources: [] } });
+      if (String(url).endsWith('/settings.list_sources')) return json({ ok: true, result: { sources: [] } });
       if (String(url).endsWith('/executor.list')) return json({ ok: true, result: [] });
       return fetchImpl(url, init);
     },

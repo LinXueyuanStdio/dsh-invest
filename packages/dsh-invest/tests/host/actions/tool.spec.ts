@@ -308,10 +308,10 @@ describe('工具描述', () => {
 
   test('把注册表注入的分组说明拼到末尾,空值被忽略', () => {
     expect(toolDescriptionWithHints([])).toBe(TOOL_DESCRIPTION);
-    const text = toolDescriptionWithHints([' me.token_plan.*:账户与模型 ', '   ']);
+    const text = toolDescriptionWithHints([' token_plan.*:账户与模型 ', '   ']);
     expect(text).toContain(TOOL_DESCRIPTION);
     expect(text).toContain('本部署注入的动作说明');
-    expect(text).toContain('me.token_plan.*:账户与模型');
+    expect(text).toContain('token_plan.*:账户与模型');
   });
 });
 
@@ -1217,7 +1217,7 @@ describe('apply 的接线', () => {
     const host = fakeHost();
     apply(host.ctx as never);
     for (const name of [
-      'account.create', 'strategy.create', 'source.configure',
+      'account.create', 'strategy.create', 'settings.configure_source',
       'download.create', 'backtest.run', 'data.view_instrument',
     ]) {
       const manifest = manifestOf(await host.tools[0]!.execute({

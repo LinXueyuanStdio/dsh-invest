@@ -85,7 +85,7 @@ describe('插件入口', () => {
       'dsh-invest-provider-finnhub:provider-config',
       'finnhub:actions',
     ]);
-    expect(h.actions.map((one) => one.name)).toEqual(['finnhub.download_filing']);
+    expect(h.actions.map((one) => one.name)).toEqual(['research.finnhub.download_filing']);
   });
 
   it('工作区凭据可用于 ETF 绑定，数据在 scene 上保留代码和名称', async () => {

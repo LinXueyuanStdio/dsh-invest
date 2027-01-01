@@ -21,7 +21,7 @@ DSH 插件：invest 的**自动化任务**。到点运行一个具名处理器�
   `define` 由服务驱动（timer、单实例、超时、补跑）。三条内置（catalog / lake / executor）
   走 `declare`。
 - **本包**：tasks / runs / hits 三张表、任务 CRUD、处理器注册、HTTP、
-  `me.schedule.event-alert.*` / `me.schedule.price-alert.*` 动作、
+  `schedule.event_alert.*` / `schedule.price_alert.*` 动作、
   页面。每条任务用 `ctx.investSchedule.define` 注册进 core，时间完全交给 core。
 - **本包提供的 `ctx.investScheduleTasks`**：功能包注册任务处理器、读任务与运行记录。
   它不提供 `declare` / `define`；任务处理器由调度器在宿主里执行。
@@ -219,13 +219,13 @@ agent 订阅是独立通道，收不收 mux 事件与投递目标无关。订阅
 
 ## 动作
 
-事件提醒一组 `me.schedule.event-alert.{list,create,update,pause,resume,run,lastResult}`：
+事件提醒一组 `schedule.event_alert.{list,create,update,pause,resume,run,read_history}`：
 `create` 只建 `event-alert` 任务，`payload = { spec }` 且节奏从 `spec.every` 推出；
 `payload.spec.agentSessionIds` 是投递目标（省略时用动作上下文会话，`[]` 只记录）；
 任务上的 `sessionId` 记录创建它的会话。`update` 的 `workspace: null` 清成全局；
 `list` 只列事件提醒。动作只操作持久任务，不暴露 `declare` / `define`。
 
-价格预警一组 `me.schedule.price-alert.{list,create,update,pause,resume,remove,lastEvent}`；
+价格预警一组 `schedule.price_alert.{list,create,update,pause,resume,remove,read_history}`；
 `create` 的 `agentSessionIds` 决定投递目标；省略时用动作上下文会话作默认，显式空数组
 表示只记录命中。`update` 省略时保留原目标，传 `[]` 或 `null` 清空。
 

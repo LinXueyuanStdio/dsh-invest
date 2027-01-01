@@ -98,12 +98,15 @@ it('清单、详情和直接调用遵守相同的授权，拒绝的请求不会�
   const { registry, env } = await workbench();
   let calls = 0;
   const run = async () => { calls++; return { ok: false, code: 'rejected' }; };
+  registry.register({ ...base, name: 'settings.list_sources', run: async () => ({ sources: [] }) });
+  registry.register({ ...base, name: 'settings.list_providers', run });
   registry.register({ ...base, name: 'executor.list_accounts', run });
   registry.register({ ...base, name: 'data.change', idempotency: 'mutable', run });
   registry.register({ ...base, name: 'data.ui', side: 'client', run });
   registry.register({ ...base, name: 'executor.api_key.create', idempotency: 'mutable', run });
   const { call } = await session(env);
-  for (const name of ['executor.list_accounts', 'data.change', 'data.ui']) {
+  expect((await call('settings.list_sources')).structuredContent).toMatchObject({ ok: true, result: { sources: [] } });
+  for (const name of ['executor.list_accounts', 'settings.list_providers', 'data.change', 'data.ui']) {
     expect((await call('list_actions', { query: name })).structuredContent).toMatchObject({ result: { actions: [] } });
     expect((await call('view_action', { actionName: name })).isError).toBe(true);
     expect((await call(name)).isError).toBe(true);

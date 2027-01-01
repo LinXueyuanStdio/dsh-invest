@@ -34,7 +34,7 @@ check(!/(?:from\s+|require\(\s*|import\s+)["']dsh-invest["']/.test(indexJs), 'ho
 check(clientJs.includes('dsh-invest-me.items'), '产物里带「我的」条目席位名');
 check(clientJs.includes('me:token-plan'), '产物里带页面 kind');
 check(indexJs.includes('/dsh-invest-ai'), 'host 产物里带路由前缀');
-check(indexJs.includes('me.token_plan.login'), 'host 产物里带动作名');
+check(indexJs.includes('token_plan.login'), 'host 产物里带动作名');
 check(indexJs.includes('registerAdapter'), 'host 产物里带 provider 注册');
 check(!/https?:\/\/[^"'\s]+\.(?:js|css)/.test(clientJs), '运行时零 CDN');
 

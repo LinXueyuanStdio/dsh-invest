@@ -1,5 +1,5 @@
 /**
- * 价格预警动作：me.schedule.price-alert.* 的 CRUD 与错误码。
+ * 价格预警动作：schedule.price_alert.* 的 CRUD 与错误码。
  */
 
 import { describe, expect, it } from 'vitest';
@@ -62,10 +62,10 @@ const RULE = {
   venueLabel: { zh: '币安', en: 'Binance' },
 };
 
-describe('me.schedule.price-alert.*', () => {
+describe('schedule.price_alert.*', () => {
   it('创建 / 列表 / 详情 / 暂停 / 恢复 / 删除', async () => {
     const { service, actions, dispose } = setup();
-    const created = await actions.get('me.schedule.price-alert.create')?.run(
+    const created = await actions.get('schedule.price_alert.create')?.run(
       { title: 'BTC 上破', rule: RULE },
       { sessionId: 'sess-1' },
     ) as { record: { alertId: string; enabled: boolean; agentSessionIds?: readonly string[]; rule: { assetClass?: string; instrument: { market?: string }; venueLabel?: { zh: string; en: string } } } };
@@ -73,28 +73,28 @@ describe('me.schedule.price-alert.*', () => {
     expect(created.record.agentSessionIds).toEqual(['sess-1']);
     expect(created.record.rule).toMatchObject({ assetClass: 'crypto', instrument: { market: 'spot' }, venueLabel: { zh: '币安', en: 'Binance' } });
 
-    const list = await actions.get('me.schedule.price-alert.list')?.run({ status: 'active' }) as { alerts: Array<{ record: { alertId: string } }> };
+    const list = await actions.get('schedule.price_alert.list')?.run({ status: 'active' }) as { alerts: Array<{ record: { alertId: string } }> };
     expect(list.alerts.map((one) => one.record.alertId)).toContain(created.record.alertId);
 
-    const detail = await actions.get('me.schedule.price-alert.lastEvent')?.run({ alertId: created.record.alertId }) as { hits: unknown[] };
+    const detail = await actions.get('schedule.price_alert.read_history')?.run({ alertId: created.record.alertId }) as { hits: unknown[] };
     expect(detail.hits).toEqual([]);
 
-    const paused = await actions.get('me.schedule.price-alert.pause')?.run({ alertId: created.record.alertId }) as { record: { enabled: boolean } };
+    const paused = await actions.get('schedule.price_alert.pause')?.run({ alertId: created.record.alertId }) as { record: { enabled: boolean } };
     expect(paused.record.enabled).toBe(false);
-    const resumed = await actions.get('me.schedule.price-alert.resume')?.run({ alertId: created.record.alertId }) as { record: { enabled: boolean } };
+    const resumed = await actions.get('schedule.price_alert.resume')?.run({ alertId: created.record.alertId }) as { record: { enabled: boolean } };
     expect(resumed.record.enabled).toBe(true);
 
-    const retargeted = await actions.get('me.schedule.price-alert.update')?.run({
+    const retargeted = await actions.get('schedule.price_alert.update')?.run({
       alertId: created.record.alertId, agentSessionIds: ['sess-2', 'sess-3'],
     }) as { record: { agentSessionIds?: readonly string[] } };
     expect(retargeted.record.agentSessionIds).toEqual(['sess-2', 'sess-3']);
 
-    const cleared = await actions.get('me.schedule.price-alert.update')?.run({
+    const cleared = await actions.get('schedule.price_alert.update')?.run({
       alertId: created.record.alertId, agentSessionIds: [],
     }) as { record: { agentSessionIds?: readonly string[] } };
     expect(cleared.record.agentSessionIds).toEqual([]);
 
-    const removed = await actions.get('me.schedule.price-alert.remove')?.run({ alertId: created.record.alertId }) as { deleted: boolean };
+    const removed = await actions.get('schedule.price_alert.remove')?.run({ alertId: created.record.alertId }) as { deleted: boolean };
     expect(removed.deleted).toBe(true);
     dispose();
     service.dispose();
@@ -102,8 +102,8 @@ describe('me.schedule.price-alert.*', () => {
 
   it('坏参数 / 未知 alertId 折成 bad-args', async () => {
     const { service, actions, dispose } = setup();
-    await expect(actions.get('me.schedule.price-alert.create')?.run({ title: 'x' })).rejects.toMatchObject({ code: 'bad-args' });
-    await expect(actions.get('me.schedule.price-alert.update')?.run({ alertId: 'nope', title: 'x' })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(actions.get('schedule.price_alert.create')?.run({ title: 'x' })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(actions.get('schedule.price_alert.update')?.run({ alertId: 'nope', title: 'x' })).rejects.toMatchObject({ code: 'bad-args' });
     dispose();
     service.dispose();
   });

@@ -210,7 +210,7 @@ export async function runDoctor(globals: GlobalFlags, io: IO): Promise<number> {
         classes: countsBy(manifest.actions, (action) => action.class ?? 'headless'),
       },
       plugins: {
-        sources: await countOf(client, 'source.list', workspace, io),
+        sources: await countOf(client, 'settings.list_sources', workspace, io),
         executors: await countOf(client, 'executor.list', workspace, io),
       },
       sessionId: sessionIdOf(io.env) ?? null,

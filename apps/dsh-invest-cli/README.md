@@ -24,7 +24,7 @@
 
 | 谁 | 怎么用 |
 |---|---|
-| **人**在终端 | `dsh-invest list` / `dsh-invest source list --limit 5` / `dsh-invest doctor` |
+| **人**在终端 | `dsh-invest list` / `dsh-invest settings list_sources --limit 5` / `dsh-invest doctor` |
 | **Agent** 在会话里通过 shell | 环境里已有 `DSH_SESSION_ID`，Executor Session 归属与 live 审批跟着会话走 |
 | **没有 DSH 在跑的机器**上的定时脚本与 CI | 第一条命令自己起宿主（`--keep` 可留着），用完退出码分类 |
 
@@ -36,7 +36,7 @@
 ```bash
 dsh-invest list --search 行情
 dsh-invest help data.read_quotes
-dsh-invest source list --query tencent
+dsh-invest settings list_sources --query tencent
 dsh-invest data search_instrument --query 茅台 --limit 3
 # 已安装对应数据源时
 dsh-invest data view_instrument --instrument '{"venue":"tencent","market":"stock","ticker":"600519"}' --sections '["profile","news"]'
@@ -95,7 +95,7 @@ dsh-invest executor list_positions --executor-session-id es_1 --account-id a1 --
 | `dsh-invest --help` / `-h` | **否** | 否 | 静态用法 |
 
 命令面就是投影规则：动作名在**第一个** `.` 处切开，左边是组，右边原样是子命令。
-`me.schedule.event-alert.list` 的命令就是 `dsh-invest me schedule.event-alert.list`；没有 `.` 的动作只能走 `call`。
+`schedule.event_alert.list` 的命令就是 `dsh-invest schedule event_alert.list`；没有 `.` 的动作只能走 `call`。
 
 `help` **从不 spawn**：打印帮助不该拿一把湖写锁。没有宿主时退出 5，提示先打开 DSH 或运行 `dsh-invest list --keep`。
 `dsh-invest data read_quotes --help` 和 `dsh-invest call data.read_quotes --help` 都只读清单，不执行动作。
