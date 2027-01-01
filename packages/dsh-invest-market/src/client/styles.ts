@@ -1391,13 +1391,7 @@ ${ETF_FLOW_CSS}
   background: var(--market-skeleton);
 }
 
-/* ── 市场脉搏 ─────────────────────────────────────────────────────────── */
-
-.dsh-invest-market-pulse {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
+/* ── 涨跌家数与两市成交额 ─────────────────────────────────────────────── */
 
 .dsh-invest-market-breadth {
   display: flex;
@@ -3983,7 +3977,6 @@ ${ETF_FLOW_CSS}
 }
 
 @container (max-width: 560px) {
-  .dsh-invest-market-pulse,
   .dsh-invest-market-movers {
     grid-template-columns: minmax(0, 1fr);
   }

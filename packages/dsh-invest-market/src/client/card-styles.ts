@@ -181,7 +181,6 @@ ${FRAME}:focus-within {
 }
 
 @container (min-width: 561px) {
-  .dsh-invest-market-module-grid .dsh-invest-market-pulse,
   .dsh-invest-market-module-grid .dsh-invest-market-hotspots,
   .dsh-invest-market-module-grid .dsh-invest-market-movers { gap: 18px; }
 }

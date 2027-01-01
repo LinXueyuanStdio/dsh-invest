@@ -69,7 +69,6 @@ import { LockupBoard } from '../components/modules/lockup.tsx';
 import { LimitUpBoard } from '../components/modules/limit-up.tsx';
 import { MoversGrid } from '../components/modules/movers.tsx';
 import {
-  Card,
   EmptyCard,
   EmptyState,
   Section,
@@ -141,10 +140,12 @@ export function AShareTab(props: MarketTabProps): ReactNode {
     enabled: timelineEnabled || (overview && marketPrefs.enabled('a-share.indices')),
     history: TRENDS_HISTORY,
   });
-  const breadth = useDataset<MarketBreadth>(data, CARD_SCENES['a-share.pulse'][0], undefined, nonce, {
-    enabled: overview && marketPrefs.enabled('a-share.pulse'), firstFrameTimeoutMs: 40_000,
+  const breadth = useDataset<MarketBreadth>(data, CARD_SCENES['a-share.breadth'][0], undefined, nonce, {
+    enabled: overview && marketPrefs.enabled('a-share.breadth'), firstFrameTimeoutMs: 40_000,
   });
-  const turnover = useDataset<TurnoverPayload>(data, CARD_SCENES['a-share.pulse'][1], TURNOVER_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.pulse') });
+  const turnover = useDataset<TurnoverPayload>(data, CARD_SCENES['a-share.turnover'][0], TURNOVER_PARAMS, nonce, {
+    enabled: overview && marketPrefs.enabled('a-share.turnover'),
+  });
   const capital = useDataset<CapitalFlowPayload>(data, CARD_SCENES['a-share.capital'][0], CAPITAL_FLOW_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.capital') });
   const sentiment = useDataset<LimitPoolsPayload>(data, CARD_SCENES['a-share.sentiment'][0], LIMIT_POOLS_PARAMS, nonce, {
     enabled: activityEnabled || (overview && marketPrefs.enabled('a-share.sentiment')),
@@ -170,7 +171,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   });
   /*
    * 板块热力是 48 行的横截面，只在「板块」段真的被打开时才订阅：它是 push2 上最重
-   * 的一条，和指数 / 脉搏 / 资金 / 热点排在同一条配额上，提前订阅会让最后一条排到
+   * 的一条，和指数 / 涨跌家数 / 资金 / 热点排在同一条配额上，提前订阅会让最后一条排到
    * 8 秒的排队上限之外。切段时先出骨架，比首屏少一块数据更划算。
    */
   const boardFlow = useDataset<BoardFlowPayload>(data, CARD_SCENES['a-share.sector-heat'][0], BOARD_FLOW_PARAMS, nonce, {
@@ -344,33 +345,20 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </Section>
           </ModuleTile>
 
-          <ModuleTile prefs={marketPrefs} id="a-share.pulse" wide>
-          <Section kind="pulse" title={t('section.pulse')}>
-            <div className="dsh-invest-market-pulse">
-              <Card
-                module="breadth"
-                title={t('breadth.label')}
-                t={t}
-                chips={chipsFor(breadth)}
-                retry={breadth.status === 'ready' && (breadth.cached || breadth.stale) ? breadth.retry : undefined}
-              >
-                <SectionBody state={breadth} t={t} closed={quiet}>
-                  {(value) => <BreadthBody value={value} t={t} locale={locale} closed={quiet} />}
-                </SectionBody>
-              </Card>
-              <Card
-                module="turnover"
-                title={t('turnover.label')}
-                t={t}
-                chips={maybeChip(dataChip(t, turnover, locale))}
-                retry={turnover.status === 'ready' && (turnover.cached || turnover.stale) ? turnover.retry : undefined}
-              >
-                <SectionBody state={turnover} t={t} closed={quiet}>
-                  {(value) => <TurnoverBody value={value} t={t} locale={locale} closed={quiet} />}
-                </SectionBody>
-              </Card>
-            </div>
-          </Section>
+          <ModuleTile prefs={marketPrefs} id="a-share.breadth">
+            <Section kind="breadth" title={t('breadth.label')} chips={chipsFor(breadth)} retry={retryActionOf(t, breadth)}>
+              <SectionBody state={breadth} t={t} closed={quiet}>
+                {(value) => <BreadthBody value={value} t={t} locale={locale} closed={quiet} />}
+              </SectionBody>
+            </Section>
+          </ModuleTile>
+
+          <ModuleTile prefs={marketPrefs} id="a-share.turnover">
+            <Section kind="turnover" title={t('turnover.label')} chips={chipsFor(turnover)} retry={retryActionOf(t, turnover)}>
+              <SectionBody state={turnover} t={t} closed={quiet}>
+                {(value) => <TurnoverBody value={value} t={t} locale={locale} closed={quiet} />}
+              </SectionBody>
+            </Section>
           </ModuleTile>
 
           {hiddenByConfiguration(distribution) ? null : (

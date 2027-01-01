@@ -61,12 +61,11 @@ test.describe('US-17 行情页的分类版式', () => {
     const segments = aShare.locator('.dsh-invest-market-segment');
 
     await expect(segments).toHaveCount(6, { timeout: 20_000 });
-    // 默认「大盘」：指数 / 脉搏 / 估值（有候选就画）/ 主力资金。
     const sectionIds = await aShare.locator('section[data-section]').evaluateAll(
       (nodes) => nodes.map((node) => node.getAttribute('data-section')),
     );
     expect(sectionIds).toEqual(expect.arrayContaining([
-      'indices', 'pulse', 'distribution', 'size-style', 'sentiment', 'limit-review', 'capital-flow',
+      'indices', 'breadth', 'turnover', 'distribution', 'size-style', 'sentiment', 'limit-review', 'capital-flow',
     ]));
     expect(sectionIds.length).toBeGreaterThanOrEqual(8);
     // 三块新卡片各自独立：东财 push2 限流时它们出可重试的失败，不能因此判整页失败。
@@ -527,8 +526,8 @@ test.describe('US-17d 深色与窄栏', () => {
     const aShare = await openMarketTab(page, 'a-share');
     await expect(aShare.locator('.dsh-invest-market-index-price').first()).toContainText(/\d/, { timeout: 90_000 });
     await page.screenshot({ path: testInfo.outputPath('market-dark-a-share.png'), fullPage: true });
-    await aShare.locator('section[data-section="pulse"]').scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath('market-dark-pulse.png'), fullPage: true });
+    await aShare.locator('section[data-section="turnover"]').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath('market-dark-turnover.png'), fullPage: true });
   });
 
   test('页头：头像、搜索与交易时段、消息；分类页底部一个「自定义布局」', async ({ page }, testInfo) => {

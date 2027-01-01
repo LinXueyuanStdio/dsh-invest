@@ -1148,7 +1148,6 @@ export const DICT_EN = {
   'activity.approachHint': 'Within 2% of a limit among the top 50 gainers and losers. Times are quote times.',
   'activity.nearUp': 'Near upper',
   'activity.nearDown': 'Near lower',
-  'section.pulse': 'Market pulse',
   'state.dailyLimits': 'TuShare EOD · Excludes ST',
   'state.shSzSnapshot': 'Shanghai & Shenzhen EOD',
   'state.dailySnapshot': 'TuShare EOD',

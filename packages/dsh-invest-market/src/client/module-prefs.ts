@@ -126,7 +126,8 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     groups: [{
       modules: [
         { id: 'a-share.indices', titleKey: 'section.indices' },
-        { id: 'a-share.pulse', titleKey: 'section.pulse' },
+        { id: 'a-share.breadth', titleKey: 'breadth.label' },
+        { id: 'a-share.turnover', titleKey: 'turnover.label' },
         { id: 'a-share.distribution', titleKey: 'section.distribution' },
         { id: 'a-share.size-style', titleKey: 'section.sizeStyle' },
         { id: 'a-share.leaders', titleKey: 'activity.sectors' },
@@ -297,7 +298,12 @@ function readStored(): StoredPrefs {
         if (typeof item !== 'object' || item === null) continue;
         const one = item as { id?: unknown; enabled?: unknown };
         if (typeof one.id !== 'string' || typeof one.enabled !== 'boolean') continue;
-        list.push({ id: canonicalModuleId(one.id), enabled: one.enabled });
+        const id = canonicalModuleId(one.id);
+        if (id === 'a-share.pulse') {
+          list.push({ id: 'a-share.breadth', enabled: one.enabled }, { id: 'a-share.turnover', enabled: one.enabled });
+        } else {
+          list.push({ id, enabled: one.enabled });
+        }
       }
       pages[key] = list;
     }

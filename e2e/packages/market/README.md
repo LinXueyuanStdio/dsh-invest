@@ -6,7 +6,7 @@
 | `20-preferred-market` | 首次引导依次选择 A 股、美股，返回后打开行情 | A 股标签选中且大盘可见，仍可手动切换到美股 | `preferred-a-share.png` |
 | 全球报价与汇率详情 | `17-global-details.spec.ts` 悬停、点击 EUR/USD 和 USD/CNH，核对标的、报价并返回 | 默认用汇率夹具。设置 `DSH_E2E_GLOBAL_LIVE=1` 后使用真实工作台和行情，检查 26 个指数、11 个股指期货、加密统计、四个场景的实际来源和 IndexedDB 快照，以及汇率小时线。按需用 `HTTP_PROXY` 指定网络配置 | `fx-hover.png`、`fx-detail.png`、`cny-detail.png`、`crypto.png` |
 | US-17（页头） | 看行情页页头，点搜索按钮；滚到全球页底部点「自定义布局」 | 头像打开账号弹窗，消息按钮打开消息页；中间搜索框轮播搜索提示与 A 股时段，点击打开核心 symbol search 弹窗；每个有模块的分类页底部只有一个「自定义布局」，打开本页设置 | `market-hero-search.png`、`market-search-dialog.png`、`market-layout-footer.png`、`market-layout-dialog.png` |
-| US-17（A 股） | 点「A 股」→ 依次点「大盘/板块/个股」 | 共有六个分段，重点检查其中三段：大盘（指数/脉搏/涨跌分布 13 档/大小盘四格/涨跌停/昨日涨停/资金）、板块（板块热力/热点/热门板块）、个股（涨停池/龙虎榜/排行）。指数价有数字，涨跌分布、大小盘和昨日涨停分别核对内容或可重试状态 | `market-a-share.png`、`market-limit-review.png`、`market-capital.png`、`market-sectors.png`、`market-limit-up.png`、`market-movers.png` |
+| US-17（A 股） | 点「A 股」→ 依次点「大盘/板块/个股」 | 共有六个分段，重点检查其中三段：大盘（指数/涨跌家数/两市成交额/涨跌分布 13 档/大小盘四格/涨跌停/昨日涨停/资金）、板块（板块热力/热点/热门板块）、个股（涨停池/龙虎榜/排行）。指数价有数字，涨跌分布、大小盘和昨日涨停分别核对内容或可重试状态 | `market-a-share.png`、`market-limit-review.png`、`market-capital.png`、`market-sectors.png`、`market-limit-up.png`、`market-movers.png` |
 | US-17（手势） | 在翻页区拖拽 / 触控板横滑 / 键盘 Home | 三种手势都能切 tab；触控板一次手势只翻一页 | — |
 | US-17（粘滞视差） | 520px 矮视口 → A 股「个股」段滚动 | 分类条贴根顶（≤1px）；`data-scrolled=true`；页头 `transform≠none` 且 `opacity<0.2` | `market-scrolled.png` |
 | US-17h | 打开全球页：侧栏 → 全屏 → 1920 → 900 → 390 | 「全球指数」三区域铺满，侧栏每行三格且右边缘到报价板边缘；按卡片实测宽度判断何时三块区域并排成三栏、栏内横排；超宽仍是三栏；中宽回到上下叠；手机上仍是一行三格且价格不被省略号截断；每种宽度都无横向溢出 | `global-indices-sidebar.png`、`global-indices-wide.png`、`global-wide.png`、`global-ultra-wide.png`、`global-medium.png`、`global-phone.png` |
@@ -28,7 +28,7 @@
 | US-17c | 整页刷新后再开 A 股 | 核对 IndexedDB 场景来源、时间与报价，第一帧先画缓存（无骨架），指数价立刻有数字 | `market-reload.png` |
 | US-17c | 相关 ETF（需要 `LIXINGER_TOKEN`） | 真实 Lixinger 返回 ETF 列表；无 token 跳过 | `market-related-etfs.png` |
 | US-17i | 全屏（约 1380px）打开 A 股指数详情（核心标准布局）并拖动分隔条；缩回 840；再打开恒生指数（行情插件模板） | 等报价和 facts 的值落定再测两栏布局。图表在左且铺到页底，tab 条在右，分隔条可见、把手垂直居中；header 收紧、价格进 header、facts 成一条横带；拖动后图表变窄且占比写入 `dsh-invest:detail-split:v1`；缩窄后分隔条隐藏、tab 条回到图表下方；行情插件的 market:index 模板同一套两栏与同一份落盘键 | `market-detail-wide.png`、`market-detail-narrow-again.png`、`market-detail-wide-plugin-template.png` |
-| US-17d | 深色主题 | 全球页与 A 股页都还分得清 | `market-dark-global.png`、`market-dark-a-share.png`、`market-dark-pulse.png` |
+| US-17d | 深色主题 | 全球页与 A 股页都还分得清 | `market-dark-global.png`、`market-dark-a-share.png`、`market-dark-turnover.png` |
 | US-17d | 720px / 390px | 分类条横滑（390 时 `scrollWidth>clientWidth`）；页面不被撑宽；搜索按钮在视口内 | `market-narrow.png`、`market-phone.png` |
 | US-17e | 打开行情页后读 `/dsh-invest/scenes`；排除 A 股指数主源再读 | 场景包含 `market:global` / `market:a-share-indices` / `detail:news:stock:cn` / `detail:news:crypto:spot` / `bars:history*`；`mode=auto`；排除后该候选 `excluded=true` 且 `next` 换人；结束时还原 | — |
 | `06-etf-flow` | 后台回填、重试、趋势下钻与导出 | 真实份额缺失时有重试入口，各处披露日期一致 | `etf-market.png`、`etf-flow.png`、`etf-hover.png`、`etf-mobile-chart.png`、`etf-compact.png` |
@@ -37,6 +37,7 @@
 | `09-bond-curves` | 同屏查看转债榜和中债曲线，选期限看历史 | 核对图表联动与切榜后保留的曲线选项 | — |
 | `18-global-insights` 全球布局 | 设 `DSH_E2E_MARKET_LIVE=1`，在 1440 桌面与 390 触屏打开全球页并滚到财经日历 | 31 张卡片阅读顺序符合方案 A，首屏与日历有行情，卡片不重叠且无横向溢出 | `overview-1440.png`、`agenda-1440.png`、`overview-390.png`、`agenda-390.png` |
 | `19-card-drag` | 拖动全球卡片，刷新后从把手打开布局，触屏横拖加密榜单、点按 ETF 榜单把手 | 悬停和键盘聚焦高亮边框，松手保存、刷新保留、键盘恢复默认，横拖不翻页 | `hover.png`、`drag.png`、`narrow.png`、`touch.png`、`funds.png` |
+| `21-layout-settings` | A 股总览中拖动成交额到涨跌家数之前，分别关闭再开启两张卡 | 只隐藏所选卡，窄栏保留调整后的顺序 | `a-share-wide.png`、`a-share-narrow.png` |
 | `21-layout-settings` | 在行情设置中拖动、置顶、搜索和筛选，从卡片把手定位设置 | 隐藏状态随卡片移动，窄屏可操作，关闭全部 ETF 榜单后仍能恢复 | `layout-wide.png`、`layout-narrow.png`、`layout-move.png`、`layout-zh.png`、`layout-etf.png` |
 
 真实数据来自腾讯（A 股指数/成交额）、新浪（全球七资产、港股、美股、期货、黄金、

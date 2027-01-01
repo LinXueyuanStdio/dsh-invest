@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { routeDataset } from '../../support/dataset-fixture.ts';
 import { openMarket, openMarketTab } from '../../support/market.ts';
 import { restorePreferences, useChinese } from '../../support/watchlist.ts';
 
@@ -40,6 +41,47 @@ test('行情设置整理长列表，切换窄屏后仍能找到隐藏卡片', as
   await dialog.getByRole('button', { name: /Done|完成/ }).click();
   await expect(dialog).toHaveCount(0);
   await expect(global.locator('[data-module-slot="global.cross-asset"]')).toBeVisible();
+});
+
+test('A 股涨跌家数与成交额独立排序和显隐', async ({ page }, info) => {
+  await routeDataset(page, id => {
+    if (id === 'market:breadth') return { rising: 2671, falling: 2140, flat: 85 };
+    if (id === 'market:turnover') return {
+      points: [1.12, 1.27, 1.18, 1.32, 1.29].map((amount, i) => ({ date: '2026-11-' + (16 + i), amount: amount * 1e12 })),
+    };
+    return undefined;
+  });
+  await openMarket(page);
+  await page.getByRole('button', { name: /^(Fullscreen|全屏)$/u }).first().click();
+  await page.setViewportSize({ width: 1440, height: 940 });
+  const panel = await openMarketTab(page, 'a-share');
+  const breadth = panel.locator('[data-module-slot="a-share.breadth"]');
+  const turnover = panel.locator('[data-module-slot="a-share.turnover"]');
+  await expect(breadth).toContainText(/2,?671/);
+  await expect(turnover).toContainText('1.29');
+  await page.screenshot({ path: info.outputPath('a-share-wide.png'), animations: 'disabled' });
+  await turnover.locator('.dsh-invest-market-module-handle').click();
+  const dialog = page.getByTestId('market-settings-dialog');
+  const row = (id: string) => dialog.locator(`[data-settings-row="a-share.${id}"]`);
+  await row('turnover').getByRole('button').dragTo(row('breadth'));
+  await expect(turnover).toHaveCSS('order', '1');
+  await expect(breadth).toHaveCSS('order', '2');
+  await row('breadth').getByRole('switch').click();
+  await expect(breadth).toHaveCount(0);
+  await expect(turnover).toBeVisible();
+  await row('breadth').getByRole('switch').click();
+  await row('turnover').getByRole('switch').click();
+  await expect(turnover).toHaveCount(0);
+  await expect(breadth).toBeVisible();
+  await row('turnover').getByRole('switch').click();
+  await page.getByTestId('market-settings-close').click();
+  await page.setViewportSize({ width: 390, height: 940 });
+  await expect(turnover).toContainText('1.29');
+  await expect(breadth).toContainText(/2,?671/);
+  await turnover.evaluate(node => node.scrollIntoView({ block: 'center' }));
+  await expect(turnover).toBeInViewport({ ratio: 1 });
+  await expect(breadth).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath('a-share-narrow.png'), animations: 'disabled' });
 });
 
 test.describe('触屏', () => {

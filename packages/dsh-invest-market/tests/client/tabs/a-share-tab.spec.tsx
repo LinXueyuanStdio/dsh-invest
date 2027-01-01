@@ -297,10 +297,10 @@ describe('AShareTab', () => {
     expect(segments.map((one) => one.getAttribute('data-segment'))).toEqual(['market', 'review', 'sectors', 'stocks', 'lhb', 'ipo']);
     expect(segments[0]?.getAttribute('aria-pressed')).toBe('true');
     const tiles = mounted.queryAll('[data-module-slot^="a-share."]');
-    expect(tiles.map(tile => (tile as HTMLElement).style.order)).toEqual(Array.from({ length: 19 }, (_, i) => String(i)));
+    expect(tiles.map(tile => (tile as HTMLElement).style.order)).toEqual(Array.from({ length: 20 }, (_, i) => String(i)));
     const sections = mounted.queryAll('section[data-section]');
     expect(sections.map((one) => one.getAttribute('data-section'))).toEqual([
-      'indices', 'pulse', 'distribution', 'size-style', 'leaders', 'market-heat', 'timeline', 'activity',
+      'indices', 'breadth', 'turnover', 'distribution', 'size-style', 'leaders', 'market-heat', 'timeline', 'activity',
       'sentiment', 'limit-review', 'mood', 'flows', 'capital-flow', 'margin', 'lockup',
       'valuation', 'linkage', 'money', 'bonds',
     ]);
@@ -338,7 +338,7 @@ describe('AShareTab', () => {
     await flush();
     const sections = mounted.queryAll('section[data-section]').map((one) => one.getAttribute('data-section'));
     expect(sections).not.toContain('valuation');
-    expect(sections).toEqual(expect.arrayContaining(['indices', 'pulse', 'capital-flow']));
+    expect(sections).toEqual(expect.arrayContaining(['indices', 'breadth', 'turnover', 'capital-flow']));
   });
 
   it('只有官方文件候选时，估值卡画官方 PE/股息率', async () => {

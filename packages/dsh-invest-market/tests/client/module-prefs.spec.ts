@@ -84,6 +84,19 @@ describe('PAGE_MODULES', () => {
 });
 
 describe('useModulePrefs', () => {
+  it.each(['a.pulse', 'a-share.pulse'])('沿用 %s 的位置和隐藏状态，之后可单独开启涨跌家数', async id => {
+    storage.setItem(MODULE_PREFS_KEY, JSON.stringify({
+      version: 1, pages: { 'a-share/market': [{ id, enabled: false }, { id: 'a-share.indices', enabled: true }] },
+    }));
+    syncFromStorage();
+    mounted = mount(createElement(Harness, { pageKey: 'a-share/market' }));
+    const firstThree = () => mounted?.query('[data-testid="order"]')?.textContent?.split(',').slice(0, 3);
+    expect(firstThree()).toEqual(['a-share.breadth:0', 'a-share.turnover:0', 'a-share.indices:1']);
+    await flush(() => (mounted!.query('[data-testid="toggle-first"]') as HTMLElement).click());
+    await flush(syncFromStorage);
+    expect(firstThree()).toEqual(['a-share.breadth:1', 'a-share.turnover:0', 'a-share.indices:1']);
+  });
+
   it('切换第一个模块：视图更新，并写进 localStorage', async () => {
     mounted = mount(createElement(Harness, { pageKey: 'global' }));
     expect(mounted.query('[data-testid="order"]')?.textContent).toBe(defaults.join(','));

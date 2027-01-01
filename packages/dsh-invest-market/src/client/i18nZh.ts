@@ -1148,7 +1148,6 @@ export const DICT_ZH = {
   'activity.approachHint': '涨跌幅榜各取前 50，只看距限价 2% 以内的股票。时间为报价时间。',
   'activity.nearUp': '逼近涨停',
   'activity.nearDown': '逼近跌停',
-  'section.pulse': '市场脉搏',
   'state.dailyLimits': 'TuShare 盘后 · 不含 ST',
   'state.shSzSnapshot': '沪深盘后',
   'state.dailySnapshot': 'TuShare 盘后',

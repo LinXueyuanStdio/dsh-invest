@@ -32,7 +32,7 @@ test(limited ? '东财涨跌家数 429 后手动重试恢复，切换分类和�
   }
   await openMarket(page);
   const panel = await openMarketTab(page, 'a-share');
-  const card = panel.locator('[data-module="breadth"]');
+  const card = panel.locator('[data-section="breadth"]');
   const alert = card.getByRole('alert');
   if (limited) {
     await expect(alert).toHaveAttribute('data-error-code', 'rate-limited', { timeout: 20_000 });

@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { GlobalTab } from '../../../src/client/tabs/global-tab.tsx';
+import { AShareTab } from '../../../src/client/tabs/a-share-tab.tsx';
 import { CryptoTab } from '../../../src/client/tabs/crypto-tab.tsx';
 import { createLocaleSource } from '../../../src/client/i18n.ts';
 import { MODULE_PREFS_KEY, syncFromStorage } from '../../../src/client/module-prefs.ts';
@@ -69,6 +70,27 @@ function mountCrypto(): { view: Mounted; callsOf: (id: string) => number } {
 }
 
 describe('模块开关 = 不订阅', () => {
+  it('A 股涨跌家数和成交额随各自的显隐独立订退', async () => {
+    const hide = (id: string) => {
+      storage.setItem(MODULE_PREFS_KEY, JSON.stringify({
+        version: 1, pages: { 'a-share/market': [{ id, enabled: false }] },
+      }));
+      syncFromStorage();
+    };
+    hide('a-share.breadth');
+    const fake = framesData();
+    mounted = mount(createElement(AShareTab, {
+      data: fake.api, localeSource: createLocaleSource(), nonce: 0, active: true, activeId: 'a-share',
+      categories: CATEGORIES, selectTab: () => {},
+    }));
+    await settle();
+    expect(fake.callsOf('market:breadth')).toBe(0);
+    expect(fake.liveOf('market:turnover')).toBe(1);
+    await flush(() => hide('a-share.turnover'));
+    expect(fake.liveOf('market:breadth')).toBe(1);
+    expect(fake.liveOf('market:turnover')).toBe(0);
+  });
+
   it('全球页最后一个使用者关闭才停止订阅，日历关闭立即停订', async () => {
     const disable = (...names: string[]) => {
       storage.setItem(MODULE_PREFS_KEY, JSON.stringify({
