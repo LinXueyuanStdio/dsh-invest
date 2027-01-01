@@ -41,6 +41,7 @@ export interface QuoteServiceOptions {
 /** 一次读取的选项。 */
 export interface QuoteServiceReadOptions {
   readonly workspace?: string;
+  readonly signal?: AbortSignal;
   readonly refreshSec?: number;
   /** 只返回这些字段；行契约四字段总会并进来。 */
   readonly fields?: readonly string[];
@@ -169,8 +170,10 @@ function quoteOf(
   now: number,
   known: QuoteReadRow,
 ): WatchlistQuote {
-  const prevClose = row.prevClose
-    ?? (row.pct !== undefined && row.pct !== -100 ? row.price / (1 + row.pct / 100) : row.price);
+  const previous = row.prevClose
+    ?? (row.pct !== undefined && row.pct !== -100 ? row.price / (1 + row.pct / 100) : undefined);
+  // 自选行的必填数字占位不能当作行情事实，只有实际或可推算的字段才有时间戳。
+  const prevClose = previous ?? row.price;
   const pct = row.pct ?? (prevClose === 0 ? 0 : ((row.price - prevClose) / prevClose) * 100);
   const chg = row.chg ?? row.price - prevClose;
   const turnover = numberCell(row.cells, 'turnover');
@@ -178,9 +181,9 @@ function quoteOf(
   const funding = numberCell(row.cells, 'funding');
   const fieldAsOf: Record<string, number> = {
     price: row.timestamp,
-    'prev-close': row.timestamp,
-    pct: row.timestamp,
-    chg: row.timestamp,
+    ...(previous === undefined ? {} : { 'prev-close': row.timestamp }),
+    ...(row.pct !== undefined || (previous !== undefined && previous !== 0) ? { pct: row.timestamp } : {}),
+    ...(row.chg !== undefined || previous !== undefined ? { chg: row.timestamp } : {}),
     ...(row.amount === undefined ? {} : { amount: row.timestamp }),
     ...(row.volume === undefined ? {} : { volume: row.timestamp }),
   };
@@ -260,6 +263,7 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
     input: readonly QuoteRowInput[],
     readOptions: QuoteServiceReadOptions = {},
   ): Promise<WatchlistQuoteResult> => {
+    readOptions.signal?.throwIfAborted();
     if (input.length === 0) return { ok: true, quotes: [] };
     /*
      * 行在 wire 入口就是结构化的(见 `quoteRowOf`);这里的对齐键由结构拼出,
@@ -313,10 +317,11 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
       }
       try {
         const port = await portOf();
+        readOptions.signal?.throwIfAborted();
         const batch = await facet.quote(targets, port, { fields: supported });
         const clean = batch.rows.map((row) => {
           const cells = sanitizeCells(row.cells, supported);
-          return cells === undefined ? row : { ...row, cells };
+          return row.cells === undefined ? row : { ...row, cells };
         });
         cache.set(cacheKey, { rows: clean, at: now() });
         return { group, rows: pickRows(alignAll(clean), groupKeys), missing: batch.missing ?? [], transient: false };
@@ -337,6 +342,7 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
       }
     }));
 
+    readOptions.signal?.throwIfAborted();
     let transientFailure: string | undefined;
     for (const outcome of outcomes) {
       const { keys: groupKeys } = outcome.group;
@@ -373,6 +379,7 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
           }]
           : []));
         const fallback = await options.aggregator.read(targets, {
+          ...(readOptions.signal === undefined ? {} : { signal: readOptions.signal }),
           ...(workspace === undefined ? {} : { workspace }),
           ...(noFallback.size === 0 ? {} : { barsFallback: (ref: QuoteTarget) => !noFallback.has(instrumentRefKey(ref)) }),
         });
@@ -391,6 +398,7 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
       }
     }
 
+    readOptions.signal?.throwIfAborted();
     if (rows.length === 0) {
       return {
         ok: false,

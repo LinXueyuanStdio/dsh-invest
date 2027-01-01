@@ -1,308 +1,284 @@
-/**
- * `quote.read` 宿主动作:按 venue/ticker 批量读行情。
- *
- * 走核心的 QuoteService(批量 quote 切面优先,缺批量的行回退到 ticker 聚合),
- * 因此动作只在后台执行,不需要画着本会话的页面。报价失败按 `data-unavailable`
- * 抛出:限速与上游故障都是过一会儿再试就有结果的。
- *
- * @module dsh-invest/host/quotes/actions
- */
-
+/** 由调用会话的工作区读取公开报价、K 线、逐笔与盘口。 */
 import { codedError, type ActionRunContext, type InvestAction } from '../../shared/actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import { instrumentRefKey } from '../../shared/invest/identity.ts';
-import { isQuoteFieldId } from '../../shared/invest/quote.ts';
+import { BASE_QUOTE_FIELDS, isQuoteFieldId, ROW_CONTRACT_FIELDS } from '../../shared/invest/quote.ts';
+import { canonicalTimeframe } from '../../shared/market/time.ts';
 import type { WatchlistQuote } from '../../shared/watchlist.ts';
-import { optionalInteger, optionalText, recordOf, stringsOf } from '../actions/inputs.ts';
+import { optionalInteger, recordOf, requiredText, stringsOf } from '../actions/inputs.ts';
+import { SYMBOL_SCHEMA, symbolOf, type SymbolRef } from '../data/symbol-ref.ts';
+import type { HostFeed } from '../feed/index.ts';
+import type { MuxBroker } from '../mux/broker.ts';
+import type { WorkspaceHints } from '../workspace.ts';
 import type { QuoteService } from './service.ts';
+import { readPublicSnapshot } from './snapshot.ts';
 
-/** 一次最多读多少只:再多单条结果就装不下自己的渲染预算。 */
-const TARGETS_MAX = 20;
-/** 一次最多点名几个字段。 */
+const SYMBOLS_MAX = 20;
 const FIELDS_MAX = 16;
-/** 缓存时长上限(秒)。 */
-const REFRESH_SEC_MAX = 300;
+const TIMEOUT_MS = 20_000;
+const EXAMPLE = { venue: 'binance', market: 'spot', ticker: 'BTCUSDT' };
 
-/** 动作的注入面。 */
 export interface QuoteActionDeps {
-  /** 把调用方会话的工作区解析成行情面要的根;省略 = 用全局设置。 */
   readonly workspaceOf?: (context?: ActionRunContext) => Promise<string | undefined>;
-  /** 已注册的 venue;给了就把拼错的场所当场判成 `bad-args`。 */
   readonly venues?: () => readonly string[];
+  readonly feed?: (hints: WorkspaceHints) => Promise<Pick<HostFeed, 'bars'>>;
+  readonly mux?: () => Pick<MuxBroker, 'subscribe'> | undefined;
 }
 
-/** 一个结构化目标。 */
-interface TargetView {
-  readonly venue: string;
-  readonly ticker: string;
-  readonly market?: string;
+const COMMON = {
+  side: 'host',
+  idempotency: 'pure',
+  timeoutMs: TIMEOUT_MS,
+  errors: ['bad-args', 'not-implemented', 'data-unavailable', 'superseded', 'timeout'],
+  links: ['data.search_symbol', 'data.view_symbol'],
+} as const;
+
+function checkedSymbol(value: unknown, venues?: readonly string[]): SymbolRef {
+  const symbol = symbolOf(value);
+  if (venues && !venues.includes(symbol.venue)) {
+    throw codedError('bad-args', '没有这个 venue，请用 data.search_symbol 查找完整标的');
+  }
+  return symbol;
 }
 
-/**
- * 读 `targets`。
- *
- * 去重按结构键,不去改大小写:报价面按结构对行,不反解 id。
- * @param args - 动作参数。
- * @returns 去重后的目标(保持请求顺序)。
- */
-function targetsOf(args: unknown): TargetView[] {
-  const value = recordOf(args)?.['targets'];
-  if (!Array.isArray(value) || value.length === 0) {
-    throw codedError('bad-args', 'targets 必须是非空数组,每项是 { venue, ticker, market? }');
+/** 未知异常和 provider 原文可能含 URL 或凭据，只用错误码分类。 */
+function readError(error: unknown) {
+  const code = recordOf(error)?.code;
+  switch (code) {
+    case 'cancelled': return codedError('superseded', '行情读取已取消');
+    case 'bad-args': return codedError('bad-args', '请用 data.search_symbol 核对标的、市场及请求的周期');
+    case 'not-covered':
+    case 'unsupported':
+    case 'not-implemented':
+      return codedError('not-implemented', '数据源未覆盖本次行情请求，请用 data.search_symbol 选择其他来源或周期');
+    default: return codedError('data-unavailable', '行情暂不可用，请稍后重试或用 data.search_symbol 查找其他来源');
   }
-  if (value.length > TARGETS_MAX) {
-    throw codedError('bad-args', `targets 一次最多 ${TARGETS_MAX} 项`);
+}
+
+/** 统一为一次读取限定时间，包括工作区解析和等待首帧。共享 feed 无法中止时仍应及时返回。 */
+async function readOnce(
+  deps: QuoteActionDeps,
+  context: ActionRunContext | undefined,
+  read: (workspace: string | undefined, signal: AbortSignal) => Promise<unknown>,
+) {
+  const controller = new AbortController();
+  const cancel = () => controller.abort(codedError('superseded', '行情读取已取消'));
+  if (context?.signal?.aborted) cancel();
+  context?.signal?.addEventListener('abort', cancel, { once: true });
+  const { signal } = controller;
+  const deadline = setTimeout(() => controller.abort(codedError('timeout', '等待行情超时')), TIMEOUT_MS);
+  try {
+    signal.throwIfAborted();
+    const stopped = new Promise<never>((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+    const task = async () => {
+      const workspace = await deps.workspaceOf?.(context);
+      signal.throwIfAborted();
+      return read(workspace, signal);
+    };
+    return await Promise.race([stopped, task()]);
+  } catch (error) {
+    signal.throwIfAborted();
+    throw readError(error);
+  } finally {
+    clearTimeout(deadline);
+    context?.signal?.removeEventListener('abort', cancel);
+    controller.abort();
   }
-  const seen = new Set<string>();
-  const targets: TargetView[] = [];
-  for (const [index, entry] of value.entries()) {
-    const record = recordOf(entry);
-    if (record === undefined) {
-      throw codedError('bad-args', `targets[${index}] 必须是 { venue, ticker, market? } 对象`);
+}
+
+const QUOTE_FIELDS = {
+  price: { type: 'number', description: '最新价' },
+  prevClose: { type: 'number', description: '前收，字段 id 为 prev-close' },
+  pct: { type: 'number', description: '涨跌幅，1.23 表示 +1.23%' },
+  chg: { type: 'number', description: '涨跌额' },
+  open: { type: 'number' }, high: { type: 'number' }, low: { type: 'number' },
+  volume: { type: 'number' }, amount: { type: 'number' },
+  turnover: { type: 'number', description: '换手率（%）' },
+  vr: { type: 'number', description: '量比' },
+  funding: { type: 'number', description: '资金费率（%）' },
+};
+
+/** 不投影自选展示用的占位值和走势序列，保留真实的 0。 */
+function rowView(quote: WatchlistQuote, symbol: SymbolRef, fields: readonly string[]) {
+  const values: Record<string, number> = {};
+  const cells: Record<string, number | string> = {};
+  const missingFields = [];
+  for (const field of new Set([...ROW_CONTRACT_FIELDS, ...fields])) {
+    const key = field === 'prev-close' ? 'prevClose' : field;
+    const known = Object.hasOwn(QUOTE_FIELDS, key);
+    const direct = known ? quote[key as keyof typeof QUOTE_FIELDS] : undefined;
+    const cell = quote.cells && Object.hasOwn(quote.cells, field) ? quote.cells[field] : undefined;
+    const value = direct ?? cell;
+    const placeholder = quote.fieldAsOf && ['prev-close', 'pct', 'chg'].includes(field)
+      && !Object.hasOwn(quote.fieldAsOf, field);
+    if (!placeholder && typeof value === 'number' && Number.isFinite(value)) {
+      (known ? values : cells)[key] = value;
+    } else if (typeof cell === 'string' && cell.trim() !== '' && !known) {
+      cells[field] = cell;
+    } else {
+      missingFields.push({
+        field, reason: placeholder ? '缺少推算该字段的前收或涨跌数据' : '本次报价未提供该字段的有效值',
+        ...(field === 'funding' ? {
+          next: { name: 'data.view_symbol', args: { symbol, sections: ['funding'] } },
+        } : {}),
+      });
     }
-    const venue = optionalText(record, 'venue', 64);
-    const ticker = optionalText(record, 'ticker', 128);
-    if (venue === undefined || ticker === undefined) {
-      throw codedError('bad-args', `targets[${index}] 需要非空 venue 与 ticker`);
-    }
-    const market = optionalText(record, 'market', 64);
-    const target: TargetView = { venue, ticker, ...(market === undefined ? {} : { market }) };
-    const key = instrumentRefKey(target);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    targets.push(target);
   }
-  return targets;
-}
-
-/**
- * 读 `fields`;每项必须是合法的 quote 字段 id。
- * @param args - 动作参数。
- * @returns 字段列表;没给时 undefined(用基础字段)。
- */
-function fieldsOf(args: unknown): string[] | undefined {
-  const fields = stringsOf(args, 'fields', FIELDS_MAX);
-  if (fields === undefined) return undefined;
-  for (const field of fields) {
-    if (!isQuoteFieldId(field)) {
-      throw codedError('bad-args', `fields 里的 ${field} 不是合法字段 id(小写 kebab,可带 <plugin>: 前缀)`);
-    }
-  }
-  return fields;
-}
-
-/**
- * 一行行情折成 agent 侧的形状。
- *
- * 不返回 `spark` / `fieldAsOf`:那是一整段序列与逐字段时间,读一次最新价用不上。
- * @param quote - 报价面的一行。
- * @param target - 请求里的同一个目标(用来补合法的 market)。
- * @returns 扁平的一行。
- */
-function rowView(quote: WatchlistQuote, target: TargetView): Record<string, unknown> {
   return {
-    venue: target.venue,
-    ticker: target.ticker,
-    ...(target.market === undefined ? {} : { market: target.market }),
-    price: quote.price,
-    prevClose: quote.prevClose,
-    pct: quote.pct,
-    chg: quote.chg,
-    ...(quote.open === undefined ? {} : { open: quote.open }),
-    ...(quote.high === undefined ? {} : { high: quote.high }),
-    ...(quote.low === undefined ? {} : { low: quote.low }),
-    ...(quote.volume === undefined ? {} : { volume: quote.volume }),
-    ...(quote.amount === undefined ? {} : { amount: quote.amount }),
-    ...(quote.turnover === undefined ? {} : { turnover: quote.turnover }),
-    ...(quote.vr === undefined ? {} : { vr: quote.vr }),
-    ...(quote.funding === undefined ? {} : { funding: quote.funding }),
-    ...(quote.cells === undefined ? {} : { cells: quote.cells }),
-    ...(quote.name === undefined ? {} : { name: quote.name }),
-    providerId: quote.providerId,
-    asOf: quote.asOf,
-    fetchedAt: quote.fetchedAt,
-    stale: quote.stale,
+    symbol, ...values, missingFields, ...(Object.keys(cells).length ? { cells } : {}),
+    providerId: quote.providerId, asOf: quote.asOf, fetchedAt: quote.fetchedAt, stale: quote.stale,
   };
 }
 
-/**
- * 造 `quote.*` 动作。
- * @param service - 报价面(只用到批量读)。
- * @param deps - 工作区解析与 venue 校验。
- * @returns 动作定义。
- */
-export function createQuoteActions(
-  service: Pick<QuoteService, 'readRows'>,
-  deps: QuoteActionDeps = {},
-): InvestAction[] {
-  const known = (): ReadonlySet<string> => new Set(deps.venues?.() ?? []);
-  const read: InvestAction = {
-    name: 'quote.read',
-    side: 'host',
-    title: '批量读行情:最新价、前收、涨跌幅与成交;后台可用,不需要打开面板',
+function quoteAction(service: Pick<QuoteService, 'readRows'>, deps: QuoteActionDeps): InvestAction {
+  return {
+    ...COMMON,
+    name: 'data.quote.read',
+    title: '批量读取最新价、涨跌和指定行情字段，列明缺失的标的和字段',
     args: {
-      type: 'object',
-      required: ['targets'],
+      type: 'object', additionalProperties: false, required: ['symbols'],
       properties: {
-        targets: {
-          type: 'array',
-          minItems: 1,
-          maxItems: TARGETS_MAX,
-          description: `标的数组，元素含 venue、ticker 和可选的 market，可从 catalog.search 取得。一次最多 ${TARGETS_MAX} 项`,
-          items: {
-            type: 'object',
-            required: ['venue', 'ticker'],
-            properties: {
-              venue: { type: 'string', description: '场所 id(小写),如 tencent / eastmoney.sh.stock / binance' },
-              ticker: { type: 'string', description: '源侧代码原文,如 600519 / BTCUSDT / 700.HK' },
-              market: { type: 'string', description: '规范市场键;同一 venue 多市场时给它,如 spot / linear-usdt / etf' },
-            },
-          },
-        },
+        symbols: { type: 'array', minItems: 1, maxItems: SYMBOLS_MAX, items: SYMBOL_SCHEMA },
         fields: {
-          type: 'array',
-          items: { type: 'string' },
-          maxItems: FIELDS_MAX,
-          description: '额外要的字段 id(如 turnover / vr / funding / amount / volume);缺省基础字段',
-        },
-        refreshSec: {
-          type: 'integer',
-          minimum: 0,
-          maximum: REFRESH_SEC_MAX,
-          description: `批量快照的最短缓存秒数,缺省 5;最大 ${REFRESH_SEC_MAX}`,
+          type: 'array', minItems: 1, maxItems: FIELDS_MAX, items: { type: 'string' },
+          description: '额外字段 id，例如 volume、amount、turnover、vr、funding 或插件字段。默认含 volume、amount。',
         },
       },
     },
     returns: {
-      type: 'object',
-      required: ['quotes', 'missing'],
+      type: 'object', required: ['quotes', 'missing'],
       properties: {
         quotes: {
           type: 'array',
-          description: '按请求顺序的行情行;只剩这次真的取到的标的',
           items: {
             type: 'object',
             properties: {
-              venue: { type: 'string' },
-              ticker: { type: 'string' },
-              market: { type: 'string', description: '请求里给了才有' },
-              price: { type: 'number', description: '最新价' },
-              prevClose: { type: 'number', description: '前收' },
-              pct: { type: 'number', description: '涨跌幅(百分数,1.23 = +1.23%)' },
-              chg: { type: 'number', description: '涨跌额' },
-              open: { type: 'number' },
-              high: { type: 'number' },
-              low: { type: 'number' },
-              volume: { type: 'number' },
-              amount: { type: 'number', description: '成交额' },
-              turnover: { type: 'number', description: '换手率(%);源没给时缺席' },
-              vr: { type: 'number', description: '量比;源没给时缺席' },
-              funding: { type: 'number', description: '资金费率(%);永续才有' },
-              cells: { type: 'object', description: 'provider 声明的其它字段;缺席 = 不知道,不是 0' },
-              name: { type: 'string', description: '行情源给的显示名;缺席时用目录里的名字' },
-              providerId: { type: 'string', description: '实际供数的源' },
-              asOf: { type: 'integer', description: '数据点时间(epoch ms)' },
-              fetchedAt: { type: 'integer', description: '取数时间(epoch ms)' },
-              stale: { type: 'boolean', description: '超出实时窗口' },
+              symbol: SYMBOL_SCHEMA, ...QUOTE_FIELDS,
+              cells: { type: 'object', description: '指定的其他行情字段' },
+              missingFields: { type: 'array', description: '字段 field、缺失原因 reason 和可选的下一步 next' },
+              providerId: { type: 'string' }, asOf: { type: 'integer' }, fetchedAt: { type: 'integer' },
+              stale: { type: 'boolean' },
             },
           },
         },
-        missing: {
-          type: 'array',
-          description: '没有取到报价的标的;覆盖问题用 catalog.slots / catalog.alternatives 查',
-          items: {
-            type: 'object',
-            properties: {
-              venue: { type: 'string' },
-              ticker: { type: 'string' },
-              market: { type: 'string' },
-            },
-          },
-        },
-        hint: { type: 'string', description: '有缺席标的时给下一步' },
+        missing: { type: 'array', description: '未取得报价的 symbol 和 reason' },
       },
     },
-    idempotency: 'pure',
-    timeoutMs: 20_000,
-    examples: [
-      { targets: [{ venue: 'tencent', ticker: '600519' }] },
-      {
-        targets: [
-          { venue: 'binance', ticker: 'BTCUSDT', market: 'spot' },
-          { venue: 'tencent', ticker: '600519' },
-        ],
-        fields: ['amount', 'volume'],
-      },
-    ],
-    errors: ['bad-args', 'data-unavailable'],
-    links: ['source.list', 'catalog.search', 'chart.bars', 'detail.read', 'watchlist.add'],
+    examples: [{ symbols: [EXAMPLE], fields: ['amount', 'volume'] }],
     async run(args, context) {
-      const targets = targetsOf(args);
-      const fields = fieldsOf(args);
-      const refreshSec = optionalInteger(args, 'refreshSec', 0, REFRESH_SEC_MAX);
-      const venues = known();
-      if (venues.size > 0) {
-        for (const target of targets) {
-          if (!venues.has(target.venue)) {
-            throw codedError('bad-args', `没有 venue ${target.venue}，用 source.list 查询完整 id，或用 catalog.search 查标的`);
-          }
+      const input = recordOf(args)?.symbols;
+      if (!Array.isArray(input) || !input.length || input.length > SYMBOLS_MAX) {
+        throw codedError('bad-args', `symbols 必须有 1 至 ${SYMBOLS_MAX} 项`);
+      }
+      const symbols = new Map<string, SymbolRef>();
+      const venues = deps.venues?.();
+      for (const value of input) {
+        const symbol = checkedSymbol(value, venues);
+        symbols.set(instrumentRefKey(symbol), symbol);
+      }
+      const fields = stringsOf(args, 'fields', FIELDS_MAX) ?? BASE_QUOTE_FIELDS;
+      if (!fields.every(isQuoteFieldId)) throw codedError('bad-args', 'fields 请使用小写字段 id，如 prev-close 或 funding');
+      return readOnce(deps, context, async (workspace, signal) => {
+        const result = await service.readRows([...symbols.values()], { workspace, fields, signal });
+        if (!result.ok) throw codedError('data-unavailable', '没有取得报价');
+        const byKey = new Map(result.quotes.map((quote) => [quote.key, quote]));
+        const quotes = [];
+        const missing = [];
+        for (const [key, symbol] of symbols) {
+          const quote = byKey.get(key);
+          if (quote) quotes.push(rowView(quote, symbol, fields));
+          else missing.push({ symbol, reason: '本次报价没有覆盖该标的，请用 data.search_symbol 核对市场和代码' });
         }
-      }
-      const workspace = await deps.workspaceOf?.(context);
-      const result = await service.readRows(targets, {
-        ...(workspace === undefined ? {} : { workspace }),
-        ...(fields === undefined ? {} : { fields }),
-        ...(refreshSec === undefined ? {} : { refreshSec }),
+        if (!quotes.length) throw codedError('data-unavailable', '没有取得报价');
+        return { quotes, missing };
       });
-      if (!result.ok) {
-        throw codedError(
-          'data-unavailable',
-          `${result.message};稍后重试,或换一个有报价的 venue(catalog.alternatives)`,
-        );
-      }
-      const byKey = new Map(result.quotes.map((quote) => [quote.key, quote]));
-      const quotes: Record<string, unknown>[] = [];
-      const missing: TargetView[] = [];
-      for (const target of targets) {
-        const quote = byKey.get(instrumentRefKey(target));
-        if (quote === undefined) missing.push(target);
-        else quotes.push(rowView(quote, target));
-      }
-      return {
-        quotes,
-        missing,
-        ...(missing.length === 0
-          ? {}
-          : { hint: '未取到部分报价。用 catalog.search 核对 venue、ticker 和 market，再用 catalog.slots 查看目录状态。' }),
-      };
     },
   };
-  return [read];
 }
 
-/**
- * 把 `quote.*` 注册进宿主动作注册表。
- * @param registry - 宿主动作注册表。
- * @param service - 报价面。
- * @param deps - 工作区解析与 venue 校验。
- * @returns 幂等 disposer。
- */
+function seriesAction(kind: 'bars' | 'trades' | 'orderbook', deps: QuoteActionDeps): InvestAction {
+  const isBars = kind === 'bars';
+  const max = isBars ? 200 : 100;
+  const defaultLimit = isBars ? 30 : 20;
+  const titles = {
+    bars: '按标的、周期和可选时间范围读取 K 线',
+    trades: '读取公开成交的首帧，单笔推送源只返回一笔',
+    orderbook: '读取公开盘口快照，买卖两侧分别限制档数',
+  };
+  return {
+    ...COMMON,
+    name: `data.quote.${kind}`,
+    title: titles[kind],
+    args: {
+      type: 'object', additionalProperties: false, required: isBars ? ['symbol', 'timeframe'] : ['symbol'],
+      properties: {
+        symbol: SYMBOL_SCHEMA,
+        ...(isBars ? {
+          timeframe: { type: 'string', description: '例如 1m、1h、1d、1M' },
+          from: { type: 'integer', minimum: 0, description: '起点，epoch 毫秒' },
+          to: { type: 'integer', minimum: 0, description: '终点，epoch 毫秒' },
+        } : {}),
+        limit: { type: 'integer', minimum: 1, maximum: max, default: defaultLimit },
+      },
+    },
+    examples: [{ symbol: EXAMPLE, ...(isBars ? { timeframe: '1h' } : {}), limit: 5 }],
+    returns: {
+      type: 'object', required: ['symbol', kind, 'stale'],
+      properties: {
+        symbol: SYMBOL_SCHEMA, limit: { type: 'integer' }, asOf: { type: 'integer' }, stale: { type: 'boolean' },
+        ...(isBars ? { timeframe: { type: 'string' }, truncated: { type: 'boolean' } } : { replay: { type: 'boolean' } }),
+        [kind]: kind === 'orderbook'
+          ? { type: 'object', description: 'bids、asks 为从最优价开始的 price、volume 档位，marketClosed 表示休市' }
+          : { type: 'array', description: isBars ? '升序 OHLCV，time 为开盘时间（毫秒）' : '公开逐笔成交，timestamp 为毫秒' },
+      },
+    },
+    async run(args, context) {
+      const symbol = checkedSymbol(recordOf(args)?.symbol, deps.venues?.());
+      const limit = optionalInteger(args, 'limit', 1, max) ?? defaultLimit;
+      if (kind !== 'bars') {
+        return readOnce(deps, context, async (workspace, signal) => {
+          const broker = deps.mux?.();
+          if (!broker) throw codedError('not-implemented', '公共行情订阅服务未启用');
+          return readPublicSnapshot(broker, kind, symbol, limit, workspace, signal);
+        });
+      }
+      const timeframe = canonicalTimeframe(requiredText(args, 'timeframe', 24));
+      if (!timeframe) throw codedError('bad-args', 'timeframe 需要有效周期，如 1m、1h 或 1d');
+      const from = optionalInteger(args, 'from', 0, Number.MAX_SAFE_INTEGER);
+      const to = optionalInteger(args, 'to', 0, Number.MAX_SAFE_INTEGER);
+      if (from !== undefined && to !== undefined && from > to) throw codedError('bad-args', 'from 不能晚于 to');
+      return readOnce(deps, context, async (workspace, signal) => {
+        const feed = await deps.feed?.({ workspace, cwd: context?.cwd, sessionId: context?.sessionId });
+        if (!feed) throw codedError('not-implemented', 'K 线服务未启用');
+        signal.throwIfAborted();
+        const result = await feed.bars({ ...symbol, timeframe, from, to, limit });
+        const bars = result.bars.slice(-limit);
+        if (!bars.length) throw codedError('data-unavailable', '未取得 K 线');
+        return {
+          symbol, timeframe, limit, bars, asOf: result.asOf, stale: result.stale === true,
+          truncated: result.bars.length > limit || ('truncated' in result && result.truncated === true),
+        };
+      });
+    },
+  };
+}
+
+export function createQuoteActions(service: Pick<QuoteService, 'readRows'>, deps: QuoteActionDeps = {}): InvestAction[] {
+  return [quoteAction(service, deps), seriesAction('bars', deps), seriesAction('trades', deps), seriesAction('orderbook', deps)];
+}
+
 export function registerQuoteActions(
   registry: ActionRegistry,
   service: Pick<QuoteService, 'readRows'>,
   deps: QuoteActionDeps = {},
 ): () => void {
   const disposers = [
-    registry.describe('quote', '行情:quote.read 按 venue/ticker 批量读最新价与涨跌,后台可用。'),
+    registry.describe('data.quote', '公开行情用 data.quote.read、data.quote.bars、data.quote.trades、data.quote.orderbook，无需交易账户。'),
     ...createQuoteActions(service, deps).map((action) => registry.register(action)),
   ];
   return () => {
-    for (const dispose of disposers.reverse()) {
-      try {
-        dispose();
-      } catch {
-        /* 已清理 */
-      }
-    }
+    for (const dispose of disposers.reverse()) dispose();
   };
 }

@@ -253,9 +253,12 @@ describe('QuoteService', () => {
     expect(quote).toHaveBeenCalledTimes(3);
   });
 
-  test('每行带字段级时间戳', async () => {
-    const quote = vi.fn(async () => ({
-      rows: [{ venue: 'a', ticker: '1', price: 10, timestamp: 5, cells: { pe: 9 } }],
+  test('字段时间戳只标记有依据的数值，未声明字段不能混入报价或缓存', async () => {
+    const quote = vi.fn(async (): Promise<QuoteBatch> => ({
+      rows: [
+        { venue: 'a', ticker: '1', price: 10, prevClose: 9, timestamp: 5, cells: { pe: 9 } },
+        { venue: 'a', ticker: '2', price: 11, timestamp: 6, cells: { funding: 99 } },
+      ],
       asOf: 5,
     }));
     const service = createQuoteService({
@@ -263,11 +266,17 @@ describe('QuoteService', () => {
       aggregator: { read: async () => ({ rows: [], asOf: 1 }) },
       portFor: async () => port,
     });
-    const result = await service.readRows([{ venue: 'a', ticker: '1' }], { fields: ['pe'] });
-    if (!result.ok) throw new Error('expected ok');
-    expect(result.quotes[0]?.fieldAsOf).toMatchObject({
-      price: 5, 'prev-close': 5, pct: 5, chg: 5, pe: 5,
-    });
+    const symbols = [{ venue: 'a', ticker: '1' }, { venue: 'a', ticker: '2' }];
+    for (let round = 0; round < 2; round++) {
+      const result = await service.readRows(symbols, { fields: ['pe', 'funding'] });
+      if (!result.ok) throw new Error('expected ok');
+      expect(result.quotes[0]?.fieldAsOf).toMatchObject({
+        price: 5, 'prev-close': 5, pct: 5, chg: 5, pe: 5,
+      });
+      expect(result.quotes[1]?.fieldAsOf).toEqual({ price: 6 });
+      expect(result.quotes[1]?.funding).toBeUndefined();
+    }
+    expect(quote).toHaveBeenCalledTimes(1);
   });
 
   test('声明过的非有限 cells 也丢弃', async () => {
