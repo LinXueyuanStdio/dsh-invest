@@ -400,6 +400,7 @@ export interface ModulePrefsView {
   readonly order: (id: string) => number;
   readonly toggle: (id: string) => void;
   readonly move: (id: string, direction: -1 | 1) => void;
+  readonly reorder: (ids: readonly string[]) => void;
   readonly reset: () => void;
 }
 
@@ -443,6 +444,17 @@ export function useModulePrefs(pageKey: string): ModulePrefsView {
     commit(list);
   }, [pageKey]);
 
+  // 同一页可能有多组榜单。只替换本次参与排序的槽位，保留隐藏项和其它组的位置。
+  const reorder = useCallback((ids: readonly string[]): void => {
+    const list = normalizedOf(pageKey);
+    const selected = new Set(ids);
+    const slots = list.flatMap((row, index) => row.enabled && selected.has(row.id) ? [index] : []);
+    if (slots.length !== ids.length) return;
+    const next = [...list];
+    slots.forEach((slot, i) => { next[slot] = { id: ids[i]!, enabled: true }; });
+    if (next.some((row, i) => row.id !== list[i]?.id)) commit(next);
+  }, [pageKey]);
+
   const reset = useCallback((): void => {
     const next = memory.pages[pageKey];
     if (next === undefined) return;
@@ -460,6 +472,7 @@ export function useModulePrefs(pageKey: string): ModulePrefsView {
     order: (id) => indexOf.get(id) ?? -1,
     toggle,
     move,
+    reorder,
     reset,
   };
 }

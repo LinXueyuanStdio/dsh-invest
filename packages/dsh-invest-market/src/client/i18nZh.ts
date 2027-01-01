@@ -567,6 +567,7 @@ export const DICT_ZH = {
   'search.open': '搜索',
   'search.placeholder': '输入代码或名称',
   'layout.customize': '自定义布局',
+  'layout.drag': '拖动 {title} 排序，点击自定义布局',
   'settings.title': '行情设置',
   'settings.hint': '按当前分类开关模块。隐藏的模块不再订阅数据，也不发请求。',
   'settings.reset': '恢复默认',

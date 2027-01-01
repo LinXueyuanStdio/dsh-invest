@@ -98,7 +98,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
         />
       ) : null}
 
-      <ModuleGrid columns={5}>
+      <ModuleGrid columns={5} localeSource={localeSource}>
         <ModuleTile prefs={prefs} id="global.cross-asset" visibleOnly full>
           <Section kind="cross-asset" title={t('section.crossAsset')}>
             <CrossAssetStrip data={data} nonce={nonce} localeSource={localeSource} onOpenInstrument={open} />
@@ -241,38 +241,40 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
         {card('events', <Part {...copy} state={events}>{value => <Events events={value.rows} t={t} />}</Part>)}
 
         <ModuleTile prefs={prefs} id="global.movers" visibleOnly full>
-          <ModuleGrid columns={2}>
-            <ModuleTile id="global.us-movers" scenes={[SCENE_US_MOVERS]}>
-              <OverseasMoversBoard
-                sceneId={SCENE_US_MOVERS}
-                params={US_MOVERS_PARAMS}
-                titleKey="section.usMovers"
-                kind="us-movers"
-                emptyHintKey="movers.usEmpty"
-                data={data}
-                nonce={nonce}
-                localeSource={localeSource}
-                {...(open === undefined ? {} : { onOpenInstrument: open })}
-                targetOf={(row) => ({ venue: 'eastmoney.us.stock', ticker: row.code.toUpperCase() })}
-                template="market:index"
-              />
-            </ModuleTile>
-            <ModuleTile id="global.hk-movers" scenes={[SCENE_HK_MOVERS]}>
-              <OverseasMoversBoard
-                sceneId={SCENE_HK_MOVERS}
-                params={HK_MOVERS_PARAMS}
-                titleKey="section.hkMovers"
-                kind="hk-movers"
-                emptyHintKey="movers.hkEmpty"
-                data={data}
-                nonce={nonce}
-                localeSource={localeSource}
-                {...(open === undefined ? {} : { onOpenInstrument: open })}
-                targetOf={(row) => ({ venue: 'eastmoney.hk.stock', ticker: row.code })}
-                template="market:index"
-              />
-            </ModuleTile>
-          </ModuleGrid>
+          <Section kind="global-movers" title={t('section.globalMovers')}>
+            <ModuleGrid columns={2}>
+              <ModuleTile id="global.us-movers" scenes={[SCENE_US_MOVERS]}>
+                <OverseasMoversBoard
+                  sceneId={SCENE_US_MOVERS}
+                  params={US_MOVERS_PARAMS}
+                  titleKey="section.usMovers"
+                  kind="us-movers"
+                  emptyHintKey="movers.usEmpty"
+                  data={data}
+                  nonce={nonce}
+                  localeSource={localeSource}
+                  {...(open === undefined ? {} : { onOpenInstrument: open })}
+                  targetOf={(row) => ({ venue: 'eastmoney.us.stock', ticker: row.code.toUpperCase() })}
+                  template="market:index"
+                />
+              </ModuleTile>
+              <ModuleTile id="global.hk-movers" scenes={[SCENE_HK_MOVERS]}>
+                <OverseasMoversBoard
+                  sceneId={SCENE_HK_MOVERS}
+                  params={HK_MOVERS_PARAMS}
+                  titleKey="section.hkMovers"
+                  kind="hk-movers"
+                  emptyHintKey="movers.hkEmpty"
+                  data={data}
+                  nonce={nonce}
+                  localeSource={localeSource}
+                  {...(open === undefined ? {} : { onOpenInstrument: open })}
+                  targetOf={(row) => ({ venue: 'eastmoney.hk.stock', ticker: row.code })}
+                  template="market:index"
+                />
+              </ModuleTile>
+            </ModuleGrid>
+          </Section>
         </ModuleTile>
       </ModuleGrid>
       <LayoutFooter pageKey="global" localeSource={localeSource} />

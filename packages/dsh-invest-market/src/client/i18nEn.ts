@@ -567,6 +567,7 @@ export const DICT_EN = {
   'search.open': 'Search',
   'search.placeholder': 'Ticker or name',
   'layout.customize': 'Customize layout',
+  'layout.drag': 'Drag {title} to reorder or click to customize layout',
   'settings.title': 'Market settings',
   'settings.hint': 'Toggle modules for this category. Hidden modules stop subscribing and sending requests.',
   'settings.reset': 'Reset',

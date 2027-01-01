@@ -55,7 +55,7 @@ export function PredictionTab(page: MarketTabProps): ReactNode {
           <TakerPanel {...page} />
         </div>
       )}
-      <ModuleGrid columns={visible.filter(venue => !hidden(venue)).length}>
+      <ModuleGrid columns={visible.filter(venue => !hidden(venue)).length} localeSource={page.localeSource}>
         {visible.map((venue) => {
           const state = boards[venue];
           return (

@@ -81,6 +81,65 @@ export const CARD_CSS = `
 
 .dsh-invest-market-module-grid .dsh-invest-market-section-title { font-size: 13px; }
 .dsh-invest-market-module-grid .dsh-invest-market-section-rule { background: transparent; }
+.dsh-invest-market-section[data-section='global-movers'] .dsh-invest-market-section {
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+}
+.dsh-invest-market-etf-lane-head:has(> .dsh-invest-market-module-handle) .dsh-invest-market-etf-lane-tools {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.dsh-invest-market-module-handle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin: 0 -4px 0 -2px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--market-muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+.dsh-invest-market-card-head:has(> .dsh-invest-market-module-handle) > .dsh-invest-market-chips {
+  margin-inline-start: auto;
+}
+.dsh-invest-market-module-handle:focus-visible {
+  outline: 2px solid var(--market-accent);
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  .dsh-invest-market-module:not(:hover) .dsh-invest-market-module-handle:not(:focus-visible) { opacity: .45; }
+  .dsh-invest-market-module-handle:hover {
+    color: var(--market-text-soft);
+    background: var(--market-card-hover);
+  }
+}
+@media (pointer: coarse) {
+  .dsh-invest-market-module-handle { width: 40px; height: 40px; }
+}
+.dsh-invest-market-module[data-dragging] { opacity: .55; }
+.dsh-invest-market-module[data-dragging] .dsh-invest-market-module-handle { cursor: grabbing; }
+.dsh-invest-market-module[data-drop] { position: relative; }
+.dsh-invest-market-module[data-drop]::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  background: var(--market-accent);
+  border-radius: 2px;
+}
+.dsh-invest-market-module[data-drop='top']::after { inset: 0 0 auto; height: 3px; }
+.dsh-invest-market-module[data-drop='bottom']::after { inset: auto 0 6px; height: 3px; }
+.dsh-invest-market-module[data-drop='left']::after { inset: 0 auto 10px 0; width: 3px; }
+.dsh-invest-market-module[data-drop='right']::after { inset: 0 0 10px auto; width: 3px; }
+
 .dsh-invest-market-module-grid .dsh-invest-market-card {
   background: transparent;
   padding: 0;

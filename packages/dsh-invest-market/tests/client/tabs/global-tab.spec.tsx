@@ -211,14 +211,14 @@ describe('GlobalTab', () => {
     await flush(() => {});
     const card = (key: string) => mounted!.query('[data-module-slot="global.' + key + '"]')!;
     for (const id of ['world-returns', 'us-quotes', 'cross-border']) expect(data.callsOf('market:' + id)).toBe(1);
-    await flush(() => card('rank').querySelectorAll('button')[1]!.click());
+    await flush(() => [...card('rank').querySelectorAll('button')].find(button => button.textContent === '7D')!.click());
     const top = () => card('rank').querySelector<HTMLButtonElement>('.dsh-invest-market-world-row')!;
     expect(top().textContent).toContain('5.00%');
     await flush(() => top().click());
     expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ price: 6500, changePct: 1 }));
     await flush(() => card('rank').querySelector<HTMLButtonElement>('button[title="Reverse order"]')!.click());
     expect(top().textContent).toContain('3.00%');
-    await flush(() => card('chinaStocks').querySelector('button')!.click());
+    await flush(() => card('chinaStocks').querySelector<HTMLButtonElement>('button.dsh-invest-market-world-row')!.click());
     expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ ticker: 'BABA' }));
     expect(card('etfs').textContent).toContain('+5.00%');
     await flush(() => card('etfs').querySelector<HTMLButtonElement>('button.is-fund[title*="Nasdaq"]')!.click());

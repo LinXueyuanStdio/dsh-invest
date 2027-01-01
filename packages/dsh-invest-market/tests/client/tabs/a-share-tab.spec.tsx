@@ -215,7 +215,7 @@ describe('AShareTab', () => {
     const flows = mounted.query('[data-section="flows"]')!;
     expect(flows.textContent).toContain('2026-12-31');
     expect(flows.textContent).toContain('1 / 308');
-    expect(flows.querySelector('svg')).toBeNull();
+    expect(flows.querySelector('svg[role="slider"]')).toBeNull();
   });
 
   it('资金、货币、期货按选项订阅，切换标的或离开大盘时撤销', async () => {

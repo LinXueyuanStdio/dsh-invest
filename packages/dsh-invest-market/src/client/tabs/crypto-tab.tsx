@@ -207,7 +207,7 @@ export function CryptoTab(props: MarketTabProps): ReactNode {
           </Section>
         </ModuleTile>
       </ModuleGrid>
-      <RankingLanes prefs={prefs} t={t} lanes={[
+      <RankingLanes prefs={prefs} t={t} localeSource={localeSource} lanes={[
         board('crypto.market-cap', t('crypto.byMarketCap'), 'coin-cap', cap),
         board('crypto.volume', t('crypto.byVolume'), 'coin-volume', volume),
         board('crypto.gainers', t('crypto.gainers'), 'coin-gainers', gainers),

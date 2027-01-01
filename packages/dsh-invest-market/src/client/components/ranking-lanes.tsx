@@ -1,12 +1,13 @@
 import { ModuleGrid, ModuleTile } from './module-slot.tsx';
 import type { CardId } from '../card-scenes.ts';
 import { useState, type ReactNode } from 'react';
-import type { Translate } from '../i18n.ts';
+import type { LocaleSource, Translate } from '../i18n.ts';
 import type { ModulePrefsView } from '../module-prefs.ts';
 
 /** 窄栏切榜，宽栏并排。按钮和榜单共享设置顺序，隐藏当前榜时选剩余的第一张。 */
-export function RankingLanes({ prefs, t, lanes }: {
+export function RankingLanes({ prefs, t, lanes, localeSource }: {
   prefs: ModulePrefsView;
+  localeSource: LocaleSource;
   t: Translate;
   lanes: readonly { id: CardId; title: string; content: ReactNode }[];
 }): ReactNode {
@@ -25,7 +26,7 @@ export function RankingLanes({ prefs, t, lanes }: {
           ))}
         </div>
       )}
-      <ModuleGrid columns={visible.length}>
+      <ModuleGrid columns={visible.length} localeSource={localeSource}>
         {visible.map(({ id, content }) => (
           <ModuleTile key={id} id={id} prefs={prefs} current={active.id === id}
             onFocus={() => select(id)}>{content}</ModuleTile>

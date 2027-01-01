@@ -457,7 +457,7 @@ export function CryptoDerivatives(props: CryptoDerivativesProps): ReactNode {
         {states.some(s => s.status === 'ready' && s.source !== 'binance:long-short') && t('crypto.coinglassNote')}
         {longShort.status === 'ready' && longShort.source === 'binance:long-short' && ' ' + t('crypto.binanceRatio')}
       </p>
-      <ModuleGrid columns={states.filter(s => !hiddenByConfiguration(s)).length}>
+      <ModuleGrid columns={states.filter(s => !hiddenByConfiguration(s)).length} localeSource={localeSource}>
         {hiddenByConfiguration(liquidation) ? null : (
           <Board prefs={prefs} id="crypto.liquidation-rank" module="crypto-liquidation-rank"
             title={t('crypto.liquidationRank')} state={liquidation} t={t} locale={locale} rows={4}>

@@ -61,7 +61,7 @@ function QuoteWithValuations(props: {
   const { page, pageKey, config, valuations, movers, prefs, quotesId, moversId, valuationId } = props;
   return (
     <div className="dsh-invest-market-page dsh-invest-market-overseas">
-      <ModuleGrid columns={3}>
+      <ModuleGrid columns={3} localeSource={page.localeSource}>
         <ModuleTile prefs={prefs} id={quotesId} full>
           <QuoteSection {...page} config={config} />
         </ModuleTile>

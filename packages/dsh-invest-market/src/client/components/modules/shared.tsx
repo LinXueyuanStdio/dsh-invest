@@ -29,6 +29,7 @@ import {
 import { isQuietPhase } from '../../market-phase.ts';
 import { hiddenByConfiguration, type DatasetState } from '../../use-dataset.ts';
 import type { MarketStatus } from '../../market-data.ts';
+import { ModuleHandle, ModuleHandleContext } from '../module-handle.tsx';
 
 /** 当前语言 + 翻译函数（语言面晚到时页面自己重渲染）。 */
 export function useLocale(source: LocaleSource): { t: Translate; locale: string } {
@@ -282,8 +283,9 @@ export function Section(props: {
           </span>
         )}
         {props.more}
+        <ModuleHandle title={props.title} />
       </div>
-      {props.children}
+      <ModuleHandleContext.Provider value={null}>{props.children}</ModuleHandleContext.Provider>
     </section>
   );
 }
@@ -323,6 +325,7 @@ export function Card(props: {
             </button>
           )}
         </span>
+        <ModuleHandle title={props.title} />
       </div>
       {props.children}
     </div>

@@ -130,7 +130,7 @@ export function ConvertibleTab(props: MarketTabProps): ReactNode {
           <BondCurves state={curves} t={t} locale={locale} />
         </ScenePanel>
         <Section kind="convertibles" title={t('section.convertibles')}>
-          <RankingLanes prefs={prefs} t={t} lanes={[
+          <RankingLanes prefs={prefs} t={t} localeSource={localeSource} lanes={[
             board('convertible.amount', t('convertible.byAmount'), 'cb-amount', amount),
             board('convertible.gainers', t('convertible.gainers'), 'cb-gainers', gainers),
             board('convertible.losers', t('convertible.losers'), 'cb-losers', losers),

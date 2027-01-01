@@ -245,7 +245,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const activityProps = { t, locale, closed: quiet, ...openStock, ...activity, state: activityState };
 
   const signalTile = (kind: typeof signals[number]) => (
-    <ModuleTile prefs={marketPrefs} id={`a-share.${kind}`}>
+    <ModuleTile prefs={marketPrefs} id={`a-share.${kind}` as const}>
       <SignalSection page={props} kind={kind} />
     </ModuleTile>
   );
@@ -295,7 +295,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
       {segment === 'ipo' && <IpoCalendar ctx={props} />}
       {segment === 'lhb' && <ScenePanel scene={CARD_SCENES['a-share.billboard'][0]}>{billboard}</ScenePanel>}
       {segment === 'market' ? (
-        <ModuleGrid>
+        <ModuleGrid localeSource={localeSource}>
           <ModuleTile prefs={marketPrefs} id="a-share.indices" wide>
           <Section
             kind="indices"
@@ -533,7 +533,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
 
       {segment === 'sectors' ? (
         <>
-          <ModuleGrid>
+          <ModuleGrid localeSource={localeSource}>
           {hiddenByConfiguration(boardFlow) ? null : (
           <ModuleTile prefs={sectorPrefs} id="a-share.sector-heat" wide={boardFlow.status === 'ready'}>
           <Section
@@ -585,7 +585,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
       ) : null}
 
       {segment === 'stocks' ? (
-        <ModuleGrid>
+        <ModuleGrid localeSource={localeSource}>
           <ModuleTile prefs={stockPrefs} id="a-share.limit-up">
           <Section
             kind="limit-up"

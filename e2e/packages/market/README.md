@@ -35,6 +35,7 @@
 | `14-activity` | A 股大盘点选封板题材、展开个股、切换资金与板块 | 固定场景帧核对上下午时间、三张卡片宽度及跳转 | `timeline-390.png`、`activity-390.png`、`leaders-390.png`、`flows.png` |
 | `08-responsive` | 切分类、A 股分段和容器宽度 | 报价可读，加载及切换后卡片不重叠 | `<category>-<width>.png`、`a-share-<segment>.png` |
 | `09-bond-curves` | 同屏查看转债榜和中债曲线，选期限看历史 | 核对图表联动与切榜后保留的曲线选项 | — |
+| `19-card-drag` | 拖动全球卡片，刷新后从把手打开布局，触屏横拖加密榜单、点按 ETF 榜单把手 | 松手保存、刷新保留、键盘恢复默认，横拖不翻页 | `drag.png`、`narrow.png`、`touch.png`、`funds.png` |
 
 真实数据来自腾讯（A 股指数/成交额）、新浪（全球七资产、港股、美股、期货、黄金、
 可转债）、东财（A 股横截面、资讯、ETF 榜单、港美股涨跌榜）、CoinGecko（币种市值榜）
