@@ -80,7 +80,7 @@ export function apply(ctx: ClientCtx) {
       stops.push(
         invest.nav.register({
           id: 'chain',
-          order: 16,
+          order: 51,
           title,
           description: () =>
             lang() === 'zh'
