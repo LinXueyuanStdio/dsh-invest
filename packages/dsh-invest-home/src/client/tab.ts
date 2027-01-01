@@ -20,6 +20,8 @@ export interface TabSceneSourceProps {
   readonly source?: string;
   readonly unconfigured?: boolean;
   readonly compact?: boolean;
+  /** 只在来源处悬停显示，重试针对这一项的查询参数。 */
+  readonly status?: { label: string; title?: string; retry?: () => void };
   readonly locale?: string;
 }
 

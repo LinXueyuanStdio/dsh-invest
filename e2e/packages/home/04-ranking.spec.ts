@@ -17,6 +17,15 @@ function timeoutEvidence(message: string): string | undefined {
   return message.match(/读取超时\(\d+ms\)|No data arrived within \d+ seconds|数据在 \d+ 秒内没有到达|scene 在 \d+ 秒内没有发出第一帧/)?.[0];
 }
 
+/** 先悬停当前榜标题，滚动到横向标签栏内的重试按钮。 */
+async function retryRanking(panel: Locator) {
+  const heading = panel.locator('.dsh-invest-home-ranking-sources .dsh-invest-home-heading:has(.dsh-invest-home-card-retry):visible');
+  await heading.hover({ position: { x: 5, y: 5 } });
+  const retry = heading.getByRole('button', { name: /重试|Retry/ });
+  await retry.click();
+  return retry;
+}
+
 /** 等榜单出数或可重试的上游错误；错误时用页面自己的重试再取一次。 */
 async function waitRankingRows(
   page: Page,
@@ -27,10 +36,9 @@ async function waitRankingRows(
 ): Promise<boolean> {
   const rows = panel.locator('.dsh-invest-home-ranking-row');
   const alert = panel.getByRole('alert');
-  const retry = alert.getByRole('button', { name: /重试|Retry/ });
   await expect(rows.first().or(alert)).toBeVisible({ timeout });
   if (await alert.isVisible()) {
-    await retry.click();
+    await retryRanking(panel);
     await expect(rows.first().or(alert)).toBeVisible({ timeout: 60_000 });
     if (await alert.isVisible()) {
       const message = ((await alert.allTextContents()).join(' ')).trim();
@@ -58,12 +66,11 @@ async function loadAll(
   const foot = ranking.locator('.dsh-invest-home-ranking-foot').first();
   const done = /已加载全部|All \d+ loaded/;
   const alert = ranking.getByRole('alert');
-  const retry = alert.getByRole('button', { name: /重试|Retry/ });
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     if (await foot.filter({ hasText: done }).isVisible()) return false;
     if (await alert.isVisible().catch(() => false)) {
-      await retry.click().catch(() => undefined);
+      await retryRanking(ranking);
       await page.waitForTimeout(300);
       continue;
     }
@@ -118,10 +125,9 @@ test.describe('US-4 热榜', () => {
     await expect(popular).toHaveAttribute('aria-pressed', 'true');
     const row = panel.locator('button.dsh-invest-home-ranking-row').first();
     const alert = panel.getByRole('alert');
-    const retry = alert.getByRole('button', { name: /重试|Retry/ });
     await expect(row.or(alert)).toBeVisible({ timeout: 30_000 });
     if (await alert.isVisible()) {
-      await retry.click();
+      const retry = await retryRanking(panel);
       await expect(row.or(alert)).toBeVisible({ timeout: 30_000 });
       if (await alert.isVisible()) {
         await expect(alert).toHaveAttribute('data-error-code', /^(rate-limited|upstream-error|timeout)$/);

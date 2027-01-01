@@ -1,5 +1,5 @@
-import { createContext, useContext } from 'react';
-import { KeyRound } from 'lucide-react';
+import { createContext, useContext, type ReactNode } from 'react';
+import { KeyRound, RotateCw } from 'lucide-react';
 import { SceneSourceSetup, useSceneCardMenu, type SceneCardContext } from 'dsh-invest/client';
 import type { TabSceneSourceProps } from '../tab.ts';
 import type { HomeCardData, HomeCardResolved } from '../../shared/cards.ts';
@@ -55,13 +55,32 @@ export function useCardSources(scene: HomeCardResolved | undefined, data: HomeCa
   return { source, ...actions };
 }
 
+/** 叠层只占标题区域，右侧来源始终可点。 */
+export function TabHeading({ children, status, locale }: {
+  children: ReactNode;
+  status?: TabSceneSourceProps['status'];
+  locale?: string;
+}) {
+  const retry = (locale === 'en' ? DICT_EN : DICT_ZH)['card.retry'];
+  return <div className="dsh-invest-home-heading">
+    {status && <span className="dsh-invest-home-card-status" role="status">
+      <small title={status.title ?? status.label}>{status.label}</small>
+      {status.retry && <button type="button" className="dsh-invest-home-card-retry" data-card-interactive="true"
+        title={status.title ? retry + ' · ' + status.title : retry} aria-label={retry} onClick={status.retry}>
+        <RotateCw size={13} aria-hidden="true" />
+      </button>}
+    </span>}
+    {children}
+  </div>;
+}
+
 /** 供首页扩展 tab 与资讯子场景使用。入口和配置提示都沿用当前首页的席位。 */
-export function TabSceneSource({ scene, params, title, source, unconfigured, locale, compact }: TabSceneSourceProps) {
+export function TabSceneSource({ scene, params, title, source, unconfigured, locale, compact, status }: TabSceneSourceProps) {
   const { events, badge, menu, setup } = useHomeSources({ via: 'scene', id: scene, params },
     source, !!unconfigured, locale, title);
-  if (!badge && !setup) return null;
+  if (!badge && !setup && !status) return null;
   return <div {...events} className="dsh-invest-home-tab-source" data-source-scene={scene}>
-    <span>{title}</span>
+    <TabHeading status={status} locale={locale}><span>{title}</span></TabHeading>
     {compact && setup && <KeyRound size={13} aria-hidden="true" />}
     {badge}
     {menu}

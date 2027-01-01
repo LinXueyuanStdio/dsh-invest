@@ -5,7 +5,7 @@ import type { HomeCardData, HomeCardResolved } from '../../shared/cards.ts';
 import { CRYPTO_INTERVAL_MS, stories, type Story } from '../../shared/news.ts';
 import { dictTranslate } from '../dict.ts';
 import { CardErrorState, CardLoadingState } from '../discover/card-state.tsx';
-import { TabSceneSource, useHomeSources } from '../discover/scene-sources.tsx';
+import { TabHeading, TabSceneSource, useHomeSources } from '../discover/scene-sources.tsx';
 import { useCardData } from '../discover/use-card-data.ts';
 import type { InvestHomeTabProps } from '../tab.ts';
 import { channels, cryptoFeed, firstPage, identity, merge, pageOf, scene, sections, type Channel, type Section } from './feed.ts';
@@ -32,6 +32,27 @@ function needsKey(state: HomeCardData) {
   return state.status === 'error' && state.code === 'unconfigured';
 }
 
+function sourceStatus(state: HomeCardData, locale?: string, missing?: string) {
+  const t = dictTranslate(locale);
+  if (state.status === 'loading') return { label: t('card.loading') };
+  if (state.status === 'error' && !needsKey(state)) {
+    return {
+      label: t('card.failed'),
+      title: missing ? t('news.sourceUnavailable', { source: missing }) : state.message,
+      retry: state.retry,
+    };
+  }
+  if (state.status === 'ready' && (state.cached || state.stale)) {
+    const time = new Date(state.asOf).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false });
+    return {
+      label: state.cached ? t('card.cached') : t('card.staleShort'),
+      title: t('news.stale') + ' ' + time,
+      retry: state.retry,
+    };
+  }
+  return undefined;
+}
+
 function Article({ ctx, article }: { ctx: Context; article: string }) {
   const target = scene('article', { article });
   const state = useCardData({ ...ctx, resolved: target });
@@ -40,7 +61,9 @@ function Article({ ctx, article }: { ctx: Context; article: string }) {
   const row = state.status === 'ready' ? stories(state.value)[0] : undefined;
   return <div {...sources.events} className="dsh-invest-home-news-body" data-news-article="">
     <div className="dsh-invest-home-news-byline">
-      {row?.code && <small>{row.code}</small>}
+      <TabHeading status={sourceStatus(state, ctx.locale)} locale={ctx.locale}>
+        <small>{row?.code || t('news.article')}</small>
+      </TabHeading>
       {sources.badge}
     </div>
     {sources.menu}
@@ -123,9 +146,12 @@ function Feed(props: FeedProps) {
   const primary = useHomeSources(target, source, needsKey(firstSource), locale, crypto ? t('source.coindesk') : title);
   const partner = useHomeSources(extra, sourceOf(secondSource), needsKey(secondSource), locale, t('source.theblock'));
   const state = crypto ? cryptoFeed(firstSource, secondSource, t('news.cryptoUnavailable')) : firstSource;
-  const missing = crypto && state.status === 'ready'
-    ? firstSource.status === 'error' ? 'CoinDesk' : secondSource.status === 'error' ? 'The Block' : undefined
-    : undefined;
+  const primaryStatus = sourceStatus(firstSource, locale, crypto ? 'CoinDesk' : undefined);
+  const partnerStatus = crypto ? sourceStatus(secondSource, locale, 'The Block') : undefined;
+  // 双源共用一个标题，只重试有问题的订阅。
+  const status = primaryStatus?.retry && partnerStatus?.retry
+    ? { ...primaryStatus, retry: () => { primaryStatus.retry?.(); partnerStatus.retry?.(); } }
+    : partnerStatus?.retry ? partnerStatus : primaryStatus ?? partnerStatus;
   const [expanded, expand] = useState<string>();
   const [count, setCount] = useState(12);
   const [history, setHistory] = useState<ReturnType<typeof pageOf>>();
@@ -181,13 +207,9 @@ function Feed(props: FeedProps) {
   }
   return <section {...primary.events} ref={ref} data-news-feed={section} className="dsh-invest-home-news-feed">
     <header>
-      <h3>{title}</h3>
-      {state.status === 'ready' && <>
-        {(state.cached || state.stale) && <small role="status">
-          {t('news.stale')} {new Date(state.asOf).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false })}
-        </small>}
-        <button type="button" disabled={!!request} onClick={refresh}>{t('news.refresh')}</button>
-      </>}
+      <TabHeading status={status} locale={locale}><h3>{title}</h3></TabHeading>
+      {state.status === 'ready' &&
+        <button type="button" disabled={!!request} onClick={refresh}>{t('news.refresh')}</button>}
       {primary.badge}
       {extra && <span {...partner.events}>{partner.badge}{partner.menu}</span>}
     </header>
@@ -197,7 +219,6 @@ function Feed(props: FeedProps) {
     {updates && <TabSceneSource scene={updates.target.id} params={updates.target.params ?? {}}
       source={updates.source} title={t('news.updates')} locale={locale} />}
     {noUpdates && <small role="status" className="dsh-invest-home-sr">{t('news.none')}</small>}
-    {missing && <small role="status">{t('news.sourceUnavailable', { source: missing })}</small>}
     {state.status !== 'ready' ? (primary.setup || partner.setup ? null : <Status keyed={!crypto && (section === 'topics' || section === 'headlines')} state={state} locale={locale} />) : <>
       {!rows.length && <p role="status">{t(query ? 'news.noMatch' : 'news.empty')}</p>}
       <ul>{rows.slice(0, count).map(row => {

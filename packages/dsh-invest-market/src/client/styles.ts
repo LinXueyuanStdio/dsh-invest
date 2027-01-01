@@ -1008,10 +1008,10 @@ ${ETF_FLOW_CSS}
 
 .dsh-invest-market-chips {
   position: absolute;
-  inset-inline-end: 0;
+  inset-inline-start: 0;
   display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 4px;
   white-space: nowrap;
   max-width: 100%;

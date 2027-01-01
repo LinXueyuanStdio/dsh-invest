@@ -26,7 +26,8 @@ export const NEWS_CSS = `
 .dsh-invest-home-news-feed { min-width: 0; overflow-wrap: anywhere; }
 .dsh-invest-home-news-feed + .dsh-invest-home-news-feed { display: none; }
 .dsh-invest-home-news-feed header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border-bottom: 1px solid var(--home-border); padding-block: 4px; }
-.dsh-invest-home-news-feed h3 { margin: 0 auto 0 0; font-size: 15px; font-weight: 600; }
+.dsh-invest-home-news-feed header > .dsh-invest-home-heading { flex: 1; min-width: 85px; }
+.dsh-invest-home-news-feed h3 { margin: 0; font-size: 15px; font-weight: 600; }
 .dsh-invest-home-news-feed header button, .dsh-invest-home-news-feed a, .dsh-invest-home-news button.dsh-invest-home-news-more {
   color: var(--home-accent); text-decoration: none;
 }

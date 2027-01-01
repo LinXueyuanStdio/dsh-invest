@@ -274,7 +274,7 @@ describe('CardFrame:数据状态', () => {
     expect(mounted.query('.dsh-invest-home-card-chip')?.textContent).toBe('正在读取');
   });
 
-  it('把手前的状态层重试不打开详情，最新数据只保留来源', async () => {
+  it('标题上的状态层重试不打开详情，最新数据只保留来源', async () => {
     const retry = vi.fn();
     const onOpen = vi.fn();
     const card = cardOf({ resolved: { id: 'home:hot-stocks', via: 'scene' } });
@@ -282,7 +282,7 @@ describe('CardFrame:数据状态', () => {
       card, openable: true, data, onOpen, onReorder: vi.fn(),
     }, 'body');
     mounted = mount(render({ status: 'ready', value: {}, asOf: 1, cached: true, source: 'sina:hot', retry }));
-    expect(mounted.query('.dsh-invest-home-card-status + .dsh-invest-home-card-source')?.textContent).toBe('新浪财经');
+    expect(mounted.query('.dsh-invest-home-card-meta > .dsh-invest-home-card-source')?.textContent).toBe('新浪财经');
     expect(mounted.query('.dsh-invest-home-card-chip')?.textContent).toBe('缓存');
     expect(mounted.query('.dsh-invest-home-card-meta + .dsh-invest-home-card-handle')).not.toBeNull();
     await click(mounted.query('.dsh-invest-home-card-status button'));

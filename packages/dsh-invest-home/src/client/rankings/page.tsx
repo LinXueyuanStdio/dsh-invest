@@ -26,6 +26,8 @@ import type { SlotsLike } from '../types.ts';
 import { HOME_RANKINGS_SLOT } from '../constants.ts';
 import { localizedText } from './format.ts';
 import { RankingPanel } from './panel.tsx';
+import { TabHeading } from '../discover/scene-sources.tsx';
+import type { TabSceneSourceProps } from '../tab.ts';
 import { readRankingCategories, type RankingCategory } from './read.ts';
 import { useRankingViews } from './views.ts';
 import {
@@ -35,7 +37,6 @@ import {
   type RankingDisplayPrefs,
 } from './prefs.ts';
 import { RankingSettings } from './settings.tsx';
-import type { RankingContribution } from './read.ts';
 
 /** 页面 props。 */
 export interface RankingPageProps {
@@ -67,17 +68,16 @@ function CategoryPanel(props: {
     ?? category.rankings[0];
   if (ranking === undefined) return createElement('div', null);
   const chips = category.rankings.length > 1
-    ? createElement('div', {
-      className: 'dsh-invest-home-ranking-chips',
-      role: 'group',
-      'aria-label': t('ranking.chips'),
-    }, category.rankings.map((one: RankingContribution) => createElement('button', {
-      key: one.entry.id,
-      type: 'button',
-      className: 'dsh-invest-home-ranking-chip',
-      'aria-pressed': one.entry.id === ranking.entry.id,
-      onClick: () => { setSelected(one.entry.id); },
-    }, localizedText(locale, one.entry.label))))
+    ? (status: TabSceneSourceProps['status']) =>
+      <div className="dsh-invest-home-ranking-chips" role="group" aria-label={t('ranking.chips')}>
+        {category.rankings.map(({ entry }) => {
+          const current = entry.id === ranking.entry.id;
+          return <TabHeading key={entry.id} status={current ? status : undefined} locale={locale}>
+            <button type="button" className="dsh-invest-home-ranking-chip" aria-pressed={current}
+              onClick={() => setSelected(entry.id)}>{localizedText(locale, entry.label)}</button>
+          </TabHeading>;
+        })}
+      </div>
     : null;
   return createElement(RankingPanel, {
     chips,

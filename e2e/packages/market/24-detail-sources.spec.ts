@@ -48,14 +48,14 @@ test('行情详情选源随帧更新，窄屏悬停重试不改变首行布局',
   await head.screenshot({ path: info.outputPath('market-quiet.png'), animations: 'disabled' });
   await expect(async () => {
     await head.evaluate(el => el.scrollIntoView({ block: 'center' }));
-    await head.locator('h3').hover({ timeout: 1500 });
+    await head.locator('h3').hover({ position: { x: 8, y: 6 }, timeout: 1500 });
     await expect(status).toHaveCSS('opacity', '1', { timeout: 500 });
-    await expect(source).toHaveCSS('opacity', '0', { timeout: 500 });
+    await expect(source).toHaveCSS('opacity', '1', { timeout: 500 });
   }).toPass({ timeout: 10_000 });
-  await expect(more).toHaveCSS('opacity', '0');
+  await expect(more).toHaveCSS('opacity', '1');
   const edge = await head.evaluate(el => {
-    const right = (selector: string) => el.querySelector(selector)!.getBoundingClientRect().right;
-    return right('.dsh-invest-market-chips') - right('.dsh-invest-market-card-meta > button.is-action');
+    const left = (selector: string) => el.querySelector(selector)!.getBoundingClientRect().left;
+    return left('.dsh-invest-market-chips') - left('h3');
   });
   expect(Math.abs(edge)).toBeLessThan(1);
   expect(await layout()).toEqual(before);
@@ -67,6 +67,9 @@ test('行情详情选源随帧更新，窄屏悬停重试不改变首行布局',
   send!('eastmoney:a-share-heat', true);
   await expect(status).toHaveCount(1);
   await page.mouse.move(2, 3);
+  await source.click();
+  await expect(source).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
   await source.focus();
   await page.keyboard.press('Tab');
   await expect(more).toBeFocused();
@@ -115,11 +118,12 @@ test('行情详情选源显示指数报价区和活动页签的场景', async ({
   const head = panel.locator('[data-section="indices"] .dsh-invest-market-section-head');
   await expect(head.locator('[data-source]')).toBeVisible();
   pushIndices!();
-  await head.locator('h3').hover();
+  await head.locator('h3').hover({ position: { x: 8, y: 6 } });
   const chips = head.locator('.dsh-invest-market-chips');
   await expect(chips).toHaveCSS('opacity', '1');
-  const end = await chips.evaluate(el => el.getBoundingClientRect().right);
-  expect(Math.abs(end - await head.locator('[data-source]').evaluate(el => el.getBoundingClientRect().right))).toBeLessThan(1);
+  const start = await chips.evaluate(el => el.getBoundingClientRect().left);
+  expect(Math.abs(start - await head.locator('h3').evaluate(el => el.getBoundingClientRect().left))).toBeLessThan(1);
+  await expect(head.locator('[data-source]')).toHaveCSS('opacity', '1');
   await panel.locator('.dsh-invest-market-index.is-clickable').first().click({ timeout: 12_000 });
   const header = page.getByTestId('instrument-detail-header').last();
   const source = header.locator('button[data-source~="tencent:index-quotes"]');

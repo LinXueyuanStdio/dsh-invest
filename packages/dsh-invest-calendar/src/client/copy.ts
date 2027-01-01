@@ -10,6 +10,7 @@ const zh = {
   price: '发行价', rate: '中签率', shares: '解禁股数', ratio: '占总股本', value: '解禁市值',
   estimated: '预估', actual: '公布', forecast: '预期', previous: '前值', important: '重要',
   empty: '所选日期暂无已知事件', noMatch: '没有匹配的事件', reset: '清除筛选',
+  short: { loading: '加载中', failed: '读取失败', stale: '旧数据', limited: '部分记录', missing: '未接入' },
   loading: '正在加载', failed: '暂时无法获取', stale: '显示上次数据', retry: '重试',
   limited: '仅显示部分记录', event: '项', events: '项', missing: '未接入数据源',
 };
@@ -27,6 +28,7 @@ const en: Copy = {
   price: 'Offer price', rate: 'Allotment rate', shares: 'Shares released', ratio: 'Of total shares', value: 'Value',
   estimated: 'Estimate', actual: 'Actual', forecast: 'Forecast', previous: 'Previous', important: 'High impact',
   empty: 'No events found for these dates', noMatch: 'No matching events', reset: 'Clear filters',
+  short: { loading: 'Loading', failed: 'Failed', stale: 'Stale', limited: 'Partial', missing: 'Missing' },
   loading: 'Loading', failed: 'Unavailable', stale: 'Showing last data', retry: 'Retry',
   limited: 'Partial results', event: 'event', events: 'events', missing: 'No data source',
 };

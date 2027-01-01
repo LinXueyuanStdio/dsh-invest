@@ -509,8 +509,14 @@ ${STORY_CSS}
   border-bottom: 1px solid color-mix(in srgb, var(--home-border) 72%, transparent);
 }
 
-.dsh-invest-home-card-meta {
+.dsh-invest-home-heading {
   position: relative;
+  display: flex;
+  align-items: center;
+  min-width: min(40%, 114px);
+}
+
+.dsh-invest-home-card-meta {
   display: flex;
   flex: 1 1 0;
   align-items: center;
@@ -526,10 +532,10 @@ ${STORY_CSS}
   margin-left: 0;
 }
 
-/* 覆盖把手前的整组操作，状态变化不参与标题行排版。 */
+/* 状态仅覆盖左侧标题，不占用来源、更多和把手的点击区。 */
 .dsh-invest-home-card-status {
   position: absolute;
-  inset-inline-end: 0;
+  inset-inline-start: 0;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -569,21 +575,32 @@ ${STORY_CSS}
   opacity: calc(1 - var(--home-status-opacity, 0));
 }
 
-.dsh-invest-home-card-meta:has(> .dsh-invest-home-card-status :focus-visible) {
+.dsh-invest-home-heading:has(> .dsh-invest-home-card-status :focus-visible) {
   --home-status-opacity: 1;
   --home-retry-events: auto;
 }
 
 @media (hover: hover) {
-  /* 直接指向来源或切换按钮、菜单已展开时，让出原操作。 */
-  .dsh-invest-home-card:hover > .dsh-invest-home-card-head
-    > .dsh-invest-home-card-meta:not(:has(:focus-visible, [aria-haspopup][aria-expanded="true"], > :not(.dsh-invest-home-card-status):hover)) {
+  .dsh-invest-home-card:hover > .dsh-invest-home-card-head > .dsh-invest-home-heading:not(:has(.dsh-invest-home-card-title:focus-visible)),
+  .dsh-invest-home-ranking-category:hover > .dsh-invest-home-ranking-sources .dsh-invest-home-heading:not(:has(.dsh-invest-home-ranking-chip:focus-visible)),
+  .dsh-invest-home-news-feed:hover > header > .dsh-invest-home-heading,
+  .dsh-invest-home-news-byline:hover > .dsh-invest-home-heading,
+  .dsh-invest-home-tab-source:hover > .dsh-invest-home-heading {
     --home-status-opacity: 1;
     --home-retry-events: auto;
   }
 
   /* 触屏保留正文里的失败重试入口。 */
+  .dsh-invest-home-ranking-sources:has(.dsh-invest-home-card-retry) ~ * .dsh-invest-home-ranking-retry,
+  .dsh-invest-home-news-feed > header:has(.dsh-invest-home-card-retry) ~ .dsh-invest-home-card-state .dsh-invest-home-card-state-action,
+  .dsh-invest-home-news-byline:has(.dsh-invest-home-card-retry) ~ .dsh-invest-home-card-state .dsh-invest-home-card-state-action,
   .dsh-invest-home-card[data-state="error"] > .dsh-invest-home-card-body .dsh-invest-home-card-state-action { display: none; }
+}
+
+/* motion 在共享标题节点上写入行内透明度，悬停时隐藏外层以保留转场。 */
+.dsh-invest-home-card-label {
+  display: flex;
+  min-width: 0;
 }
 
 .dsh-invest-home-card-title {
@@ -1748,6 +1765,28 @@ ${STORY_CSS}
 }
 
 /* ── 卡片来源(卡片的数据来自 provider 的 dataset) ────────────── */
+.dsh-invest-home-heading > .dsh-invest-home-card-status > small {
+  color: var(--home-text-soft);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dsh-invest-home-heading > .dsh-invest-home-card-status > button.dsh-invest-home-card-retry:has(svg) {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  color: var(--home-accent);
+}
+.dsh-invest-home-tab-source > .dsh-invest-home-heading {
+  min-width: 0;
+  flex: none;
+}
+@media (hover: hover) {
+  .dsh-invest-home-tab-source > .dsh-invest-home-heading { min-width: 80px; }
+}
 .dsh-invest-home-tab-source {
   display: flex;
   align-items: center;
@@ -1764,7 +1803,7 @@ ${STORY_CSS}
   color: var(--home-muted);
   font-size: 12px;
 }
-.dsh-invest-home-tab-source > svg { color: var(--home-accent); }
+.dsh-invest-home-tab-source > svg,
 .dsh-invest-home-tab-source > svg + .dsh-invest-home-card-source { color: var(--home-accent); }
 .dsh-invest-home-tab-source > .dsh-invest-home-source-setup { flex-basis: 100%; padding-block: 4px; }
 .dsh-invest-home-ranking-sources {
@@ -1774,6 +1813,9 @@ ${STORY_CSS}
   gap: 6px;
 }
 .dsh-invest-home-ranking-sources .dsh-invest-home-ranking-chips { min-width: 0; flex: 1; }
+.dsh-invest-home-ranking-sources > .dsh-invest-home-heading { flex: 1; font-size: 12px; }
+.dsh-invest-home-ranking-chips .dsh-invest-home-heading { flex: none; min-width: 0; }
+.dsh-invest-home-ranking-chips .dsh-invest-home-ranking-chip[aria-pressed="true"] { min-width: 68px; }
 .dsh-invest-home-ranking-sources .dsh-invest-home-card-source {
   margin-inline-start: auto;
   flex-shrink: 0;
@@ -2772,10 +2814,6 @@ ${STORY_CSS}
   padding: 8px 4px 0;
   color: var(--home-muted);
   font-size: 11px;
-}
-
-.dsh-invest-home-ranking-status.is-warn {
-  color: var(--home-warn);
 }
 
 .dsh-invest-home-ranking-retry {

@@ -12,6 +12,7 @@ export interface CalendarViewProps {
   SceneSource?: ComponentType<{
     scene: string; title: string; params: Readonly<Record<string, unknown>>;
     source?: string; locale?: string; unconfigured?: boolean; compact?: boolean;
+    status?: { label: string; title?: string; retry?: () => void };
   }>;
   data?: InvestDataApi;
   pages?: InvestPagesApi;
@@ -119,6 +120,16 @@ export function CalendarView({ data, pages, SceneSource, locale, active = true, 
     if (kind === 'fund' && absent('fund')) return category === 'fund';
     return category === 'all' || category === kind;
   });
+  const sourceStatus = (kind: keyof typeof feeds) => {
+    const { status, limited, retry, payload } = feeds[kind];
+    if ((status === 'ready' && !limited) || (SceneSource && status === 'unconfigured')) return undefined;
+    const key = status === 'ready' ? 'limited' : status === 'unconfigured' ? 'missing' : status;
+    return {
+      label: SceneSource ? t.short[key] : t[key],
+      title: t[key],
+      retry: status !== 'loading' && (status !== 'ready' || payload?.partial) ? retry : undefined,
+    };
+  };
   const filtered = !!chosen || category !== 'all' || query.trim() !== '';
   const weekday = new Intl.DateTimeFormat(lang, { weekday: 'short', timeZone: 'UTC' });
   const dateLabel = new Intl.DateTimeFormat(lang, { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -139,18 +150,17 @@ export function CalendarView({ data, pages, SceneSource, locale, active = true, 
     {SceneSource && <div className="dsh-invest-cal-sources">
       {relevant.map(kind => <SceneSource key={kind} scene={definitions[kind].id}
         title={t[kind]} compact={relevant.length > 1} params={feeds[kind].query} source={feeds[kind].source}
-        unconfigured={feeds[kind].status === 'unconfigured'} locale={locale} />)}
+        unconfigured={feeds[kind].status === 'unconfigured'} status={sourceStatus(kind)} locale={locale} />)}
     </div>}
     <div role="status">
       {SceneSource && relevant.length > 1 && relevant.every(kind => feeds[kind].status === 'unconfigured') &&
         <div className="dsh-invest-cal-note">{t.setup}</div>}
-      {relevant.map(kind => {
-        const { status, limited, retry, payload } = feeds[kind];
-        if ((status === 'ready' && !limited) || (SceneSource && status === 'unconfigured')) return null;
+      {!SceneSource && relevant.map(kind => {
+        const status = sourceStatus(kind);
+        if (!status) return null;
         return <div key={kind} className="dsh-invest-cal-note">
-          {t[kind]} · {status === 'ready' ? t.limited : t[status === 'unconfigured' ? 'missing' : status]}
-          {status !== 'loading' && (status !== 'ready' || payload?.partial) &&
-            <button type="button" onClick={retry} aria-label={t.retry + ' ' + t[kind]}>{t.retry}</button>}
+          {t[kind]} · {status.label}
+          {status.retry && <button type="button" onClick={status.retry} aria-label={t.retry + ' ' + t[kind]}>{t.retry}</button>}
         </div>;
       })}
       {!visible.length && relevant.some(kind => feeds[kind].status === 'ready')

@@ -249,29 +249,34 @@ function BodyContents<T>(props: SectionBodyProps<T> & {
   return children(state.value);
 }
 
-/** 把手前的操作区共用右边界，状态覆盖最右侧操作，不参与首行测量。 */
-export function CardMeta({ source, chips, retry, more }: {
+/** 悬停层只在标题范围内，右侧来源和操作始终可以点击。 */
+export function CardHeading({ children, source, chips, retry, more, rule }: {
+  children: ReactNode;
+  rule?: boolean;
   more?: ReactNode;
   source: ReactNode;
   chips?: readonly ChipSpec[] | undefined;
   retry?: { label: string; onClick: () => void } | undefined;
 }) {
-  return <div className="dsh-invest-market-card-meta">
-    {!!(chips?.length || retry) && <span className="dsh-invest-market-chips">
-      {chips?.map(chip => <Chip key={chip.tone + ':' + chip.label} spec={chip} />)}
-      {retry && <button type="button" className="dsh-invest-market-chip is-action" onClick={retry.onClick}>
-        {retry.label}
-      </button>}
-    </span>}
-    {source}
-    {more}
-  </div>;
+  return <>
+    <div className="dsh-invest-market-heading">
+      {!!(chips?.length || retry) && <span className="dsh-invest-market-chips">
+        {chips?.map(chip => <Chip key={chip.tone + ':' + chip.label} spec={chip} />)}
+        {retry && <button type="button" className="dsh-invest-market-chip is-action" onClick={retry.onClick}>
+          {retry.label}
+        </button>}
+      </span>}
+      {children}
+    </div>
+    {rule && <span className="dsh-invest-market-section-rule" aria-hidden="true" />}
+    <div className="dsh-invest-market-card-meta">{source}{more}</div>
+  </>;
 }
 
 /**
  * 一个顶层分区。
  *
- * 正文上报当前可见的来源，悬停时在同一位置显示数据状态。
+ * 正文上报当前可见的来源，悬停时在左侧标题位置显示数据状态。
  */
 export function Section(props: {
   readonly more?: ReactNode;
@@ -292,9 +297,9 @@ export function Section(props: {
       aria-label={props.title}
     >
       <div className="dsh-invest-market-section-head">
-        <h3 className="dsh-invest-market-section-title">{props.title}</h3>
-        <span className="dsh-invest-market-section-rule" aria-hidden="true" />
-        <CardMeta source={sources.label} chips={chips} retry={props.retry ?? sources.status?.retry} more={props.more} />
+        <CardHeading rule source={sources.label} chips={chips} retry={props.retry ?? sources.status?.retry} more={props.more}>
+          <h3 className="dsh-invest-market-section-title">{props.title}</h3>
+        </CardHeading>
         {sources.menu}
         <ModuleHandle title={props.title} />
       </div>
@@ -332,14 +337,15 @@ export function Card(props: {
       aria-busy={props.chips?.some(chip => chip.tone === 'loading') || undefined}
     >
       <div className="dsh-invest-market-card-head">
-        <h4 className="dsh-invest-market-card-title">
-          {props.tone === undefined ? null : (
-            <span className={`dsh-invest-market-card-dot ${toneClass(props.tone)}`} aria-hidden="true" />
-          )}
-          <span>{props.title}</span>
-        </h4>
-        <CardMeta source={sources.label} chips={props.chips}
-          retry={props.retry && { label: props.t('state.retry'), onClick: props.retry }} />
+        <CardHeading source={sources.label} chips={props.chips}
+          retry={props.retry && { label: props.t('state.retry'), onClick: props.retry }}>
+          <h4 className="dsh-invest-market-card-title">
+            {props.tone === undefined ? null : (
+              <span className={`dsh-invest-market-card-dot ${toneClass(props.tone)}`} aria-hidden="true" />
+            )}
+            <span>{props.title}</span>
+          </h4>
+        </CardHeading>
         {sources.menu}
         <ModuleHandle title={props.title} />
       </div>

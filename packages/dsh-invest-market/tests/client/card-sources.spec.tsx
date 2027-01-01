@@ -188,8 +188,8 @@ it('多组旧数据只在标题栏显示一次状态，重试覆盖所有失效�
     </Section>
   </CardMenuContext.Provider>);
   try {
-    expect(view.queryAll('.dsh-invest-market-card-meta .is-cached')).toHaveLength(1);
-    expect(view.query('.dsh-invest-market-chips + [data-source]')?.textContent).toBe('腾讯财经');
+    expect(view.queryAll('.dsh-invest-market-heading .is-cached')).toHaveLength(1);
+    expect(view.query('.dsh-invest-market-card-meta [data-source]')?.textContent).toBe('腾讯财经');
     await flush(() => (view.query('.dsh-invest-market-chips button') as HTMLButtonElement).click());
     expect(retryFirst).toHaveBeenCalledTimes(1);
     expect(retrySecond).toHaveBeenCalledTimes(1);

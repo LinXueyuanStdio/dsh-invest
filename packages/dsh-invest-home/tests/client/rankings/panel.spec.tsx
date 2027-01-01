@@ -233,9 +233,15 @@ describe('榜单面板', () => {
     mounted = render(fake);
     await flush(() => undefined);
     expect(mounted.text()).toContain('缓存行');
-    expect(mounted.text()).toContain(DICT_ZH['ranking.cachedAt'].replace('{time}', '14:00'));
+    const overlay = '.dsh-invest-home-ranking-sources .dsh-invest-home-card-status';
+    expect(mounted.query(overlay + ' small')?.getAttribute('title')).toContain(DICT_ZH['ranking.cachedAt'].replace('{time}', '14:00'));
+    expect(mounted.query('.dsh-invest-home-ranking-foot')).toBeNull();
+    await flush(() => { (mounted!.query(overlay + ' button') as HTMLElement).click(); });
+    expect(fake.api.scene.refresh).toHaveBeenCalledOnce();
+    expect(mounted.text()).toContain('缓存行');
     await flush(() => { fake.emit({ items: [{ id: 'live', name: '实时行', changePct: 2 }] }); });
     expect(mounted.text()).toContain('实时行');
+    expect(mounted.query(overlay)).toBeNull();
     expect(mounted.query('.dsh-invest-home-ranking-foot')).toBeNull();
     await flush(() => fake.fail({ code: 'upstream-error', message: '连接断开' }));
     expect(mounted.text()).toContain(DICT_ZH['ranking.stale']);

@@ -223,6 +223,23 @@ it('新股分类包含港股，基金和发行编号都不作为 A 股代码打�
   expect(host.querySelector('li button')).toBeNull();
 });
 
+it('首页只向对应的来源传递过期提示与重试，新帧恢复后撤下', () => {
+  const h = harness();
+  act(() => root.render(<CalendarView data={h.data} SceneSource={({ scene, status }) =>
+    <span data-scene={scene}>{status && <button onClick={status.retry}>{status.label}</button>}</span>} />));
+  const scene = 'calendar:lockup';
+  const current = h.handlers.get(scene)!;
+  const button = () => host.querySelector<HTMLButtonElement>('[data-scene="calendar:lockup"] button');
+  act(() => current[2]({ data: { rows: [] }, stale: true, asOf: Date.now() }));
+  expect(button()?.textContent).toBe('旧数据');
+  expect(host.querySelector('.dsh-invest-cal-note')).toBeNull();
+  act(() => button()!.click());
+  expect(h.refresh).toHaveBeenCalledOnce();
+  expect(h.refresh).toHaveBeenCalledWith(scene, current[1]);
+  act(() => h.handlers.get(scene)![2]({ data: { rows: [] }, asOf: Date.now() }));
+  expect(button()).toBeNull();
+});
+
 it('首页来源入口跟随查询参数，未配置仍可筛选，原订阅恢复后显示实际来源', () => {
   const h = harness();
   act(() => root.render(<CalendarView data={h.data} SceneSource={props =>

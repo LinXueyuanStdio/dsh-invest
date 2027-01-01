@@ -105,7 +105,7 @@ test('发现页选源支持点击、右键和触摸长按，缺凭据时预选�
 test.describe('发现页悬停操作', () => {
   test.use({ hasTouch: false });
 
-  test('发现页选源与悬停重试共用把手左侧，窄屏首行不跳动', async ({ page }, info) => {
+  test('发现页选源始终可点，悬停重试覆盖标题，窄屏首行不跳动', async ({ page }, info) => {
     test.setTimeout(65_000);
     const points = [{ date: '2026-12-31', amount: 13500e8 }];
     let markStale: () => void;
@@ -142,15 +142,16 @@ test.describe('发现页悬停操作', () => {
       await expect(source).toHaveCSS('opacity', '1');
       await title.hover();
       await expect(status).toHaveCSS('opacity', '1');
-      await expect(source).toHaveCSS('opacity', '0');
+      await expect(head.locator('.dsh-invest-home-card-label')).toHaveCSS('opacity', '0');
+      await expect(source).toHaveCSS('opacity', '1');
       expect(await layout()).toEqual(before);
-      const gap = await head.evaluate(el => el.querySelector('.dsh-invest-home-card-handle')!.getBoundingClientRect().left
-        - el.querySelector('.dsh-invest-home-card-status')!.getBoundingClientRect().right);
-      expect(gap).toBeGreaterThanOrEqual(0);
-      expect(gap).toBeLessThanOrEqual(6);
+      const box = (await status.boundingBox())!;
+      expect(Math.abs(box.x - (await title.boundingBox())!.x)).toBeLessThan(1);
+      expect(box.x + box.width).toBeLessThanOrEqual((await source.boundingBox())!.x);
       await head.screenshot({ path: info.outputPath('home-hover-' + width + '.png') });
       await retry.click();
       await expect(status).toBeEmpty();
+      await expect(head.locator('.dsh-invest-home-card-label')).toHaveCSS('opacity', '1');
       await expect(source).toHaveCSS('opacity', '1');
       expect(await layout()).toEqual(before);
       await expect(page.locator('[data-home-card-detail="turnover"]')).toHaveCount(0);
@@ -162,6 +163,6 @@ test.describe('发现页悬停操作', () => {
     await source.click();
     await expect(page.getByRole('menuitem', { name: /自动选择|Automatic/ })).toBeVisible();
     await expect(source).toHaveCSS('opacity', '1');
-    await expect(status).toHaveCSS('opacity', '0');
+    await expect(source).toHaveAttribute('aria-expanded', 'true');
   });
 });

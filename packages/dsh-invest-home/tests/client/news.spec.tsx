@@ -87,9 +87,13 @@ it('retries both crypto sources without a key prompt and keeps one healthy feed 
   last(NEWS.theblock).emit({ rows: [{ name: 'Story' }] });
   last(NEWS.coindesk).fail();
   expect(view.text()).toContain('Story');
-  expect(view.text()).toContain('CoinDesk is unavailable');
+  const failed = '[data-news-feed="headlines"] header .dsh-invest-home-card-status';
+  expect(view.query(failed + ' small')?.getAttribute('title')).toContain('CoinDesk is unavailable');
+  click(failed + ' button');
+  expect(refresh).toHaveBeenCalledTimes(3);
+  expect(refresh).toHaveBeenLastCalledWith(NEWS.coindesk, {});
   last(NEWS.coindesk).emit({ rows: [] });
-  expect(view.text()).not.toContain('CoinDesk is unavailable');
+  expect(view.query(failed)).toBeNull();
 });
 
 it('warms the adjacent panel from cache without starting a feed, then releases active subscriptions', () => {
@@ -99,7 +103,8 @@ it('warms the adjacent panel from cache without starting a feed, then releases a
   settle();
   expect(view.text()).toContain('Market');
   const wire = '[data-news-feed="wire"]';
-  expect(view.query(wire + ' header small')?.textContent).toContain('Last saved');
+  expect(view.query(wire + ' header small')?.getAttribute('title')).toContain('Last saved');
+  expect(view.query(wire + ' header .dsh-invest-home-card-retry')).not.toBeNull();
   expect(view.query('.dsh-invest-home-news-summary')?.textContent).toBe(item.summary);
   expect(view.query('details')).toBeNull();
   expect(subs).toHaveLength(0);

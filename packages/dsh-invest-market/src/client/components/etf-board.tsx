@@ -27,7 +27,7 @@ import type { LocaleSource, Translate } from '../i18n.ts';
 import type { DatasetState } from '../use-dataset.ts';
 import type { EtfQuoteRow, EtfQuotesPayload } from '../market-data.ts';
 import {
-  CardMeta,
+  CardHeading,
   EmptyState,
   SectionBody,
   SkeletonRows,
@@ -142,8 +142,9 @@ function Lane(props: {
     >
       <header className="dsh-invest-market-etf-lane-head">
         <span className={`dsh-invest-market-etf-lane-mark ${toneClass(tone)}`} aria-hidden="true" />
-        <h4 className="dsh-invest-market-etf-lane-title">{lane.title}</h4>
-        <CardMeta source={sources.label} chips={chip ? [chip] : []} retry={retry} />
+        <CardHeading source={sources.label} chips={chip ? [chip] : []} retry={retry}>
+          <h4 className="dsh-invest-market-etf-lane-title">{lane.title}</h4>
+        </CardHeading>
         {sources.menu}
         <ModuleHandle title={lane.title} />
       </header>

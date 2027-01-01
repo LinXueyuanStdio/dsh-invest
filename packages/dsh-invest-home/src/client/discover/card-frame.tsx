@@ -191,16 +191,17 @@ export function CardFrame(props: CardFrameProps): ReactElement {
     onClick: onCardClick,
   },
   createElement('header', { className: 'dsh-invest-home-card-head' },
-    titleNode,
-    createElement('div', { className: 'dsh-invest-home-card-meta' },
+    createElement('div', { className: 'dsh-invest-home-heading' },
       createElement('span', { className: 'dsh-invest-home-card-status' },
+        status,
         retry && createElement('button', {
           type: 'button',
           className: 'dsh-invest-home-card-retry',
           'data-card-interactive': 'true',
           onClick: retry,
-        }, dictionaryFor(locale)['card.retry']),
-        status),
+        }, dictionaryFor(locale)['card.retry'])),
+      createElement('div', { className: 'dsh-invest-home-card-label' }, titleNode)),
+    createElement('div', { className: 'dsh-invest-home-card-meta' },
       badge || (credit && createElement('span', { className: 'dsh-invest-home-card-source' }, credit)),
       variants.length > 1 && onSelectVariant !== undefined
         ? createElement(Menu, {
