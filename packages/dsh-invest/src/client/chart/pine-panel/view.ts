@@ -171,7 +171,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   let runElapsed = 0;
   let runError: string | undefined;
   let resultRunId: string | undefined;
-  let derivative: string | undefined;
+  let market: ReturnType<typeof marketOfKey>;
   let resultTab = 'overview';
   let resultDetail: PineRunDetail | undefined;
   let resultError: string | undefined;
@@ -181,7 +181,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   let prepareTimer: ReturnType<typeof setTimeout> | undefined;
   let prepareVersion = 0;
   let prepared: { kind: 'strategy' | 'indicator' } | undefined;
-  let defaultInputs: Record<string, unknown> | undefined;
+  const inputDefaults = new WeakMap<PineTab, Record<string, unknown>>();
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let runTimer: ReturnType<typeof setInterval> | undefined;
   let pendingCloseId: string | undefined;
@@ -315,6 +315,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     if (tab === undefined) return false;
     const base = baselineOf(tab);
     if (base === undefined) {
+      const defaultInputs = inputDefaults.get(tab);
       return tab.source !== DEFAULT_PINE || Object.entries(tab.inputs).some(([key, value]) => defaultInputs?.[key] !== value);
     }
     return base.source !== tab.source || JSON.stringify(base.inputs) !== JSON.stringify(tab.inputs);
@@ -338,7 +339,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   }
 
   function datesFor(tab: PineTab): Pick<PineTab, 'fromDay' | 'toDay'> {
-    if (!derivative || tab.fillMode !== 'trades') return tab;
+    if (market?.family !== 'perp' || tab.fillMode !== 'trades') return tab;
     // 当天及前一天的逐笔日档可能还未发布。两个模式的区间分别保存。
     const day = dayOf(Date.now() - 2 * 86_400_000);
     return tab.tradeRange ??= { fromDay: day, toDay: day };
@@ -386,9 +387,10 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       schema = result.inputs;
       diagnostics = [];
       warnings = [];
-      tab.inputs = reconcileInputs(tab.inputs, result.inputs);
+      // 切换脚本或修改 input 声明后，旧的自动填充值不应遮住新默认值。
+      tab.inputs = reconcileInputs(tab.inputs, result.inputs, inputDefaults.get(tab));
+      inputDefaults.set(tab, reconcileInputs({}, result.inputs));
       tab.title = declaredName(tab.source) ?? result.meta.title ?? tab.title;
-      if (source === DEFAULT_PINE) defaultInputs = reconcileInputs({}, result.inputs);
       prepared = { kind: result.kind };
       if (runPhase === 'preparing') runPhase = 'idle';
       renderAll();
@@ -403,11 +405,13 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     }
   }
 
-  function reconcileInputs(current: Record<string, unknown>, fields: readonly PineInputField[]): Record<string, unknown> {
+  function reconcileInputs(
+    current: Record<string, unknown>, fields: readonly PineInputField[], previousDefaults?: Record<string, unknown>,
+  ): Record<string, unknown> {
     const next: Record<string, unknown> = {};
     for (const field of fields) {
       const value = current[field.key];
-      const valid = typeof value === typeof field.defval
+      const valid = value !== previousDefaults?.[field.key] && typeof value === typeof field.defval
         && (typeof value !== 'number' || (Number.isFinite(value) && (field.type !== 'int' || Number.isInteger(value))
           && (field.min === undefined || value >= field.min) && (field.max === undefined || value <= field.max)))
         && (!field.options?.length || field.options.includes(String(value)));
@@ -578,9 +582,9 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const wrap = el('div', 'dsh-invest-pine-runview');
     const form = el('div', 'dsh-invest-pine-form');
     if (currentTab && prepared?.kind === 'strategy') {
-      if (derivative) form.append(renderMode(currentTab));
+      if (market?.family === 'perp') form.append(renderMode(currentTab));
       form.append(renderRange(currentTab));
-      if (derivative && currentTab.fillMode === 'trades') form.append(renderMargin(currentTab));
+      if (market?.family === 'perp' && currentTab.fillMode === 'trades') form.append(renderMargin(currentTab));
     }
     const formHead = el('div', 'dsh-invest-pine-form-head');
     formHead.append(el('span', 't', copy('输入参数', 'Inputs')));
@@ -675,7 +679,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
 
   function marginDefaults(tab: PineTab): NonNullable<PineTab['margin']> {
     const saved = tab.margin;
-    const inverse = marketOfKey(derivative ?? '')?.contract?.margin === 'inverse';
+    const inverse = market?.contract?.margin === 'inverse';
     const leverage = saved?.leverage && saved.leverage > 0 ? saved.leverage : 2;
     const tiers = saved?.tiers?.length ? saved.tiers : [undefined];
     return {
@@ -690,7 +694,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
 
   function renderMargin(tab: PineTab): HTMLElement {
     const section = el('div', 'dsh-invest-pine-margin');
-    const inverse = marketOfKey(derivative ?? '')?.contract?.margin === 'inverse';
+    const inverse = market?.contract?.margin === 'inverse';
     const head = el('div', 'dsh-invest-pine-form-head');
     head.append(el('span', 't', copy('单向全仓 · 自定参数', 'One-way cross · custom rates')),
       el('span', 'n', inverse ? copy('币计本金 · 整张', 'Coin balance · contracts') : copy('计价币本金 · 基础币数量', 'Quote balance · base qty')));
@@ -748,7 +752,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
 
   function renderRange(currentTab: PineTab): HTMLElement {
     const tab = datesFor(currentTab);
-    const trades = derivative && currentTab.fillMode === 'trades';
+    const trades = market?.family === 'perp' && currentTab.fillMode === 'trades';
     const section = el('div', 'dsh-invest-pine-range');
     const head = el('div', 'dsh-invest-pine-range-head');
     head.append(el('span', 't', copy('回测区间 (UTC)', 'Backtest range (UTC)')));
@@ -869,15 +873,16 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       for (const option of field.options) {
         const node = el('option', undefined, option);
         node.value = option;
-        node.selected = option === value;
+        // Vela 的选项是字符串，Pine 的 int/float 默认值仍是数字。
+        node.selected = option === String(value);
         select.append(node);
       }
       select.addEventListener('change', () => {
         const tab = activeTab();
         if (tab === undefined) return;
-        tab.inputs[field.key] = select.value;
-        renderDrawer();
+        tab.inputs[field.key] = typeof field.defval === 'number' ? Number(select.value) : select.value;
         settingsChanged(tab);
+        renderDrawer();
         renderTabs();
       });
       control.append(select);
@@ -1537,7 +1542,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const inputs = { ...tab.inputs };
     const title = tab.title ?? declaredName(source) ?? 'Pine';
     const isStrategy = prepared.kind === 'strategy';
-    const fillMode = derivative ? tab.fillMode ?? 'bars' : undefined;
+    // 现货与永续连续交易，其他市场保留行情源按交易时段选择窗口的行为。
+    const fillMode = market?.family === 'perp' ? tab.fillMode ?? 'bars' : market?.family === 'spot' ? 'bars' : undefined;
     const version = prepareVersion;
     const settings = settingsVersion;
     const current = () => !disposed && tab === activeTab() && version === prepareVersion && settings === settingsVersion;
@@ -1894,8 +1900,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
 
   function syncFromSnapshot(snapshot: Awaited<ReturnType<PinePanelHost['snapshot']>>): void {
     snapshotStudies = snapshot.studies;
-    const instrument = snapshot.document?.instrument;
-    derivative = marketOfKey(instrument?.market ?? '')?.family === 'perp' ? instrument?.market : undefined;
+    market = marketOfKey(snapshot.document?.instrument?.market ?? '');
     const stored = snapshot.panel.tabs;
     const next: PineTab[] = stored.map((tab) => ({ ...tab, inputs: { ...tab.inputs } }));
     const referenced = new Set(next.map((tab) => tab.studyId).filter((id): id is string => id !== undefined));
@@ -1942,8 +1947,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     try {
       const snapshot = await host.snapshot();
       if (disposed || !initialized) return;
-      const market = snapshot.document?.instrument?.market;
-      derivative = marketOfKey(market ?? '')?.family === 'perp' ? market : undefined;
+      market = marketOfKey(snapshot.document?.instrument?.market ?? '');
       snapshotStudies = snapshot.studies;
       reports = [...snapshot.reports];
       const referenced = new Set(tabs.map((tab) => tab.studyId).filter((id): id is string => id !== undefined));

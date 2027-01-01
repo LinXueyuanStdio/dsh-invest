@@ -142,6 +142,47 @@ describe('mountPinePanel', () => {
     destroy();
   });
 
+  it('编辑源码后同名参数跟随新默认值，用户改过的值继续保留', async () => {
+    const host = fakeHost();
+    vi.mocked(host.prepare).mockImplementation(async source => ({
+      kind: 'strategy', meta: {}, inputs: [
+        { key: 'length', title: '周期', type: 'int', defval: source.includes('new defaults') ? 30 : 20 },
+        { key: 'qty', title: '数量', type: 'int', defval: source.includes('new defaults') ? 2 : 1 },
+      ],
+    }));
+    const { get, destroy } = await mountEditor(host);
+    const qty = get('[data-pp-input="qty"]');
+    qty.value = '3';
+    qty.dispatchEvent(new Event('change'));
+    EditorView.findFromDOM(get('.cm-content'))!.dispatch({ changes: { from: 0, insert: '// new defaults\n' } });
+    await vi.waitFor(() => expect(get('[data-pp-input="length"]').value).toBe('30'));
+    expect(get('[data-pp-input="qty"]').value).toBe('3');
+    destroy();
+  });
+
+  it('数值下拉默认选中实际参数，切换后按数字提交，数字文本仍按字符串提交', async () => {
+    const host = fakeHost();
+    vi.mocked(host.prepare).mockResolvedValue({ kind: 'strategy', meta: {}, inputs: [
+      { key: 'length', title: '周期', type: 'int', defval: 10, options: ['10', '20', '40'] },
+      { key: 'qty', title: '数量', type: 'float', defval: 0.2, options: ['0.1', '0.2'] },
+      { key: 'tf', title: '时间框架', type: 'string', defval: '60', options: ['15', '60'] },
+    ] });
+    const { get, destroy } = await mountEditor(host);
+    for (const [key, before, after] of [['length', '20', '40'], ['qty', '0.2', '0.1'], ['tf', '60', '15']] as const) {
+      const selector = `[data-pp-input="${key}"]`;
+      const field = get(selector);
+      expect(field.value).toBe(before);
+      field.value = after;
+      field.dispatchEvent(new Event('change'));
+      expect(get(selector).value).toBe(after);
+    }
+    get('[data-pp="run"]').click();
+    await vi.waitFor(() => expect(host.stageRun).toHaveBeenCalledWith(expect.objectContaining({
+      inputs: { length: 40, qty: 0.1, tf: '15' },
+    })));
+    destroy();
+  });
+
   it('参数切换与运行快照相互独立，布尔值重绘后保持选中', async () => {
     const host = fakeHost();
     vi.mocked(host.prepare).mockResolvedValue({ kind: 'strategy', meta: {}, inputs: [

@@ -350,7 +350,7 @@ test.describe('Pine 回测面板用例', () => {
       '    strategy.close("Flow")',
     ].join('\n');
     const { history, run } = await runFlow(page, panel, source, start, end, testInfo.outputPath('footprint-script.png'));
-    const result = await hostAction('chart.backtest.result', { chart, run });
+    const result = await hostAction('chart.backtest.result', { chartSlug: chart, runName: run });
     expect(result).toMatchObject({ ok: true, result: {
       mode: 'strategy', tradeCount: 2, equity: expect.any(Array),
     } });
@@ -416,22 +416,89 @@ test.describe('Pine 回测面板用例', () => {
     await expect(panel.locator('[data-fill-mode="trades"]')).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('永续默认 K 线模拟可直接运行并查看结果', async ({ page }, testInfo) => {
-    test.setTimeout(180_000);
-    if (!(await requireServices('linearData'))) return;
-    const panel = await openCase(page, {
-      chart: 'pine-run-bars-' + Date.now(), ticker: 'BTC/USDT:USDT', timeframe: '60', market: 'linear-usdt',
+  for (const spec of [
+    { market: 'spot', ticker: 'BTC/USDT', symbol: 'BTCUSDT', service: 'spotData', api: 'https://data-api.binance.vision/api/v3' },
+    { market: 'linear-usdt', ticker: 'BTC/USDT:USDT', symbol: 'BTCUSDT', service: 'linearData', api: 'https://fapi.binance.com/fapi/v1' },
+    { market: 'inverse-btc', ticker: 'BTC/USD:BTC', symbol: 'BTCUSD_PERP', service: 'inverseData', api: 'https://dapi.binance.com/dapi/v1' },
+  ] as const) {
+    test('Binance 双均线默认参数与最近 1000 根已收盘小时线 ' + spec.market, async ({ page }, testInfo) => {
+      test.setTimeout(180_000);
+      if (!(await requireServices(spec.service))) return;
+      const { ticker, market, symbol, api } = spec;
+      const chart = 'pine-bars-' + market + '-' + Date.now();
+      const panel = await openCase(page, { chart, ticker, timeframe: '60', market });
+      const stage = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/backtests'));
+      const hour = 3_600_000;
+      const before = Date.now();
+      const history = await runForHistory(page, panel);
+      const request = (await stage).postDataJSON();
+      expect(request.inputs).toEqual({ fastLength: 10, slowLength: 30 });
+      expect(request.fillMode).toBe('bars');
+      expect(request).not.toHaveProperty('margin');
+      const run = await history.first().getAttribute('data-name');
+      const dir = join(process.env.DSH_E2E_WORKSPACE!, '.dsh', 'invest', 'backtest', run!);
+      const read = (file: string) => readFile(join(dir, file), 'utf8');
+      const meta = JSON.parse(await read('request.json'));
+      const result = JSON.parse(await read('result.json'));
+      const bars = (await read('data/60.jsonl')).trim().split('\n').map(line => JSON.parse(line));
+      await page.screenshot({ path: testInfo.outputPath('pine-bars.png') });
+      await history.first().click();
+      await expect(panel.getByTestId('pine-result')).toContainText(/K 线模拟|Bar simulation/);
+      await expect(panel.locator('[data-tab="margin"]')).toHaveCount(0);
+      await page.screenshot({ path: testInfo.outputPath('pine-bars-result.png') });
+      expect(meta).toMatchObject({ venue: 'binance', market, ticker, timeframe: '60' });
+      const end = bars.at(-1).time + hour;
+      expect(end).toBeGreaterThanOrEqual(Math.floor(before / hour) * hour);
+      expect(end).toBeLessThanOrEqual(meta.createdAt);
+      expect(bars).toHaveLength(1000);
+      expect(result.equity).toHaveLength(1000);
+      const response = await fetch(api + '/klines?symbol=' + symbol + '&interval=1h&limit=1000&endTime=' + (end - 1),
+        { signal: AbortSignal.timeout(20_000) });
+      expect(response.status).toBe(200);
+      const candles = (await response.json() as unknown[][]).map(row => row.map(Number));
+      expect(candles).toHaveLength(1000);
+      for (const [i, bar] of bars.entries()) {
+        expect([bar.time, bar.open, bar.high, bar.low, bar.close]).toEqual(candles[i]!.slice(0, 5));
+        expect(result.equity[i].time).toBe(bar.time);
+      }
     });
+  }
+
+  test('Binance 数值选项、布尔值和价格源保留 Pine 类型，提交值与成交一致', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    if (!(await requireServices('spotData'))) return;
+    const panel = await openCase(page);
+    await replaceSource(page, panel, [
+      '//@version=6',
+      'strategy("Typed inputs", initial_capital=100000)',
+      // 与新建脚本同名，原来自动填的 10 不应覆盖新源码声明的 20。
+      'fastLength = input.int(20, "Period", options=[10,20,40])',
+      'size = input.float(0.02, "Size", options=[0.01,0.02,0.05])',
+      'enabled = input.bool(true, "Enabled")',
+      'price = input.source(close, "Price")',
+      'if enabled and price > 0 and bar_index % fastLength == 0',
+      '    strategy.entry("L", strategy.long, qty=size)',
+      'if bar_index % fastLength == 5',
+      '    strategy.close("L")',
+    ].join('\n'));
+    await panel.locator('.dsh-invest-pine-dtab[data-tab="run"]').click();
+    const field = (name: string) => panel.locator('[data-pp-input="' + name + '"]');
+    await expect(field('fastLength')).toHaveValue('20');
+    await expect(field('size')).toHaveValue('0.02');
+    await expect(field('enabled')).toBeChecked();
+    await expect(field('price')).toHaveValue('close');
+    await field('fastLength').selectOption('40');
+    await field('size').selectOption('0.05');
+    await expect(field('fastLength')).toHaveValue('40');
+    await field('price').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath('pine-typed-inputs.png') });
     const stage = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/backtests'));
     const history = await runForHistory(page, panel);
-    const request = (await stage).postDataJSON();
-    expect(request.fillMode).toBe('bars');
-    expect(request).not.toHaveProperty('margin');
-    await page.screenshot({ path: testInfo.outputPath('pine-bars.png') });
-    await history.first().click();
-    await expect(panel.getByTestId('pine-result')).toContainText(/K 线模拟|Bar simulation/);
-    await expect(panel.locator('[data-tab="margin"]')).toHaveCount(0);
-    await page.screenshot({ path: testInfo.outputPath('pine-bars-result.png') });
+    expect((await stage).postDataJSON().inputs).toEqual({ fastLength: 40, size: 0.05, enabled: true, price: 'close' });
+    const run = await history.first().getAttribute('data-name');
+    const dir = join(process.env.DSH_E2E_WORKSPACE!, '.dsh', 'invest', 'backtest', run!);
+    const result = JSON.parse(await readFile(join(dir, 'result.json'), 'utf8'));
+    expect(result.trades.map((trade: { qty: number }) => trade.qty)).toEqual(Array(25).fill(0.05));
   });
 
   for (const spec of [
@@ -794,7 +861,7 @@ test.describe('Pine 回测面板用例', () => {
         expect(report.metrics.finalEquity).toBeCloseTo(wallet, 8);
       }
       const replay = await hostAction('chart.backtest.run', { chartSlug: chart, scriptSource: source, margin, from: start, to: end - 1, waitMs: 120_000 });
-      expect(replay).toMatchObject({ ok: true, result: { status: 'done', run: expect.any(String) } });
+      expect(replay).toMatchObject({ ok: true, result: { status: 'done', runName: expect.any(String) } });
       const replayRun = (replay.result as { runName: string }).runName;
       expect(replayRun).not.toBe(run);
       const repeated = await reportOf(replayRun);

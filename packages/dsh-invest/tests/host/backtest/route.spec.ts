@@ -143,6 +143,21 @@ async function readRun(name: string, file: string): Promise<string> {
 }
 
 describe('POST /charts/:slug/backtests', () => {
+  test('默认模拟的整页 1000 根在请求时就排除当前未收盘的 K 线', async () => {
+    const hour = Math.floor((BASE + 10 * STEP) / STEP) * STEP;
+    const feed = {
+      bars: async (query: { to: number; limit: number }) => {
+        expect(query).toMatchObject({ to: hour - 1, limit: 1000 });
+        return { bars: bars(1000).map((bar, i) => ({ ...bar, time: hour - (1000 - i) * STEP })) };
+      },
+    } as unknown as HostFeed;
+    const deps = await depsOf({ feed });
+    const reply = await runChartBacktest(deps, 'main', { study: 's1', fillMode: 'bars' });
+    expect(reply.status).toBe(200);
+    expect(JSON.parse(await readRun(String(reply.body.name), 'result.json')).source)
+      .toMatchObject({ rows: 1000, from: hour - 1000 * STEP, to: hour - STEP });
+  });
+
   test('永续 K 线模拟只用已收盘行情，保留市场身份，明细记录实际区间', async () => {
     const document = documentWith(STRATEGY_SOURCE);
     document.instrument = { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' };

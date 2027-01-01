@@ -48,7 +48,7 @@ test('Pine 策略属性从上图、文档到原生回测账本保持一致', asy
   const source = '//@version=6\nstrategy("Capital", initial_capital=1000)\nplot(close, "Price")';
   const props = { initial_capital: 24680 };
   const applied = await hostAction('chart.apply_script', { chartSlug: chart, scriptSource: source, props });
-  expect(applied).toMatchObject({ ok: true, result: { study: expect.any(String) } });
+  expect(applied).toMatchObject({ ok: true, result: { studyId: expect.any(String) } });
   const study = (applied.result as { studyId: string }).studyId;
   const saved = await hostAction('chart.get_state', { chartSlug: chart, detail: 'full' });
   expect(saved).toMatchObject({ ok: true, result: { document: { studies: [{ studyId: study, scriptSource: source, props }] } } });

@@ -17,6 +17,7 @@ import type { ChartsStore } from '../charts/index.ts';
 import type { DocumentStore } from '../document/index.ts';
 import { describeError } from '../../shared/errors.ts';
 import { FeedError, MAX_LIMIT, timeframeMs, type FeedBar, type HostFeed } from '../feed/index.ts';
+import { bucketEndOf, bucketStartOf } from '../feed/aggregate.ts';
 import { investDir } from '../paths.ts';
 import type { Backtest } from './index.ts';
 
@@ -197,6 +198,9 @@ export async function runChartBacktest(
 
   const now = (deps.now ?? Date.now)();
   const step = timeframeMs(doc.timeframe);
+  const closedOnly = fillMode !== undefined || input.margin !== undefined;
+  // 行情窗口含右端点。先排除当前周期，否则「最近 1000 根」会被未收盘的一根占位。
+  const cutoff = closedOnly ? Math.min(to ?? now, bucketStartOf(now, doc.timeframe) - 1) : to;
   const bars: FeedBar[] = [];
   try {
     const series = {
@@ -207,7 +211,7 @@ export async function runChartBacktest(
       timeframe: doc.timeframe,
     };
     if (from !== undefined) {
-      const until = to ?? now;
+      const until = cutoff ?? now;
       const venue = feed.venues?.find(item => item.id === series.venue);
       const limit = Math.max(1, Math.min(MAX_LIMIT, venue?.maxLimit ?? MAX_LIMIT));
       if ((until - from) / step >= MAX_RANGE_BARS) {
@@ -223,7 +227,7 @@ export async function runChartBacktest(
     } else {
       const result = await feed.bars({
         ...series,
-        ...(to === undefined ? {} : { to }),
+        ...(cutoff === undefined ? {} : { to: cutoff }),
         limit: to === undefined ? DEFAULT_BARS : MAX_LIMIT,
       });
       if (result.stale) return fail(502, 'data-unavailable', '回测行情已过期');
@@ -237,9 +241,9 @@ export async function runChartBacktest(
     return fail(502, 'data-unavailable', `行情取不到:${describeError(error)}`);
   }
 
-  // 永续回测不能把正在形成的 K 线当成完整行情送入结算。
-  if (fillMode !== undefined || input.margin !== undefined) {
-    while (bars.length && bars.at(-1)!.time + step > now) bars.pop();
+  // 部分源会多返回最新一根。月线和年线按日历边界判断收盘。
+  if (closedOnly) {
+    while (bars.length && bucketEndOf(bars.at(-1)!.time, doc.timeframe) > now) bars.pop();
   }
   if (bars.length === 0) {
     return fail(400, 'bad-args', '这段区间没有 K 线:换一个区间或周期');
