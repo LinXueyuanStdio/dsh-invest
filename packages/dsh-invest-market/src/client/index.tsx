@@ -40,7 +40,7 @@ import { setMarketHistory, stripTrends } from './history.ts';
 import { SCENE_INTRADAY_TRENDS } from '../shared/surface-scenes.ts';
 import { PREDICTION_VENUES } from '../shared/prediction-scenes.ts';
 import { ensureStyles } from './styles.ts';
-import type { ClientCtx, MarketInvestService, OpenInstrumentTarget } from './types.ts';
+import type { ClientCtx, MarketInvestService, OpenInstrumentTarget, PredictionRoute } from './types.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
 export const name = 'dsh-invest-market';
@@ -215,6 +215,26 @@ export function apply(ctx: ClientCtx): void {
         }
       };
 
+      const predictionKind = 'market:prediction';
+      let openPrediction: ((params: PredictionRoute) => void) | undefined;
+      if (pages) {
+        try {
+          detailDisposers.push(pages.register({
+            kind: predictionKind,
+            component: ({ params, back, t }: PageRenderProps<PredictionRoute>) =>
+              createElement(LazyMarketSurface, {
+                data: invest.data, localeSource, predictionPage: { route: params, back, coreT: t },
+                onOpenInstrument: openInstrument,
+              }),
+          }));
+          openPrediction = (params) => pages.open({
+            kind: predictionKind, params, title: translateWith(localeSource, 'prediction.' + params.venue),
+          });
+        } catch (error) {
+          log.warn?.(`预测市场页注册失败：${String(error)}`);
+        }
+      }
+
       type HeatParams = { mode: 'world' | 'stocks' | 'boards'; industry?: string };
       const heatKind = 'market:heatmap';
       const openHeat = (mode: HeatParams['mode'], title: string, industry?: string): void => {
@@ -251,6 +271,7 @@ export function apply(ctx: ClientCtx): void {
               data: invest.data,
               localeSource,
               symbolT: navProps.t,
+              ...(openPrediction && (navProps.seat !== 'main' || pagesCarryMainSeat) && { onPrediction: openPrediction }),
               ...(heatReady && (navProps.seat !== 'main' || pagesCarryMainSeat) && { onHeat: openHeat }),
               account: Account && createElement(Account, {
                 ...(navProps.locale === undefined ? {} : { locale: navProps.locale }),

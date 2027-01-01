@@ -26,7 +26,7 @@ import { SCENE_LIMIT_UP_REVIEW } from '../shared/limit-up-review-scene.ts';
 import { SIGNAL } from '../shared/a-share-signals.ts';
 import { CLOSES } from '../shared/closing-prices.ts';
 import { heatScene } from '../shared/heat.ts';
-import { predictionScene } from '../shared/prediction-scenes.ts';
+import { TAKER_FLOW_SCENE, predictionScene } from '../shared/prediction-scenes.ts';
 import {
   SCENE_WORLD_INDICES,
   SCENE_HK_QUOTES,
@@ -102,7 +102,7 @@ export const CARD_SCENES = {
   'convertible.amount': [SCENE_CONVERTIBLE_RANKING],
   'convertible.gainers': [SCENE_CONVERTIBLE_RANKING],
   'convertible.losers': [SCENE_CONVERTIBLE_RANKING],
-  'prediction.polymarket': [predictionScene('polymarket')],
+  'prediction.polymarket': [predictionScene('polymarket'), TAKER_FLOW_SCENE.id],
   'prediction.kalshi': [predictionScene('kalshi')],
   'prediction.fortytwo': [predictionScene('fortytwo')],
   'crypto.stats': [SCENE_CRYPTO_GLOBAL],

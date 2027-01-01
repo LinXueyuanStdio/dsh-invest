@@ -377,6 +377,7 @@ describe('apply', () => {
     host.runAll();
 
     expect(host.pagesRegister).toHaveBeenCalledWith(expect.objectContaining({ kind: 'market:heatmap' }));
+    expect(host.pagesRegister).toHaveBeenCalledWith(expect.objectContaining({ kind: 'market:prediction' }));
     const page = host.pagesRegister.mock.calls[0]?.[0] as { kind: string };
     expect(page.kind).toBe('market:instrument');
 

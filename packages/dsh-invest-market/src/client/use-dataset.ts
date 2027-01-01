@@ -324,6 +324,8 @@ export function useDataset<T>(
     // 缓存里可能躺着上一次的 unconfigured；配置可能已经补上，照常定时重订阅。
     if (stateRef.current.status === 'unconfigured') scheduleUnconfiguredRetry();
 
+    let off: (() => void) | undefined;
+    let hubRetry: 'unused' | 'waiting' | 'spent' = 'unused';
     const subscribe = () => data.scene.subscribe(
       id,
       params ?? {},
@@ -346,6 +348,24 @@ export function useDataset<T>(
         if (timer !== undefined && firstFrameTimeout > FIRST_FRAME_TIMEOUT_MS
           && typeof error === 'object' && error !== null && 'pendingFirstFrame' in error && error.pendingFirstFrame === true) return;
         const failure = errorState(error);
+        // 切分类时旧场景的句柄仍有 1 秒宽限。只对宿主拒绝的订阅重建一次，不重试上游 429。
+        if (hubRetry === 'unused' && failure.status === 'error' && failure.code === 'rate-limited'
+          && failure.message.startsWith('dataset hub ')) {
+          hubRetry = 'waiting';
+          clearRetry();
+          if (prev.status === 'ready') settle({ ...prev, stale: true });
+          queueMicrotask(() => {
+            if (closed) return;
+            off?.();
+            off = undefined;
+            retryTimer = setTimeout(() => {
+              retryTimer = undefined;
+              hubRetry = 'spent';
+              if (!closed) connect();
+            }, 1_500);
+          });
+          return;
+        }
         // 配置缺失是「这张卡现在不该出现」，不是「上游暂时坏了」：即使有旧数据也
         // 直接切到 unconfigured，由卡片默认隐藏；补完 Key 后下一帧会恢复。
         if (failure.status === 'unconfigured') {
@@ -361,7 +381,7 @@ export function useDataset<T>(
         settle(failure);
       },
       (status) => {
-        if (closed) return;
+        if (closed || hubRetry === 'waiting') return;
         if (status === 'down' || status === 'retrying') {
           const prev = stateRef.current;
           if (prev.status === 'ready') {
@@ -377,17 +397,18 @@ export function useDataset<T>(
       },
     );
 
-    let off: (() => void) | undefined;
-    const refresh = refreshRef.current === identity;
-    refreshRef.current = undefined;
-    try {
-      off = subscribe();
-      // 短时间重订时底层会复用旧句柄，需要主动触发本次读取。
-      if (refresh) data.scene.refresh(id, params ?? {});
-    } catch (error) {
-      const prev = stateRef.current;
-      settle(prev.status === 'ready' ? { ...prev, stale: true } : errorState(error));
+    function connect(refresh = false) {
+      try {
+        off = subscribe();
+        // 短时间重订时底层会复用旧句柄，需要主动触发本次读取。
+        if (refresh) data.scene.refresh(id, params ?? {});
+      } catch (error) {
+        const prev = stateRef.current;
+        settle(prev.status === 'ready' ? { ...prev, stale: true } : errorState(error));
+      }
     }
+    connect(refreshRef.current === identity);
+    refreshRef.current = undefined;
 
     return () => {
       closed = true;

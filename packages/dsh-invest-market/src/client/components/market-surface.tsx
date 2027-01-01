@@ -50,6 +50,7 @@ import type {
   MarketCategoryId,
   MarketTabProps,
   OpenInstrumentTarget,
+  PredictionRoute,
 } from '../types.ts';
 import { useDataset } from '../use-dataset.ts';
 import { MarketVisibilityContext, useDocumentVisible, useElementVisible } from '../visibility.ts';
@@ -59,6 +60,8 @@ import { useLocale } from './modules/shared.tsx';
 
 /** 页面 props。 */
 export interface MarketSurfaceProps {
+  readonly predictionPage?: { route: PredictionRoute; back: () => void; coreT: PageRenderProps['t'] };
+  readonly onPrediction?: MarketTabProps['onPrediction'];
   /** 首页插件提供的账号入口。 */
   readonly heatPage?: { mode: 'world' | 'stocks' | 'boards'; back: () => void; coreT: PageRenderProps['t']; industry?: string };
   readonly account?: ReactNode;
@@ -123,6 +126,7 @@ function samePanel(prev: PanelProps, next: PanelProps): boolean {
     && a.activeId === b.activeId
     && a.selectTab === b.selectTab
     && a.categories === b.categories
+    && a.onPrediction === b.onPrediction
     && a.onHeat === b.onHeat
     && a.onOpenInstrument === b.onOpenInstrument
     && a.onRestartGuide === b.onRestartGuide
@@ -283,6 +287,7 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
         {categories.map((category, index) => {
           const current = category.id === activeId;
           const pageProps: MarketTabProps = {
+            ...(props.onPrediction && { onPrediction: props.onPrediction }),
             ...(props.onHeat && { onHeat: props.onHeat }),
             data,
             localeSource,

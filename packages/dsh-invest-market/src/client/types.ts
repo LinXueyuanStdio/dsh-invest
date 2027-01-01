@@ -111,8 +111,14 @@ export interface CategoryMeta {
   readonly datasets: readonly string[];
 }
 
+export interface PredictionRoute {
+  venue: import('../shared/prediction-scenes.ts').PredictionVenue;
+  topic: import('./components/topic-shelf.tsx').TopicFilter;
+}
+
 /** 一个分类页收到的环境。 */
 export interface MarketTabProps {
+  readonly onPrediction?: (route: PredictionRoute) => void;
   readonly data: InvestDataApi;
   readonly localeSource: LocaleSource;
   /** 一键刷新的 nonce：变化时每页重新订阅自己的 dataset。 */

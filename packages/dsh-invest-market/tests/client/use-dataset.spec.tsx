@@ -330,3 +330,23 @@ it('慢截面在首帧预算内忽略等待提示，真正的上游错误仍立�
     vi.useRealTimers();
   }
 });
+
+it('切页时本地轮询名额用尽，释放旧句柄后只重订一次', async () => {
+  vi.useFakeTimers();
+  try {
+    const fake = fakeData();
+    mounted = mount(createElement(SceneProbe, { data: fake.api }));
+    const error = { code: 'rate-limited', message: 'dataset hub 的轮询上游已达上限 32' };
+    await flush(() => { fake.fail(error); fake.status('down'); });
+    expect(mounted.text()).toBe('loading');
+    expect(fake.closed()).toBe(1);
+    await flush(() => { vi.advanceTimersByTime(1600); });
+    expect(fake.subscribeScene).toHaveBeenCalledTimes(2);
+    await flush(() => fake.fail(error));
+    await flush(() => { vi.advanceTimersByTime(2000); });
+    expect(fake.subscribeScene).toHaveBeenCalledTimes(2);
+    expect(mounted.text()).toBe('error');
+  } finally {
+    vi.useRealTimers();
+  }
+});

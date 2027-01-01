@@ -32,7 +32,7 @@ import { MOVERS_SCENES } from './movers-scene.ts';
 import { LOCKUP_SCENES } from './lockup-scene.ts';
 import { SIZE_STYLE_SCENES } from './size-scene.ts';
 import { CRYPTO_DERIVATIVE_SCENES } from './crypto-derivative-scenes.ts';
-import { PREDICTION_SCENES } from './prediction-scenes.ts';
+import { TAKER_FLOW_SCENE, PREDICTION_SCENES } from './prediction-scenes.ts';
 import { dailyScene } from './derivatives.ts';
 import { scenePath } from './scene-title.ts';
 import { SURFACE_SCENES } from './surface-scenes.ts';
@@ -275,5 +275,6 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
   ...LIVE_SCENES,
   ...SURFACE_SCENES,
   ...PREDICTION_SCENES,
+  TAKER_FLOW_SCENE,
   ...CRYPTO_DERIVATIVE_SCENES,
 ];

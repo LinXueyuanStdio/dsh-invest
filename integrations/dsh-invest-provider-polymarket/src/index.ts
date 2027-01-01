@@ -15,6 +15,7 @@
  */
 
 import type { CredentialStoreFactory, InvestHostCtx } from 'dsh-invest';
+import { takerFlow } from './host/taker-flow.ts';
 import { predictions } from './host/predictions.ts';
 import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { polymarketManifests } from './shared/manifest.ts';
@@ -85,10 +86,13 @@ export function apply(ctx: InvestHostCtx): void {
       .map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME })),
   ));
   if (typeof ctx.invest.provideDatasets === 'function' && typeof ctx.invest.provideSceneBinding === 'function') {
-    ctx.effect(() => ctx.invest.provideDatasets([predictions]), 'polymarket:predictions');
+    ctx.effect(() => ctx.invest.provideDatasets([predictions, takerFlow]), 'polymarket:predictions');
     ctx.effect(() => ctx.invest.provideSceneBinding({
       scene: 'market:prediction-polymarket', sceneVersion: 1, source: predictions.id, plugin: PLUGIN_NAME,
     }), 'polymarket:prediction-scene');
+    ctx.effect(() => ctx.invest.provideSceneBinding({
+      scene: 'market:polymarket-flow', sceneVersion: 1, source: takerFlow.id, plugin: PLUGIN_NAME,
+    }), 'polymarket:flow-scene');
   }
   log.info('数据源 polymarket 已注册(预测市场:目录 / 概率 K 线 / 快照 / 简况;paper + 原生 CLOB live)');
 }

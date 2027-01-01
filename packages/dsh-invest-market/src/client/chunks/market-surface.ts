@@ -9,8 +9,10 @@
 
 import { createElement } from 'react';
 import { MarketSurface as Tabs, type MarketSurfaceProps } from '../components/market-surface.tsx';
+import { PredictionPage } from '../pages/prediction.tsx';
 import { HeatPage } from '../pages/heat.tsx';
 
 export function MarketSurface(props: MarketSurfaceProps) {
+  if (props.predictionPage) return createElement(PredictionPage, { ...props, ...props.predictionPage });
   return props.heatPage ? createElement(HeatPage, { ...props, ...props.heatPage }) : createElement(Tabs, props);
 }

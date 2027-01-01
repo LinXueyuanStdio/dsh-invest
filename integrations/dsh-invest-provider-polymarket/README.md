@@ -41,6 +41,15 @@ CCXT 4.5.90 **确实**支持 Polymarket，而且是两条线：
 `gamma-api.polymarket.com`（元数据）、`clob.polymarket.com`（盘口 / 下单）、
 `data-api.polymarket.com`（概率序列 / live 持仓），出站全部经宿主注入的出站面（代理 / 并发闸 / 计量 / 超时）。
 
+## 主动成交数据集
+
+行情的 `market:polymarket-flow` 场景绑定 `polymarket:taker-flow`。
+无需参数和交易凭据。每分钟最多轮询一次 [Data API](https://data-api.polymarket.com/v2/openapi.json)
+的 `/v2/trades?taker_only=true&limit=500` 首页。只按吃单方统计，价格乘以份额得到美元成交金额。
+返回有效笔数 `count`、买入与卖出金额 `buy` 和 `sell`、区间两端的毫秒时间戳 `start` 和 `end`。
+空页只返回 `{ "count": 0 }`。钱包、用户和交易明细不写入场景。每次采样覆盖的时间长短不同，
+两次采样可能重叠，不能逐帧求和得到全天金额。
+
 ## 活跃市场数据集
 
 在已启用 `dsh-invest` 的环境中运行 `dsh plugin --profile web add dsh-invest-provider-polymarket`，

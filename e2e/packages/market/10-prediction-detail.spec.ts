@@ -14,7 +14,7 @@ for (const venue of ['polymarket', 'kalshi', 'fortytwo']) {
       return;
     }
 
-    const question = await board.locator('article h4').first().innerText();
+    const question = await outcome.locator('span').first().textContent();
     const [history] = await Promise.all([
       page.waitForResponse((response) => {
         const request = new URL(response.url());
@@ -31,7 +31,7 @@ for (const venue of ['polymarket', 'kalshi', 'fortytwo']) {
     const body = scroll.locator(':scope > [data-testid="instrument-detail-body"]');
     const facts = body.getByTestId('stock-detail-section-facts');
     await expect(facts).toContainText(venue === 'fortytwo' ? /USDT/ : /\d%/);
-    await expect(detail.locator(':scope > header').getByTestId('instrument-detail-identity')).toContainText(question);
+    await expect(detail.locator(':scope > header').getByTestId('instrument-detail-identity')).toContainText(question!);
     await expect(scroll.locator(':scope > .dsh-invest-instrument-quote strong').first()).toContainText(/\d/);
 
     const params = new URL(history.url()).searchParams;
