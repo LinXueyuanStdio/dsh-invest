@@ -1591,20 +1591,20 @@ describe('eastmoney:trends', () => {
     expect(payload).toEqual({
       series: [
         { id: 'sse', previousClose: 3584.58, points: [
-          { time: '2026-11-18 09:30', price: 3596.55, averagePrice: 3596.49 },
-          { time: '2026-11-18 09:31', price: 3582.44, averagePrice: 3587.468 },
+          { time: '2026-11-18 09:30', price: 3596.55, open: 3596.55, high: 3596.55, low: 3596.55, averagePrice: 3596.49 },
+          { time: '2026-11-18 09:31', price: 3582.44, open: 3592.41, high: 3592.41, low: 3582.24, averagePrice: 3587.468 },
         ] },
         { id: 'szse', previousClose: 3584.58, points: [
-          { time: '2026-11-18 09:30', price: 3596.55, averagePrice: 3596.49 },
-          { time: '2026-11-18 09:31', price: 3582.44, averagePrice: 3587.468 },
+          { time: '2026-11-18 09:30', price: 3596.55, open: 3596.55, high: 3596.55, low: 3596.55, averagePrice: 3596.49 },
+          { time: '2026-11-18 09:31', price: 3582.44, open: 3592.41, high: 3592.41, low: 3582.24, averagePrice: 3587.468 },
         ] },
         { id: 'chinext', previousClose: 3584.58, points: [
-          { time: '2026-11-18 09:30', price: 3596.55, averagePrice: 3596.49 },
-          { time: '2026-11-18 09:31', price: 3582.44, averagePrice: 3587.468 },
+          { time: '2026-11-18 09:30', price: 3596.55, open: 3596.55, high: 3596.55, low: 3596.55, averagePrice: 3596.49 },
+          { time: '2026-11-18 09:31', price: 3582.44, open: 3592.41, high: 3592.41, low: 3582.24, averagePrice: 3587.468 },
         ] },
         { id: 'star50', previousClose: 3584.58, points: [
-          { time: '2026-11-18 09:30', price: 3596.55, averagePrice: 3596.49 },
-          { time: '2026-11-18 09:31', price: 3582.44, averagePrice: 3587.468 },
+          { time: '2026-11-18 09:30', price: 3596.55, open: 3596.55, high: 3596.55, low: 3596.55, averagePrice: 3596.49 },
+          { time: '2026-11-18 09:31', price: 3582.44, open: 3592.41, high: 3592.41, low: 3582.24, averagePrice: 3587.468 },
         ] },
       ],
       unavailable: [],

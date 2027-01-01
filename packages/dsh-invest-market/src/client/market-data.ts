@@ -313,6 +313,10 @@ export interface BoardFlowPayload {
 export interface IndexTrendPoint {
   readonly time: string;
   readonly price: number;
+  /** 当前分钟的开、高、低。历史缓存仅保留点位与均价。 */
+  readonly open?: number;
+  readonly high?: number;
+  readonly low?: number;
   readonly averagePrice?: number;
 }
 

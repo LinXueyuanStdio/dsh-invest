@@ -1,4 +1,5 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { touchDrag } from '../../support/touch.ts';
 import { routeDataset } from '../../support/dataset-fixture.ts';
 import { restorePreferences, useChinese } from '../../support/watchlist.ts';
 import { openMarket, openMarketTab } from '../../support/market.ts';
@@ -9,7 +10,8 @@ test('A 股大盘按交易时段标注题材，切换资金和板块', async ({ 
   const points = Array.from({ length: 241 }, (_, i) => {
     const m = i + (i <= 120 ? 570 : 660);
     const time = [Math.floor(m / 60), m % 60].map(v => String(v).padStart(2, '0')).join(':');
-    return { time, price: 3500 + 0.16 * i + 18 * Math.sin(i / 25) + 3 * Math.sin(i / 2) };
+    const price = 3500 + 0.16 * i + 18 * Math.sin(i / 25) + 3 * Math.sin(i / 2);
+    return { time, price, open: price - 1, high: price + 2, low: price - 2, averagePrice: 3500 + 0.08 * i };
   });
   const names = ['电子身份证', '一体化压铸', '软件开发概念', '金属铜', '减速器', '网络安全'];
   const rows = ['09:35', '10:21', '11:10', '13:15', '13:58', '14:56'].map((time, i) => ({
@@ -50,6 +52,28 @@ async function checkCards(page: Page, info: TestInfo) {
   await expect(chart.locator('.dsh-invest-market-activity-plot button')).toHaveCount(6);
   await chart.getByRole('button', { name: /电子身份证/ }).click();
   await expect(chart.locator('time')).toHaveText('09:35:16');
+  const line = chart.getByRole('slider');
+  await expect(line).toHaveAttribute('aria-valuetext', /^09:35 .*分钟最高.*均价/);
+  await line.press('Home');
+  await expect(chart).toContainText('该分钟及之前暂无停板记录');
+  await line.press('End');
+  await expect(line).toHaveAttribute('aria-valuetext', /^15:00 /);
+  await line.press('ArrowLeft');
+  await expect(line).toHaveAttribute('aria-valuetext', /^14:59 /);
+  await line.press('Escape');
+  await expect(line).toHaveAttribute('aria-valuetext', /^15:00 /);
+  await line.scrollIntoViewIfNeeded();
+  const box = (await line.boundingBox())!;
+  await page.mouse.move(box.x + box.width * .25, box.y + box.height / 2);
+  await expect(line).toHaveAttribute('aria-valuetext', /^10:30 /);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * .75, box.y + box.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await page.mouse.move(1, 1);
+  await expect(line).toHaveAttribute('aria-valuetext', /^14:00 /);
+  await chart.getByRole('button', { name: '最新', exact: true }).click();
+  await expect(line).toHaveAttribute('aria-valuetext', /^15:00 /);
+  await chart.getByRole('button', { name: /电子身份证/ }).click();
   await expect(activity.locator('time')).toHaveCount(3);
   await expect(leaders).toContainText('10.51%');
   for (const [width, height] of [[1440, 940], [768, 1024], [844, 390], [320, 568], [390, 844]] as const) {
@@ -73,6 +97,11 @@ async function checkCards(page: Page, info: TestInfo) {
       if ([390, 768, 1440].includes(width)) await card.screenshot({ path: info.outputPath(await card.getAttribute('data-section') + '-' + width + '.png') });
     }
   }
+  await line.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await touchDrag(page, (await line.boundingBox())!, { from: .25, to: .75 });
+  await expect(line).toHaveAttribute('aria-valuetext', /^14:00 /);
+  await expect(panel).toBeVisible();
+  await expect(chart.locator('time')).toHaveText('13:58:29');
   await activity.locator('[aria-expanded]').click();
   await expect(activity.locator('time')).toHaveCount(7);
   await activity.getByRole('button', { name: /临近涨跌停|Near limit/ }).click();
@@ -87,31 +116,40 @@ async function checkCards(page: Page, info: TestInfo) {
   await expect(panel.locator('[data-segment="sectors"]')).toHaveAttribute('aria-pressed', 'true');
 }
 
-test('休市日实盘的停板异动与上证分时对齐最近交易日', async ({ page }, info) => {
-  const day = process.env.DSH_E2E_ACTIVITY_DAY;
-  test.skip(!day, '设置 DSH_E2E_ACTIVITY_DAY 为预期交易日 YYYY-MM-DD');
-  test.setTimeout(100_000);
-  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
-  await openMarket(page);
-  await useChinese(page);
-  try {
-    await page.locator('[data-sidebar-right-mode="fullscreen"]').first().click();
-    await page.setViewportSize({ width: 390, height: 844 });
-    const surface = page.getByTestId('market-root').last();
-    const timeline = surface.locator('[data-section="timeline"]');
-    await expect(async () => {
-      if (!await surface.isVisible()) await page.locator('.dsh-invest-nav-item[data-nav-id="market"]:visible').last().click({ timeout: 3000 });
-      await openMarketTab(page, 'a-share');
-      await timeline.scrollIntoViewIfNeeded({ timeout: 3000 });
-      await expect(timeline).toBeInViewport({ timeout: 3000 });
-    }).toPass({ timeout: 30000 });
-    await expect(timeline).toContainText(day!, { timeout: 25000 });
-    await expect(timeline.locator('.dsh-invest-market-activity-plot polyline')).toBeVisible({ timeout: 25000 });
-    await expect(surface.locator('[data-section="activity"]')).toContainText(day!);
-    await timeline.evaluate(el => el.scrollIntoView({ block: 'center' }));
-    await timeline.screenshot({ path: info.outputPath('latest-trading-day.png'), animations: 'disabled' });
-  } finally {
-    await page.setViewportSize({ width: 1440, height: 940 });
-    await restorePreferences(page, { languageOnly: true });
-  }
+test.describe('手机行情', () => {
+  test.use({ hasTouch: true, deviceScaleFactor: 2 });
+  test('休市日实盘的停板异动与上证分时对齐最近交易日', async ({ page }, info) => {
+    const day = process.env.DSH_E2E_ACTIVITY_DAY;
+    test.skip(!day, '设置 DSH_E2E_ACTIVITY_DAY 为预期交易日 YYYY-MM-DD');
+    test.setTimeout(100_000);
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+    await openMarket(page);
+    await useChinese(page);
+    try {
+      await page.locator('[data-sidebar-right-mode="fullscreen"]').first().click();
+      await page.setViewportSize({ width: 390, height: 844 });
+      const surface = page.getByTestId('market-root').last();
+      const timeline = surface.locator('[data-section="timeline"]');
+      await expect(async () => {
+        if (!await surface.isVisible()) await page.locator('.dsh-invest-nav-item[data-nav-id="market"]:visible').last().click({ timeout: 3000 });
+        await openMarketTab(page, 'a-share');
+        await timeline.scrollIntoViewIfNeeded({ timeout: 3000 });
+        await expect(timeline).toBeInViewport({ timeout: 3000 });
+      }).toPass({ timeout: 30000 });
+      await expect(timeline).toContainText(day!, { timeout: 25000 });
+      await expect(timeline.locator('.dsh-invest-market-activity-plot polyline')).toBeVisible({ timeout: 25000 });
+      await expect(surface.locator('[data-section="activity"]')).toContainText(day!);
+      await timeline.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      await timeline.screenshot({ path: info.outputPath('latest-trading-day.png'), animations: 'disabled' });
+      const slider = timeline.getByRole('slider');
+      await slider.tap({ position: { x: 90, y: 35 } });
+      await expect(timeline.getByRole('button', { name: '最新', exact: true })).toBeVisible();
+      await timeline.screenshot({ path: info.outputPath('minute-inspection.png'), animations: 'disabled' });
+      await timeline.getByRole('button', { name: /上证指数/ }).tap();
+      await expect(page.getByTestId('instrument-detail-identity').last()).toContainText('000001');
+    } finally {
+      await page.setViewportSize({ width: 1440, height: 940 });
+      await restorePreferences(page, { languageOnly: true });
+    }
+  });
 });

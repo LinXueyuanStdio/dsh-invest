@@ -1857,7 +1857,12 @@ function parseTrends(body: Record<string, unknown>, id: string): IndexTrend | un
     const averagePrice = numberOf(fields[7]);
     if (time === undefined || price === undefined || averagePrice === undefined) continue;
     if (price <= 0 || averagePrice <= 0) continue;
-    points.push({ time, price, averagePrice });
+    const open = numberOf(fields[1]);
+    const high = numberOf(fields[3]);
+    const low = numberOf(fields[4]);
+    const range = open && high && low && low > 0 && low <= Math.min(open, price) && high >= Math.max(open, price)
+      ? { open, high, low } : {};
+    points.push({ time, price, averagePrice, ...range });
   }
   if (points.length === 0) return undefined;
   return { id, previousClose, points };

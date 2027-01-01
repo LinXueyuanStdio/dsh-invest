@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { activityPlot, candidates, nearLimits, type LimitEvent } from '../../activity.ts';
 import { formatAmount, formatPct, formatPrice, toneOf } from '../../format.ts';
 import { aShareStockTargetOf, boardTargetOf, type AShareTargetRow } from '../../instrument-target.ts';
@@ -7,6 +7,7 @@ import type { BatchQuotesPayload, HotspotsPayload, MoversPayload, TrendsPayload 
 import type { ResearchPage } from '../../../shared/research-scenes.ts';
 import type { MarketTabProps, OpenInstrumentTarget } from '../../types.ts';
 import { hiddenByConfiguration, useDataset, type DatasetState } from '../../use-dataset.ts';
+import { ActivityChart } from './activity-chart.tsx';
 import { CARD_SCENES } from '../../card-scenes.ts';
 import { MOVERS_PARAMS } from '../../dataset-params.ts';
 import { dataChip, EmptyState, RetryNotice, maybeChip, retryActionOf, Section, SectionBody } from './shared.tsx';
@@ -27,19 +28,22 @@ function Link({ tone, target, onOpenInstrument, children, className }: Pick<Comm
     : <div className={className} data-tone={tone}>{children}</div>;
 }
 
-function StockLine({ stock, time, label, direction, ...props }: Common & {
-  stock: AShareTargetRow; time?: string; label: ReactNode; direction: number;
+function StockLine({ stock, time, label, direction, snapshot, ...props }: Common & {
+  stock: AShareTargetRow; time?: string; label: ReactNode; direction: number; snapshot?: boolean;
 }) {
   return <Link {...props} target={aShareStockTargetOf(stock)} className="dsh-invest-market-event">
     {time && <time>{time}</time>}
     <span>{stock.name}</span>
-    <span data-tone={toneOf(stock.changePct)}>{stock.price == null ? '—' : formatPrice(stock.price, props.locale)}</span>
+    <span data-tone={toneOf(stock.changePct)}>
+      {snapshot && <span className="dsh-invest-market-event-snapshot">{props.t('activity.quoteNow')} </span>}
+      {stock.price == null ? '—' : formatPrice(stock.price, props.locale)}
+    </span>
     <span data-tone={toneOf(stock.changePct)}>{stock.changePct == null ? '—' : formatPct(stock.changePct)}</span>
     <span data-tone={toneOf(direction)}>{label}</span>
   </Link>;
 }
 
-function EventLine({ event, ...props }: Common & { event: LimitEvent }) {
+function EventLine({ event, ...props }: Common & { event: LimitEvent; snapshot?: boolean }) {
   const { stock, time, kind } = event;
   const gap = kind === 'opened' && stock.limitPrice && stock.price
     ? (1 - stock.price / stock.limitPrice) * 100 : undefined;
@@ -50,50 +54,27 @@ function EventLine({ event, ...props }: Common & { event: LimitEvent }) {
 
 export function LimitTimeline(props: Limits & { trends: DatasetState<TrendsPayload> }) {
   const { t, locale, closed, events, date, state, trends } = props;
-  const [picked, pick] = useState('');
-  const id = (e: LimitEvent) => [date, e.stock.ticker, e.time, e.kind].join('/');
+  const [pin, setPin] = useState<{ day?: string; time: string }>();
   const line = trends.status === 'ready' ? trends.value.series.find(s => s.id === 'sse') : undefined;
-  const plot = line && activityPlot(line, date, events);
-  const selected = Array.from(plot?.tags.values() ?? []).find(tag => id(tag.event) === picked)?.event;
-  const current = selected ?? events[0];
+  const plot = useMemo(() => line && activityPlot(line, date, events), [line, date, events]);
+  const pinned = pin && pin.day === date ? plot?.path.find(p => p.time === pin.time) : undefined;
+  const tagged = pinned && plot && Array.from(plot.tags.values()).find(tag => tag.point === pinned)?.event;
+  // 固定某一分钟时，显示截至该分钟最近的异动。题材按钮优先定位它代表的事件。
+  const current = pinned ? tagged ?? events.find(e => e.time.slice(0, 5) <= pinned.time) : events[0];
   return <Section kind="timeline" title={t('activity.timeline')}
     chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}
     more={date && <small>{date}</small>}>
     {hiddenByConfiguration(state) && <small>{t('activity.none')}</small>}
     <SectionBody state={state} t={t} closed={closed}>
-      {() => current ? <>
-        <EventLine {...props} event={current} />
+      {() => events.length ? <>
+        {current ? <EventLine {...props} event={current} snapshot={!!pinned} /> :
+          <div className="dsh-invest-market-event"><span>{t('activity.noEarlier')}</span></div>}
         {hiddenByConfiguration(trends) && <small>{t('trends.unavailable')}</small>}
         <SectionBody state={trends} t={t} closed={closed}>
-          {() => plot ? <>
-            <div className="dsh-invest-market-activity-caption">
-              <span>{t('index.sse')} <b data-tone={toneOf(plot.last)}>{formatPct(plot.last)}</b></span>
-              {(trends.status === 'ready' && (trends.cached || trends.stale)) && <button type="button" className="dsh-invest-market-text-button"
-                onClick={trends.retry}>{t('state.staleChip')} · {t('state.retry')}</button>}
-              {selected && <button type="button" className="dsh-invest-market-text-button" onClick={() => pick('')}>{selected.theme} · {t('activity.back')}</button>}
-              <span>±{plot.range.toFixed(2)}%</span>
-            </div>
-            <div className="dsh-invest-market-activity-plot">
-              <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
-                <path d="M0 50H100 M25 0V100 M50 0V100 M75 0V100" stroke="var(--market-divider)" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
-                <polygon points={`0,100 ${plot.path.map(p => p.x + ',' + p.y).join(' ')} ${plot.path.at(-1)!.x},100`}
-                  fill="var(--market-accent)" opacity=".09" />
-                <polyline points={plot.path.map(p => p.x + ',' + p.y).join(' ')} fill="none" stroke="var(--market-accent)"
-                  strokeWidth="1.6" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-              </svg>
-              {Array.from(plot.tags).sort(([a], [b]) => a - b).map(([slot, { event, x, y }]) => {
-                const above = slot % 2 === 0;
-                return <div key={slot} data-tone={event.kind === 'down' ? 'down' : 'up'} data-above={above}
-                  style={{ left: (slot - slot % 2) * 100 / 6 + '%' }}>
-                  <span style={{ left: x * 3 - Math.floor(slot / 2) * 100 + '%', height: (above ? y : 100 - y) + '%' }} />
-                  <button type="button" aria-pressed={event === selected}
-                    aria-label={[event.theme, event.time, event.stock.name, t(`activity.${event.kind}`)].join(' ')}
-                    onClick={() => pick(event === selected ? '' : id(event))}>{event.theme}</button>
-                </div>;
-              })}
-            </div>
-            <div className="dsh-invest-market-activity-caption"><span>09:30</span><span>11:30 / 13:00</span><span>15:00</span></div>
-          </> : <small>{t('activity.unmatched')}</small>}
+          {() => plot ? <ActivityChart key={date} plot={plot} t={t} locale={locale}
+            pinned={pinned} pin={time => setPin(time ? { day: date, time } : undefined)}
+            onOpenInstrument={props.onOpenInstrument}
+            retry={trends.status === 'ready' && (trends.cached || trends.stale) ? trends.retry : undefined} /> : <small>{t('activity.unmatched')}</small>}
         </SectionBody>
       </> : <p role="status">{t('activity.none')}</p>}
     </SectionBody>

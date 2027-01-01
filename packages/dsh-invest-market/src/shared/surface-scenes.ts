@@ -73,7 +73,9 @@ export function validateIntradayTrends(data: unknown): Verdict {
       if (!isRecord(point)) return 'point 不是对象';
       if (!isText(point['time'])) return 'point.time 不是字符串';
       if (!isNumber(point['price'])) return 'point.price 不是有限数';
-      if (point['averagePrice'] !== undefined && !isNumber(point['averagePrice'])) return 'point.averagePrice 不是有限数';
+      for (const key of ['averagePrice', 'open', 'high', 'low']) {
+        if (point[key] !== undefined && !isNumber(point[key])) return 'point.' + key + ' 不是有限数';
+      }
     }
   }
   return true;

@@ -498,6 +498,10 @@ export interface IndexTrendPoint {
   /** 上游的 `YYYY-MM-DD HH:MM`。 */
   readonly time: string;
   readonly price: number;
+  /** 当前分钟的开、高、低。历史缓存仅保留点位与均价。 */
+  readonly open?: number;
+  readonly high?: number;
+  readonly low?: number;
   /** 均价（上游 `f58`；不是用成交量额自己算的）。 */
   readonly averagePrice: number;
 }

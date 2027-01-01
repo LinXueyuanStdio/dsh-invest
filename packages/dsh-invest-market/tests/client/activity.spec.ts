@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { activityPlot, limitEvents, minute, nearLimits } from '../../src/client/activity.ts';
+import { activityPlot, limitEvents, minute, nearestMinute, nearLimits } from '../../src/client/activity.ts';
 import { validateLimitPools } from '../../src/shared/surface-scenes.ts';
 import type { LimitPoolsPayload } from '../../src/client/market-data.ts';
 
@@ -34,6 +34,21 @@ it('集合竞价贴左端，午休压缩，异日与尚未到达的事件不标�
   const plot = activityPlot(line, date, events)!;
   expect(plot.path.at(-1)?.x).toBeCloseTo(121 / 2.4);
   expect([...plot.tags.values()].map(t => t.event.kind)).toEqual(['down', 'opened', 'up']);
+});
+
+it('按实际分钟吸附，保留分时明细，下午事件不会吸附到午休前的点', () => {
+  const line = { id: 'sse', date, previousClose: 3500, points: [
+    { time: '09:31', price: 3502 }, { time: '11:30', price: 3503 },
+    { time: '13:00', price: 3505, open: 3501, high: 3508, low: 3499, averagePrice: 3504 },
+    { time: '13:03', price: 3506 }, { time: '14:40', price: 3507 },
+  ] };
+  const event = { stock, kind: 'up' as const, time: '13:00:05', theme: '示例' };
+  const plot = activityPlot(line, date, [event])!;
+  expect(plot.tags.get(3)?.point).toMatchObject({ ...line.points[2], x: 50 });
+  expect(nearestMinute(plot.path, 5).time).toBe('09:31');
+  expect(nearestMinute(plot.path, 52).time).toBe('13:03');
+  expect(nearestMinute(plot.path, 100).time).toBe('14:40');
+  expect(nearestMinute(plot.path, 5).averagePrice).toBeUndefined();
 });
 
 it('按真实限价筛选临近涨跌停，保留恰好 2%，排除已封板与无上下限的报价', () => {

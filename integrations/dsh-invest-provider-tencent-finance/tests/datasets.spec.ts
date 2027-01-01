@@ -834,7 +834,7 @@ it('指数分时保留同日昨收，不拼接跨日快照，不伪造均价', a
       m1: [['202612070931', 100, 101, 101, 100, 50]] } } } };
   });
   expect(await read(providerOf('tencent:trends'), {}, port)).toEqual({
-    series: [{ id: 'sse', date: '2026-12-07', venue: 'tencent', previousClose: 100, points: [{ time: '09:31', price: 101 }] }],
+    series: [{ id: 'sse', date: '2026-12-07', venue: 'tencent', previousClose: 100, points: [{ time: '09:31', price: 101, open: 100, high: 101, low: 100 }] }],
     unavailable: ['szse', 'chinext', 'star50'],
   });
 });

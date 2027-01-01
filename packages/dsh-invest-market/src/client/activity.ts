@@ -79,22 +79,32 @@ export function activityPlot(line: IndexTrend, date: string | undefined, events:
   const points = line.points.flatMap(p => {
     if (p.time.includes(' ') && !p.time.startsWith(date + ' ')) return [];
     const m = minute(p.time);
-    return m === undefined || !(p.price > 0) ? [] : [{ m, pct: (p.price / line.previousClose - 1) * 100 }];
+    return m === undefined || !(p.price > 0) ? [] : [{
+      ...p, time: p.time.split(' ').at(-1)!.slice(0, 5), m, pct: (p.price / line.previousClose - 1) * 100,
+    }];
   });
   if (points.length < 2) return;
   const range = Math.max(0.01, ...points.map(p => Math.abs(p.pct)));
-  const path = points.map(p => ({ x: p.m / 2.4, y: 50 - 44 * p.pct / range }));
-  const tags = new Map<number, { event: LimitEvent; x: number; y: number }>();
+  const path = points.map(p => ({ ...p, x: p.m / 2.4, y: 50 - 44 * p.pct / range }));
+  const tags = new Map<number, { event: LimitEvent; point: typeof path[number] }>();
   const seen = new Set<string>();
   for (const event of events) {
     const m = minute(event.time);
     if (m === undefined || m > points.at(-1)!.m || seen.has(event.theme)) continue;
     const slot = Math.min(5, Math.floor(m / 40));
     if (tags.has(slot)) continue;
-    const i = points.findIndex(p => p.m >= m && p.m <= m + 1);
+    // 午间两端的横坐标重合，下午事件只能匹配下午报价。
+    const i = points.findIndex(p => p.m >= m && p.m <= m + 1 && (p.time >= '13:00') === (event.time >= '13:00'));
     if (i < 0) continue;
     seen.add(event.theme);
-    tags.set(slot, { event, ...path[i]! });
+    tags.set(slot, { event, point: path[i]! });
   }
-  return { path, tags, range, last: points.at(-1)!.pct };
+  return { path, tags, previousClose: line.previousClose };
+}
+
+export type ActivityPlot = NonNullable<ReturnType<typeof activityPlot>>;
+
+/** 用压缩午休后的真实横坐标找最近报价，缺分钟时不按数组下标等距分配。 */
+export function nearestMinute(path: ActivityPlot['path'], x: number) {
+  return path.reduce((best, p) => Math.abs(p.x - x) < Math.abs(best.x - x) ? p : best);
 }

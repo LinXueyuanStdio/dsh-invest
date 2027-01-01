@@ -761,7 +761,7 @@ const intraday: DatasetProvider = {
     const symbol = tencentTradableSymbolOf(ticker);
     if (!symbol) throw new DatasetError('bad-args', '无法识别的个股代码。');
     const { points } = await latestMinutes(port, symbol);
-    return { ticker, market: 'cn', points };
+    return { ticker, market: 'cn', points: points.map(({ time, price }) => ({ time, price })) };
   },
 };
 
@@ -777,7 +777,10 @@ async function latestMinutes(port: EgressPort, symbol: string) {
   const chinaTime = (ms: number) => new Date(ms + 8 * 3600_000).toISOString().slice(0, 16).replace('T', ' ');
   const last = bars.at(-1);
   const date = last && chinaTime(last.time).slice(0, 10);
-  const points = bars.map(bar => ({ time: chinaTime(bar.time), price: bar.close }))
+  const points = bars.map(({ time, close, open, high, low }) => ({
+    time: chinaTime(time), price: close,
+    ...(low > 0 && low <= Math.min(open, close) && high >= Math.max(open, close) ? { open, high, low } : {}),
+  }))
     .filter(point => point.price > 0 && date && point.time.startsWith(date));
   return { points, date, snapshot };
 }
@@ -790,7 +793,7 @@ function failedSeries(lines: readonly PromiseSettledResult<unknown>[]): never {
 const indexTrends: DatasetProvider = {
   id: 'tencent:trends',
   title: { zh: '指数分时', en: 'Index intraday' },
-  description: { zh: '沪深四指数分钟收盘价与昨收', en: 'Minute closes and previous close for four mainland indices' },
+  description: { zh: '沪深四指数分钟开高低收与昨收', en: 'Minute OHLC and previous close for four mainland indices' },
   minIntervalMs: 30_000, cacheTtlMs: 30_000,
   classifyError: classifyDatasetError,
   async read(ctx) {
