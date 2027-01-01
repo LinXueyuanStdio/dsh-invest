@@ -10,7 +10,7 @@ import { isNotCovered, useDataset, type DatasetState } from '../../use-dataset.t
 import { ActivityChart } from './activity-chart.tsx';
 import { CARD_SCENES } from '../../card-scenes.ts';
 import { MOVERS_PARAMS } from '../../dataset-params.ts';
-import { dataChip, EmptyState, RetryNotice, maybeChip, retryActionOf, Section, SectionBody } from './shared.tsx';
+import { CardMore, dataChip, EmptyState, RetryNotice, maybeChip, retryActionOf, Section, SectionBody } from './shared.tsx';
 
 type Common = {
   t: Translate;
@@ -124,8 +124,8 @@ export function StockActivity(props: Limits & { page: MarketTabProps }) {
   }
   const rows = displayRows();
   return <Section kind="activity" title={t('activity.stocks')} chips={maybeChip(dataChip(t, state, locale))}
-    retry={retryActionOf(t, state)} more={rows.length > 3 && <button type="button" aria-expanded={expanded}
-      className="dsh-invest-market-text-button" onClick={() => expand(!expanded)}>{t(expanded ? 'activity.less' : 'activity.more')}</button>}>
+    retry={retryActionOf(t, state)} more={rows.length > 3 && <CardMore aria-expanded={expanded}
+      onClick={() => expand(!expanded)}>{t(expanded ? 'activity.less' : 'activity.more')}</CardMore>}>
     <div className="dsh-invest-market-activity-controls">
       {(['limits', 'approach', 'flow', 'signals'] as const).map(key => <button key={key} type="button" aria-pressed={view === key}
         onClick={() => { choose(key); expand(false); }}>{t(`activity.${key}`)}</button>)}
@@ -147,7 +147,7 @@ export function SectorLeaders(props: Common & { state: DatasetState<HotspotsPayl
   const { t, state, locale, closed } = props;
   const [industry, select] = useState<boolean>();
   return <Section kind="leaders" title={t('activity.sectors')} chips={maybeChip(dataChip(t, state, locale))}
-    retry={retryActionOf(t, state)} more={<button type="button" className="dsh-invest-market-text-button" onClick={props.more}>{t('activity.more')}</button>}>
+    retry={retryActionOf(t, state)} more={<CardMore onClick={props.more}>{t('activity.more')}</CardMore>}>
     {isNotCovered(state) && <EmptyState t={t} closed={closed} />}
     <SectionBody state={state} t={t} closed={closed}>{value => {
       const group = (industry ?? (!value.concept.length && value.industry.length > 0)) ? 'industry' : 'concept';

@@ -174,6 +174,36 @@ ${FRAME}:focus-within {
 .dsh-invest-market-card-meta:has(> :not(.dsh-invest-market-signal-source)) {
   flex-basis: auto;
 }
+.dsh-invest-market-card-more {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 22px;
+  margin: 0;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--market-text-soft);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dsh-invest-market-card-more:focus-visible {
+  outline: 2px solid var(--market-accent);
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  .dsh-invest-market-card-more:hover { color: var(--market-text); background: var(--market-hover); }
+}
+@media (pointer: coarse) {
+  .dsh-invest-market-card-more { min-width: 40px; min-height: 40px; margin-block: -8px; }
+}
 .dsh-invest-market-card-meta > :is(button, small) { white-space: nowrap; }
 .dsh-invest-market-card-meta > :is(button, small):not(.dsh-invest-market-signal-source) { flex: none; }
 .dsh-invest-market-card-meta > .dsh-invest-market-signal-source {

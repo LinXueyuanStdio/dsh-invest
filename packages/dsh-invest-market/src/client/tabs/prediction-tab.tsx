@@ -10,7 +10,7 @@ import { PredictionPulse, TakerPanel } from '../components/prediction-pulse.tsx'
 import { LayoutFooter } from '../components/layout-footer.tsx';
 import { ModuleGrid, ModuleTile } from '../components/module-slot.tsx';
 import {
-  dataChip, EmptyCard, maybeChip, retryActionOf, Section, SectionBody, SkeletonRows, useLocale, useReportDataTime,
+  CardMore, dataChip, EmptyCard, maybeChip, retryActionOf, Section, SectionBody, SkeletonRows, useLocale, useReportDataTime,
 } from '../components/modules/shared.tsx';
 import { useModulePrefs, type ModulePrefsView } from '../module-prefs.ts';
 import type { MarketTabProps } from '../types.ts';
@@ -43,8 +43,8 @@ export function PredictionTab(page: MarketTabProps): ReactNode {
   const { present, active, filter } = groupTopics(samples, now, selected);
   const hidden = (venue: PredictionVenue) => filter !== 'all' && active.get(venue)?.length === 0;
   const browse = (venue: PredictionVenue) => page.onPrediction && boards[venue].status === 'ready' &&
-    <button type="button" className="dsh-invest-market-chip is-action" data-venue={venue}
-      onClick={() => page.onPrediction?.({ venue, topic: filter })}>{t('prediction.browse')} ›</button>;
+    <CardMore data-venue={venue}
+      onClick={() => page.onPrediction?.({ venue, topic: filter })}>{t('prediction.browse')}</CardMore>;
   return (
     <div className="dsh-invest-market-page">
       <TopicShelf present={present} active={filter} rows={[...active.values()].flat()} now={now} choose={choose} t={t} />

@@ -19,6 +19,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
 import { formatClock, type Tone } from '../../format.ts';
 import {
   boundTranslate,
@@ -247,6 +248,21 @@ function BodyContents<T>(props: SectionBodyProps<T> & {
     return <EmptyState t={t} closed={closed} />;
   }
   return children(state.value);
+}
+
+/** 跳转用右箭头，原地展开和收起用上下箭头。 */
+export function CardMore({ children, ...props }: {
+  children: string;
+  onClick: () => void;
+  'aria-expanded'?: boolean;
+  'aria-label'?: string;
+  'data-venue'?: string;
+}) {
+  const expanded = props['aria-expanded'];
+  const Arrow = expanded === undefined ? ChevronRight : expanded ? ChevronUp : ChevronDown;
+  return <button type="button" className="dsh-invest-market-card-more is-action" {...props}>
+    {children}<Arrow size={12} strokeWidth={1.75} aria-hidden="true" />
+  </button>;
 }
 
 /** 悬停层只在标题范围内，右侧来源和操作始终可以点击。 */

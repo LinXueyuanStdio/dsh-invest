@@ -11,7 +11,7 @@ import { worldIndexTargetOf } from '../instrument-link.ts';
 import { aShareStockTargetOf } from '../instrument-target.ts';
 import type { BoardFlowPayload, OverseasPayload } from '../market-data.ts';
 import type { MarketSurfaceProps } from '../components/market-surface.tsx';
-import { Section, SectionBody, SkeletonRows, dataChip, maybeChip, retryActionOf, useLocale } from '../components/modules/shared.tsx';
+import { CardMore, Section, SectionBody, SkeletonRows, dataChip, maybeChip, retryActionOf, useLocale } from '../components/modules/shared.tsx';
 import { SectorHeatmap } from '../components/modules/sector-heat.tsx';
 import { CrossAssetStrip } from '../components/modules/cross-asset.tsx';
 import { isNotCovered, useDataset, type DatasetState } from '../use-dataset.ts';
@@ -54,8 +54,7 @@ function HeatSection({ kind, title, state, children, after, ...props }: Props & 
 export function More(props: MarketSurfaceProps & { mode: 'world' | 'stocks' | 'boards' }) {
   const { t } = useLocale(props.localeSource);
   const title = t(props.mode === 'boards' ? 'section.sectorHeat' : `heat.${props.mode}`);
-  return props.onHeat ? <button type="button" className="dsh-invest-market-chip is-action"
-    onClick={() => props.onHeat?.(props.mode, title)}>{t('heat.more')} ›</button> : null;
+  return props.onHeat ? <CardMore onClick={() => props.onHeat?.(props.mode, title)}>{t('heat.more')}</CardMore> : null;
 }
 
 export function WorldHeat(props: Props & { value: OverseasPayload }) {

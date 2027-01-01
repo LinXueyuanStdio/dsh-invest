@@ -183,12 +183,6 @@ export const PREDICTION_CSS = `
   height: 5px;
   border-radius: 2px;
 }
-.dsh-invest-market-page .dsh-invest-market-chip[data-venue] {
-  min-height: 32px;
-  padding-inline: 8px;
-  font-size: 12px;
-  color: var(--market-accent);
-}
 .dsh-invest-market-preview { display: grid; }
 .dsh-invest-market-preview .dsh-invest-market-outcome {
   display: grid;
@@ -213,9 +207,6 @@ export const PREDICTION_CSS = `
 .dsh-invest-market-topic-volume button:focus-visible { outline: 2px solid var(--market-accent); }
 @media (hover: hover) {
   .dsh-invest-market-topic-volume button:hover { background: var(--market-card-hover); }
-}
-@media (pointer: coarse) {
-  .dsh-invest-market-page .dsh-invest-market-chip[data-venue] { min-height: 42px; }
 }
 @container (min-width: 602px) and (max-width: 891px) {
   .dsh-invest-market-pulse-grid [data-section="prediction-moves"] { grid-column: 1 / -1; order: 1; }

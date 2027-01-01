@@ -19,7 +19,7 @@ import { DayRange } from '../day-range.tsx';
 import { formatEtfPrice, formatPct, formatPrice, toneOf } from '../../format.ts';
 import type { DictKey, Translate } from '../../i18n.ts';
 import type { OverseasPayload, OverseasQuote } from '../../market-data.ts';
-import { EmptyState, listOf } from './shared.tsx';
+import { CardMore, EmptyState, listOf } from './shared.tsx';
 
 /** 一组资产与它的标题。 */
 export interface QuoteBoardGroup {
@@ -203,11 +203,11 @@ export function QuoteBoard(props: {
                 ) : group.titleKey === undefined ? null : (
                   <h4 className="dsh-invest-market-quote-region-title">
                     {t(group.titleKey)}
-                    {action && <button type="button" className="dsh-invest-market-text-button" aria-expanded={open}
+                    {action && <CardMore aria-expanded={open}
                       aria-label={t(group.titleKey) + ' · ' + action}
                       onClick={() => setUnfolded(prev => open ? prev.filter(id => id !== group.id) : [...prev, group.id])}>
                       {action}
-                    </button>}
+                    </CardMore>}
                   </h4>
                 )}
                 <div className="dsh-invest-market-quote-grid">

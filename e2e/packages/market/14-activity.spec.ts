@@ -31,7 +31,7 @@ test('A 股大盘按交易时段标注题材，切换资金和板块', async ({ 
     'market:hotspots': { unavailable: [], industry: [{ name: '银行', code: 'BK0475', changePct: 1.3 }],
       concept: names.map((name, i) => ({ code: 'BK081' + i, name, changePct: 10.51 - i, leader: rows[i]!.name, leaderPct: 9.99 })) },
   };
-  await routeDataset(page, id => fixtures[id]);
+  await routeDataset(page, id => fixtures[id], { 'market:hotspots': 'sina:hotspots' });
   await openMarket(page);
   await useChinese(page);
   try {
@@ -76,12 +76,21 @@ async function checkCards(page: Page, info: TestInfo) {
   await chart.getByRole('button', { name: /电子身份证/ }).click();
   await expect(activity.locator('time')).toHaveCount(3);
   await expect(leaders).toContainText('10.51%');
+  const actions = leaders.locator('.dsh-invest-market-card-meta');
+  const source = actions.locator('[data-source]');
+  const more = actions.getByRole('button', { name: '更多', exact: true });
+  await expect(source).toHaveText('新浪财经');
   for (const [width, height] of [[1440, 940], [768, 1024], [844, 390], [320, 568], [390, 844]] as const) {
     await page.emulateMedia({ colorScheme: width === 768 ? 'dark' : 'light' });
     await page.setViewportSize({ width, height });
     await page.mouse.move(width - 24, 96);
     await expect(page.locator('[data-nav-autohide="true"][data-nav-revealed="true"]')).toHaveCount(0);
     await expect.poll(() => chart.evaluate(el => el.getBoundingClientRect().width)).toBeLessThanOrEqual(width);
+    const button = (await more.boundingBox())!;
+    const label = (await source.boundingBox())!;
+    expect(button.x - label.x - label.width).toBeCloseTo(8, 0);
+    expect(button.height).toBeLessThanOrEqual(24);
+    expect(Math.abs(button.y + button.height / 2 - label.y - label.height / 2)).toBeLessThan(1);
     const size = await chart.boundingBox();
     const list = await activity.boundingBox();
     expect(Math.abs(size!.width - list!.width)).toBeLessThanOrEqual(1);
@@ -112,7 +121,7 @@ async function checkCards(page: Page, info: TestInfo) {
   await activity.screenshot({ path: info.outputPath('flows.png') });
   await leaders.getByRole('button', { name: /行业|Industr/ }).click();
   await expect(leaders).toContainText('银行');
-  await leaders.getByRole('button', { name: /更多|More/ }).click();
+  await more.click();
   await expect(panel.locator('[data-segment="sectors"]')).toHaveAttribute('aria-pressed', 'true');
 }
 

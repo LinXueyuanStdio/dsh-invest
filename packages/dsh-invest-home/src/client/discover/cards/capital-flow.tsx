@@ -13,6 +13,7 @@
  */
 
 import type { ReactElement } from 'react';
+import { ChevronRight } from 'lucide-react';
 import type { HomeCardProps } from '../../../shared/cards.ts';
 import type { HomeCardDetailProps } from '../detail-props.ts';
 import { rowTargetOf, type RowTarget } from './row-target.ts';
@@ -167,7 +168,7 @@ export function CapitalFlowCard(props: HomeCardProps): ReactElement {
                   onClick={props.open}
                 >
                   {t('card.flow.more')}
-                  <span className="dsh-invest-home-cards-flow-more-arrow" aria-hidden="true">›</span>
+                  <ChevronRight size={12} strokeWidth={1.75} aria-hidden="true" />
                 </button>
               ) : null}
             </>

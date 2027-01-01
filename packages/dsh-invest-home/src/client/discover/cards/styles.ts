@@ -231,21 +231,21 @@ export const HOME_CARD_CSS = `
   font-size: 10px; font-variant-numeric: tabular-nums;
 }
 .dsh-invest-home-cards-flow-more {
-  display: flex; align-items: center; justify-content: flex-end; gap: 2px;
-  width: 100%; margin: 0; padding: 6px 0 0;
-  border: 0; border-radius: 4px; background: transparent;
-  color: var(--home-cards-accent, #2563eb); font: inherit; font-size: 11px; line-height: 1.4;
-  text-align: right; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 2px;
+  width: fit-content; min-height: 22px; margin: 4px 0 0 auto; padding: 2px 4px;
+  border: 0; border-radius: 5px; background: transparent;
+  color: var(--home-cards-soft); font: inherit; font-size: 11px; font-weight: 400; line-height: 1.4;
+  white-space: nowrap; cursor: pointer;
 }
-
 @media (hover: hover) {
-.dsh-invest-home-cards-flow-more:hover { text-decoration: underline; text-underline-offset: 2px; }
+  .dsh-invest-home-cards-flow-more:hover { color: var(--home-cards-text); background: var(--home-cards-hover); }
 }
-
+@media (pointer: coarse) {
+  .dsh-invest-home-cards-flow-more { min-height: 40px; }
+}
 .dsh-invest-home-cards-flow-more:focus-visible {
-  outline: 2px solid var(--home-cards-accent, #2563eb); outline-offset: -2px;
+  outline: 2px solid var(--home-cards-accent); outline-offset: 1px;
 }
-.dsh-invest-home-cards-flow-more-arrow { font-size: 13px; line-height: 1; }
 .dsh-invest-home-cards-sector-summary {
   display: flex; align-items: baseline; gap: 8px; margin: 0 0 3px; padding: 0 0 5px;
   border-bottom: 1px solid color-mix(in srgb, var(--home-cards-border) 60%, transparent);

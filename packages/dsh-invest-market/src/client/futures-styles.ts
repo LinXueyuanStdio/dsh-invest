@@ -56,17 +56,6 @@ export const FUTURES_CSS = `
   font-weight: 600;
 }
 
-.dsh-invest-market-futures [data-preview] .dsh-invest-market-text-button {
-  flex-shrink: 0;
-  min-width: 44px;
-  padding-inline: 6px;
-  border: none;
-  color: var(--market-accent);
-  background: transparent;
-  font-size: 12px;
-  font-weight: 400;
-}
-
 .dsh-invest-market-futures .dsh-invest-market-quote-board[data-preview][data-layout='grid'] .dsh-invest-market-quote-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;

@@ -265,6 +265,16 @@ describe('主力资金卡', () => {
     expect(container.textContent).toContain('比亚迪');
   });
 
+  it('超过预览行数时，查看更多打开资金榜详情', () => {
+    const open = vi.fn();
+    const rows = Array.from({ length: 8 }, (_, i) => ({ ...CAPITAL_FLOW.rows[0], ticker: String(600001 + i) }));
+    const container = mount(createElement(CapitalFlowCard, props('capital-flow', { data: ready({ rows }), open })));
+    const more = container.querySelector<HTMLButtonElement>('[data-capital-flow-more]');
+    expect(more?.textContent).toBe('查看更多');
+    act(() => more!.click());
+    expect(open).toHaveBeenCalledOnce();
+  });
+
   it('详情用主力口径的表头', () => {
     const container = mount(createElement(CapitalFlowDetail, detailProps('capital-flow', {
       data: ready({ rows: [CAPITAL_FLOW.rows[0]!] }),
