@@ -507,7 +507,7 @@ export function createInstrumentDetailInstance(
       header: () => chain(deps.slots.snapshot().headers, (header: DetailHeaderContribution) => header.render(ctx, parts)),
       headerActions,
       facts: () => list(deps.slots.snapshot().facts, (fact: DetailFactContribution) => fact.render(ctx)),
-      chart: () => chain(deps.slots.snapshot().charts, (chart: DetailChartContribution) => chart.render(ctx)),
+      chart: display => chain(deps.slots.snapshot().charts, (chart: DetailChartContribution) => chart.render(ctx, display)),
       chartOverlay,
       chartToolbar,
       splitter: () => createElement(DetailSplitter, { ctx }),

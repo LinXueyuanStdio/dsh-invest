@@ -103,6 +103,7 @@ export interface DetailChartHandle {
 
 /** 建图入参。 */
 export interface DetailChartOptions {
+  readonly closeOnly?: boolean;
   readonly symbol: string;
   /** 结构化身份；缺省时从 `symbol` 兜底解析。 */
   readonly venue?: string;
@@ -134,6 +135,7 @@ export interface DetailChartOptions {
 
 /** 详情图组件的 props。 */
 export interface InstrumentDetailChartProps {
+  readonly closeOnly?: boolean;
   /** 换标的时同步页面选择器；图表本身也会 setMarket。 */
   readonly onSymbolChange?: (instrument: ChartInstrument) => Promise<void>;
   /** 把图句柄交给实例；卸载时收到 undefined。 */
@@ -403,8 +405,8 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     locale: velaLocaleOf(options.locale ?? 'en'),
     live: true,
     bars: initialBars,
-    priceStyle: prediction ? 'line' : 'candles',
-    volume: !prediction,
+    priceStyle: prediction || options.closeOnly ? 'line' : 'candles',
+    volume: !prediction && !options.closeOnly,
     providers: {
       [venue]: () => pausable.provider,
     },
@@ -965,6 +967,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
           symbol,
           venue,
           ticker,
+          ...(props.closeOnly ? { closeOnly: true } : {}),
           ...(target.predictionRows === undefined ? {} : { predictionRows: target.predictionRows }),
           ...(target.assetClass === undefined ? {} : { type: target.assetClass }),
           ...(target.market === undefined ? {} : { market: target.market }),
@@ -1011,7 +1014,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     };
     // currentTimeframe 只作为初始周期读一次;顶栏之后自己换周期,不触发重建。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, timeframesKey, timeframesReady, stateReady, savedState, attempt, props.mobile, props.createChart, onStatus, venue, ticker, target.market, target.assetClass, target.predictionRows, target.predictionTimeframe, stateApi]);
+  }, [symbol, timeframesKey, timeframesReady, stateReady, savedState, attempt, props.mobile, props.closeOnly, props.createChart, onStatus, venue, ticker, target.market, target.assetClass, target.predictionRows, target.predictionTimeframe, stateApi]);
 
   /*
    * 实例的 chart port：挂载时交给 controller，卸载时收回。port 的每个方法都读

@@ -1228,6 +1228,7 @@ export const DICT_EN = {
   'crossAsset.brent': 'Brent',
   'crossAsset.gold': 'COMEX gold',
   'crossAsset.unavailable': 'Unavailable',
+  'crossAsset.yieldHistory': 'The chart shows Cboe TNX closing yields. The quote above may use a different observation time or methodology.',
   'section.hkMovers': 'HK movers',
   'section.usMovers': 'US movers',
   'movers.hkEmpty': 'Hong Kong movers are unavailable.',

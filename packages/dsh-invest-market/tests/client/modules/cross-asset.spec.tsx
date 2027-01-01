@@ -74,8 +74,8 @@ describe('CrossAssetStrip', () => {
     await flush();
     for (const [id, venue, ticker, price] of [
       ['vix', 'cboe', 'VIX', 18.23],
-      ['dxy', 'yahoo.index', 'DX-Y.NYB', 99.12],
-      ['us10y', 'yahoo.index', '^TNX', 4.12],
+      ['dxy', 'sina.index.world', 'DINIW', 99.12],
+      ['us10y', 'cboe', 'TNX', 4.12],
       ['wti', 'sina.futures', 'cl', 68.4],
       ['brent', 'sina.futures', 'oil', 72.3],
       ['gold', 'sina.futures', 'gc', 3795.42],

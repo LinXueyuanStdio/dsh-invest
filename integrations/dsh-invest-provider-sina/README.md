@@ -18,10 +18,11 @@
 dataset:  sina:global   （上证 / 恒生 / 纳指 / 韩综 / 日经 / 布伦特 / 纽约金）
 ```
 
-另有一个 K 线 venue（不是 dataset）：
+以下历史行情通过 K 线 venue 提供。
 
 ```text
 venue:    sina.futures   （期货 / 贵金属的日线；id 与 sina:futures / sina:metals 的资产 id 一致）
+venue:    sina.index.world （美元指数 DINIW，读取新浪外汇日线，按日线合成周线和月线）
 ```
 
 另有三个新浪行情 venue，复用同一套 `getKLineData` 的 1 分钟到周线：

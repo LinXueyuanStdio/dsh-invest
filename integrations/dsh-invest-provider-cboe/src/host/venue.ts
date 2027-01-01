@@ -86,6 +86,10 @@ export function cboeHistoryFacet(options: { readonly base?: string } = {}): Hist
         throw new CboeError('upstream-error', `Cboe 返回 HTTP ${response.status}`);
       }
 
+      // Cboe 利率指数用收益率百分数的十倍报价。只对已确认的 TNX 收盘列换算。
+      if (symbol === 'TNX' && (typeof response.body !== 'string' || !/^\s*DATE,TNX\s*\n/i.test(response.body))) {
+        throw new CboeError('upstream-error', 'Cboe TNX 缺少收益率收盘列');
+      }
       const rows = parseCboeCsv(response.body);
       if (rows === undefined) {
         throw new CboeError('upstream-error', `Cboe ${symbol} 的 CSV 形状不认识，接口可能已变。`);
@@ -94,7 +98,12 @@ export function cboeHistoryFacet(options: { readonly base?: string } = {}): Hist
        * 窗口内一根都没有是**合法的一页**（1970 年、假期、翻到文件头之前）：
        * 返回空数组让客户端干净地停下，不要抛 not-covered。
        */
-      return { bars: pageOf(rows, q.from, q.to, q.limit) };
+      const bars = pageOf(rows, q.from, q.to, q.limit);
+      if (symbol !== 'TNX') return { bars };
+      return { bars: bars.map(bar => {
+        const close = bar.close / 10;
+        return { ...bar, open: close, high: close, low: close, close };
+      }) };
     },
 
     classifyError(error) {

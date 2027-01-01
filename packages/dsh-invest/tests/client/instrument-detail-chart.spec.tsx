@@ -105,6 +105,15 @@ describe('InstrumentDetailChart', () => {
     expect(api.save).toHaveBeenCalled();
   });
 
+  test('只提供收盘值的详情图传递线图提示', async () => {
+    const createChart = readyCreate(fakeChart().handle);
+    const view = mount(<InstrumentDetailChart symbol="rates:yield" target={{ venue: 'rates', ticker: 'yield' }}
+      closeOnly locale="zh" supportedTimeframes={['D']} stateApi={stateApi()} createChart={createChart} />);
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(createChart.mock.calls[0]?.[1]).toMatchObject({ closeOnly: true, timeframe: 'D' });
+    view.unmount();
+  });
+
   test('结构化 target 的 market 进入建图选项', async () => {
     const made = fakeChart();
     const createChart = readyCreate(made.handle);

@@ -70,7 +70,7 @@ function MarketLayout(
     options.chart
       ? createElement('div', { className: 'dsh-invest-instrument-chart-block' },
         createElement('div', { className: 'dsh-invest-instrument-chart-stage-wrap' },
-          slots.chart(),
+          slots.chart(yieldRate ? { closeOnly: true } : undefined),
           createElement('div', { className: 'dsh-invest-instrument-chart-overlay' }, slots.chartOverlay())),
         slots.chartToolbar())
       : null,

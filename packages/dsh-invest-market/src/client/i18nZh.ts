@@ -1228,6 +1228,7 @@ export const DICT_ZH = {
   'crossAsset.brent': '布伦特',
   'crossAsset.gold': 'COMEX 黄金',
   'crossAsset.unavailable': '暂不可用',
+  'crossAsset.yieldHistory': '图表显示 Cboe TNX 的每日收盘收益率。上方报价与图表的采样时间和计算方式可能不同。',
   'section.hkMovers': '港股涨跌榜',
   'section.usMovers': '美股涨跌榜',
   'movers.hkEmpty': '港股榜单暂时取不到。',

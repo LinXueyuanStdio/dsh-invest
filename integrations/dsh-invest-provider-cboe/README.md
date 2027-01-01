@@ -10,12 +10,12 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-cboe/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-把 **Cboe Global Markets（芝加哥期权交易所）的波动率指数日线**注册进核心 `dsh-invest`。
+把 Cboe Global Markets（芝加哥期权交易所）发布的波动率指数和美国 10 年期国债收益率日线注册进核心 `dsh-invest`。
 
 装上它，宿主多出一个行情源和一个 dataset：
 
 ```text
-venue:    cboe        （日线；静态目录只有六个指数，图表里写 cboe:VIX / cboe:SKEW …）
+venue:    cboe        （日线，图表里写 cboe:VIX / cboe:SKEW / cboe:TNX …）
 dataset:  cboe:vix    （VIX / VVIX / SKEW 的最新收盘与 1 / 5 / 20 个交易日变化）
 ```
 
@@ -26,7 +26,7 @@ dataset:  cboe:vix    （VIX / VVIX / SKEW 的最新收盘与 1 / 5 / 20 个交�
 
 - **Cboe 是这些指数的管理人**：VIX / VIX9D / VIX1D / VIX3M / VVIX / SKEW 都由 Cboe
   自己计算、自己发布。这里读的是**首发源**，不是聚合站或转载。
-- 数据是**指数日线 OHLC（日终）**，不是期货、不是期权报价、不是实时行情。
+- 日终数据按文件提供开高低收或单一收盘值。
   VIX 从 1990 起，VVIX 从 2006 起，SKEW 从 1990 起，VIX3M / VIX9D / VIX1D 各自更晚；
   起点由上游文件决定，本包不裁。
 - 指数没有成交量，`volume` 恒为 `0`。
@@ -42,18 +42,17 @@ dataset:  cboe:vix    （VIX / VVIX / SKEW 的最新收盘与 1 / 5 / 20 个交�
 用最终主机省掉那一跳——重定向本身会变成新的可用性前提，而且多一跳就多一次
 可能被中间层拦下的机会。
 
-支持（且只支持）六个代码，其它代码在路由阶段就是 `not-covered`：
+以下代码可用，其他代码在路由阶段返回 `not-covered`。
 
 ```text
-VIX  VIX9D  VIX1D  VIX3M  VVIX  SKEW
+VIX  VIX9D  VIX1D  VIX3M  VVIX  SKEW  TNX
 ```
 
-六个文件 2026-11-28 实测都是 200，大小 57 KB（VIX1D）到 475 KB（VIX）。
+`cboe:TNX` 读取 [TNX_History.csv](https://cdn-api.cboe.com/api/global/us_indices/daily_prices/TNX_History.csv)，将收盘指数值除以 10 得到百分数收益率。例如 `50.56` 对应 `5.056%`。该序列仅用于历史图表，最新报价由跨资产场景独立选源。
 
 ### 静态目录
 
-Cboe 没有目录端点，所以 `catalog` 切面是**白名单种子**：正好上面六个指数，中文名取自
-`INDEX_LABEL`。它只让这六个代码出现在搜索 / 图表选择器里，不冒充全市场，也不发请求。
+`catalog` 使用上述静态列表和 `INDEX_LABEL` 中的中文名，搜索和图表选择器无需请求远程目录。
 
 ### 不接什么
 
@@ -70,7 +69,7 @@ Cboe 没有目录端点，所以 `catalog` 切面是**白名单种子**：正好
 | 文件 | 表头 |
 |---|---|
 | VIX / VIX9D / VIX1D / VIX3M | `DATE,OPEN,HIGH,LOW,CLOSE` |
-| VVIX / SKEW | `DATE,<SYMBOL>`（只有收盘价） |
+| VVIX / SKEW / TNX | `DATE,<SYMBOL>`（只有收盘价） |
 
 解析器按表头自己认。只有收盘价的文件把 open / high / low 都填成收盘价——
 造一个假的日内振幅比留空更糟：那等于凭空多给出一个不存在的区间。
@@ -114,8 +113,7 @@ Cboe 没有目录端点，所以 `catalog` 切面是**白名单种子**：正好
 - `changeNd` 是相对 **N 个交易日前收盘**的**绝对差值**（指数点），不是百分比。
   序列不够长就省略该字段（VVIX 从 2006 起，但一个较短的窗口仍然可能没有 20 日前数据）。
 - `asOfDate` 取三份文件里最新的交易日；每个指数用它自己最后一行。
-- 只读三个文件：VIX 覆盖波动率水平，VVIX 覆盖「波动率的波动率」，SKEW 覆盖尾部偏度；
-  六个都拉只是四倍流量。
+- 只读三个文件，VIX 覆盖波动率水平，VVIX 覆盖「波动率的波动率」，SKEW 覆盖尾部偏度。
 - 轮询下限与读缓存都是 **1 小时**（日终数据，一小时一读足够）。
 - 载荷里的 `label` 用英文原名，因为 dataset 是语言中立的。
 

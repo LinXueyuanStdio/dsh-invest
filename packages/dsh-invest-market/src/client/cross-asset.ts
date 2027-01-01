@@ -2,10 +2,10 @@ import { CROSS_ASSET_IDS, crossAssetSceneId, type CrossAssetId } from '../shared
 import { futuresInstrumentOf, type InstrumentTargetLike } from './instrument-link.ts';
 import type { Translate } from './i18n.ts';
 
-const instruments = {
+export const crossInstruments = {
   vix: { venue: 'cboe', ticker: 'VIX' },
-  dxy: { venue: 'yahoo.index', ticker: 'DX-Y.NYB' },
-  us10y: { venue: 'yahoo.index', ticker: '^TNX' },
+  dxy: { venue: 'sina.index.world', ticker: 'DINIW' },
+  us10y: { venue: 'cboe', ticker: 'TNX' },
   wti: futuresInstrumentOf('cl'),
   brent: futuresInstrumentOf('oil'),
   gold: futuresInstrumentOf('gc'),
@@ -14,7 +14,7 @@ const instruments = {
 /** 卡片与详情共用报价参数。指数和期货的 K 线使用各自的历史行情入口。 */
 export const crossAssets = CROSS_ASSET_IDS.map(id => ({
   id,
-  target: { ...instruments[id], template: 'market:index' },
+  target: { ...crossInstruments[id], template: 'market:index' },
   scene: {
     id: crossAssetSceneId(id),
     params: id === 'vix' || id === 'us10y' ? {} : { asset: id },

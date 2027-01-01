@@ -310,7 +310,7 @@ describe('GlobalTab', () => {
     for (const [card, index, venue, ticker] of [
       ['fx', 0, 'yahoo.fx', 'EURUSD=X'], ['cny', 0, 'yahoo.fx', 'USDCNY=X'], ['cny', 1, 'yahoo.fx', 'USDCNH=X'],
       ['commodities', 0, 'sina.futures', 'gc'], ['commodities', 1, 'sina.futures', 'ng'],
-      ['crypto', 0, 'yahoo.crypto', 'BTC-USD'], ['bonds', 0, 'yahoo.index', '^TNX'],
+      ['crypto', 0, 'yahoo.crypto', 'BTC-USD'], ['bonds', 0, 'cboe', 'TNX'],
     ] as const) {
       await flush(() => (rows(card)[index] as HTMLElement).click());
       expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ venue, ticker }));

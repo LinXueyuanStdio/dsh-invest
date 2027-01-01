@@ -20,6 +20,7 @@ import { isSinaBoard } from './datasets.ts';
 import { boardQuoteFacet } from '../host/board-quote.ts';
 import { sinaFuturesCatalogFacet } from '../host/futures-catalog.ts';
 import { sinaFuturesHistoryFacet } from '../host/futures-history.ts';
+import { dollarHistory, isDollarIndex } from '../host/dollar-history.ts';
 import { createSinaStream } from '../host/stream.ts';
 import { createSinaQuoteFacet } from '../host/datasets.ts';
 import { sinaFuturesAccepts } from './futures.ts';
@@ -167,6 +168,25 @@ export function sinaManifests(): readonly VenueManifest[] {
       history: sinaFuturesHistoryFacet(),
       stream: createSinaStream(),
       quote: createSinaQuoteFacet(),
+    },
+  }, {
+    id: 'sina.index.world',
+    display: { zh: '新浪全球指数', en: 'Sina world indices' },
+    description: { zh: '美元指数日线及合成周月线', en: 'US Dollar Index daily, weekly and monthly candles' },
+    assetClass: 'index',
+    marketType: 'stock',
+    order: 41,
+    defaultInstrument: { ticker: 'DINIW', market: 'stock', region: 'global' },
+    markets: [{
+      family: 'stock', display: { zh: '美元指数', en: 'US Dollar Index' },
+      symbols: { matches: isDollarIndex },
+    }],
+    facets: {
+      history: dollarHistory(),
+      catalog: {
+        caps: { names: true, static: true },
+        async list() { return [{ ticker: 'DINIW', description: '美元指数', type: 'index' }]; },
+      },
     },
   }];
 }

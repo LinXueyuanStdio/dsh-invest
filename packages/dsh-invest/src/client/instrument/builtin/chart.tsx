@@ -12,7 +12,7 @@ import { velaSymbolOf } from '../../../shared/invest/identity.ts';
 import { isAssetClass } from '../../../shared/market/ids.ts';
 import { InstrumentDetailChart } from '../../components/instrument-detail-chart.tsx';
 import type { ChartInstrument } from '../../../shared/document.ts';
-import type { DetailChartPort, DetailContext, InstrumentDetailTarget } from '../types.ts';
+import type { DetailChartDisplay, DetailChartPort, DetailContext, InstrumentDetailTarget } from '../types.ts';
 
 /**
  * 图里换了标的后，详情该打开的标的。
@@ -34,8 +34,9 @@ export function nextSymbolFor(instrument: ChartInstrument): InstrumentDetailTarg
  * @param ctx - 运行时上下文。
  * @returns 图表节点。
  */
-export function CoreChart(ctx: DetailContext): ReactNode {
+export function CoreChart(ctx: DetailContext, display?: DetailChartDisplay): ReactNode {
   return createElement(InstrumentDetailChart, {
+    ...display,
     symbol: ctx.target.venue === undefined ? ctx.target.ticker : velaSymbolOf({ venue: ctx.target.venue, ticker: ctx.target.ticker }),
     target: ctx.target,
     locale: ctx.locale,

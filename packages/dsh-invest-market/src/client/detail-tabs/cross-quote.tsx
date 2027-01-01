@@ -21,6 +21,7 @@ export function CrossQuoteTab({ asset, deps }: { asset: typeof crossAssets[numbe
           ? basisPoints(quote.change, t) : formatSigned(quote.change, locale)}</dd></div>
       </dl>
       {quote.marketTime && <p className="dsh-invest-market-hint">{quote.marketTime}</p>}
+      {asset.id === 'us10y' && <p className="dsh-invest-market-hint">{t('crossAsset.yieldHistory')}</p>}
     </div>}
   </DetailTabFrame>;
 }

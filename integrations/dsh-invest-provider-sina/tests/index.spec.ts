@@ -177,7 +177,7 @@ describe('apply venue 注册', () => {
       },
     } as unknown as InvestHostCtx;
     apply(ctx);
-    expect(manifests.map((one) => one.id)).toEqual(['sina.cn', 'sina.cn.etf', 'sina.cn.index', 'sina.board', 'sina.futures']);
+    expect(manifests.map((one) => one.id)).toEqual(['sina.cn', 'sina.cn.etf', 'sina.cn.index', 'sina.board', 'sina.futures', 'sina.index.world']);
     expect(manifests[0]?.plugin).toBe(name);
     expect(manifests.find((one) => one.id === 'sina.cn.etf')?.assetClass).toBe('etf');
     expect(manifests.find((one) => one.id === 'sina.cn.index')?.assetClass).toBe('index');

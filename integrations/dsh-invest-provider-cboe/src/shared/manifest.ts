@@ -24,15 +24,15 @@ export function cboeManifests(): VenueManifest[] {
     plugin: PLUGIN_NAME,
     display: { zh: 'Cboe 指数', en: 'Cboe indices' },
     description: {
-      zh: 'Cboe 自己计算、自己发布的波动率指数日线（VIX / VVIX / SKEW 等）',
-      en: 'Daily candles for the volatility indices Cboe calculates and publishes itself (VIX / VVIX / SKEW and peers)',
+      zh: 'Cboe 波动率指数日线与美国 10 年期国债收益率收盘值',
+      en: 'Cboe volatility index history and US 10-year Treasury yield closes',
     },
     assetClass: 'index',
     marketType: 'stock',
     defaultInstrument: { ticker: 'VIX', market: 'stock', region: 'us' },
     markets: [{
       family: 'stock',
-      display: { zh: 'Cboe 波动率指数', en: 'Cboe volatility indices' },
+      display: { zh: 'Cboe 指数', en: 'Cboe indices' },
       // 白名单，不是正则：多一个不存在的代码只会换来一次 404 与一条「源坏了」的记录。
       symbols: { matches: (symbol) => indexOf(symbol) !== undefined },
       clock: {

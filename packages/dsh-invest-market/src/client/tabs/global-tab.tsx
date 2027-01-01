@@ -26,6 +26,7 @@ import type { GlobalStatsPayload, TopCoinsPayload, OverseasPayload } from '../ma
 import type { MarketTabProps } from '../types.ts';
 import { QuoteBoard, type QuoteBoardGroup } from '../components/modules/quote-board.tsx';
 import { CrossAssetStrip } from '../components/modules/cross-asset.tsx';
+import { crossInstruments } from '../cross-asset.ts';
 import { OverseasMoversBoard } from '../components/modules/overseas-movers.tsx';
 import {
   EmptyCard,
@@ -206,7 +207,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
             row.curve === 'treasury' && row.y10 != null ? [{ date: row.date, value: row.y10 }] : []
           ).sort((a, b) => a.date.localeCompare(b.date))} />}</Part>
           <Part {...copy} state={us} label={t('world.us')}>{curve => <Rate label={t('world.us')} points={curve['10y'] ?? []}
-            onOpen={open && (price => open({ venue: 'yahoo.index', ticker: '^TNX', template: 'market:index', name: t('world.us') + ' 10Y', price }))} />}</Part>
+            onOpen={open && (price => open({ ...crossInstruments.us10y, template: 'market:index', name: t('world.us') + ' 10Y', price }))} />}</Part>
           <Part {...copy} state={euro} label={t('world.euro')}>{points => <Rate label={t('world.euro')} points={points} />}</Part>
         </>)}
         {card('curve', <Part {...copy} state={us}>{curve => <Treasury curve={curve} t={t} />}</Part>)}

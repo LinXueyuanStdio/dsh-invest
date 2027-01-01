@@ -71,7 +71,10 @@ test('全球页跨资产直达图表、交易时钟与紧凑的指数热力图',
       const quoteTab = page.getByTestId('market-cross-quote').last();
       await expect(quoteTab).toContainText('2026-12-30');
       if (id === 'gold') await expect(quoteTab).toContainText('3,796.60');
-      if (id === 'us10y') await expect(quoteTab).toContainText('+3 基点');
+      if (id === 'us10y') {
+        await expect(quoteTab).toContainText('+3 基点');
+        await expect(quoteTab).toContainText('Cboe TNX');
+      }
       await page.getByTestId('instrument-detail-back').last().click();
     }
     await panel.locator('[data-quote-id="kospi"]').click();

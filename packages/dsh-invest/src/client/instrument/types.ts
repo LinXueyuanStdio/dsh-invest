@@ -363,7 +363,12 @@ export interface DetailHeaderContribution extends DetailContributionBase {
 /** 整块图表（chain）。返回 null/undefined 弃权，false 否决。 */
 export interface DetailChartContribution extends DetailContributionBase {
   readonly priority?: number;
-  render(ctx: DetailContext): ReactNode | null;
+  render(ctx: DetailContext, options?: DetailChartDisplay): ReactNode | null;
+}
+
+/** 只有收盘价的序列默认使用线图，避免显示不具有日内价格信息的蜡烛。 */
+export interface DetailChartDisplay {
+  readonly closeOnly?: boolean;
 }
 
 /** 画在 canvas 之上的叠加层（list）。 */
@@ -432,7 +437,7 @@ export interface InstrumentDetailTemplateSlots {
   header(): ReactNode;
   headerActions(): ReactNode;
   facts(): ReactNode;
-  chart(): ReactNode;
+  chart(options?: DetailChartDisplay): ReactNode;
   chartOverlay(): ReactNode;
   chartToolbar(): ReactNode;
   /**
