@@ -230,7 +230,11 @@ test.describe('手机实盘', () => {
       await card('hotspots').scrollIntoViewIfNeeded();
       await retry('hotspots');
       await expect(card('hotspots').locator('.dsh-invest-market-row.is-clickable').first()).toBeVisible({ timeout: 20000 });
-      await capture(card('hotspots'), 'hotspots', info);
+      // Together the lists are taller than the space between the two pinned navigation bars.
+      for (const group of ['industry', 'concept']) {
+        const list = card('hotspots').locator('[data-module="' + group + '"]');
+        if (await list.locator('.dsh-invest-market-row').count()) await capture(list, 'hotspots-' + group, info);
+      }
       const tile = card('sector-heat').locator('.dsh-invest-market-heat-cell').first();
       await tile.evaluate(el => el.scrollIntoView({ block: 'center' }));
       if (!/^BK\d{4}$/i.test(await tile.getAttribute('data-board') ?? '')) {
