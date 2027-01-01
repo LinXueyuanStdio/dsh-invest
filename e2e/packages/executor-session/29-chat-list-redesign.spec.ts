@@ -20,7 +20,6 @@ test.describe('US-41 Chat 列表两行轮次头', () => {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await openTrading(page);
     await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
-    await page.locator(`[data-testid="strategy-row-${seeded.strategyId}"] .dsh-invest-strategy-expand`).click();
     await page.getByTestId(`session-open-${seeded.executorSessionId}`).click({ timeout: 20_000 });
     const shell = page.locator('[data-session-shell]');
     await expect(shell).toBeVisible({ timeout: 25_000 });

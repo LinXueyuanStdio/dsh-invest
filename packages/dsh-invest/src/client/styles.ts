@@ -9683,7 +9683,6 @@ const CSS = `
 
 .dsh-invest-strategy-table .dsh-invest-strategy-tool:focus-visible,
 .dsh-invest-strategy-session:focus-visible,
-.dsh-invest-strategy-expand:focus-visible,
 .dsh-invest-strategy-link:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, currentColor));
   outline-offset: 1px;
@@ -9719,10 +9718,6 @@ const CSS = `
   text-transform: uppercase;
 }
 
-/*
- * 列表比详情的 Runs/文件表更疏一档:它是「一屏看清有哪些策略」的主视图,
- * 名字下面还有一行路径。只改列表这一份,避免把 11 列的详情表一起撑宽。
- */
 .dsh-invest-strategy-list .dsh-invest-strategy-table th,
 .dsh-invest-strategy-list .dsh-invest-strategy-table td {
   padding: 9px 12px;
@@ -9741,12 +9736,10 @@ const CSS = `
   transition: background-color 120ms ease;
 }
 
-.dsh-invest-strategy-row.is-session td {
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1, transparent) 88%, currentColor);
-}
-
-.dsh-invest-strategy-row:hover td {
-  background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, currentColor 7%, transparent));
+@media (hover: hover) {
+  .dsh-invest-strategy-row:hover td {
+    background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, currentColor 7%, transparent));
+  }
 }
 
 .dsh-invest-strategy-name {
@@ -9756,54 +9749,27 @@ const CSS = `
   min-width: 0;
 }
 
-.dsh-invest-strategy-name.is-child {
-  padding-left: 20px;
-  color: var(--dsw-alias-label-secondary, inherit);
+.dsh-invest-strategy-name .dsh-invest-strategy-link {
+  max-width: clamp(90px, 25cqi, 320px);
 }
 
-.dsh-invest-strategy-name > span {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.dsh-invest-strategy-name-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.dsh-invest-strategy-name small {
+.dsh-invest-strategy-list td[data-col='slug'] span {
+  display: block;
+  max-width: clamp(80px, 20cqi, 280px);
   overflow: hidden;
-  color: var(--dsw-alias-label-tertiary, currentColor);
-  font-family: var(--dsh-invest-mono, monospace);
-  font-size: 9.5px;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-family: var(--dsh-invest-mono, monospace);
 }
 
-.dsh-invest-strategy-expand {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary, currentColor);
-  cursor: pointer;
+.dsh-invest-strategy-sessions-card :is([data-col='name'], [data-col='strategy']) .dsh-invest-strategy-link {
+  max-width: clamp(90px, 22cqi, 280px);
 }
 
-.dsh-invest-strategy-expand:hover {
-  background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, currentColor 8%, transparent));
-  color: var(--dsw-alias-label-primary, inherit);
-}
-
-.dsh-invest-strategy-expand svg[data-open='true'] {
-  transform: rotate(90deg);
+.dsh-invest-strategy-sessions-card td[data-col='accounts'] {
+  max-width: 180px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .dsh-invest-strategy-link {
@@ -10304,10 +10270,6 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-strategy-row.is-clickable:hover td {
-  background: var(--dsw-alias-bg-layer-2, transparent);
-}
-
 .dsh-invest-strategy-unavailable {
   margin: 0;
   padding: 8px 0 2px;
@@ -10413,11 +10375,13 @@ const CSS = `
  * 窄面板按「先丢最近的、再丢配置的」降级;名字与动作列不在任何一档里 ——
  * 藏掉它们等于把策略变成只能看不能开。
  *
- * 详情页的 Runs 表有 11 列,是同一张 .dsh-invest-strategy-table 的另一个实例:
- * 它的优先级单独写(先丢「之后才看」的时间列,再丢结果列),因为列集合不同,
- * 列表那两档的 last/sources 在这里根本不存在。
+ * 会话表的时间和交易指标在窄栏内水平滚动，避免数据被宽度规则隐藏。
  */
 @container dsh-invest-trade (max-width: 720px) {
+  .dsh-invest-strategy-list .dsh-invest-strategy-table {
+    min-width: 0;
+  }
+
   .dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='last'],
   .dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='sources'] {
     display: none;
@@ -10446,13 +10410,17 @@ const CSS = `
     padding: 0;
   }
 
-  /*
-   * 详情 Runs:启动时间/时长/会话先走。启动时间已由身份条回答、时长与会话是
-   * 追查用的,不是「这条 Executor Session 怎么样」的结论;PnL 与订单/成交数留到下一档。
-   */
-  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='started'],
-  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='duration'],
-  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='session'] {
+  .dsh-invest-strategy-sessions-card .dsh-invest-strategy-table :is(th, td) {
+    padding-inline: 6px;
+  }
+
+  .dsh-invest-strategy-pnl {
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .dsh-invest-strategy-sessions-card[data-aggregate] [data-col='risk'],
+  .dsh-invest-strategy-sessions-card .dsh-invest-strategy-table [data-col='session'] {
     display: none;
   }
 
@@ -10491,22 +10459,22 @@ const CSS = `
   }
 }
 
-@container dsh-invest-trade (max-width: 560px) {
-  /* 再窄一档才丢结果列;Executor Session/状态/类型/账户/风险这五列是导航,任何宽度都在。 */
-  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='pnl'],
-  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='orders'],
-  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='trades'] {
+@container dsh-invest-trade (max-width: 480px) {
+  .dsh-invest-strategy-sessions-card .dsh-invest-strategy-table [data-col='type'],
+  .dsh-invest-strategy-sessions-card .dsh-invest-strategy-table [data-col='risk'] {
     display: none;
   }
-}
 
-/*
- * 手机宽度(侧栏被拖到最窄、或宿主嵌在小窗里):详情表只保留 Executor Session / 状态 / 账户。
- * 类型与风险仍能在 About 与 Executor Session 页读到,留在表里只会让整张表横向滚动。
- */
-@container dsh-invest-trade (max-width: 480px) {
-  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='type'],
-  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='risk'] {
+  .dsh-invest-strategy-list .dsh-invest-strategy-table :is(th, td) {
+    padding-inline: 6px;
+  }
+
+  .dsh-invest-strategy-list th,
+  .dsh-invest-strategy-sessions-card th {
+    white-space: normal;
+  }
+
+  .dsh-invest-strategy-list [data-col='slug'] {
     display: none;
   }
 
@@ -10527,7 +10495,7 @@ const CSS = `
  * wrap 一开屏就横向滚动,把 PnL 顶到裁切边上。详情表的列宽由内容(nowrap)决定,
  * 窄档丢列后自然收得下。
  */
-.dsh-invest-strategy-detail .dsh-invest-strategy-table {
+.dsh-invest-strategy-sessions-card .dsh-invest-strategy-table {
   min-width: 0;
 }
 

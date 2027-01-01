@@ -5586,7 +5586,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return {
       async list() {
         const host = executorHostFor(root);
-        const entries = await host.list();
+        const entries = await host.list({ figures: true });
         const strategyItems = await tradingRuntimeFor(root).strategies.read()
           .then((snapshot) => snapshot.items)
           .catch(() => []);

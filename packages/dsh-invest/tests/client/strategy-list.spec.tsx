@@ -68,7 +68,7 @@ async function search(view: ReturnType<typeof mount>, value: string): Promise<vo
 }
 
 describe('StrategyList', () => {
-  test('renders the derived status pill on every parent row and expands executor sessions on demand', async () => {
+  test('renders one row per strategy and opens sessions directly from the aggregate table', async () => {
     const onOpenExecutorSession = vi.fn();
     const view = mount(<StrategyList {...props({ strategies: [strategy, empty], onOpenExecutorSession })} />);
     expect(view.queryAll('[data-testid^="strategy-row-"]')).toHaveLength(2);
@@ -79,13 +79,11 @@ describe('StrategyList', () => {
     // 有 Executor Session 时风控来自 Executor Session 的冻结值;没有 Executor Session 也没有策略级模式时写 — 而不是空白。
     expect(view.query('[data-testid="strategy-row-s1"] .dsh-invest-strategy-risk-tag')?.textContent).toContain('trading.risk.fullAccess');
     expect(view.query('[data-testid="strategy-row-empty"] [data-col="risk"]')?.textContent).toBe('—');
-    expect(view.query('[data-testid="session-row-r1"]')).toBeNull();
-    await flush(() => { (view.query('[data-testid="strategy-row-s1"] button') as HTMLButtonElement).click(); });
+    expect(view.queryAll('.dsh-invest-strategy-list tbody tr')).toHaveLength(2);
+    expect(view.queryAll('.dsh-invest-strategy-sessions-card tbody tr')).toHaveLength(1);
     expect(view.query('[data-testid="session-row-r1"]')).not.toBeNull();
     await flush(() => { (view.query('[data-testid="session-open-r1"]') as HTMLButtonElement).click(); });
     expect(onOpenExecutorSession).toHaveBeenCalledWith('s1', 'r1');
-    await flush(() => { (view.query('[data-testid="strategy-row-s1"] button') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="session-row-r1"]')).toBeNull();
     view.unmount();
   });
 
@@ -101,38 +99,50 @@ describe('StrategyList', () => {
 
   test('executorSession rows carry duration, signed PnL and an open action', async () => {
     const onOpenExecutorSession = vi.fn();
-    const view = mount(<StrategyList {...props({ summaries: { r1: summary() }, onOpenExecutorSession })} />);
-    await flush(() => { (view.query('[data-testid="strategy-row-s1"] button') as HTMLButtonElement).click(); });
+    const run = { ...executorSession({ startedAt: DAY, stoppedAt: DAY + 723000, status: 'stopped' }), metrics: summary() };
+    const view = mount(<StrategyList {...props({ strategies: [{ ...strategy, executorSessions: [run] }], onOpenExecutorSession })} />);
     const row = view.query('[data-testid="session-row-r1"]')!;
     expect(row.textContent).toContain('12m 03s');
     expect(row.textContent).toContain('+$12.00');
     expect(row.querySelector('.dsh-invest-strategy-pnl')?.getAttribute('data-tone')).toBe('up');
-    expect(view.query('[data-testid="session-action-r1"]')?.textContent).toBe('trading.session.open');
-    await flush(() => { (view.query('[data-testid="session-action-r1"]') as HTMLButtonElement).click(); });
+    expect(row.querySelector('[data-col="accounts"]')?.textContent).toBe('Paper');
+    expect(row.querySelector('[data-col="started"]')?.textContent).toBe('2026-10-19 00:00');
+    await flush(() => { (row.querySelector('[data-col="orders"]') as HTMLElement).click(); });
     expect(onOpenExecutorSession).toHaveBeenCalledWith('s1', 'r1');
     view.unmount();
   });
 
   test('a zero PnL is flat and a missing summary is a dash, not a zero', async () => {
-    const flat = { ...strategy, executorSessions: [executorSession({ id: 'r2' }), executorSession({ id: 'r3', name: 'Executor Session 3' })] } as StrategyView;
-    const view = mount(<StrategyList {...props({ strategies: [flat], summaries: { r2: summary({ executorSessionId: 'r2', pnl: 0 }) } })} />);
-    await flush(() => { (view.query('[data-testid="strategy-row-s1"] button') as HTMLButtonElement).click(); });
+    const flat = { ...strategy, executorSessions: [{ ...executorSession({ id: 'r2' }), metrics: summary({ pnl: 0, pnlPct: 0 }) }, executorSession({ id: 'r3', name: 'Executor Session 3' })] } as StrategyView;
+    const view = mount(<StrategyList {...props({ strategies: [flat] })} />);
     const zero = view.query('[data-testid="session-row-r2"]')!;
     expect(zero.textContent).toContain('$0.00');
     expect(zero.querySelector('.dsh-invest-strategy-pnl')?.getAttribute('data-tone')).toBe('flat');
     const missing = view.query('[data-testid="session-row-r3"]')!;
-    expect(missing.querySelector('[data-col="last"]')?.textContent).toBe('—');
+    expect(missing.querySelector('[data-col="pnl"]')?.textContent).toBe('—');
     expect(missing.textContent).not.toContain('$');
     view.unmount();
   });
 
-  test('search auto-expands the parent row whose executorSession matched, and the toggle still collapses it', async () => {
-    const view = mount(<StrategyList {...props({ strategies: [strategy, empty] })} />);
-    await search(view, 'r1');
+  test('汇总表按时间跨策略排列，独立搜索，点击所属策略不会进入会话', async () => {
+    const onOpenStrategy = vi.fn();
+    const onOpenExecutorSession = vi.fn();
+    const second = { ...empty, executorSessions: [executorSession({ id: 'r2', name: 'Beta', createdAt: 4 })] };
+    const view = mount(<StrategyList {...props({ strategies: [strategy, second], onOpenStrategy, onOpenExecutorSession })} />);
+    const order = () => view.queryAll('td[data-col="strategy"]').map(cell => cell.textContent);
+    expect(order()).toEqual(['Empty', 'Main']);
+    await search(view, 'Main');
+    expect(order()).toEqual(['Empty', 'Main']);
+    const input = view.query('[data-testid="detail-session-search"]') as HTMLInputElement;
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Empty');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(order()).toEqual(['Empty']);
     expect(view.queryAll('[data-testid^="strategy-row-"]')).toHaveLength(1);
-    expect(view.query('[data-testid="session-row-r1"]')).not.toBeNull();
-    await flush(() => { (view.query('[data-testid="strategy-row-s1"] button') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="session-row-r1"]')).toBeNull();
+    await flush(() => { (view.query('td[data-col="strategy"] button') as HTMLButtonElement).click(); });
+    expect(onOpenStrategy).toHaveBeenCalledWith('empty');
+    expect(onOpenExecutorSession).not.toHaveBeenCalled();
     view.unmount();
   });
 
@@ -245,11 +255,13 @@ describe('StrategyList', () => {
   test('每条 th/td 都带 data-col,窄面板才藏得掉低优先级列', () => {
     const view = mount(<StrategyList {...props()} />);
     // 列名是 CSS 容器查询与后续任务的共同契约:th 与 td 必须一一对上。
-    expect(view.queryAll('thead [data-col]').map((cell) => cell.getAttribute('data-col')))
-      .toEqual(['sources', 'accounts', 'risk', 'last', 'actions']);
+    expect(view.queryAll('.dsh-invest-strategy-list thead [data-col]').map((cell) => cell.getAttribute('data-col')))
+      .toEqual(['slug', 'sources', 'accounts', 'risk', 'last', 'actions']);
     const cells = view.queryAll('[data-testid="strategy-row-s1"] [data-col]')
       .map((cell) => cell.getAttribute('data-col'));
-    expect(cells).toEqual(['sources', 'accounts', 'risk', 'last', 'actions']);
+    expect(view.query('.dsh-invest-strategy-name')?.textContent).not.toContain('s1');
+    expect(view.query('td[data-col="slug"]')?.textContent).toBe('s1');
+    expect(cells).toEqual(['slug', 'sources', 'accounts', 'risk', 'last', 'actions']);
     view.unmount();
   });
 
@@ -306,23 +318,22 @@ describe('StrategyList', () => {
       await flush(() => { (view.query('[data-testid="trading-export"]') as HTMLButtonElement).click(); });
       expect(anchors).toHaveLength(1);
       expect(anchors[0]!.download).toBe('strategies.csv');
-      expect(decodeURIComponent(anchors[0]!.href)).toContain('Main,binance,Paper');
+      expect(decodeURIComponent(anchors[0]!.href)).toContain('Main,s1,binance,Paper');
       view.unmount();
     } finally {
       click.mockRestore();
     }
   });
 
-  test('hiding a column also removes it from expanded executorSession rows', async () => {
-    const view = mount(<StrategyList {...props({ summaries: { r1: summary() } })} />);
-    await flush(() => { (view.query('[data-testid="strategy-row-s1"] .dsh-invest-strategy-expand') as HTMLButtonElement).click(); });
+  test('hiding strategy columns leaves the session columns intact', async () => {
+    const view = mount(<StrategyList {...props()} />);
     await flush(() => { (view.query('[data-testid="trading-columns"]') as HTMLButtonElement).click(); });
-    for (const id of ['sources', 'accounts', 'risk', 'last']) {
+    for (const id of ['slug', 'sources', 'accounts', 'risk', 'last']) {
       await flush(() => { (view.query(`[data-testid="trading-column-${id}"]`) as HTMLElement).click(); });
     }
     const row = view.query('[data-testid="session-row-r1"]')!;
-    expect(row.querySelectorAll('td[data-col]')).toHaveLength(1);
-    expect(row.querySelector('td[data-col="actions"]')).not.toBeNull();
+    expect(row.querySelectorAll('td[data-col]')).toHaveLength(12);
+    expect(row.querySelector('td[data-col="risk"]')).not.toBeNull();
     view.unmount();
   });
 });

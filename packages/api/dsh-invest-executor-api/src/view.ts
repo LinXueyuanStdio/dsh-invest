@@ -376,8 +376,19 @@ export interface ExecutorSessionSummaryView {
   readonly sessionIds?: readonly string[];
   /** header 里声明的账户 id。 */
   readonly accountIds?: readonly string[];
+  /** 会话自带的模拟账户不在工作区账户表中。 */
+  readonly accountLabels?: Readonly<Record<string, string>>;
   /** 首次 running 的时间。 */
   readonly startedAt?: number;
+  readonly stoppedAt?: number;
+  /** 日志里的订单与成交计数。盈亏只在有同币种的完整权益快照或回测结果时提供。 */
+  readonly metrics?: {
+    readonly orders: number;
+    readonly trades: number;
+    readonly pnl?: number;
+    readonly pnlPct?: number;
+    readonly currency?: string;
+  };
 }
 
 export interface ExecutorSessionLinkView {

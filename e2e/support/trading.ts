@@ -713,7 +713,7 @@ export async function persistWorkspaceView(
 
 /**
  * 打开 seed 出来的 JSONL executor session。seed 后列表刷新偶尔晚一拍，点击
- * `session-open-*` 会一直等不到元素；这里按「刷新 → 展开 strategy → 打开 session」
+ * `session-open-*` 会一直等不到元素；这里按「刷新 → 从汇总表打开 session」
  * 重试，避免把列表刷新竞态误判成会话页失败。
  */
 export async function openSeededExecutorSession(
@@ -744,7 +744,6 @@ export async function openSeededExecutorSession(
     await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
     const row = page.locator(`[data-testid="strategy-row-${seeded.strategyId}"]`);
     await expect(row).toBeVisible({ timeout: 20_000 });
-    await row.locator('.dsh-invest-strategy-expand').click();
     const open = page.getByTestId(`session-open-${seeded.executorSessionId}`);
     if (await open.waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false)) {
       await open.click();

@@ -128,9 +128,20 @@ describe('TradingWorkspacePage', () => {
       await flush(() => { vi.advanceTimersByTime(10_000); });
       expect(readState).toHaveBeenCalledTimes(1);
 
-      const rows = [{ executorSessionId: 'r9', status: 'running', createdAt: 9 }];
+      const rows = [{ executorSessionId: 'r9', strategyId: 'main', lastSeq: 1, status: 'running', createdAt: 9,
+        startedAt: Date.now() - 5000, accountIds: ['a1', 'a2'], accountLabels: { a2: 'paper/spot' } }];
       // 首帧只落列表;挂载时的读已经覆盖了状态。
       await flush(() => { push!({ data: rows, asOf: 1 }); });
+      expect(readState).toHaveBeenCalledTimes(1);
+      const row = view.query('[data-testid="session-row-r9"]')!;
+      expect(row.querySelector('[data-col="accounts"]')?.textContent).toBe('Binance testnet, paper/spot');
+      expect(row.querySelector('[data-col="duration"]')?.textContent).toBe('5s');
+      await flush(() => { vi.advanceTimersByTime(1000); });
+      expect(row.querySelector('[data-col="duration"]')?.textContent).toBe('6s');
+      await flush(() => { push!({ data: [{ ...rows[0], lastSeq: 2, metrics: { orders: 2, trades: 1, pnl: -12 } }], asOf: 2 }); });
+      expect(row.querySelector('[data-col="orders"]')?.textContent).toBe('2');
+      expect(row.querySelector('[data-col="trades"]')?.textContent).toBe('1');
+      expect(row.querySelector('[data-col="pnl"]')?.textContent).toBe('-$12.00');
       expect(readState).toHaveBeenCalledTimes(1);
       // 行变了 → 重读一次。
       await flush(() => { push!({ data: [rows[0], { executorSessionId: 'r10', status: 'stopped', createdAt: 10 }], asOf: 2 }); });
@@ -732,9 +743,8 @@ function pagesWithSessionPage(): InvestPagesApi {
   return pages;
 }
 
-/** 展开策略行并点开第一条 Executor Session。 */
+/** 从汇总表点开 Executor Session。 */
 async function openFirstSession(view: ReturnType<typeof mount>): Promise<void> {
-  await flush(() => { (view.query('[data-testid="strategy-row-main"] button') as HTMLButtonElement).click(); });
   await flush(() => { (view.query('[data-testid="session-open-r1"]') as HTMLButtonElement).click(); });
   await flush(() => {});
 }

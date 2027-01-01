@@ -116,6 +116,8 @@ describe('trading workspace model', () => {
     expect(mergeSessionRows([stateRow], [pushed])).toEqual([pushed]);
     expect(mergeSessionRows(undefined, [pushed])).toEqual([pushed]);
     expect(mergeSessionRows([stateRow], [])).toEqual([stateRow]);
+    const refreshed = { ...stateRow, lastSeq: 20, metrics: { orders: 2, trades: 1 } };
+    expect(mergeSessionRows([refreshed], [{ ...pushed, lastSeq: 19 }])).toEqual([refreshed]);
   });
 
   test('findStrategy resolves against the session rows; legacy session lookup is gone', () => {

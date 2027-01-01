@@ -31,7 +31,6 @@ test.describe('US-47 复盘', () => {
 
     const row = page.locator('tr.dsh-invest-strategy-row').filter({ hasText: name }).first();
     await expect(row).toBeVisible({ timeout: 30_000 });
-    await row.locator('.dsh-invest-strategy-expand').click();
     await page.getByTestId(`session-open-${seeded.executorSessionId}`).click();
 
     const shell = page.locator('[data-session-shell]');

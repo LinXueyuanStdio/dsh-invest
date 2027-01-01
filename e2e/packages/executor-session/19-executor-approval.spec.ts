@@ -42,7 +42,6 @@ test('审批卡出现，批准请求打到 host，随后 composer 折叠', async
   await openTrading(page);
   const shell = page.locator('[data-executor-session-page]');
   if (!(await shell.isVisible().catch(() => false))) {
-    await page.locator(`[data-testid="strategy-row-${seeded.strategyId}"] .dsh-invest-strategy-expand`).click();
     await page.getByTestId(`session-open-${seeded.executorSessionId}`).click({ timeout: 20_000 });
   }
   await expect(shell).toBeVisible({ timeout: 25_000 });

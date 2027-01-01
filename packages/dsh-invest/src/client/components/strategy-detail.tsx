@@ -12,47 +12,19 @@
  * @module dsh-invest/client/components/strategy-detail
  */
 
-import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
-import { useEffect, useId, useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useId, useState, type ReactElement } from 'react';
 import { TabList } from 'dsh-invest-ui-primitives';
 import { FileText, Folder } from 'lucide-react';
-import { StrategyTableTools } from './strategy-table-tools.tsx';
-import { accountIdOfExecutorSession, executionModeOf, instrumentLabelOf, riskLimitsOf, type ExecutorSessionStatus, type ExecutorSessionSummary, type StrategyFileEntry } from '../../shared/trading/index.ts';
+import { StrategySessions, riskLabel } from './strategy-sessions.tsx';
+import { instrumentLabelOf, riskLimitsOf, type ExecutorSessionStatus, type StrategyFileEntry } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
-import { getOpenSession } from '../navigation.ts';
-import { latestExecutorSessionOf, type StrategyView } from '../trading-workspace.ts';
+import { latestExecutorSessionOf, strategyAccountLabels, type StrategyView } from '../trading-workspace.ts';
 import type { TradingApi } from '../trading-api.ts';
-import { durationOf, formatDate, formatMoney, formatPct, formatSignedMoney, pnlTone, sourceLabel } from '../trading-format.ts';
+import { formatDate, formatMoney, sourceLabel } from '../trading-format.ts';
 import { StatusPill } from './status-pill.tsx';
-import { csvField, rangeSince, type RangeId } from './table-kit.ts';
-
 
 /** 缺失数据的占位符。 */
 const MISSING = '—';
-
-/**
- * 可隐藏的 Executor Session 列。
- *
- * 名字与状态不在里面:藏掉它们等于把表格变成「看不出这是哪条 Executor Session」的数字块。
- * 顺序与表头一致。
- */
-const RUN_COLUMNS = ['type', 'accounts', 'risk', 'started', 'duration', 'pnl', 'orders', 'trades', 'session'] as const;
-
-/** Executor Session 列 id。 */
-type ExecutorSessionColumn = typeof RUN_COLUMNS[number];
-
-/** 列设置里的文案:直接复用表头,少一份会漂移的翻译。 */
-const RUN_COLUMN_LABELS: Readonly<Record<ExecutorSessionColumn, string>> = {
-  type: 'trading.sessions.type',
-  accounts: 'trading.sessions.account',
-  risk: 'trading.strategies.risk',
-  started: 'trading.sessions.started',
-  duration: 'trading.sessions.duration',
-  pnl: 'trading.metric.pnl',
-  orders: 'trading.sessions.orders',
-  trades: 'trading.sessions.trades',
-  session: 'trading.sessions.session',
-};
 
 /** 策略文件表的读取状态;`fallback` 是旧 host 没有目录路由时的已知两项。 */
 type FilesState =
@@ -101,28 +73,12 @@ export interface StrategyDetailProps {
   readonly onRunStrategy: () => void;
   readonly onBack: () => void;
   readonly api?: TradingApi;
-  /**
-   * Executor Session 聚合指标,键是 executorSessionId。
-   *
-   * 刻意是可选的外部入参而不是在本组件里读:`TradingState` 不含聚合,详情页只负责
-   * 「有就画、没有就写 —」。上层(Task 4 的页面)负责何时去读。
-   */
-  readonly summaries?: Readonly<Record<string, ExecutorSessionSummary>>;
-  /** 策略的会话行；由工作区页从状态/推送里取来。缺省按空清单。 */
-  readonly sessions?: readonly ExecutorSessionSummaryView[];
   /** 日期渲染用的语言标签;缺省时用 ISO 日期。 */
   readonly locale?: string;
   /** 刷新入口;缺省时不画 Auto/Refresh,而不是画一个点了没反应的按钮。 */
   readonly onRefresh?: () => void;
   /** 源 id → 当前语言的 label（来自 `/sources`）；缺省时显示 id。 */
   readonly sourceLabels?: Readonly<Record<string, string>>;
-}
-
-/** 风险模式文案。 */
-function riskLabel(t: Translate, ruleId: string): string {
-  if (ruleId === 'human-approval') return t('trading.risk.human');
-  if (ruleId === 'full-access') return t('trading.risk.fullAccess');
-  return ruleId;
 }
 
 /**
@@ -144,7 +100,7 @@ function sizeText(bytes: number): string {
  * @returns 详情页面。
  */
 export function StrategyDetail({
-  t, strategy, onOpenExecutorSession, onOpenJsonlExecutorSession, api, summaries, sessions, locale, onRefresh, sourceLabels,
+  t, strategy, onOpenExecutorSession, onOpenJsonlExecutorSession, api, locale, onRefresh, sourceLabels,
 }: StrategyDetailProps): ReactElement {
   const [strategyDocument, setStrategyDocument] = useState<DocumentState>(
     () => api?.readStrategyDocument === undefined ? { kind: 'unavailable' } : { kind: 'loading' },
@@ -159,12 +115,6 @@ export function StrategyDetail({
     () => api?.readStrategySignal === undefined ? { kind: 'unavailable' } : { kind: 'loading' },
   );
   const [signalAttempt, setSignalAttempt] = useState(0);
-  const [jsonlSessions, setJsonlSessions] = useState<readonly ExecutorSessionSummaryView[]>([]);
-  const [sessionQuery, setExecutorSessionQuery] = useState('');
-  const [sessionStatus, setExecutorSessionStatus] = useState<'all' | ExecutorSessionStatus>('all');
-  const [sessionRange, setExecutorSessionRange] = useState<RangeId>('all');
-  const [sessionSort, setExecutorSessionSort] = useState(false);
-  const [hidden, setHidden] = useState<ReadonlySet<ExecutorSessionColumn>>(new Set());
   useEffect(() => {
     const reader = api?.readStrategyDocument;
     if (reader === undefined) {
@@ -225,45 +175,9 @@ export function StrategyDetail({
     return () => { cancelled = true; };
   }, [api, strategy.id, signalAttempt]);
 
-  /*
-   * 会话行由工作区页下发（`/trading/state` + dataset 推送）。详情页不再自己读
-   * `/executor-sessions`：同一条数据读两次，两份还可能错开一拍。
-   */
-  useEffect(() => { setJsonlSessions(sessions ?? []); }, [sessions]);
-
   const docId = useId();
-
-  /*
-   * Runs 表就是执行会话表：数据来自会话日志。
-   * 映射成旧表的行形状，保留搜索/状态/时间范围/列开关等交互。
-   */
-  const executorSessions = jsonlSessions.map((row) => ({
-    id: row.executorSessionId,
-    slug: row.executorSessionId,
-    name: row.title ?? row.executorSessionId,
-    strategyId: strategy.id,
-    execution: { kind: row.mode ?? 'paper' as const, accounts: [] },
-    sessionId: row.sessionIds?.[0] ?? '',
-    status: (row.status ?? 'created') as ExecutorSessionStatus,
-    ...(row.startedAt === undefined ? {} : { startedAt: row.startedAt }),
-    riskRuleId: row.riskRuleId ?? '',
-    createdAt: row.createdAt,
-  })) as unknown as readonly StrategyView['executorSessions'][number][];
-  /*
-   * 详情页的 Runs 表是页面主体,所以工具条也要真的能筛:名字/别名搜索、状态过滤、
-   * 创建时间范围、按创建时间排序。列开关只动可选列。
-   */
-  const visibleExecutorSessions = useMemo(() => {
-    const needle = sessionQuery.trim().toLowerCase();
-    const since = rangeSince(sessionRange);
-    const rows = executorSessions.filter((executorSession) => (sessionStatus === 'all' || executorSession.status === sessionStatus)
-      && (since === 0 || executorSession.createdAt >= since)
-      && (needle === '' || executorSession.name.toLowerCase().includes(needle) || executorSession.slug.toLowerCase().includes(needle)));
-    return sessionSort ? [...rows].sort((left, right) => right.createdAt - left.createdAt) : rows;
-  }, [executorSessions, sessionQuery, sessionStatus, sessionRange, sessionSort]);
-  const columnOn = (id: ExecutorSessionColumn): boolean => !hidden.has(id);
-  const shownColumns = RUN_COLUMNS.filter((id) => columnOn(id));
-  const columnCount = 2 + shownColumns.length;
+  const { executorSessions } = strategy;
+  const accounts = strategyAccountLabels(strategy);
   /*
    * 策略级状态 = 最新那条 Executor Session 的状态,不是 `executorSessions[0]`(数组顺序不是时间顺序),
    * 也不是「只要有一个在跑就算运行中」:先停止旧 Executor Session 再新建一个,策略就是「待启动」;
@@ -271,7 +185,7 @@ export function StrategyDetail({
    */
   const latestExecutorSession = latestExecutorSessionOf(executorSessions);
   const status: ExecutorSessionStatus = latestExecutorSession?.status ?? 'created';
-  const sessionModes = [...new Set(executorSessions.map((executorSession) => executorSession.riskRuleId))];
+  const sessionModes = [...new Set(executorSessions.map((executorSession) => executorSession.riskRuleId).filter(Boolean))];
   const accountModes = [...new Set(strategy.accounts.map((account) => account.defaultRiskRuleId))];
   // 策略自身声明的模式优先于 Executor Session/账户的推导值;没有 Executor Session 时它就是唯一答案。
   const modes = strategy.strategy.riskRuleId === undefined
@@ -324,134 +238,15 @@ export function StrategyDetail({
     : strategy.strategy.updatedAt;
   const mark = strategy.name.slice(0, 1).toUpperCase();
 
-  /** 把当前可见的 Executor Session 导出成 CSV;内容就是屏幕上这批行。 */
-  function exportCsv(): void {
-    const header = [
-      t('trading.sessions.name'),
-      t('trading.session.status'),
-      ...shownColumns.map((id) => t(RUN_COLUMN_LABELS[id])),
-    ];
-    const rows = visibleExecutorSessions.map((executorSession) => {
-      const summary = summaries?.[executorSession.id];
-      const account = strategy.accounts.find((item) => item.id === accountIdOfExecutorSession(executorSession));
-      const all: Readonly<Record<ExecutorSessionColumn, string>> = {
-        type: t(`trading.mode.${executionModeOf(executorSession)}`),
-        accounts: account?.label ?? (executorSession.execution.kind === 'paper' ? t('trading.mode.paper') : MISSING),
-        risk: riskLabel(t, executorSession.riskRuleId),
-        started: executorSession.startedAt === undefined ? MISSING : formatDate(executorSession.startedAt, locale),
-        duration: summary === undefined ? MISSING : durationOf(summary.durationMs),
-        pnl: summary === undefined ? MISSING : `${formatSignedMoney(summary.pnl)} ${formatPct(summary.pnlPct)}`,
-        orders: summary === undefined ? MISSING : String(summary.orders),
-        trades: summary === undefined ? MISSING : String(summary.trades),
-        session: executorSession.sessionId === '' ? MISSING : t('trading.agent.attached'),
-      };
-      return [executorSession.name, t(`trading.session.status.${executorSession.status}`), ...shownColumns.map((id) => all[id])];
-    });
-    const csv = [header, ...rows].map((row) => row.map(csvField).join(',')).join('\n');
-    const anchor = document.createElement('a');
-    anchor.href = `data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`;
-    anchor.download = 'executorSessions.csv';
-    anchor.click();
-  }
-
   return (
     <div className="dsh-invest-strategy-detail">
-      <section className="dsh-invest-strategy-sessions-card">
-        <header className="dsh-invest-strategy-list-head">
-          <span className="dsh-invest-strategy-list-title">
-            {t('trading.sessions')} <span className="dsh-invest-strategy-card-count">{executorSessions.length}</span>
-          </span>
-          <StrategyTableTools
-            table="detail" t={t}
-            query={sessionQuery} onQuery={setExecutorSessionQuery}
-            status={sessionStatus} onStatus={setExecutorSessionStatus}
-            range={sessionRange} onRange={setExecutorSessionRange}
-            sorted={sessionSort} onSort={() => { setExecutorSessionSort((current) => !current); }}
-            columns={RUN_COLUMNS} columnLabel={(id) => t(RUN_COLUMN_LABELS[id])}
-            hidden={hidden} setHidden={setHidden}
-            onRefresh={onRefresh} onExport={exportCsv}
-          />
-        </header>
-        <div className="dsh-invest-strategy-table-wrap">
-          <table className="dsh-invest-strategy-table">
-            <thead>
-              <tr>
-                <th data-col="name">{t('trading.sessions.name')}</th>
-                <th data-col="status">{t('trading.session.status')}</th>
-                {columnOn('type') ? <th data-col="type">{t('trading.sessions.type')}</th> : null}
-                {columnOn('accounts') ? <th data-col="accounts">{t('trading.sessions.account')}</th> : null}
-                {columnOn('risk') ? <th data-col="risk">{t('trading.strategies.risk')}</th> : null}
-                {columnOn('started') ? <th data-col="started">{t('trading.sessions.started')}</th> : null}
-                {columnOn('duration') ? <th data-col="duration">{t('trading.sessions.duration')}</th> : null}
-                {columnOn('pnl') ? <th data-col="pnl">{t('trading.metric.pnl')}</th> : null}
-                {columnOn('orders') ? <th data-col="orders">{t('trading.sessions.orders')}</th> : null}
-                {columnOn('trades') ? <th data-col="trades">{t('trading.sessions.trades')}</th> : null}
-                {columnOn('session') ? <th data-col="session">{t('trading.sessions.session')}</th> : null}
-              </tr>
-            </thead>
-            <tbody>
-              {visibleExecutorSessions.length === 0 ? (
-                <tr><td colSpan={columnCount} className="dsh-invest-strategy-empty">{t(executorSessions.length === 0 ? 'trading.sessions.newEmpty' : 'trading.sessions.noMatch')}</td></tr>
-              ) : visibleExecutorSessions.map((executorSession) => {
-                const summary = summaries?.[executorSession.id];
-                const account = strategy.accounts.find((item) => item.id === accountIdOfExecutorSession(executorSession));
-                return (
-                  <tr
-                    key={executorSession.id}
-                    className="dsh-invest-strategy-row is-clickable"
-                    data-testid={`detail-session-row-${executorSession.id}`}
-                    onClick={() => { (onOpenJsonlExecutorSession ?? ((id: string) => { onOpenExecutorSession(id); }))(executorSession.id, executorSession.name); }}
-                  >
-                    <td data-col="name">
-                      <button
-                        type="button"
-                        className="dsh-invest-strategy-link"
-                        data-testid={`detail-session-${executorSession.id}`}
-                        onClick={(event) => { event.stopPropagation(); (onOpenJsonlExecutorSession ?? ((id: string) => { onOpenExecutorSession(id); }))(executorSession.id, executorSession.name); }}
-                      >
-                        {executorSession.name}
-                      </button>
-                    </td>
-                    <td data-col="status"><StatusPill status={executorSession.status} label={t(`trading.session.status.${executorSession.status}`)} /></td>
-                    {columnOn('type') ? <td data-col="type">{t(`trading.mode.${executionModeOf(executorSession)}`)}</td> : null}
-                    {columnOn('accounts') ? <td data-col="accounts">{account?.label ?? (executorSession.execution.kind === 'paper' ? t('trading.mode.paper') : MISSING)}</td> : null}
-                    {columnOn('risk') ? <td data-col="risk">{executorSession.riskRuleId === '' ? MISSING : riskLabel(t, executorSession.riskRuleId)}</td> : null}
-                    {columnOn('started') ? <td data-col="started">{executorSession.startedAt === undefined ? MISSING : formatDate(executorSession.startedAt, locale)}</td> : null}
-                    {columnOn('duration') ? <td data-col="duration">{summary === undefined ? MISSING : durationOf(summary.durationMs)}</td> : null}
-                    {columnOn('pnl') ? (
-                      <td data-col="pnl">
-                        {summary === undefined ? MISSING : (
-                          <span className="dsh-invest-strategy-pnl" data-tone={pnlTone(summary.pnl)}>
-                            {formatSignedMoney(summary.pnl)}
-                            <span className="dsh-invest-strategy-pnl-pct">{formatPct(summary.pnlPct)}</span>
-                          </span>
-                        )}
-                      </td>
-                    ) : null}
-                    {columnOn('orders') ? <td data-col="orders">{summary === undefined ? MISSING : summary.orders}</td> : null}
-                    {columnOn('trades') ? <td data-col="trades">{summary === undefined ? MISSING : summary.trades}</td> : null}
-                    {columnOn('session') ? (
-                      <td data-col="session">
-                        {executorSession.sessionId === '' ? MISSING : (
-                          <button
-                            type="button"
-                            className="dsh-invest-strategy-link"
-                            data-testid={`detail-session-agent-${executorSession.id}`}
-                            title={t('trading.agent.otherHint')}
-                            onClick={(event) => { event.stopPropagation(); getOpenSession()?.(executorSession.sessionId); }}
-                          >
-                            {t('trading.agent.attached')}
-                          </button>
-                        )}
-                      </td>
-                    ) : null}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <StrategySessions
+        t={t} strategies={[strategy]} locale={locale} onRefresh={onRefresh}
+        onOpen={(_, id, title) => {
+          if (onOpenJsonlExecutorSession) onOpenJsonlExecutorSession(id, title);
+          else onOpenExecutorSession(id);
+        }}
+      />
 
       <div className="dsh-invest-strategy-github">
         <div className="dsh-invest-strategy-files">
@@ -601,9 +396,9 @@ export function StrategyDetail({
                 <div>
                   <dt>{t('trading.strategy.accounts')}</dt>
                   <dd>
-                    {strategy.accounts.length === 0 ? t('trading.strategy.noAccounts') : (
+                    {accounts.length === 0 ? t('trading.strategy.noAccounts') : (
                       <span className="dsh-invest-strategy-chips">
-                        {strategy.accounts.map((account) => <span key={account.id}>{account.label}</span>)}
+                        {accounts.map(label => <span key={label}>{label}</span>)}
                       </span>
                     )}
                   </dd>

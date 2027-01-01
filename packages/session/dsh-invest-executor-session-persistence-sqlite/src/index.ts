@@ -86,6 +86,7 @@ interface Statements {
   readonly insertEvent: StatementSync;
   readonly insertEventIfAbsent: StatementSync;
   readonly selectRange: StatementSync;
+  readonly selectTypedRange: StatementSync;
   readonly selectSummaries: StatementSync;
   readonly upsertCheckpoint: StatementSync;
   readonly selectCheckpoint: StatementSync;
@@ -307,6 +308,9 @@ export function createSqliteExecutorSessionPersistence(
       updateSession: database.prepare('UPDATE session SET last_seq = ?, state = ?, title = ?, agents = ?, updated_at = ? WHERE session_id = ?'),
       insertEvent: database.prepare('INSERT INTO event(session_id, seq, at, type, body) VALUES (?, ?, ?, ?, ?)'),
       insertEventIfAbsent: database.prepare('INSERT OR IGNORE INTO event(session_id, seq, at, type, body) VALUES (?, ?, ?, ?, ?)'),
+      selectTypedRange: database.prepare(
+        'SELECT body FROM event WHERE session_id = ? AND type IN (SELECT value FROM json_each(?)) AND seq >= ? AND seq <= ? ORDER BY seq LIMIT ?',
+      ),
       selectRange: database.prepare(
         'SELECT body FROM event WHERE session_id = ? AND seq >= ? AND seq <= ? ORDER BY seq LIMIT ?',
       ),
@@ -881,7 +885,9 @@ export function createSqliteExecutorSessionPersistence(
       rowOf(statements, sessionId);
       const { from, to, limit } = rangeOptions(readOptions);
       if (limit === 0) return [];
-      const rows = statements.selectRange.all(sessionId, from, to, limit) as Array<{ body: string }>;
+      const rows = (readOptions.types === undefined
+        ? statements.selectRange.all(sessionId, from, to, limit)
+        : statements.selectTypedRange.all(sessionId, JSON.stringify(readOptions.types), from, to, limit)) as Array<{ body: string }>;
       return rows.map((row) => structuredClone(parseExecutorEvent(JSON.parse(row.body) as unknown)));
     },
     async readHeader(sessionId) {

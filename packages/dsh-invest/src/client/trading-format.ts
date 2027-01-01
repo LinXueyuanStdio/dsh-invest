@@ -61,10 +61,11 @@ export function formatMoney(value: number | undefined, currency = '$'): string {
  * 带符号的金额:正数带 `+`,零与负数沿用 {@link formatMoney}。
  *
  * @param value - 金额。
+ * @param currency - 金额前缀。
  * @returns 例如 `+$248.06`、`-$14.20`、`$0.00`;非有限数时 `—`。
  */
-export function formatSignedMoney(value: number): string {
-  return value > 0 ? `+${formatMoney(value)}` : formatMoney(value);
+export function formatSignedMoney(value: number, currency = '$'): string {
+  return value > 0 ? `+${formatMoney(value, currency)}` : formatMoney(value, currency);
 }
 
 /**

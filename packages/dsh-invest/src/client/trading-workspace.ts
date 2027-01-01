@@ -25,7 +25,7 @@ export interface StrategyView {
   readonly name: string;
   readonly strategy: Strategy;
   readonly accounts: readonly TradingAccount[];
-  readonly executorSessions: readonly ExecutorSession[];
+  readonly executorSessions: readonly (ExecutorSession & Pick<ExecutorSessionSummaryView, 'metrics' | 'accountIds' | 'accountLabels'>)[];
   readonly dataProviderIds: readonly string[];
   /**
    * 策略级状态 = **最新那条 Executor Session** 的状态;没有 Executor Session 时 `created`(设计稿的 Draft)。
@@ -46,7 +46,7 @@ export function lastActivityOf(executorSession: ExecutorSession): number {
 /**
  * 最新的 Executor Session:按 `createdAt` 取最大;同一毫秒时**后出现的**算更新。
  *
- * 列表的父行胶囊、详情的 About 胶囊与详情文件区的 `sessions/` 最近变更都走这一处,
+ * 策略行的状态胶囊、详情的 About 胶囊与详情文件区的 `sessions/` 最近变更都走这一处,
  * 所以三处不会各自挑一条 Executor Session 而互相矛盾。
  *
  * @param executorSessions - 候选 Executor Session。
@@ -60,7 +60,7 @@ export function latestExecutorSessionOf(executorSessions: readonly ExecutorSessi
 }
 
 /** 一条会话摘要折成策略投影用的 `ExecutorSession` 形状。 */
-function executorSessionOfSummary(row: ExecutorSessionSummaryView): ExecutorSession {
+function executorSessionOfSummary(row: ExecutorSessionSummaryView, strategyId: string): StrategyView['executorSessions'][number] {
   const accountIds = row.accountIds ?? [];
   const execution = row.mode === 'backtest'
     ? { kind: 'backtest' as const, initialCash: 0 }
@@ -74,18 +74,22 @@ function executorSessionOfSummary(row: ExecutorSessionSummaryView): ExecutorSess
     id: row.executorSessionId,
     slug: row.executorSessionId,
     name: row.title ?? row.executorSessionId,
-    strategyId: row.strategyId ?? '',
+    strategyId,
     execution,
     sessionId: row.sessionIds?.[0] ?? '',
     status: row.status ?? 'created',
     riskRuleId: row.riskRuleId ?? '',
     createdAt: row.createdAt,
     ...(row.startedAt === undefined ? {} : { startedAt: row.startedAt }),
-  } as unknown as ExecutorSession;
+    ...(row.stoppedAt === undefined ? {} : { stoppedAt: row.stoppedAt }),
+    ...(row.mode !== 'backtest' && row.accountIds ? { accountIds: row.accountIds } : {}),
+    ...(row.accountLabels ? { accountLabels: row.accountLabels } : {}),
+    ...(row.metrics === undefined ? {} : { metrics: row.metrics }),
+  };
 }
 
 /**
- * 合并两份会话摘要：`overlay`（dataset 推送）覆盖 `primary`（`/trading/state`）里同 id 的行。
+ * 合并两份会话摘要：同 id 取日志序号较新的一行，序号相同优先推送。
  *
  * 推送带的是最新的状态；状态接口带的是「页面刚打开时就能画」的底稿。
  */
@@ -95,7 +99,10 @@ export function mergeSessionRows(
 ): readonly ExecutorSessionSummaryView[] {
   const byId = new Map<string, ExecutorSessionSummaryView>();
   for (const row of primary ?? []) byId.set(row.executorSessionId, row);
-  for (const row of overlay) byId.set(row.executorSessionId, row);
+  for (const row of overlay) {
+    const previous = byId.get(row.executorSessionId);
+    if (!previous || previous.lastSeq <= row.lastSeq) byId.set(row.executorSessionId, row);
+  }
   return [...byId.values()];
 }
 
@@ -133,7 +140,7 @@ export function listStrategies(
   for (const account of state.accounts.items) accounts.set(account.id, account);
   for (const account of state.paperAccounts ?? []) accounts.set(account.id, account);
   return strategies.map((strategy) => {
-    const own = sessionRowsOfStrategy(strategy, sessions).map(executorSessionOfSummary);
+    const own = sessionRowsOfStrategy(strategy, sessions).map(row => executorSessionOfSummary(row, strategy.id));
     const ownAccounts = accountIdsOfExecutorSessions(own, strategy.id)
       .map((id) => accounts.get(id))
       .filter((account): account is TradingAccount => account !== undefined);
@@ -149,6 +156,15 @@ export function listStrategies(
       lastActivityAt: own.reduce((latest, row) => Math.max(latest, lastActivityOf(row)), strategy.updatedAt),
     };
   });
+}
+
+/** 工作区账户与会话自带的模拟账户共用名称；模拟账户只参与展示，不加入开户选择器。 */
+export function strategyAccountLabels(strategy: StrategyView): string[] {
+  const labels = new Set(strategy.accounts.map(account => account.label));
+  for (const session of strategy.executorSessions) {
+    for (const label of Object.values(session.accountLabels ?? {})) labels.add(label);
+  }
+  return [...labels];
 }
 
 /** 按 id 取策略投影。 */
