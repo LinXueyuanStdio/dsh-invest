@@ -3,11 +3,14 @@
 本项目的版本记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [1.0.0] - 2027-01-01
+## [1.0.0] - 2027-01-02
 
 - 确立应用插件的 1.x 兼容约定，覆盖导航、页面注册、场景声明与订阅。应用可独立更新，新增可选能力通过服务探测使用。
 - 浏览器插件可通过 `ctx.invest.colorScheme` 订阅涨跌配色，原有客户端导出继续可用。
 - 持仓快照可携带目录中的标的名称，展示名称不参与交易标的身份比较。
+- 重组 `invest_action`：`catalog.*`、`quote.read`、`detail.*` 合并为 `data.*`（搜索、报价、标的档案与场景）；账户与持仓改从执行会话读取（`executor.list_accounts` / `executor.read_account` / `executor.list_positions`），策略归因归入 `strategy.*`。旧动作名不再提供，迁移表见 v1.0.0 发布说明。
+- 新增研究数据订阅动作 `data.subscribe` / `data.list_subscriptions` / `data.unsubscribe`，与执行会话订阅分开，并按工作区隔离。
+- 行情与首页共用按场景的数据源选择与凭据配置；缺少凭据时保留卡片并在保存后恢复。
 
 ## [0.22.0] - 2026-12-31
 
