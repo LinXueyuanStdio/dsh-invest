@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { it, expect, vi } from 'vitest';
-import { metaActions, referenceErrors, registeredActions } from '../../../scripts/action-registry.ts';
+import { metaActions, referenceErrors, registeredActions } from '../../../../../scripts/action-registry.ts';
 import { validateArgs } from '../../../src/host/actions/args.ts';
 import { checkGuide } from './guide-examples.ts';
 import { missingResults, returnError } from '../../returns/contract.ts';

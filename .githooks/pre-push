@@ -10,7 +10,7 @@ while read -r local_ref sha remote_ref remote_sha; do
     if git cat-file -e "$remote_sha^{commit}" 2>/dev/null &&
        git diff --quiet --no-renames "$remote_sha" "$sha" -- \
          apps/docs 'packages/*/src/*' 'apps/*/src/*' 'integrations/*/src/*' \
-         packages/dsh-invest/scripts/action-registry.ts packages/dsh-invest/scripts/collect-actions.mjs \
+         scripts/action-registry.ts packages/dsh-invest/scripts/collect-actions.mjs \
          packages/dsh-invest/vitest.returns.config.mjs packages/dsh-invest/tests/returns \
          packages/dsh-invest/tests/host/actions packages/dsh-invest/tests/host/data 'packages/*/tests/*/*actions.spec.ts' \
          packages/dsh-invest/tests/host/onboarding-routes.spec.ts packages/dsh-invest-watchlist/tests/host \

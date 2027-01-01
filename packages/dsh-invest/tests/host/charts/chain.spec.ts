@@ -88,7 +88,7 @@ describe('场景二全栈:关掉页面也能把指标写进 chart.json', () => {
 
     const result = await invoke(
       broker,
-      { name: 'chart.apply_script', args: { source: 'plot(ta.ema(close, 20))', title: 'EMA' } },
+      { name: 'chart.apply_script', args: { scriptSource: 'plot(ta.ema(close, 20))', title: 'EMA' } },
       { sessionId: 'session-a', cwd: dir },
     );
     expect(result.ok).toBe(true);

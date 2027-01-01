@@ -11,7 +11,7 @@ on:
       - "integrations/*/icon.svg"
       - "packages/**/src/**"
       - "apps/*/src/**"
-      - "packages/dsh-invest/scripts/action-registry.ts"
+      - "scripts/action-registry.ts"
       - "packages/dsh-invest/scripts/collect-actions.mjs"
       - "packages/dsh-invest/vitest.returns.config.mjs"
       - "packages/dsh-invest/tests/returns/**"

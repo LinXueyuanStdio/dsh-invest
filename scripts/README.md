@@ -6,6 +6,7 @@
 
 | 位置 | 内容 |
 | --- | --- |
+| `action-registry.ts` | 文档生成与契约测试共用的跨包动作注册表，由 esbuild 或 Vitest 加载 |
 | `release.mjs` + `release/` | 双通道发布：顺序、打包、安装验证、发布、晋升；判据用例是 `release/*.test.mjs` |
 | `e2e/` | 端到端运行器与帮手：起隔离 DSH、行情缓存、失败取证、job summary、对话用例夹 |
 | `gates/` | 门禁与它们的 `*-baseline.json`：lint、duplication、identity-parsing、技能引用、打包安装、锁文件 |
@@ -13,7 +14,7 @@
 | `install-git-hooks.mjs` | `pnpm install` 的 `prepare` 调用，把 `core.hooksPath` 指向 `.githooks` |
 
 单文件工具放 `scripts/` 根；一簇同主题的多文件放自己的目录；基线 JSON 与门禁脚本同目录。
-脚本一律 ESM（`.mjs`），仓库根从 `import.meta.url` 上溯，不依赖当前工作目录。
+直接运行的脚本一律 ESM（`.mjs`），仓库根从 `import.meta.url` 上溯，不依赖当前工作目录。
 
 ## 命令
 

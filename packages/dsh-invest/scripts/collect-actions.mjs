@@ -41,7 +41,7 @@ export async function collectActions() {
         const errors = referenceErrors(actions);
         if (errors.length) throw Error(errors.join('\\n'));
         process.stdout.write(JSON.stringify(actions));`,
-      resolveDir: root,
+      resolveDir: repo,
     },
     absWorkingDir: repo, write: false, metafile: true, platform: 'node', format: 'esm', bundle: true,
     banner: { js: "import {createRequire} from 'node:module'; const require = createRequire(import.meta.url);" },

@@ -34,6 +34,10 @@ const contracts: Contract[] = [
     empty: [], expected: 'not-covered',
   },
   {
+    id: 'board-members', params: { board: 'gn_TOPCon' }, invalid: { board: 'bad' },
+    empty: [], expected: 'not-covered',
+  },
+  {
     id: 'option-chain', params: { underlying: '510050' }, invalid: { underlying: '510050', month: '2026/12' },
     empty: { result: { data: { contractMonth: [] } } }, expected: 'not-covered',
   },

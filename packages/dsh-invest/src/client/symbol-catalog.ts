@@ -17,12 +17,15 @@ import type { WatchlistQuote } from '../shared/watchlist.ts';
 import type {
   SymbolCatalogPort,
   SymbolCatalogRow,
+  SymbolQuoteTarget,
   SymbolSearchResult,
   SymbolSourceInfo,
   SymbolStatusResult,
   SymbolWarmInfo,
   SymbolWarmResult,
 } from './components/symbol-search-panel.tsx';
+
+export type { SymbolQuoteTarget };
 
 /** 造目录端口的入参。 */
 export interface SymbolCatalogApiOptions {
@@ -279,10 +282,6 @@ export function createSymbolCatalogApi(options: SymbolCatalogApiOptions = {}): S
     },
   };
 }
-
-import type { SymbolQuoteTarget } from './components/symbol-search-panel.tsx';
-
-export type { SymbolQuoteTarget } from './components/symbol-search-panel.tsx';
 
 /** 一次报价请求最多带多少条;面板的可见窗口远小于它。 */
 const QUOTE_BATCH_MAX = 200;

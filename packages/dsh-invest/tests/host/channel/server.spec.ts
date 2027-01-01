@@ -20,7 +20,11 @@ import {
   type ClientFrame,
   type HostFrame,
 } from '../../../src/host/channel/frames.ts';
-import { apply, isLoopback } from '../../../src/index.ts';
+import { apply, createInvestHandler, isLoopback } from '../../../src/index.ts';
+import { DEFAULT_PREFS } from '../../../src/shared/prefs.ts';
+import { DEFAULT_CHART_DOCUMENT } from '../../../src/shared/document.ts';
+import { oneChartCharts } from '../helpers/charts.ts';
+import { invoke, json } from '../helpers/http.ts';
 import type { InvestActionInfo } from '../../../src/shared/actions.ts';
 import type { ScriptEngineInfo } from '../../../src/shared/indicator/engine.ts';
 
@@ -564,6 +568,36 @@ describe('epoch 接管', () => {
 });
 
 describe('isCurrentEpoch', () => {
+  test('直接 POST 图表只允许当前页面提交，旧 epoch 即使使用空补丁也被拒绝', async () => {
+    const channel = createChannel();
+    onTestFinished(() => channel.dispose());
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready({ epoch: 2 }));
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      charts: () => oneChartCharts({
+        file: '/tmp/dsh-invest-test/chart.json',
+        load: async () => ({ ok: true, doc: DEFAULT_CHART_DOCUMENT, source: 'default' }),
+        commit: async () => ({ ok: true, revision: 1 }),
+        replace: async () => ({ ok: true, revision: 1 }),
+      }),
+      isCurrentEpoch: (epoch) => channel.isCurrentEpoch(epoch),
+    });
+    const post = (epoch: string, patch: object) => invoke(handler, {
+      method: 'POST', url: '/charts/main',
+      headers: { 'x-dsh-invest-epoch': epoch },
+      chunks: [JSON.stringify({ patch, baseRevision: 0 })],
+    });
+    for (const patch of [{ symbol: 'ETH' }, {}]) {
+      const stale = await post('1', patch);
+      expect(stale.statusCode).toBe(409);
+      expect(json(stale)).toMatchObject({ code: 'superseded' });
+    }
+    const current = await post('2', { symbol: 'ETH' });
+    expect(current.statusCode).toBe(200);
+    expect(json(current)).toEqual({ revision: 1 });
+  });
+
   test('没有活动页面时任何 epoch 都算当前(不拒绝写)', () => {
     const channel = createChannel();
     expect(channel.isCurrentEpoch(1)).toBe(true);

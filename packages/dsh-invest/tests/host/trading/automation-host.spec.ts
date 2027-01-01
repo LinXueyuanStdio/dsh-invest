@@ -342,7 +342,8 @@ it('routes a chat preview through invest_action, then requires live confirmation
   const tool = tools.find((item) => item.name === 'invest_action')!;
   const call = (name: string, args: unknown) => tool.execute({ name: 'executor.automation.' + name, args },
     { agent: { session: { id: 'chat' } } });
-  const args = { executorSessionId: session, ...derivative('linear-usdt', 'short') };
+  const { id: automationId, ...input } = derivative('linear-usdt', 'short');
+  const args = { executorSessionId: session, automationId, ...input };
   const preview = await call('preview', args);
   expect(preview).toMatchObject({ ok: true, result: { reserved: 20 } });
   expect(ask).not.toHaveBeenCalled();
@@ -355,7 +356,7 @@ it('routes a chat preview through invest_action, then requires live confirmation
   expect(broker.decide(session, broker.pending(session)[0]!, 'approved')).toBe(true);
   await vi.advanceTimersByTimeAsync(1500);
   expect(orders).toMatchObject([{ side: 'sell', qty: 2, leverage: 2 }]);
-  expect(await call('stop', { executorSessionId: session, id: args.id })).toMatchObject({ ok: true, result: { status: 'stopped' } });
+  expect(await call('stop', { executorSessionId: session, automationId })).toMatchObject({ ok: true, result: { status: 'stopped' } });
 });
 
 it('accepts only an explicit human response to the live strategy review', async () => {
