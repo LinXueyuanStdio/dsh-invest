@@ -16,7 +16,7 @@ export function TurnoverBody(props: {
   closed: boolean;
 }): ReactNode {
   const { value, t, locale, closed } = props;
-  const [days, setDays] = useState(5);
+  const [days, setDays] = useState<number>(TURNOVER_PARAMS.limit);
   // 按日期固定读数，避免新交易日到来时选中位置对应到另一天。
   const [pinned, setPinned] = useState<string>();
   const [hover, preview] = useState<string>();

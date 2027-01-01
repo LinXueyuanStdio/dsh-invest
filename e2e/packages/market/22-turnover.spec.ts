@@ -24,8 +24,12 @@ test('两市成交额可预览、固定和触屏拖动，切区间不重订', as
   const card = panel.locator('[data-section="turnover"]');
   const chart = card.getByRole('slider');
   const bars = chart.locator('.dsh-invest-market-turnover-bar');
-  await expect(bars).toHaveCount(5);
+  await expect(bars).toHaveCount(60);
+  await expect(card.getByRole('button', { name: /^60/ })).toHaveAttribute('aria-pressed', 'true');
   await card.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await page.screenshot({ path: info.outputPath('turnover-default.png') });
+  await card.getByRole('button', { name: /^5/ }).click();
+  await expect(bars).toHaveCount(5);
   await bars.first().hover();
   await expect(card).toContainText(points[55]!.date);
   await card.locator('h3').hover();

@@ -47,6 +47,10 @@ describe('TurnoverBody', () => {
       date: '2026-11-' + (10 + i), amount: n * 1e9,
     }));
     mounted = mountTurnover({ points });
+    expect(mounted.queryAll('.dsh-invest-market-turnover-bar')).toHaveLength(points.length);
+    const fiveDays = mounted.query('button[aria-pressed]') as HTMLButtonElement;
+    expect(fiveDays.textContent).toBe('5D');
+    await flush(() => fiveDays.click());
     await press('Home');
     expect(mounted.query('[role=slider]')?.getAttribute('aria-valuetext')).toContain('2026-11-15 4.00B');
     expect(mounted.query('.dsh-invest-market-turnover-change')?.textContent).toBe('-1.00B -20.00%');
