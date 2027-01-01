@@ -6,13 +6,14 @@
  *
  * 路径（调用方已剥掉 `/dsh-invest`）：
  *  - `GET|HEAD /scenes` → `{ ok: true, data: { scenes: SceneReport[], mode } }`
+ *  - `POST /scenes/:scene/choices` body `{ queries }` → 当前请求的候选与配置入口
  *  - `PUT /scenes/:scene/exclude` body `{ source, excluded }` → `{ ok: true }`
  *  - `PUT /scenes/:scene/pin` body `{ source: string | null }` → `{ ok: true }`
  *
  * @module dsh-invest/host/invest/scenes/routes
  */
 
-import { isSceneId, isSceneSourceId, type SceneReport, type SceneSelectionMode } from '../../../shared/invest/scene.ts';
+import { isSceneId, isSceneSourceId, type SceneChoices, type SceneReport, type SceneSelectionMode } from '../../../shared/invest/scene.ts';
 
 /** 请求的最小面。 */
 export interface SceneRouteRequest {
@@ -32,6 +33,7 @@ export interface SceneRouteResponse {
 
 /** 路由依赖。 */
 export interface SceneRouteDeps {
+  readonly choices?: (scene: string, queries: readonly unknown[], workspace?: string) => Promise<SceneChoices | undefined>;
   /** 当前读数。 */
   readonly reports: (workspace: string | undefined) => readonly SceneReport[];
   /** 写/取消排除项。 */
@@ -54,7 +56,7 @@ export interface SceneRouteDeps {
   readonly warn?: (message: string) => void;
 }
 
-/** body 上限：一个 source + 一个布尔，16 KiB 已经非常宽。 */
+/** 限制选源参数与写入请求的大小。 */
 const MAX_BODY = 16 * 1024;
 
 /** 只接受 GET/HEAD。 */
@@ -74,7 +76,8 @@ export async function handleSceneRoute(
   route: string,
   deps: SceneRouteDeps,
 ): Promise<boolean> {
-  if (route !== '/scenes' && !/^\/scenes\/[^/]+\/(exclude|pin)$/u.test(route)) return false;
+  const match = /^\/scenes\/([^/]+)\/(exclude|pin|choices)$/u.exec(route);
+  if (route !== '/scenes' && !match) return false;
   if (!isLoopback(req)) {
     sendError(res, 403, 'forbidden', '只允许本机访问。');
     return true;
@@ -94,11 +97,10 @@ export async function handleSceneRoute(
     return true;
   }
 
-  if (method !== 'PUT') {
+  if (method !== (match?.[2] === 'choices' ? 'POST' : 'PUT')) {
     sendError(res, 405, 'method-not-allowed', `不支持 ${method}。`);
     return true;
   }
-  const match = /^\/scenes\/([^/]+)\/(exclude|pin)$/u.exec(route);
   const scene = decodeURIComponent(match?.[1] ?? '');
   const kind = match?.[2];
   if (!isSceneId(scene) || kind === undefined) {
@@ -111,6 +113,18 @@ export async function handleSceneRoute(
     return true;
   }
   const workspace = await workspaceOf(req, deps);
+  if (kind === 'choices') {
+    const queries = (body as { queries?: unknown } | null)?.queries;
+    if (!Array.isArray(queries) || !queries.length || queries.length > 32
+      || queries.some(query => !query || typeof query !== 'object' || Array.isArray(query))) {
+      sendError(res, 400, 'bad-request', 'queries 必须包含 1 至 32 组场景参数。');
+      return true;
+    }
+    const data = await deps.choices?.(scene, queries, workspace);
+    if (!data) sendError(res, 404, 'not-found', '场景不存在。');
+    else sendJson(res, 200, { ok: true, data });
+    return true;
+  }
   if (kind === 'exclude') {
     const parsed = parseExclude(body);
     if (parsed === undefined) {

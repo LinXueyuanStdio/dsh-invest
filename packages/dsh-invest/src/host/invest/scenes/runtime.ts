@@ -20,6 +20,7 @@ import { dataError, type DataError } from '../../../shared/market/result.ts';
 import {
   DEFAULT_SCENE_BUDGET_MS,
   type SceneBinding,
+  type SceneChoices,
   type SceneDeclaration,
   type SceneReport,
   type SceneSample,
@@ -52,6 +53,8 @@ export {
 /** runtime 构造参数。 */
 export interface SceneRuntimeOptions {
   readonly registry: SceneRegistry;
+  /** 按 dataset 所属插件匹配凭据表单。 */
+  credentialProvider?(source: string, plugin?: string): string | undefined;
   readonly stats: SceneStatsStore;
   readonly reader: Pick<DatasetReader, 'read'>;
   /** 按 candidate source 取 provider；撤销后返回 undefined。 */
@@ -76,6 +79,7 @@ export interface SceneRuntime extends SceneReadPort {
   candidates(sceneId: string): readonly CandidateInput[];
   /** 诊断：一个场景的完整读数。 */
   report(sceneId: string, workspace?: string): SceneReport | undefined;
+  choices(sceneId: string, queries: readonly unknown[], workspace?: string): Promise<SceneChoices | undefined>;
   /** 诊断：全部场景。 */
   reports(workspace?: string): readonly SceneReport[];
 }
@@ -154,6 +158,61 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
     }
   };
 
+  const configuredFor = async (sceneId: string, candidate: SceneCandidate, workspace?: string) => {
+    const available = candidate.binding.available;
+    let configured: boolean | undefined = true;
+    if (typeof available === 'function') {
+      try {
+        const verdict = await withDeadline(Promise.resolve().then(() =>
+          available(workspace === undefined ? {} : { workspace })));
+        configured = verdict === TIMED_OUT ? undefined : verdict !== false;
+        if (verdict === TIMED_OUT) {
+          const key = `${sceneId}\u0000timeout\u0000${candidate.source}`;
+          if (!warnedAvailability.has(key)) {
+            warnedAvailability.add(key);
+            options.warn?.(`场景 '${sceneId}' 的候选 '${candidate.source}' 可用性检查超时(${availabilityTimeoutMs}ms)`);
+          }
+        }
+      } catch (error) {
+        const key = `${sceneId}\u0000${candidate.source}`;
+        if (!warnedAvailability.has(key)) {
+          warnedAvailability.add(key);
+          options.warn?.(`场景 '${sceneId}' 的候选 '${candidate.source}' 可用性检查失败：${describeError(error)}`);
+        }
+        configured = undefined;
+      }
+    }
+    if (available) remember(candidate.binding, workspace, configured === true);
+    return configured;
+  };
+
+  const coverage = async (sceneId: string, candidate: SceneCandidate, params: unknown, workspace?: string) => {
+    const supports = candidate.binding.supports;
+    if (typeof supports !== 'function') return 'usable';
+    try {
+      const verdict = await withDeadline(Promise.resolve().then(() => supports({
+        params,
+        ...(workspace === undefined ? {} : { workspace }),
+      })));
+      if (verdict === TIMED_OUT) {
+        const key = `${sceneId}\u0000supports-timeout\u0000${candidate.source}`;
+        if (!warnedAvailability.has(key)) {
+          warnedAvailability.add(key);
+          options.warn?.(`场景 '${sceneId}' 的候选 '${candidate.source}' 覆盖检查超时(${availabilityTimeoutMs}ms)`);
+        }
+        return 'not-covered';
+      }
+      return verdict === false ? 'not-covered' : 'usable';
+    } catch (error) {
+      const key = `${sceneId}\u0000supports\u0000${candidate.source}`;
+      if (!warnedAvailability.has(key)) {
+        warnedAvailability.add(key);
+        options.warn?.(`场景 '${sceneId}' 的候选 '${candidate.source}' 覆盖检查失败：${describeError(error)}`);
+      }
+      return 'not-covered';
+    }
+  };
+
   const usableCandidates = async (
     sceneId: string,
     candidates: readonly SceneCandidate[],
@@ -162,55 +221,8 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
   ): Promise<{ usable: readonly SceneCandidate[]; error?: DataError }> => {
     // 每个请求独立保存结果，不能从可能已被并发请求改写的诊断缓存反查。
     const verdicts = await Promise.all(candidates.map(async (candidate) => {
-      const available = candidate.binding.available;
-      let configured = true;
-      if (typeof available === 'function') {
-        try {
-          const verdict = await withDeadline(Promise.resolve().then(() =>
-            available(workspace === undefined ? {} : { workspace })));
-          configured = verdict !== TIMED_OUT && verdict !== false;
-          if (verdict === TIMED_OUT) {
-            const key = `${sceneId}\u0000timeout\u0000${candidate.source}`;
-            if (!warnedAvailability.has(key)) {
-              warnedAvailability.add(key);
-              options.warn?.(`场景 '${sceneId}' 的候选 '${candidate.source}' 可用性检查超时(${availabilityTimeoutMs}ms)`);
-            }
-          }
-        } catch (error) {
-          const key = `${sceneId}\u0000${candidate.source}`;
-          if (!warnedAvailability.has(key)) {
-            warnedAvailability.add(key);
-            options.warn?.(`场景 '${sceneId}' 的候选 '${candidate.source}' 可用性检查失败：${describeError(error)}`);
-          }
-          configured = false;
-        }
-      }
-      if (available) remember(candidate.binding, workspace, configured);
-      if (!configured) return 'unconfigured';
-      const supports = candidate.binding.supports;
-      if (typeof supports !== 'function') return 'usable';
-      try {
-        const verdict = await withDeadline(Promise.resolve().then(() => supports({
-          params,
-          ...(workspace === undefined ? {} : { workspace }),
-        })));
-        if (verdict === TIMED_OUT) {
-          const key = `${sceneId}\u0000supports-timeout\u0000${candidate.source}`;
-          if (!warnedAvailability.has(key)) {
-            warnedAvailability.add(key);
-            options.warn?.(`场景 '${sceneId}' 的候选 '${candidate.source}' 覆盖检查超时(${availabilityTimeoutMs}ms)`);
-          }
-          return 'not-covered';
-        }
-        return verdict === false ? 'not-covered' : 'usable';
-      } catch (error) {
-        const key = `${sceneId}\u0000supports\u0000${candidate.source}`;
-        if (!warnedAvailability.has(key)) {
-          warnedAvailability.add(key);
-          options.warn?.(`场景 '${sceneId}' 的候选 '${candidate.source}' 覆盖检查失败：${describeError(error)}`);
-        }
-        return 'not-covered';
-      }
+      if (!await configuredFor(sceneId, candidate, workspace)) return 'unconfigured';
+      return coverage(sceneId, candidate, params, workspace);
     }));
     const usable = candidates.filter((_, index) => verdicts[index] === 'usable');
     const pinned = mode === 'declared' ? undefined : options.pinnedOf?.(workspace, sceneId);
@@ -387,6 +399,30 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
     },
 
     reports: (workspace) => registry.list().map((scene) => reportOf(scene, workspace)),
+
+    async choices(sceneId, queries, workspace) {
+      const scene = registry.scene(sceneId);
+      if (!scene) return undefined;
+      const all = registry.candidatesOf(sceneId);
+      const report = arbiter.report(planeOf(scene), all, workspace);
+      const candidates = await Promise.all(all.map(async (candidate): Promise<SceneChoices['candidates'][number]> => {
+        const { source, binding } = candidate;
+        const health = report.candidates.find(row => row.source === source);
+        if (health?.excluded) return { source, status: 'excluded' };
+        const provider = options.providerOf(source);
+        if (!provider) return { source, status: 'blocked' };
+        const supported = await Promise.all(queries.map(params => coverage(sceneId, candidate, params, workspace)));
+        if (supported.includes('not-covered')) return { source, status: 'unsupported' };
+        const configured = await configuredFor(sceneId, candidate, workspace);
+        if (configured === false) {
+          const plugin = provider.plugin ?? binding.plugin;
+          const providerId = options.credentialProvider?.(source, plugin);
+          return { source, status: 'unconfigured', ...(providerId ? { providerId } : {}) };
+        }
+        return { source, status: configured && !health?.blocked ? 'available' : 'blocked' };
+      }));
+      return { mode, pinned: report.pinned ?? null, candidates };
+    },
 
     async configured(sceneId, params, workspace) {
       if (registry.scene(sceneId) === undefined) return undefined;

@@ -131,7 +131,7 @@ export function StockActivity(props: Limits & { page: MarketTabProps }) {
         onClick={() => { choose(key); expand(false); }}>{t(`activity.${key}`)}</button>)}
     </div>
     {approach && <small>{nearby[0]?.day} {t('activity.approachHint')}</small>}
-    {hiddenByConfiguration(state) ? <small>{t(view === 'signals' ? 'activity.key' : 'state.empty')}</small> :
+    {hiddenByConfiguration(state) && <small>{t(view === 'signals' ? 'activity.key' : 'state.empty')}</small>}
       <SectionBody state={state} t={t} closed={closed}
         related={view === 'limits' ? props.matching : approach ? [movers] : []}>{() => rows.length ? <>
         {view === 'flow' && movers.status === 'ready' && <small>
@@ -139,7 +139,7 @@ export function StockActivity(props: Limits & { page: MarketTabProps }) {
         </small>}
         <div className="dsh-invest-market-activity-list">{expanded ? rows : rows.slice(0, 3)}</div>
         {view === 'limits' && <small>{props.date}{events.some(e => e.kind === 'opened') && ' · ' + t('activity.hint')}</small>}
-      </> : <EmptyState t={t} closed={closed} />}</SectionBody>}
+      </> : <EmptyState t={t} closed={closed} />}</SectionBody>
   </Section>;
 }
 

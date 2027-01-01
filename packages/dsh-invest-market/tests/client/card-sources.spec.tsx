@@ -1,8 +1,9 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { Card, Section, SectionBody } from '../../src/client/components/modules/shared.tsx';
 import { DICT_ZH, fallbackTranslate, type DictKey, type Translate } from '../../src/client/i18n.ts';
 import type { DatasetState } from '../../src/client/use-dataset.ts';
-import { mount } from './helpers/kit.ts';
+import { CardMenuContext } from '../../src/client/components/card-menu.tsx';
+import { flush, mount } from './helpers/kit.ts';
 
 const tZh: Translate = key => DICT_ZH[key as DictKey] ?? key;
 const retry = () => {};
@@ -49,5 +50,90 @@ it('独立榜单标题按语言显示实际来源，未知来源保留提供方�
     expect(label()?.getAttribute('data-source')).toBe('custom:ranking');
   } finally {
     view.unmount();
+  }
+});
+
+it('多场景卡片只切换指定场景，合并相同请求，缺 Key 的选项只打开对应席位的设置', async () => {
+  const choices = vi.fn(async () => ({
+    mode: 'auto' as const, pinned: null,
+    candidates: [
+      { source: 'sina:quotes', status: 'available' as const },
+      { source: 'yahoo:quotes', status: 'unsupported' as const },
+      { source: 'tushare:quotes', status: 'unconfigured' as const, providerId: 'tushare' },
+    ],
+  }));
+  const setPinned = vi.fn(async () => {});
+  const open = vi.fn();
+  const context = {
+    t: tZh, locale: 'zh', seat: 'main' as const, sceneSelection: { choices, setPinned },
+    preferences: { open, close: vi.fn(), getSnapshot: vi.fn(), subscribe: vi.fn() },
+  };
+  const request = { scene: 'market:first', key: '{"symbol":"A"}', source: cached.source };
+  const state = { ...cached, requests: [request, request, { ...request, key: '{"symbol":"B"}' },
+    { ...request, scene: 'market:second', key: '{}' }] };
+  const view = mount(<CardMenuContext.Provider value={context}>
+    <Section kind="overview" title="Overview">
+      <SectionBody t={tZh} closed={false} state={state}>{value => value}</SectionBody>
+    </Section>
+  </CardMenuContext.Provider>);
+  const item = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[role=menuitem]')]
+    .find(button => button.textContent?.includes(text))!;
+  const openMenu = () => flush(() => (view.query('button[data-source]') as HTMLButtonElement).click());
+  try {
+    await openMenu();
+    expect(choices).not.toHaveBeenCalled();
+    await flush(() => item('market:first').click());
+    expect(choices).toHaveBeenCalledWith('market:first', [{ symbol: 'A' }, { symbol: 'B' }]);
+    expect(item('不支持当前参数').disabled).toBe(true);
+    await flush(() => item('新浪财经').click());
+    expect(setPinned).toHaveBeenCalledExactlyOnceWith('market:first', 'sina:quotes');
+    await openMenu();
+    await flush(() => item('market:second').click());
+    await flush(() => item('添加 Key').click());
+    expect(open).toHaveBeenCalledWith('providers', 'main', 'tushare');
+    expect(setPinned).toHaveBeenCalledTimes(1);
+  } finally { view.unmount(); }
+});
+
+it('缺凭据时长按可打开菜单，滑动不触发，长按松手不会误点行情行', async () => {
+  vi.useFakeTimers();
+  const choices = vi.fn(async () => ({ mode: 'auto' as const, pinned: null, candidates: [] }));
+  const click = vi.fn();
+  const state = { status: 'unconfigured' as const, retry, requests: [{ scene: 'market:quotes', key: '{}' }] };
+  const view = mount(<CardMenuContext.Provider value={{
+    t: tZh, locale: 'zh', sceneSelection: { choices, setPinned: vi.fn() },
+    preferences: { open: vi.fn(), close: vi.fn(), getSnapshot: vi.fn(), subscribe: vi.fn() },
+  }}>
+    <Section kind="group" title="Group"><Section kind="test" title="Test">
+      <button type="button" className="row" onClick={click}>Row</button>
+      <SectionBody t={tZh} closed={false} state={state}>{() => null}</SectionBody>
+    </Section></Section>
+  </CardMenuContext.Provider>);
+  const row = view.query('.row') as HTMLButtonElement;
+  const touch = (type: string, clientX: number) => {
+    const event = new MouseEvent(type, { bubbles: true, clientX });
+    row.dispatchEvent(Object.assign(event, { pointerType: 'touch', isPrimary: true }));
+  };
+  try {
+    expect(view.query('[aria-haspopup="menu"]')?.textContent).toBe('数据源设置');
+    await flush(() => {
+      touch('pointerdown', 4);
+      touch('pointermove', 30);
+      vi.advanceTimersByTime(600);
+      touch('pointerup', 30);
+    });
+    expect(choices).not.toHaveBeenCalled();
+    await flush(() => {
+      touch('pointerdown', 4);
+      vi.advanceTimersByTime(600);
+      touch('pointerup', 4);
+      row.click();
+    });
+    expect(choices).toHaveBeenCalledExactlyOnceWith('market:quotes', [{}]);
+    expect(document.querySelectorAll('[role=menu]')).toHaveLength(1);
+    expect(click).not.toHaveBeenCalled();
+  } finally {
+    view.unmount();
+    vi.useRealTimers();
   }
 });

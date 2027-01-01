@@ -36,16 +36,18 @@ export interface PreferencesSnapshot {
   readonly tab: PreferencesTabId;
   /** 要开在哪个席位；缺省右侧栏 tab。 */
   readonly seat: PageSeat;
+  readonly providerId?: string;
 }
 
 /** 打开请求面。 */
 export interface InvestPreferencesApi {
   /**
    * 请求打开偏好对话框。
+   * @param providerId - 数据源页预选的配置后端 id。
    * @param tab - 停在哪个页签；缺省「通用」。
    * @param seat - 开在哪个席位；缺省右侧栏 tab。页面应传自己的席位。
    */
-  open(tab?: PreferencesTabId, seat?: PageSeat): void;
+  open(tab?: PreferencesTabId, seat?: PageSeat, providerId?: string): void;
   /** 请求关闭（对话框自己关掉时调用，让所有宿主同步收起）。 */
   close(): void;
   /** 当前请求；引用稳定。 */
@@ -77,8 +79,8 @@ export function createInvestPreferences(): InvestPreferencesApi {
   };
 
   return {
-    open(tab = 'general', seat = 'tab') {
-      publish({ open: true, tab, seat });
+    open(tab = 'general', seat = 'tab', providerId) {
+      publish({ open: true, tab, seat, ...(tab === 'providers' && providerId ? { providerId } : {}) });
     },
     close() {
       if (!snapshot.open) return;

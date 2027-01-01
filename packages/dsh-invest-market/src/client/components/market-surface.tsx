@@ -57,10 +57,11 @@ import { MarketVisibilityContext, useDocumentVisible, useElementVisible } from '
 import { SwipePager } from 'dsh-invest-ui-primitives';
 import { MarketTabStrip } from './tab-strip.tsx';
 import { OpenSettings, SettingsDialog, type SettingsTarget } from './settings-dialog.tsx';
+import { type CardMenuServices } from './card-menu.tsx';
 import { useLocale } from './modules/shared.tsx';
 
 /** 页面 props。 */
-export interface MarketSurfaceProps {
+export interface MarketSurfaceProps extends CardMenuServices {
   readonly preferredMarkets?: readonly string[];
   readonly predictionPage?: { route: PredictionRoute; back: () => void; coreT: PageRenderProps['t'] };
   readonly onPrediction?: MarketTabProps['onPrediction'];

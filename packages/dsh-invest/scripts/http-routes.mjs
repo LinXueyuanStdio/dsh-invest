@@ -88,6 +88,7 @@ export const HTTP_ROUTES = [
   { methods: ['GET'], path: '/datasets/:id', group: 'datasets' },
   { methods: ['GET'], path: '/scenes', group: 'scenes' },
   { methods: ['PUT'], path: '/scenes/:id/exclude', group: 'scenes' },
+  { methods: ['POST'], path: '/scenes/:id/choices', group: 'scenes' },
   { methods: ['PUT'], path: '/scenes/:id/pin', group: 'scenes' },
 
   // ── 行情湖 ────────────────────────────────────────────────────────────

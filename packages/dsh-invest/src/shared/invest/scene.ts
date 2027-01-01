@@ -183,6 +183,17 @@ export interface SceneSample {
   readonly evidence?: string;
 }
 
+/** 当前卡片所有查询共用的选源菜单。只给配置入口，不传凭据。 */
+export interface SceneChoices {
+  readonly mode: SceneSelectionMode;
+  readonly pinned: string | null;
+  readonly candidates: readonly {
+    readonly source: string;
+    readonly status: 'available' | 'unconfigured' | 'unsupported' | 'excluded' | 'blocked';
+    readonly providerId?: string;
+  }[];
+}
+
 /** 诊断里的一个候选读数。 */
 export interface SceneCandidateReport {
   /** 候选身份（dataset id）。 */

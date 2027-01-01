@@ -61,6 +61,7 @@ import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID } from './constants.ts';
 import type { FrameScheduler } from './frame-batch.ts';
 import { ALL_DICT_EN, ALL_DICT_ZH } from './i18n.ts';
 import { INVEST_FEATURES, createInvestWorkbenchService } from './invest/service.ts';
+import { createScenesApi } from './scenes-api.ts';
 import { createInvestHistoryApi } from './history/api.ts';
 import { createPages, type InvestPagesApi } from './invest/pages.ts';
 import {
@@ -582,6 +583,7 @@ export function apply(ctx: ClientCtx): void {
     watchlistDocument: createInvestWatchlistDocumentApi({ port: () => muxWatchlistPort() }),
     alerts: createInvestAlertsApi({ port: () => muxAlertsPort() }),
     history: createInvestHistoryApi(),
+    sceneSelection: createScenesApi(),
     pages,
     update,
     session: {

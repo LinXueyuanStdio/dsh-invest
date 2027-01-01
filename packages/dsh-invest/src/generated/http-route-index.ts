@@ -77,6 +77,7 @@ export const HTTP_ROUTE_INDEX = [
   "GET /dsh-invest/datasets/:id",
   "GET /dsh-invest/scenes",
   "PUT /dsh-invest/scenes/:id/exclude",
+  "POST /dsh-invest/scenes/:id/choices",
   "PUT /dsh-invest/scenes/:id/pin",
   "GET /dsh-invest/lake/attempts/stats",
   "POST /dsh-invest/lake/attempts/prune",

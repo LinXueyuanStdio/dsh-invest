@@ -359,7 +359,7 @@ export function ResearchPanel({ ctx, view, params, managers = false, pagination,
     {onPositionDate && <label className="dsh-invest-market-research-search">{t('research.date')}
       <input type="date" max={day()} onChange={e => onPositionDate(e.target.value)}
         value={typeof params?.date === 'string' ? params.date : (state.status === 'ready' && state.value.rows[0]?.date) || ''} /></label>}
-    {missing ? <p className="dsh-invest-market-research-hint">{t('research.configure')}</p> :
+    {missing && <p className="dsh-invest-market-research-hint">{t('research.configure')}</p>}
       <SectionBody state={state} t={t} closed={false}>{page => {
         const needle = query.trim().toLowerCase();
         const searchable = view !== 'strength' && layout !== 'article' && (page.rows.length > 12 || !!query || !!pagination || distribution);
@@ -412,7 +412,7 @@ export function ResearchPanel({ ctx, view, params, managers = false, pagination,
               onClick={() => pagination.change(pagination.page + 1)}>{t('research.next')}</button>
           </div>}
         </div>;
-      }}</SectionBody>}
+      }}</SectionBody>
   </Section></ScenePanel>;
 }
 
@@ -525,7 +525,7 @@ function AuctionFilters({ ctx }: { ctx: Context }) {
   return <>
     <ScenePanel scene={auctionDates}><Section kind="auctionDates" title={t('research.date')}
       chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
-      {hiddenByConfiguration(state) ? <p className="dsh-invest-market-research-hint">{t('research.configure')}</p> :
+      {hiddenByConfiguration(state) && <p className="dsh-invest-market-research-hint">{t('research.configure')}</p>}
         <SectionBody state={state} t={t} closed={false}>{() => !dates.length
           ? <p className="dsh-invest-market-research-hint">{t('research.empty')}</p> :
           <>
@@ -545,7 +545,7 @@ function AuctionFilters({ ctx }: { ctx: Context }) {
                 onClick={() => { exclude(!excludeSt); change(0); }}>{t('research.excludeSt')}</button>
             </div>
           </>}
-        </SectionBody>}
+        </SectionBody>
     </Section></ScenePanel>
     {index >= 0 && <ResearchPanel ctx={ctx} view="opportunities" key={[date, board, excludeSt, page].join('/')}
       params={{ day: date, board, excludeSt, page: page + 1 }} pagination={{ page, change }} />}

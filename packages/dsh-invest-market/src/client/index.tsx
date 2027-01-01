@@ -220,6 +220,7 @@ export function apply(ctx: ClientCtx): void {
             kind: predictionKind,
             component: ({ params, back, t }: PageRenderProps<PredictionRoute>) =>
               createElement(LazyMarketSurface, {
+                sceneSelection: invest.sceneSelection, preferences: invest.preferences, seat: pages.seat(),
                 data: invest.data, localeSource, predictionPage: { route: params, back, coreT: t },
                 onOpenInstrument: openInstrument,
               }),
@@ -244,6 +245,7 @@ export function apply(ctx: ClientCtx): void {
             kind: heatKind,
             component: ({ params, back, t }: PageRenderProps<HeatParams>) =>
               createElement(LazyMarketSurface, {
+                sceneSelection: invest.sceneSelection, preferences: invest.preferences, seat: pages.seat(),
                 data: invest.data, localeSource, heatPage: { ...params, back, coreT: t },
                 onOpenInstrument: openInstrument, onHeat: openHeat,
               }),
@@ -276,7 +278,8 @@ export function apply(ctx: ClientCtx): void {
             }, []);
             ensureStyles();
             return createElement(LazyMarketSurface, {
-              data: invest.data,
+              data: invest.data, sceneSelection: invest.sceneSelection,
+              preferences: invest.preferences, seat: navProps.seat,
               preferredMarkets,
               localeSource,
               symbolT: navProps.t,

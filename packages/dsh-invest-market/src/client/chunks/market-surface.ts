@@ -9,10 +9,15 @@
 
 import { createElement } from 'react';
 import { MarketSurface as Tabs, type MarketSurfaceProps } from '../components/market-surface.tsx';
+import { CardMenuContext } from '../components/card-menu.tsx';
+import { useLocale } from '../components/modules/shared.tsx';
 import { PredictionPage } from '../pages/prediction.tsx';
 import { HeatPage } from '../pages/heat.tsx';
 
 export function MarketSurface(props: MarketSurfaceProps) {
-  if (props.predictionPage) return createElement(PredictionPage, { ...props, ...props.predictionPage });
-  return props.heatPage ? createElement(HeatPage, { ...props, ...props.heatPage }) : createElement(Tabs, props);
+  const { preferences, sceneSelection, seat } = props;
+  const { t, locale } = useLocale(props.localeSource);
+  const page = props.predictionPage ? createElement(PredictionPage, { ...props, ...props.predictionPage })
+    : props.heatPage ? createElement(HeatPage, { ...props, ...props.heatPage }) : createElement(Tabs, props);
+  return createElement(CardMenuContext.Provider, { value: { preferences, sceneSelection, seat, t, locale } }, page);
 }

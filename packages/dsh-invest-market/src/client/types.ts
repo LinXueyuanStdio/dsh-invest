@@ -16,6 +16,8 @@ import type {
   InvestPagesApi,
   InvestWorkbenchServiceLike,
 } from 'dsh-invest/client/service';
+import type { PredictionVenue } from '../shared/prediction-scenes.ts';
+import type { TopicFilter } from './components/topic-shelf.tsx';
 import type { DictKey, LocaleSource } from './i18n.ts';
 
 /** 语言快照。 */
@@ -49,6 +51,8 @@ export interface MarketInvestService {
   readonly pages?: InvestPagesApi;
   /** 行情历史面（spark / trends）；旧宿主可能没有，缺了保留载荷缓存。 */
   readonly history?: InvestHistoryApi;
+  readonly sceneSelection?: InvestWorkbenchServiceLike['sceneSelection'];
+  readonly preferences?: InvestWorkbenchServiceLike['preferences'];
 }
 
 /** 浏览器半的 ctx 最小切面。 */
@@ -114,8 +118,8 @@ export interface CategoryMeta {
 }
 
 export interface PredictionRoute {
-  venue: import('../shared/prediction-scenes.ts').PredictionVenue;
-  topic: import('./components/topic-shelf.tsx').TopicFilter;
+  venue: PredictionVenue;
+  topic: TopicFilter;
 }
 
 /** 一个分类页收到的环境。 */

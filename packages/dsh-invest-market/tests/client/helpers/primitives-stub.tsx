@@ -12,7 +12,7 @@ import { createElement, type ReactNode } from 'react';
 /** 菜单替身：受控展开 + `role=menuitem`。 */
 export function Menu({ open, items, selectedId, onSelect, anchor }: {
   readonly open: boolean;
-  readonly items: readonly { readonly id: string; readonly label: ReactNode }[];
+  readonly items: readonly { readonly id: string; readonly label?: ReactNode; readonly type?: string; readonly text?: string; readonly disabled?: boolean }[];
   readonly selectedId?: string;
   readonly onSelect: (id: string) => void;
   readonly onClose: () => void;
@@ -25,7 +25,8 @@ export function Menu({ open, items, selectedId, onSelect, anchor }: {
     anchor,
     open
       ? createElement('div', { role: 'menu' },
-        items.map((item) => createElement('button', {
+        items.map((item) => item.type ? createElement('span', { key: item.id }, item.text) : createElement('button', {
+          disabled: item.disabled,
           key: item.id,
           type: 'button',
           role: 'menuitem',

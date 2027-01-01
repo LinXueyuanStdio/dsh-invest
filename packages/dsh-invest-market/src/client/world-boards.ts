@@ -23,11 +23,12 @@ export function useWorldIndices(props: Pick<MarketTabProps, 'data' | 'nonce'>, o
 export function mergedBoard(...states: DatasetState<OverseasPayload>[]): DatasetState<OverseasPayload> {
   const ready = states.filter(s => s.status === 'ready');
   const first = ready[0];
-  if (!first) return states.find(s => s.status === 'loading') ?? states.find(s => s.status === 'error') ?? states[0]!;
+  const requests = states.flatMap(state => state.requests ?? []);
+  if (!first) return { ...(states.find(s => s.status === 'loading') ?? states.find(s => s.status === 'error') ?? states[0]!), requests };
   const quotes = new Map(ready.flatMap(s => s.value.quotes.map(q => [q.id, q] as const)));
   const missing = new Set(ready.flatMap(s => s.value.unavailable ?? []));
   return {
-    sources: frameSources(ready),
+    requests, sources: frameSources(ready),
     status: 'ready', asOf: Math.max(...ready.map(s => s.asOf)),
     cached: ready.some(s => s.cached), stale: states.some(s => s.status === 'error' || s.status === 'ready' && s.stale),
     retry: () => states.forEach(s => s.retry()),

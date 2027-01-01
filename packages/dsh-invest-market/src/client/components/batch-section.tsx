@@ -30,7 +30,7 @@ export function BatchSection<T>({ data, scene, tickers, active = true, nonce, ti
     </div>
     {open && state.status === 'ready' && (state.stale || state.cached) &&
       <small role="status">{t(state.stale ? 'state.stale' : 'state.cached')}</small>}
-    {open && (hiddenByConfiguration(state) ? <small role="status">{t('state.unconfiguredHint')}</small> :
-      <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={2} />}>{children}</SectionBody>)}
+    {open && hiddenByConfiguration(state) && <small role="status">{t('state.unconfiguredHint')}</small>}
+    {open && <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={2} />}>{children}</SectionBody>}
   </div>;
 }

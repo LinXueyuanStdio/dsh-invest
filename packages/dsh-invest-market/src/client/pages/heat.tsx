@@ -2,7 +2,7 @@ import { WORLD_GROUPS, useWorldIndices, worldBoard } from '../world-boards.ts';
 import { useMemo, useState, type ReactNode } from 'react';
 import type { HeatSnapshot } from '../../shared/heat.ts';
 import { PageHeader } from 'dsh-invest/client';
-import { sourceName } from '../components/card-sources.tsx';
+import { CardSources, FrameSources, useSourceHeader } from '../components/card-sources.tsx';
 import { CARD_SCENES } from '../card-scenes.ts';
 import { HeatCanvas, HeatCell, HeatLegend, position } from '../components/heat-map.tsx';
 import { layout, stockLayout, tilesOf, type Rect, type Tile } from '../heat-layout.ts';
@@ -14,7 +14,7 @@ import type { MarketSurfaceProps } from '../components/market-surface.tsx';
 import { Chip, Section, SectionBody, SkeletonRows, dataChip, maybeChip, retryActionOf, useLocale } from '../components/modules/shared.tsx';
 import { SectorHeatmap } from '../components/modules/sector-heat.tsx';
 import { CrossAssetStrip } from '../components/modules/cross-asset.tsx';
-import { frameSources, hiddenByConfiguration, useDataset, type DatasetState } from '../use-dataset.ts';
+import { hiddenByConfiguration, useDataset, type DatasetState } from '../use-dataset.ts';
 
 type Props = MarketSurfaceProps & { nonce: number; industry?: string; full?: boolean };
 
@@ -24,6 +24,7 @@ function HeatSection({ kind, title, state, children, after, ...props }: Props & 
   kind: string; title: string; state: DatasetState<unknown>; children: ReactNode; after?: ReactNode;
 }) {
   const { t, locale } = useLocale(props.localeSource);
+  const sources = useSourceHeader();
   const pending = state.status === 'error' && state.code === 'timeout';
   const chip = pending ? { tone: 'loading' as const, label: t('state.loading') } : dataChip(t, state, locale);
   const retry = pending ? { label: t('state.retry'), onClick: state.retry } : retryActionOf(t, state);
@@ -33,16 +34,17 @@ function HeatSection({ kind, title, state, children, after, ...props }: Props & 
   const { back, coreT } = props.heatPage;
   const value = state.status === 'ready' ? state.value : undefined;
   const date = value && typeof value === 'object' && 'tradeDate' in value ? value.tradeDate : undefined;
-  const names = [...new Set(frameSources([state]).map(id => sourceName(id, t)))];
   return <div className="dsh-invest-market-root">
     <PageHeader title={title} back={back} t={coreT} actions={chip || retry ? <>
       {chip && <Chip spec={chip} />}
       {retry && <button type="button" className="dsh-invest-market-chip is-action" onClick={retry.onClick}>{retry.label}</button>}
     </> : undefined} />
     <div className="dsh-invest-market-heat-page">
-      <section className="dsh-invest-market-section" data-section={kind} aria-label={title}>
+      <section {...sources.events} className="dsh-invest-market-section" data-section={kind} aria-label={title}>
+        <CardSources.Provider value={sources.report}><FrameSources t={t} states={[state]} /></CardSources.Provider>
+        {sources.menu}
         {state.status === 'ready' && <small>
-          {names.length > 0 && names.join(' · ') + ' · '}
+          {sources.label && <>{sources.label} · </>}
           {typeof date === 'string' ? t('heat.close', { date }) : t('heat.updated', {
             time: new Date(state.asOf).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }),
           })}

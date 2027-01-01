@@ -21,6 +21,7 @@ import type { InvestDataApi } from '../data-api.ts';
 import type { InvestQuotesApi } from '../quotes-api.ts';
 import type { InvestPortfoliosApi } from '../portfolios-api.ts';
 import type { InvestWatchlistDocumentApi } from '../watchlist-document-api.ts';
+import type { SceneSelectionApi } from '../scenes-api.ts';
 import type { InvestHistoryApi } from '../history/api.ts';
 import type { InvestAlertEvent } from '../../shared/invest/alerts.ts';
 import type { ClientCtx } from '../types.ts';
@@ -375,6 +376,7 @@ export interface InvestWorkbenchServiceLike {
    * 保持自己的载荷缓存，不丢功能。
    */
   readonly history?: InvestHistoryApi;
+  readonly sceneSelection?: SceneSelectionApi;
   /**
    * 页面栈（`ctx.invest.pages`）。
    *

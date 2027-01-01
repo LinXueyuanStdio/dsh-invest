@@ -19,6 +19,7 @@
 import { describeError } from '../../shared/errors.ts';
 import { createRegistry, type Registry } from '../../shared/registry.ts';
 import type { ProviderConfigPanelRegistry } from '../../shared/provider-config.ts';
+import type { SceneSelectionApi } from '../scenes-api.ts';
 import type { InvestHistoryApi } from '../history/api.ts';
 import { reportToHost } from '../diagnostics.ts';
 import { colorSchemeService } from '../color-scheme.ts';
@@ -142,6 +143,7 @@ export const INVEST_FEATURES = [
   'onboarding',
   /** `ctx.invest.preferences.open()`：从任意页面打开偏好对话框。 */
   'preferences',
+  'sceneSelection',
   'colorScheme',
   'sessionPanel',
   /** `ctx.invest.data`：WS 推送的控制数据订阅面（**没有 `read`**）。 */
@@ -206,6 +208,7 @@ export interface InvestWorkbenchOptions {
   /** 解析失败（目录里找不到）：调用方据此提示「未覆盖」。 */
   /** 行情历史面；不传时 `ctx.invest.history` 缺席（子插件保留自己的载荷缓存）。 */
   readonly history?: InvestHistoryApi;
+  readonly sceneSelection?: SceneSelectionApi;
   /** 偏好对话框请求面；不传时自建一份（对话框宿主总有一条可用的入口）。 */
   readonly preferences?: InvestPreferencesApi;
   /** 页面请求身份；由客户端入口注入。 */
@@ -455,6 +458,7 @@ export function createInvestWorkbenchService(
     nav,
     onboarding,
     preferences,
+    ...(options.sceneSelection && { sceneSelection: options.sceneSelection }),
     report: (event, fields) => { reportToHost(event, fields ?? {}); },
     instrumentDetail: options.instrumentDetail,
     providerConfigPanels,

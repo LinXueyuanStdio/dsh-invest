@@ -214,14 +214,23 @@ export function ConfiguredGate(props: {
 }
 
 /** 一个分区的数据态外壳。 */
-export function SectionBody<T>(props: {
+interface SectionBodyProps<T> {
   readonly state: DatasetState<T>;
   readonly t: Translate;
   readonly closed: boolean;
   readonly related?: readonly DatasetState<unknown>[];
   readonly skeleton?: ReactNode;
   readonly children: (value: T) => ReactNode;
-}): ReactNode {
+}
+
+export function SectionBody<T>(props: SectionBodyProps<T>): ReactNode {
+  return <>
+    <FrameSources states={[props.state, ...(props.related ?? [])]} t={props.t} />
+    <BodyContents {...props} />
+  </>;
+}
+
+function BodyContents<T>(props: SectionBodyProps<T>): ReactNode {
   const { state, t, closed, skeleton, children } = props;
   // 全未配置 / 一个可用 provider 都没装：不给一张永远点不好的错误卡。
   if (hiddenByConfiguration(state)) return null;
@@ -248,7 +257,7 @@ export function SectionBody<T>(props: {
     return <EmptyState t={t} closed={closed} />;
   }
   if (state.status !== 'ready') return null;
-  return <><FrameSources states={[state, ...(props.related ?? [])]} t={t} />{children(state.value)}</>;
+  return children(state.value);
 }
 
 /**
@@ -270,6 +279,7 @@ export function Section(props: {
   return (
     <section
       className="dsh-invest-market-section"
+      {...sources.events}
       data-section={props.kind}
       aria-busy={chips.some(chip => chip.tone === 'loading') || undefined}
       aria-label={props.title}
@@ -288,6 +298,7 @@ export function Section(props: {
           </span>
         )}
         {sources.label}
+        {sources.menu}
         {props.more}
         <ModuleHandle title={props.title} />
       </div>
@@ -318,6 +329,7 @@ export function Card(props: {
   return (
     <div
       className={`dsh-invest-market-card${props.className === undefined ? '' : ` ${props.className}`}`}
+      {...sources.events}
       data-module={props.module}
       role="group"
       aria-label={props.title}
@@ -339,6 +351,7 @@ export function Card(props: {
           )}
         </span>
         {sources.label}
+        {sources.menu}
         <ModuleHandle title={props.title} />
       </div>
       <CardSources.Provider value={sources.report}>{props.children}</CardSources.Provider>

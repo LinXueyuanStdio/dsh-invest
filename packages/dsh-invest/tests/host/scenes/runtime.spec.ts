@@ -66,6 +66,7 @@ function makeRuntime(options: {
     stats,
     reader,
     providerOf: (id) => byId.get(id),
+    credentialProvider: source => source.split(':')[0],
     now: clock,
     ...(options.excluded === undefined
       ? {}
@@ -716,4 +717,32 @@ describe('SceneRuntime 手动指定', () => {
     harness.reader.dispose();
     harness.stats.dispose();
   });
+});
+
+it('菜单保留缺凭据的来源，逐组检查参数，区分检查失败且不发起行情读取', async () => {
+  const read = vi.fn(async () => ({ ok: true }));
+  const { runtime, reader, stats } = makeRuntime({
+    providers: ['a', 'b', 'c', 'd', 'e'].map(id => provider(id + ':data', read)),
+    bindings: [
+      binding('a:data'),
+      { ...binding('b:data'), available: ({ workspace } = {}) => workspace !== '/ws' },
+      { ...binding('c:data'), supports: ({ params }) => (params as { id: string }).id === 'hk' },
+      { ...binding('d:data'), available: () => { throw new Error('offline'); } },
+      binding('e:data'), binding('missing:data'),
+    ],
+    pinned: 'a:data', excluded: ['e:data'],
+  });
+  try {
+    const options = await runtime.choices('market:global', [{ id: 'hk' }, { id: 'cn' }], '/ws');
+    expect(options).toEqual({ mode: 'auto', pinned: 'a:data', candidates: [
+      { source: 'a:data', status: 'available' },
+      { source: 'b:data', status: 'unconfigured', providerId: 'b' },
+      { source: 'c:data', status: 'unsupported' },
+      { source: 'd:data', status: 'blocked' },
+      { source: 'e:data', status: 'excluded' },
+      { source: 'missing:data', status: 'blocked' },
+    ] });
+    expect((await runtime.choices('market:global', [{ id: 'hk' }], '/other'))?.candidates[1]?.status).toBe('available');
+    expect(read).not.toHaveBeenCalled();
+  } finally { reader.dispose(); stats.dispose(); }
 });

@@ -33,6 +33,8 @@ const UNCONFIGURED_RETRY_MS = 5_000;
 
 /** 每个数据态都带重试入口：有旧数据时也能重订阅，不必等下一次断线。 */
 interface Retryable {
+  /** 保留原始订阅参数，合并表格也能按各自的 scene 查询候选。 */
+  readonly requests?: readonly { scene: string; key: string; source?: string }[];
   /** 重新订阅这条场景（保留当前画面，直到新帧到达）。 */
   readonly retry: () => void;
 }
@@ -429,7 +431,10 @@ export function useDataset<T>(
 
   // `retry` 每次渲染都是同一个 callback；把它挂到每个状态上，分区就能在任何
   // 非实时态（cached / stale）给出重试入口，error 态只是其中之一。
-  return useMemo(() => ({ ...state, retry }), [state, retry]);
+  return useMemo(() => ({
+    ...state, retry,
+    requests: enabled ? [{ scene: id, key, source: state.status === 'ready' ? state.source : undefined }] : [],
+  }), [state, retry, enabled, id, key]);
 }
 
 /**

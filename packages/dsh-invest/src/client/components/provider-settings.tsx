@@ -34,6 +34,7 @@ const PAGE_SIZE = 6;
 
 /** 入参。 */
 export interface ProviderSettingsProps {
+  readonly initialProviderId?: string | undefined;
   readonly t: Translate;
   /** 缺省取壳上的客户端（测试注入时显式给）。 */
   readonly api?: ProviderConfigApi;
@@ -338,13 +339,13 @@ export function ProviderConfigEditor({ view, api, t, testIdPrefix, panels, onSav
  * @param props - 见 {@link ProviderSettingsProps}。
  * @returns 设置页内容；没有 HTTP 面时明确说明。
  */
-export function ProviderSettings({ t, api, panels }: ProviderSettingsProps): ReactElement {
+export function ProviderSettings({ t, api, panels, initialProviderId }: ProviderSettingsProps): ReactElement {
   const client = api ?? getShell()?.providerConfigs;
   const panelList = panels ?? currentInvestService()?.providerConfigPanels.list() ?? [];
   const [data, setData] = useState<ProviderConfigList | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [reload, setReload] = useState(0);
-  const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
+  const [selectedId, setSelectedId] = useState<string | undefined>(initialProviderId);
   const [page, setPage] = useState(0);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [drafts, setDrafts] = useState<Drafts>({});
@@ -397,7 +398,7 @@ export function ProviderSettings({ t, api, panels }: ProviderSettingsProps): Rea
   }
 
   const sorted = sortViews(data.providers);
-  const selected = sorted.find((view) => view.id === selectedId) ?? sorted[0];
+  const selected = sorted.find((view) => view.id === selectedId) ?? (selectedId ? undefined : sorted[0]);
   const configured = sorted.filter((view) => view.configured);
   const pages = Math.max(1, Math.ceil(configured.length / PAGE_SIZE));
   const currentPage = Math.min(page, pages - 1);

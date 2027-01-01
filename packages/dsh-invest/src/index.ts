@@ -3711,6 +3711,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   });
   const sceneRuntime = createSceneRuntime({
     registry: investRuntime.sceneRegistry(),
+    credentialProvider(source, plugin) {
+      const configs = providerConfigs.list().filter(config =>
+        config.fields.some(field => field.kind === 'secret') && (!plugin || config.plugin === plugin));
+      return configs.find(config => config.id === source.split(':')[0])?.id
+        ?? (plugin && configs.length === 1 ? configs[0]?.id : undefined);
+    },
     stats: sceneStats,
     reader: datasetReader,
     providerOf: (id) => investRuntime.datasetOf(id),
@@ -7383,6 +7389,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           },
           sceneRoutes: {
             mode: () => sceneSelection,
+            choices: (scene, queries, workspace) => sceneRuntime.choices(scene, queries, workspace),
             reports: (workspace) => [
               ...sceneRuntime.reports(workspace),
               ...detailReports(detailRegistry, planeArbiter, workspace),
