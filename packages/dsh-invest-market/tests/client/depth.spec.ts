@@ -31,12 +31,43 @@ it('收益率按同日同期限算基点，缺报不连线或填零，历史可�
   expect(view.text()).toContain('+22.00 bp');
   expect(view.text()).toContain('+5.00 bp');
   await click('.dsh-invest-market-tenors button', 7);
-  expect(view.query('.dsh-invest-market-depth-readings')?.textContent).toContain('2.0000%');
+  expect(view.query('.dsh-invest-market-yield-cards')?.textContent).toContain('2.0000%');
   expect(view.text()).not.toContain('+22.00 bp');
   await click('.dsh-invest-market-depth-tools button', 1);
   expect(view.queryAll('circle')).toHaveLength(2);
   await click('[aria-label="2026-12-24"]');
   expect(view.query('.dsh-invest-market-depth-readings')?.textContent).toContain('2026-12-24');
+});
+
+it('收益率表与历史曲线同步切换口径，缺报时不跨日算变动或连接断点', async () => {
+  const first: YieldRow = { date: '2026-12-23', curve: 'treasury', m3: 0, m6: 1, y1: 1, y3: 1, y5: 1, y7: 1, y10: 1.6, y30: 2 };
+  const last = { ...first, date: '2026-12-25' };
+  const rows: YieldRow[] = [
+    { ...last, curve: 'bank_aaa', y10: 1.55 }, last,
+    { ...first, date: '2026-12-24', y10: 1.59 },
+    first, { ...first, curve: 'bank_aaa', y10: 1.65 },
+  ];
+  view = mount(createElement(YieldChart, { t, rows }));
+  const slider = () => view!.query('[role=slider]')!.getAttribute('aria-valuetext');
+  const row = () => view!.query('.dsh-invest-market-yield-table [aria-pressed=true]')!.getAttribute('aria-label');
+  await click('.dsh-invest-market-depth-tools button', 3);
+  expect(row()).toBe('10Y · Treasury +1.00 bp · Bank AAA — · MTN AAA —');
+  await click('.dsh-invest-market-depth-tools button', 4);
+  expect(row()).toBe('10Y · Bank AAA -5.00 bp · MTN AAA —');
+  await click('.dsh-invest-market-depth-tools button', 1);
+  expect(view.queryAll('circle')).toHaveLength(2);
+  expect(view.queryAll('g line')).toHaveLength(0);
+  await click('[aria-label="2026-12-23"]');
+  expect(slider()).toContain('Bank AAA +5.00 bp');
+  await click('.dsh-invest-market-yield-table button', 0);
+  expect(slider()).toContain('3M · Bank AAA 0.00 bp');
+  await click('.dsh-invest-market-depth-tools button', 3);
+  await click('.dsh-invest-market-depth-tools button', 0);
+  expect(view.text()).toContain(t('yield.noComparison'));
+  await click('.dsh-invest-market-depth-tools button', 2);
+  expect(slider()).toContain('Treasury 0.0000%');
+  view.rerender(createElement(YieldChart, { t, rows: [last] }));
+  expect(slider()).toContain('2026-12-25 · 3M');
 });
 
 it('ETF 成交额前三剔除未报，流量拆分时保持流出为负，零不参与', () => {
