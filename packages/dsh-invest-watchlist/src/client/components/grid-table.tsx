@@ -749,7 +749,7 @@ export function GridTable(props: GridTableProps): ReactElement {
       if (entry !== undefined && isSectionRow(entry)) return { ...fullTheme, bgCell: palette.emphasisBg } as Theme;
       return undefined;
     },
-    rowHeight: props.density === 'compact' ? 28 : DEFAULT_ROW_HEIGHT,
+    rowHeight,
     headerHeight: HEADER_HEIGHT,
     rowMarkers: 'none',
     rangeSelect: 'none',

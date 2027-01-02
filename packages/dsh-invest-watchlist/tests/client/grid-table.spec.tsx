@@ -120,6 +120,21 @@ describe('GridTable', () => {
     view.unmount();
   });
 
+  it('触屏的画布和点击坐标使用同一行高', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(pointer: coarse)', addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+    try {
+      const view = mount(createElement(GridTable, props({ density: 'compact' })));
+      const layout = JSON.parse(document.querySelector('[data-grid]')!.getAttribute('data-grid')!);
+      expect(layout.rowHeight).toBe(44);
+      expect(fake.props?.rowHeight).toBe(layout.rowHeight);
+      view.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('价格列是数字 cell,名称列是自定义 cell', async () => {
     const view = mount(createElement(GridTable, props()));
     await flush(async () => { await Promise.resolve(); });
