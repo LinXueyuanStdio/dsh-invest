@@ -425,11 +425,13 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
 
   test('行情独立加载，窄屏切换汇率、宽屏定位股指', async ({ page }, testInfo) => {
     test.setTimeout(200_000);
+    // 必须在首次导航前挂监听：页面打开时 mux WebSocket 就已建立，
+    // 之后再挂 page.on('websocket') 收不到这个连接上的订阅与错误帧。
+    const fxWatch = watchWorldFx(page);
     const root = await pauseAtOverview(page);
     const sheet = root.getByTestId('world-side');
     const dismiss = sheet.getByTestId('world-side-dismiss');
     const fullscreen = root.getByTestId('world-fullscreen-toggle');
-    const fxWatch = watchWorldFx(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await root.getByTestId('world-markets-toggle').click();
     await expect(root.getByTestId('world-markets')).toHaveAttribute('data-market', 'indices');
