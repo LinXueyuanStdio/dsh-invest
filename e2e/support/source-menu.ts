@@ -12,11 +12,29 @@ export async function openSourceMenu(
   trigger: Locator, scene: string, gesture: 'click' | 'right' | 'hold' | 'tap' = 'click',
 ) {
   const page = trigger.page();
-  const [request] = await Promise.all([
-    page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === endpoint(scene, 'choices')),
-    gesture === 'hold' ? longPress(trigger) : gesture === 'tap' ? trigger.tap()
-      : trigger.click({ button: gesture === 'right' ? 'right' : 'left' }),
-  ]);
+  const target = endpoint(scene, 'choices');
+  let request: Awaited<ReturnType<Page['waitForRequest']>> | undefined;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (attempt > 0) {
+      await page.keyboard.press('Escape').catch(() => undefined);
+      await page.waitForTimeout(200);
+    }
+    const pending = page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === target,
+      { timeout: 8_000 });
+    try {
+      if (gesture === 'hold') await longPress(trigger);
+      else if (gesture === 'tap') await trigger.tap();
+      else await trigger.click({ button: gesture === 'right' ? 'right' : 'left' });
+      request = await pending;
+      break;
+    } catch (error) {
+      lastError = error;
+      // 手势可能落在布局移动上；菜单没开或请求没发出时，下一轮再试。
+      void pending.catch(() => undefined);
+    }
+  }
+  if (request === undefined) throw lastError ?? new Error('选源菜单没有发出 choices 请求');
   await expect(automatic(page)).toBeVisible();
   return request.postDataJSON();
 }

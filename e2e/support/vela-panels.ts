@@ -59,14 +59,28 @@ async function clickToggle(page: Page, panelId: string): Promise<void> {
   // 窄档:顶栏「面板」菜单。
   const more = await firstVisible(moreTrigger);
   if (more !== undefined) {
-    await clickThroughGates(page, more);
     const menu = page.locator('.vela-menu').last();
-    await expect(menu).toBeVisible({ timeout: 10_000 });
     // 按菜单自身的 action id 定位。窄档可能根本没有对应的顶栏按钮。
     const row = menu.locator(`[data-vei-id="panel:${panelId}"]`);
-    await expect(row).toBeVisible({ timeout: 10_000 });
-    await clickThroughGates(page, row);
-    return;
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const trigger = await firstVisible(moreTrigger);
+      if (trigger === undefined) break;
+      if (!await row.isVisible().catch(() => false)) {
+        await clickThroughGates(page, trigger);
+        await expect(menu).toBeVisible({ timeout: 10_000 });
+      }
+      await expect(row).toBeVisible({ timeout: 10_000 });
+      try {
+        await clickThroughGates(page, row, { attempts: 2, timeout: 3_000 });
+        return;
+      } catch (error) {
+        // 一次落空的点击可能把菜单关掉；下一轮重新打开再点。
+        lastError = error;
+        await page.waitForTimeout(300);
+      }
+    }
+    throw lastError ?? new Error(`Vela 面板菜单项 panel:${panelId} 不可点击`);
   }
 
   // 手机档:Vela 自己的底栏抽屉里列着面板。host 的版本没有这个入口时再退回按名字找。
