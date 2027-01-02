@@ -5,7 +5,7 @@
  *
  * 1. **curated 源**(Coinbase / Hyperliquid / Polymarket 永续 / OKX / Bybit / Kraken)同步注册。它们
  *    各自有周期表、单页上限、ticker 映射或 WS 推送 —— 这些是手写过的协议知识。
- * 2. 其余交易所由 `discoverExchangeIds()` 在 `import('ccxt')` 成功后注册成长尾源。
+ * 2. 动态加载一次 ccxt，分别从顶层与 prediction 命名空间发现交易所。
  *    发现失败只告警:插件照常可用,只是没有长尾。
  *
  * 注册是**逐条隔离**的(见 `shared/context.ts`):一个 venue id 与别的插件撞车,
@@ -24,7 +24,8 @@ import type {
   ProviderConfigField,
   VenueHandle,
 } from 'dsh-invest';
-import { discoverExchanges, type ExchangeListLoader } from './host/discovery.ts';
+import { exchangeInfosOf, loadCcxtNamespace, type ExchangeListLoader } from './host/discovery.ts';
+import { predictionManifests } from './host/prediction.ts';
 import type { CredentialStoreFactory } from './host/exchange.ts';
 import { ccxtLongTailManifests, ccxtManifests } from './shared/manifest.ts';
 import { exchangeIdOfVenue, PLUGIN_NAME, SOURCES } from './shared/descriptor.ts';
@@ -80,7 +81,7 @@ export interface CcxtApplyOptions {
 function registerProviderConfigs(
   ctx: InvestHostCtx & CtxLike,
   warn: (message: string) => void,
-): (exchangeId: string, label?: string) => void {
+): (exchangeId: string, label?: string, customFields?: ProviderConfigField[]) => void {
   // 旧核心/替身宿主没有这两个面：跳过，行情与交易照常。
   if (typeof ctx.invest.provideProviderConfig !== 'function' || ctx.invest.credentials === undefined) {
     return () => {};
@@ -88,12 +89,12 @@ function registerProviderConfigs(
   const seam = ctx.invest.credentials;
   const registered = new Set<string>();
 
-  return (exchangeId: string, label?: string) => {
+  return (exchangeId: string, label?: string, customFields?: ProviderConfigField[]) => {
     const id = `ccxt-${exchangeId}`;
     if (registered.has(id)) return;
     registered.add(id);
     const prefix = exchangeId.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
-    const fields: ProviderConfigField[] = [
+    const fields: ProviderConfigField[] = customFields ?? [
       {
         key: 'apiKey',
         label: { zh: 'API Key', en: 'API Key' },
@@ -113,10 +114,9 @@ function registerProviderConfigs(
       plugin: PLUGIN_NAME,
       fields,
       async read(workspaceRoot) {
-        const [apiKey, apiSecret] = await Promise.all(
-          fields.map((field) => seam.resolve(field.env!, workspaceRoot)),
-        );
-        return { apiKey: apiKey?.value ?? '', apiSecret: apiSecret?.value ?? '' };
+        return Object.fromEntries(await Promise.all(fields.map(async (field) => [
+          field.key, (await seam.resolve(field.env!, workspaceRoot))?.value ?? '',
+        ])));
       },
       async write(values, workspaceRoot) {
         for (const field of fields) {
@@ -127,10 +127,7 @@ function registerProviderConfigs(
           if (text === '') continue;
           await seam.set(field.env!, text);
         }
-        const [apiKey, apiSecret] = await Promise.all(
-          fields.map((field) => seam.resolve(field.env!, workspaceRoot)),
-        );
-        return { apiKey: apiKey?.value ?? '', apiSecret: apiSecret?.value ?? '' };
+        return backend.read(workspaceRoot);
       },
     };
     try {
@@ -213,9 +210,16 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
     }
   }
 
-  void discoverExchanges(options.loadExchanges)
-    .then((infos) => {
+  void loadCcxtNamespace(options.loadExchanges)
+    .then((namespace) => {
       if (disposed) return;
+      const predictions = predictionManifests(namespace, ctx.invest.credentials, registerProviderConfig, warn);
+      let infos: ReturnType<typeof exchangeInfosOf> = [];
+      try {
+        infos = exchangeInfosOf(namespace);
+      } catch (error) {
+        warn(`${PLUGIN_NAME} 普通交易所清单不可用:${describeError(error)}`);
+      }
       /*
        * 几百个交易所也都要能在 provider 设置里配置：发现完成后逐个补注册。
        * curated 已注册过的由注册器自己去重；界面只画「已配置」的卡片，所以
@@ -237,7 +241,7 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
       }
       // 长尾按市场身份逐个过滤：settle 未知 / future / option 跳过，一个都不剩才整条不注册（见共享 manifest）。
       const manifests = ccxtLongTailManifests(infos, credentialStore);
-      for (const manifest of manifests) {
+      for (const manifest of [...manifests, ...predictions]) {
         // 逐条注册（每条各一个 effect）：某个长尾 id 与别的插件撞车时，只让那一条
         // 缺席；失败的那条不留下半条注册。
         let registered: VenueHandle | undefined;
@@ -251,15 +255,7 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
           warn(`${PLUGIN_NAME} 长尾源 ${manifest.id} 未注册:${describeError(error)}`);
         }
       }
-      /*
-       * 空 `executorIds` 的适配器会被核心判成 `declares no executor` 并逐条告警。
-       * 这种条目只可能来自连构造函数都拿不到的能力缺失；不注册它，而不是交给核心
-       * 拒收。正常发现的交易所都有至少一个市场身份（见 discovery 的现货兜底）。
-       */
-      log.info(
-        `${PLUGIN_NAME}: 发现 ${infos.length} 个 ccxt 交易所,注册 ${manifests.length} 个长尾 manifest`
-        + '（适配器/执行器/湖/详情均随 manifest）',
-      );
+      log.info(`${PLUGIN_NAME}: 发现 ${infos.length} 个普通交易所、${predictions.length} 个预测市场源`);
     })
     .catch((error: unknown) => {
       // ccxt 加载失败 / 版本太旧:curated 五个仍然注册了,取数时才会报加载错误。

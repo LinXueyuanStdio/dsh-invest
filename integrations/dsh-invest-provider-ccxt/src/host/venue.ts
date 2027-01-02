@@ -369,7 +369,7 @@ export async function loadCcxtExchange(
  * DSH 宿主把 unhandledRejection 当 fatal 退出，所以这里给每个内部请求的 promise
  * 挂一个空观察器；返回的 promise 不变，await 它的调用方仍拿到同一个错误。
  */
-export function observeCcxtRequests<T extends CcxtExchangeLike>(client: T): T {
+export function observeCcxtRequests<T extends object>(client: T): T {
   const record = client as unknown as Record<string, unknown>;
   for (const name of ['fetch', 'fetch2', 'request']) {
     const original = record[name];

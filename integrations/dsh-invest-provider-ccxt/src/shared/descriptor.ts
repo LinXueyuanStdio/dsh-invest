@@ -24,7 +24,7 @@ export const PLUGIN_NAME = 'dsh-invest-provider-ccxt';
  *    `polymarket`)与 ccxt 里的 `polymarket`(永续站);
  *  - 两个插件服务同一交易所:原生 Binance 与 ccxt 的 `binance`。
  *
- * 所以本包注册的 venue 一律是 `<namespace>.<exchangeId>`(`ccxt.coinbase`);上游 id
+ * 普通源用 `ccxt.<exchangeId>`，预测源用 `ccxt.prediction.<exchangeId>`。上游 id
  * 只在 provider 内部用来加载 ccxt、拼请求与凭据环境变量(`COINBASE_API_KEY` 这类
  * 名字**不**带前缀)。
  *
@@ -58,7 +58,7 @@ export function exchangeIdOfVenue(venueId: string): string | undefined {
   const prefix = `${VENUE_NAMESPACE}.`;
   if (!value.startsWith(prefix)) return undefined;
   const rest = value.slice(prefix.length);
-  return rest === '' ? undefined : rest;
+  return rest === '' || rest.startsWith('prediction.') ? undefined : rest;
 }
 
 /** 一个源以哪个规范市场身份提供(`spot` / `linear-usdc` …)。 */
@@ -123,8 +123,7 @@ export const SOURCES: readonly CcxtSource[] = [
     maxLimit: 5000,
   },
   {
-    // ccxt 里的 `polymarket` 是**永续站**;预测市场由独立 provider 以 venue
-    // `polymarket` 注册。命名空间让两者各有稳定身份,不靠注册顺序决胜负。
+    // 顶层 polymarket 是永续站，与 ccxt.prediction.polymarket 和独立源 polymarket 分开。
     id: venueIdOfExchange('polymarket'),
     label: 'Polymarket Perps',
     description: 'Polymarket perpetual futures public data (ccxt)',

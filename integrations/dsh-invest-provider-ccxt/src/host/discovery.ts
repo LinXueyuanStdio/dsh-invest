@@ -39,7 +39,7 @@ function namespaceOf(module: unknown): Record<string, unknown> | undefined {
   if (typeof interop === 'object' && interop !== null) {
     const table = (interop as Record<string, unknown>)['exchanges'];
     // 仅在确实有这一项时才取它;否则回落到顶层,免得 default 是空壳时误判形状。
-    if (table !== undefined) return interop as Record<string, unknown>;
+    if (table !== undefined || 'prediction' in interop) return interop as Record<string, unknown>;
   }
   return record;
 }
@@ -52,7 +52,7 @@ function namespaceOf(module: unknown): Record<string, unknown> | undefined {
  *
  * @throws 清单不是数组或为空时抛可读错误。
  */
-function normalizedIdsOf(table: unknown): readonly string[] {
+export function normalizedIdsOf(table: unknown): readonly string[] {
   if (!Array.isArray(table)) {
     throw new Error('ccxt 没有导出 exchanges 清单(是否已安装 ccxt?)');
   }
@@ -227,7 +227,7 @@ function conservativeInfo(id: string): CcxtExchangeInfo {
 }
 
 /** ccxt 的能力旗标：`true` 与 `'emulated'` 都算有；缺省、`false` 与其它值算没有。 */
-function hasFlag(has: Readonly<Record<string, unknown>>, name: string): boolean {
+export function hasFlag(has: Readonly<Record<string, unknown>>, name: string): boolean {
   const value = has[name];
   return value === true || value === 'emulated';
 }
@@ -495,13 +495,6 @@ function infoOf(id: string, Constructor: unknown, proConstructor?: unknown): Ccx
 }
 
 /**
- * 读出全部交易所及其静态能力。
- *
- * @param load - 清单加载器;缺省动态加载 ccxt。
- * @returns 每条都带静态能力的交易所清单,顺序与 id 清单一致。
- * @throws 加载结果形状不认或清单为空时抛与 `discoverExchangeIds` 相同的错误。
- */
-/**
  * 可注册的市场身份。
  *
  * `*-unknown` 是“结算币静态元数据缺失”，不是产品应该展示的名字。注册时退到
@@ -545,11 +538,18 @@ export function canonicalMarketKeyOf(marketType: string): string | undefined {
   return marketKey(identity.family, identity.contract);
 }
 
-export async function discoverExchanges(load?: ExchangeListLoader): Promise<readonly CcxtExchangeInfo[]> {
-  const module = await (load ?? loadCcxtExchanges)();
-  const namespace = namespaceOf(module) ?? {};
+export async function loadCcxtNamespace(load: ExchangeListLoader = loadCcxtExchanges): Promise<Record<string, unknown>> {
+  return namespaceOf(await load()) ?? {};
+}
+
+export function exchangeInfosOf(namespace: Record<string, unknown>): readonly CcxtExchangeInfo[] {
   const ids = normalizedIdsOf(namespace['exchanges']);
   const pro = namespace['pro'];
   const proTable = typeof pro === 'object' && pro !== null ? pro as Record<string, unknown> : undefined;
   return ids.map((id) => infoOf(id, namespace[id], proTable?.[id]));
+}
+
+/** 只含顶层普通交易所，预测市场按独立的结果资产模型发现。 */
+export async function discoverExchanges(load?: ExchangeListLoader): Promise<readonly CcxtExchangeInfo[]> {
+  return exchangeInfosOf(await loadCcxtNamespace(load));
 }

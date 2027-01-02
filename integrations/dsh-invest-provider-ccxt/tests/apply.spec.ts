@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyWith, name } from '../src/index.ts';
-import type { DetailProvider, ExchangeAdapter, ExecutorFactory, InvestHostCtx, LakeDriverFactory, VenueManifest } from 'dsh-invest';
+import type { DetailProvider, ExchangeAdapter, ExecutorFactory, InvestHostCtx, LakeDriverFactory, ProviderConfigBackend, VenueManifest } from 'dsh-invest';
 import { CURATED_IDS } from '../src/shared/catalog.ts';
 import { venueIdOfExchange } from '../src/shared/descriptor.ts';
 
@@ -426,5 +426,77 @@ describe('curated 发现结果', () => {
     expect(okx.adapter?.executorIds).toEqual([`paper:${venue('okx')}:spot`, `live:${venue('okx')}:spot`, `testnet:${venue('okx')}:spot`]);
     expect(okx.caps.modes).toEqual(['paper', 'live', 'testnet']);
     expect(okx.caps.methods).toEqual(['createOrder', 'cancelOrder', 'fetchBalance']);
+  });
+});
+
+describe('预测市场发现', () => {
+  it('配置卡按预测源分开保存，不改普通交易所密钥', async () => {
+    const { ctx, manifests } = host();
+    const configs = new Map<string, ProviderConfigBackend>();
+    const values = new Map([['BINANCE_API_KEY', 'regular']]);
+    Object.assign(ctx.invest, {
+      credentials: {
+        async resolve(ref: string) { return { value: values.get(ref) }; },
+        async set(ref: string, value: string) { values.set(ref, value); },
+      },
+      provideProviderConfig(config: ProviderConfigBackend) {
+        configs.set(config.id, config);
+        return () => configs.delete(config.id);
+      },
+    });
+    class Prediction { has = { fetchMarkets: true, fetchTicker: true }; }
+    applyWith(ctx, { loadExchanges: async () => ({
+      exchanges: ['binance'],
+      prediction: { exchanges: ['binance', 'predictfun'], binance: Prediction, predictfun: Prediction },
+    }) });
+    await flush();
+    expect(manifests.find((m) => m.id === 'ccxt.prediction.binance')?.plugin).toBe(name);
+    const config = configs.get('ccxt-prediction-binance')!;
+    expect(await config.read()).toEqual({ apiKey: '', apiSecret: '' });
+    await config.write({ apiKey: 'prediction', apiSecret: 'separate' });
+    expect(values.get('CCXT_PREDICTION_BINANCE_API_KEY')).toBe('prediction');
+    expect(values.get('CCXT_PREDICTION_BINANCE_API_SECRET')).toBe('separate');
+    expect(await configs.get('ccxt-binance')!.read()).toEqual({ apiKey: 'regular', apiSecret: '' });
+    expect(await configs.get('ccxt-prediction-predictfun')!.read()).toEqual({ apiKey: '' });
+  });
+
+  it('同名普通源与预测源并存，去重、隔离失败并随插件卸载', async () => {
+    const { ctx, manifests, disposers } = host({ failIds: ['ccxt.prediction.rejected'] });
+    class Prediction {
+      has = { fetchMarkets: true, fetchTicker: true };
+      async loadMarkets() { return {}; }
+    }
+    let loads = 0;
+    applyWith(ctx, {
+      loadExchanges: async () => {
+        loads++;
+        return { default: {
+          exchanges: ['polymarket', 'gate'],
+          prediction: {
+            exchanges: ['polymarket', 'broken', 'rejected', ' NEW ', 'new'],
+            polymarket: Prediction, new: Prediction, rejected: Prediction,
+            broken: class { constructor() { throw new Error('broken'); } },
+          },
+        } };
+      },
+      warn: () => {},
+    });
+    await flush();
+    expect(loads).toBe(1);
+    expect(manifests.map((m) => m.id)).toEqual(expect.arrayContaining(['ccxt.polymarket', 'ccxt.gate']));
+    expect(manifests.filter((m) => m.assetClass === 'prediction').map((m) => m.id))
+      .toEqual(['ccxt.prediction.polymarket', 'ccxt.prediction.new']);
+    for (const dispose of disposers.reverse()) dispose();
+    expect(manifests).toHaveLength(0);
+  });
+
+  it('卸载后返回的预测清单不会注册', async () => {
+    const { ctx, manifests, disposers } = host();
+    applyWith(ctx, { loadExchanges: async () => ({
+      exchanges: ['gate'], prediction: { exchanges: ['late'], late: class { has = { fetchTicker: true }; } },
+    }) });
+    for (const dispose of disposers.reverse()) dispose();
+    await flush();
+    expect(manifests).toHaveLength(0);
   });
 });

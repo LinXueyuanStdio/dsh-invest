@@ -1,7 +1,7 @@
 /**
  * CCXT 的 curated manifest：一个源一份 catalog + history。
  *
- * **能力边界**：本 provider 只声明 `spot` 与永续（`linear` / `inverse`）。
+ * 普通交易所只声明 `spot` 与永续（`linear` / `inverse`）。预测市场走独立命名空间。
  * future / option 的 expiry、strike 不在 ccxt 的**静态**元数据里（要 `loadMarkets`
  * 之后才有），静态注册只能给出半张表；所以它们一律不注册 —— 这是本 provider 的
  * 能力边界，不是核心的错误。同理，settle 也不再猜：静态元数据里没有结算币时，
@@ -94,7 +94,7 @@ const VELA_OF: Readonly<Record<string, string>> = Object.freeze(
 );
 
 /** Vela 周期 → 契约层周期；只保留两边都有的档位。 */
-function resolutionsFrom(vela: readonly string[]): Resolution[] {
+export function resolutionsFrom(vela: readonly string[]): Resolution[] {
   return vela.flatMap((timeframe) => {
     const resolution = RESOLUTION_OF[timeframe];
     return resolution === undefined ? [] : [resolution];

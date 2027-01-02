@@ -10,7 +10,7 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-ccxt/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-[CCXT](https://ccxt.com/) 为多家加密货币交易所提供统一的行情和交易接口。本包可在图表中显示多个交易所的公开 K 线，也能连接支持的交易账户。
+[CCXT](https://ccxt.com/) 为加密货币交易所和预测市场提供统一接口。本包提供加密交易所的行情与账户连接，也能按事件结果查看预测市场的价格。
 
 ## 安装与配置
 
@@ -22,18 +22,37 @@ pnpm add dsh-invest-provider-ccxt
 
 常用入口有 [Coinbase](https://portal.cdp.coinbase.com/api-keys/secret)、[OKX](https://www.okx.com/account/my-api)、[Bybit](https://www.bybit.com/app/user/api-management)、[Kraken Pro](https://support.kraken.com/articles/how-to-create-an-api-key-on-kraken-pro) 和 [Hyperliquid API 钱包](https://app.hyperliquid.xyz/API)。`ccxt.polymarket` 对应 [Polymarket 永续合约](https://docs.polymarket.com/perps/overview)，与预测市场的 CLOB 凭据分开。
 
-## 默认源
+## 预测市场
+
+启动时从 `ccxt.prediction.exchanges` 自动发现，注册为 `ccxt.prediction.<交易所 id>`。
+在标的选择器搜索平台名和事件，选择带 CCXT 的预测市场源。每个结果独立报价，例如
+`CCXT.PREDICTION.HYPERLIQUID:BTC_ABOVE_81023_20260513:NO`。目录按上游分页取一批活跃市场，覆盖范围随时间变化。
+
+CCXT 4.5.98 的 9 家都支持目录与报价。下表列出另外可用的功能和行情凭据。
+
+| 交易所 id | K 线与模拟盘 | 行情凭据 |
+|---|---|---|
+| `hyperliquid`、`kalshi`、`limitless`、`myriad`、`opinion`、`polymarket` | 支持，周期按平台声明 | 无 |
+| `sxbet` | 无 | 无 |
+| `predictfun` | 无 | `CCXT_PREDICTION_PREDICTFUN_API_KEY` |
+| `binance` | 无 | `CCXT_PREDICTION_BINANCE_API_KEY` 和 `CCXT_PREDICTION_BINANCE_API_SECRET` |
+
+需要凭据时，在「设置 → 提供商配置」搜索对应的 CCXT Prediction 条目。行情使用专用凭据，和普通交易账户分开。
+空盘口且无成交价时显示缺失。预测市场模拟盘按美元记账，使用行情估值，不自动兑付，也不提供实盘下单。
+独立源 `kalshi` 和 `polymarket` 继续使用各自的标的代码和账户设置。
+
+## 默认加密交易所
 
 | venue | 上游交易所 | 市场 | 说明 |
 | --- | --- | --- | --- |
 | `ccxt.coinbase` | `coinbase` | 现货 | Coinbase USD 公开 K 线(原核心自带,现由 ccxt 提供) |
 | `ccxt.hyperliquid` | `hyperliquid` | 永续 | Hyperliquid 永续公开 K 线 + WS 推送(原核心自带) |
-| `ccxt.polymarket` | `polymarket` | 永续 | Polymarket 永续(`api.perpetuals.polymarket.com`)。**ccxt 里的 `polymarket` 是永续站**;预测市场由独立 provider 注册为 venue `polymarket` |
+| `ccxt.polymarket` | `polymarket` | 永续 | Polymarket 永续(`api.perpetuals.polymarket.com`)。预测市场另有 `ccxt.prediction.polymarket` 和独立源 `polymarket` |
 | `ccxt.okx` | `okx` | 现货 | OKX 公开 K 线 |
 | `ccxt.bybit` | `bybit` | 现货 | Bybit 公开 K 线 |
 | `ccxt.kraken` | `kraken` | 现货 | Kraken 公开 K 线 |
 
-**venue id 一律是 `ccxt.<上游交易所 id>`**,分隔符是 `.`(不是 `:`):`VENUE:TICKER`
+**加密交易所的 venue id 为 `ccxt.<上游交易所 id>`**，分隔符是 `.`。`VENUE:TICKER`
 里的冒号已经被符号本身用掉(永续 ticker 是 `SP500/USD:PUSD`)。ccxt 是聚合器,它镜像的是上游的 id 空间;
 venue id 是本插件的公共身份(图表标的的 provider 段、湖目录、执行器 id、自选条目),
 必须由接入方拥有 —— 否则同一平台的两个产品(预测市场 vs 永续)与两个插件服务同一
@@ -42,7 +61,7 @@ ccxt、拼请求与凭据环境变量(`COINBASE_API_KEY` 这类名字**不**带�
 
 加一个交易所 = 在 `src/shared/descriptor.ts` 多一条记录;核心不用动。
 
-### 覆盖范围:ccxt 的全部交易所
+### 加密交易所的自动发现
 
 `ccxt.exchanges`(4.5.96 是 105 个)在插件启动后**运行时发现**:curated 六个先同步
 注册,其余 98 个在动态 `import('ccxt')` 成功后逐个注册为长尾源(`market: 'any'`,
