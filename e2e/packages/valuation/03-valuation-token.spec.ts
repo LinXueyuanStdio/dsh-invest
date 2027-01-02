@@ -46,16 +46,25 @@ test('无 Token 时显示官方兜底卡片；配 TuShare 后换成富字段', a
   // 全部排除时仲裁器会保留最后的可用源。显式指定未配置的源才会得到 unconfigured。
   await pin('tushare:index-valuation');
   try {
-    const setup = valuation.locator('.dsh-invest-market-source-setup');
+    /*
+     * 固定源与首屏订阅同时发生时，某张卡可能停在旧订阅的官方兜底值上。
+     * 固定源已经落在宿主；重新加载后卡片按固定源重新订阅，三张卡从同一前提起步。
+    */
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await openMarket(page);
+    const pinned = await openMarketTab(page, 'a-share');
+    const valuationPinned = pinned.locator('section[data-section="valuation"]');
+    await valuationPinned.scrollIntoViewIfNeeded({ timeout: 60_000 });
+    const setup = valuationPinned.locator('.dsh-invest-market-source-setup');
     await expect(setup).toHaveCount(1, { timeout: 20_000 });
-    await expect(official).toHaveCount(0);
+    await expect(valuationPinned.locator('.dsh-invest-market-valuation dd')).toHaveCount(0);
     // 窄屏下两张指数卡都会挂「Set up TuShare」，点第一张的入口即可。
     const configure = setup.getByRole('button', { name: /TuShare/i }).first();
     await expect(configure).toBeVisible();
-    await valuation.evaluate(node => node.scrollIntoView({ block: 'center' }));
+    await valuationPinned.evaluate(node => node.scrollIntoView({ block: 'center' }));
     await page.screenshot({ path: testInfo.outputPath('valuation-needs-key.png') });
     await page.setViewportSize({ width: 390, height: 844 });
-    await valuation.evaluate(node => node.scrollIntoView({ block: 'center' }));
+    await valuationPinned.evaluate(node => node.scrollIntoView({ block: 'center' }));
     await configure.scrollIntoViewIfNeeded();
     await configure.click({ trial: true });
     await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('valuation-needs-key-mobile.png') });
@@ -67,8 +76,8 @@ test('无 Token 时显示官方兜底卡片；配 TuShare 后换成富字段', a
     await page.keyboard.press('Escape');
     // 保持页面、scene 和固定项不变，保存后正在订阅的卡片自行恢复。
     await expect(setup).toHaveCount(0, { timeout: 20_000 });
-    await expect(valuation).toContainText('12.30', { timeout: 20_000 });
-    await expect(valuation.locator('[data-source="tushare:index-valuation"]')).toBeVisible();
+    await expect(valuationPinned).toContainText('12.30', { timeout: 20_000 });
+    await expect(valuationPinned.locator('[data-source="tushare:index-valuation"]')).toBeVisible();
   } finally {
     await pin(null);
   }
