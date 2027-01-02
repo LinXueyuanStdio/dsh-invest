@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "CCXT exchange quotes",
-    "description": "Automatically discover crypto exchanges and prediction markets through CCXT for quotes and paper trading. Some prediction feeds and live crypto trading require credentials."
+    "description": "Automatically discover crypto exchanges and prediction markets through CCXT. Quotes, paper trading and live trading depend on each venue’s capabilities. Live trading and some feeds require credentials."
   }
 }

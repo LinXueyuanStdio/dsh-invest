@@ -213,7 +213,7 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
   void loadCcxtNamespace(options.loadExchanges)
     .then((namespace) => {
       if (disposed) return;
-      const predictions = predictionManifests(namespace, ctx.invest.credentials, registerProviderConfig, warn);
+      const predictions = predictionManifests(namespace, ctx.invest.credentials, registerProviderConfig, warn, credentialStore);
       let infos: ReturnType<typeof exchangeInfosOf> = [];
       try {
         infos = exchangeInfosOf(namespace);

@@ -119,9 +119,11 @@ const ENV_SUFFIX: Readonly<Record<string, string>> = {
   token: 'TOKEN',
 };
 
+type CredentialInfo = Pick<CcxtExchangeInfo, 'id' | 'requiredCredentials'>;
+
 /** `<EXCHANGE>[_TESTNET]_<FIELD>`：provider 自己的启动环境约定，不是协议知识。 */
 export function credentialEnvOf(
-  info: CcxtExchangeInfo,
+  info: CredentialInfo,
   mode: CcxtExecutorMode,
   key: string,
 ): string {
@@ -136,7 +138,7 @@ export function credentialEnvOf(
  * @param mode - live 或 testnet；环境变量默认值跟着模式走。
  * @returns 界面字段(必填项来自 ccxt)。
  */
-export function credentialFieldsOf(info: CcxtExchangeInfo, mode: CcxtExecutorMode = 'live'): ExchangeCredentialField[] {
+export function credentialFieldsOf(info: CredentialInfo, mode: CcxtExecutorMode = 'live'): ExchangeCredentialField[] {
   return info.requiredCredentials
     .map((key) => CREDENTIAL_FIELDS[key] ?? { key, label: key, required: true, secret: true })
     .map((field) => ({ ...field, env: credentialEnvOf(info, mode, field.key) }));
@@ -144,6 +146,19 @@ export function credentialFieldsOf(info: CcxtExchangeInfo, mode: CcxtExecutorMod
 
 /** provider 造默认凭据存储的入口（由宿主经 `ctx.invest` / 执行器作用域注入）。 */
 export type CredentialStoreFactory = (options: CredentialStoreOptions) => ProviderCredentials;
+
+export function ccxtCredentialStore(
+  id: string, fields: ExchangeCredentialField[], credentialStore: CredentialStoreFactory,
+): ProviderCredentials {
+  // 宿主会小写、替换符号并截断到 64 字符。散列原始身份，避免不同连接写到同一记录。
+  return credentialStore({
+    scope: 'dsh-invest-provider-ccxt',
+    fields,
+    idOf: (target) => 'c' + createHash('sha256')
+      .update(JSON.stringify([id, target.mode, target.connectionId ?? target.id]))
+      .digest('hex').slice(0, 63),
+  });
+}
 
 /**
  * 一个交易所的凭据面：live 与 testnet 各自一组环境变量、各自一条记录。
@@ -155,17 +170,10 @@ export type CredentialStoreFactory = (options: CredentialStoreOptions) => Provid
  * @returns provider 自己的凭据读写面。
  */
 export function ccxtCredentials(
-  info: CcxtExchangeInfo,
+  info: CredentialInfo,
   credentialStore: CredentialStoreFactory,
 ): ProviderCredentials {
-  // 宿主会小写、替换符号并截断到 64 字符。散列原始身份，避免不同连接写到同一记录。
-  const storeFor = (mode: CcxtExecutorMode) => credentialStore({
-    scope: 'dsh-invest-provider-ccxt',
-    fields: credentialFieldsOf(info, mode),
-    idOf: (target) => 'c' + createHash('sha256')
-      .update(JSON.stringify([info.id, mode, target.connectionId ?? target.id]))
-      .digest('hex').slice(0, 63),
-  });
+  const storeFor = (mode: CcxtExecutorMode) => ccxtCredentialStore(info.id, credentialFieldsOf(info, mode), credentialStore);
   const stores = { live: storeFor('live'), testnet: storeFor('testnet') };
   const pick = (mode: string): ProviderCredentials => {
     if (mode !== 'live' && mode !== 'testnet') throw new Error('ccxt-invalid-credential-mode');

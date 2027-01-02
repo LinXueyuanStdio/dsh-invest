@@ -10,7 +10,7 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-ccxt/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-[CCXT](https://ccxt.com/) 为加密货币交易所和预测市场提供统一接口。本包提供加密交易所的行情与账户连接，也能按事件结果查看预测市场的价格。
+[CCXT](https://ccxt.com/) 为加密货币交易所和预测市场提供统一接口。本包提供行情和交易账户连接。预测市场按事件结果分别报价和下单。
 
 ## 安装与配置
 
@@ -38,8 +38,32 @@ CCXT 4.5.98 的 9 家都支持目录与报价。下表列出另外可用的功�
 | `binance` | 无 | `CCXT_PREDICTION_BINANCE_API_KEY` 和 `CCXT_PREDICTION_BINANCE_API_SECRET` |
 
 需要凭据时，在「设置 → 提供商配置」搜索对应的 CCXT Prediction 条目。行情使用专用凭据，和普通交易账户分开。
-空盘口且无成交价时显示缺失。预测市场模拟盘按美元记账，使用行情估值，不自动兑付，也不提供实盘下单。
+空盘口且无成交价时显示缺失。预测市场模拟盘按美元记账，使用行情估值，不自动兑付。
 独立源 `kalshi` 和 `polymarket` 继续使用各自的标的代码和账户设置。
+
+### 预测市场实盘
+
+安装的 CCXT 声明支持 `createOrder` 且能确定签单凭据时，插件自动注册 `live:ccxt.prediction.<id>:prediction`。
+4.5.98 的 9 家均可注册。添加交易账户时选择对应的 **CCXT · 平台名 Prediction** 连接。
+连接测试只读取账户数据，成功后生成账户卡，实际下单还需要平台授予交易权限。
+实盘凭据按连接隔离，也可用 `CCXT_PREDICTION_<大写交易所 ID>_LIVE_` 加下列后缀配置。
+
+| 交易所 id | 凭据后缀 | 资金账户 |
+|---|---|---|
+| `binance` | `API_KEY`、`API_SECRET`、`WALLET_ADDRESS` | 指定预测钱包，使用 SPOT 可支付的 USDT |
+| `hyperliquid` | `PRIVATE_KEY`、`WALLET_ADDRESS` | USDC |
+| `kalshi` | `API_KEY`、`PRIVATE_KEY`（RSA PEM） | USD |
+| `limitless` | `API_KEY`、`API_SECRET`、`PRIVATE_KEY` | 账户指定的交易钱包，USDC |
+| `myriad` | `PRIVATE_KEY` | BNB Chain 的 USD1 订单簿，未启用链上 AMM |
+| `opinion` | `API_KEY`、`PRIVATE_KEY`、`WALLET_ADDRESS` | USDT |
+| `polymarket` | `PRIVATE_KEY`、`WALLET_ADDRESS`、`API_KEY`、`API_SECRET`、`PASSWORD` | USDC 存款钱包（签名类型 3），需签名人已有的 L2 密钥与口令 |
+| `predictfun` | `API_KEY`、`PRIVATE_KEY`、`WALLET_ADDRESS` | USDT |
+| `sxbet` | `API_KEY`、`PRIVATE_KEY`、`WALLET_ADDRESS` | USDC |
+
+选择具体结果后按份数提交 GTC 限价单，价格在 0 和 1 之间。SX Bet 只接受买入，投入额为份数乘限价。
+撤单、查单和账户查询按平台能力启用。Binance 从订单列表按平台编号查单，现金只统计可用于预测交易的金额。
+Limitless 和 Predict.fun 未声明余额接口，不提供完整资金快照。Limitless 仅查询当前连接跟踪的结果的挂单。
+成交额暂时无法核实时，通过平台订单号继续对账，不重复下单。
 
 ## 默认加密交易所
 

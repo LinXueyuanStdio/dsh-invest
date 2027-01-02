@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-ccxt",
-  "description": "通过 CCXT 自动发现加密交易所和预测市场，提供行情与模拟交易。部分预测市场行情和加密交易所实盘需要对应的凭据。 | Automatically discover crypto exchanges and prediction markets through CCXT for quotes and paper trading. Some prediction feeds and live crypto trading require credentials.",
+  "description": "通过 CCXT 自动发现加密交易所和预测市场，按平台能力提供行情、模拟交易和实盘交易。实盘和部分行情需要凭据。 | Automatically discover crypto exchanges and prediction markets through CCXT. Quotes, paper trading and live trading depend on each venue’s capabilities. Live trading and some feeds require credentials.",
   "version": "0.8.17",
   "type": "module",
   "license": "MIT",

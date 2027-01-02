@@ -22,7 +22,13 @@ describe('安装的 CCXT 预测市场', () => {
       expect(manifest.markets.map((m) => m.family)).toEqual(['prediction']);
       expect(manifest.facets.catalog).toBeDefined();
       expect(manifest.facets.quote?.caps.batch).toBe(1);
-      expect(manifest.facets.execution?.caps.modes).toEqual(manifest.facets.history ? ['paper'] : undefined);
+      const execution = manifest.facets.execution!;
+      expect(execution.caps.modes).toEqual(manifest.facets.history ? ['paper', 'live'] : ['live']);
+      expect(execution.adapter?.executorIds).toContain(`live:${manifest.id}:prediction`);
+      expect(execution.caps.methods).toEqual(expect.arrayContaining(['createOrder', 'cancelOrder', 'fetchPositions']));
+      expect(execution.caps.methods.includes('fetchBalance')).toBe(!/\.(predictfun|limitless)$/.test(manifest.id));
+      expect(execution.credential.length).toBeGreaterThan(0);
+      expect(execution.credential.every((field) => field.env?.includes('_LIVE_'))).toBe(true);
     }
     expect(find('kalshi').facets.history?.caps.timeframes).toEqual(['1m', '1h', '1d']);
     for (const id of ['predictfun', 'sxbet', 'binance']) expect(find(id).facets.history).toBeUndefined();

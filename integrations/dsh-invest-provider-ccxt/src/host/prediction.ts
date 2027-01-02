@@ -7,30 +7,38 @@ import { ccxtVelaTimeframes } from '../shared/catalog.ts';
 import { VENUE_NAMESPACE } from '../shared/descriptor.ts';
 import { resolutionsFrom, tickerRowOf } from '../shared/manifest.ts';
 import { hasFlag, normalizedIdsOf } from './discovery.ts';
+import type { PredictionTrading } from './prediction-client.ts';
+import { predictionExecution } from './prediction-execution.ts';
+import type { CredentialStoreFactory } from './exchange.ts';
 import { bar, TF_MS } from './lake-types.ts';
 import { classifyCcxtError, fetchImplOf, mintickOf, observeCcxtRequests, type CcxtMarket } from './venue.ts';
 
 interface Outcome {
   outcome?: string;
+  outcomeId?: string;
   label?: string;
   active?: boolean;
   price?: number;
   precision?: CcxtMarket['precision'];
 }
 
-interface PredictionMarket {
+export interface PredictionMarket {
   market?: string;
   id?: string;
   quote?: string;
+  executionModel?: string;
+  expiry?: number;
   active?: boolean;
   resolved?: boolean;
   precision?: CcxtMarket['precision'];
+  limits?: CcxtMarket['limits'];
   outcomes?: Outcome[];
   info?: Record<string, unknown>;
 }
 
-interface PredictionExchange {
+export interface PredictionExchange extends PredictionTrading {
   name?: string;
+  markets?: Record<string, PredictionMarket>;
   has?: Record<string, unknown>;
   timeframes?: Record<string, unknown>;
   precisionMode?: number;
@@ -218,6 +226,7 @@ function history(id: string, timeframes: Resolution[], clientOf: ClientOf): Hist
 
 function predictionManifest(
   exchangeId: string, Exchange: Constructor, credentials: Credentials, registerConfig: RegisterConfig,
+  credentialStore?: CredentialStoreFactory,
 ): VenueManifest {
   const id = `${VENUE_NAMESPACE}.prediction.${exchangeId}`;
   const metadata = new Exchange({ enableRateLimit: true });
@@ -228,6 +237,11 @@ function predictionManifest(
   const clientOf = clientsFor(exchangeId, Exchange, fields, credentials);
   const timeframes = hasFlag(has, 'fetchOHLCV')
     ? resolutionsFrom(ccxtVelaTimeframes(Object.keys(metadata.timeframes ?? {})) ?? []) : [];
+  const paper = timeframes.length ? cashPaperExecution(id, {
+    market: 'prediction', currency: 'USD', maxPrice: 1,
+    tickerOf: (raw) => matches(raw) ? raw : undefined,
+  }) : undefined;
+  const execution = predictionExecution({ exchangeId, id, Exchange, metadata, label, paper, credentialStore, matches });
   return {
     id, display: { zh: `${label} 预测市场 (CCXT)`, en: `${label} Prediction (CCXT)` },
     // 与独立预测源一致，展示枚举没有 prediction，实际身份由 family 和 defaultMarket 决定。
@@ -239,21 +253,15 @@ function predictionManifest(
         async list(_market, port) { return catalog(await clientOf(port, true)); },
       },
       ...(hasFlag(has, 'fetchTicker') ? { quote: quotes(clientOf) } : {}),
-      // 现金模拟盘通过宿主的历史行情撮合。只有报价的站点不能注册一个无法成交的执行器。
-      ...(timeframes.length ? {
-        history: history(exchangeId, timeframes, clientOf),
-        execution: cashPaperExecution(id, {
-          market: 'prediction', currency: 'USD', maxPrice: 1,
-          tickerOf: (raw) => matches(raw) ? raw : undefined,
-        }),
-      } : {}),
+      ...(timeframes.length ? { history: history(exchangeId, timeframes, clientOf) } : {}),
+      ...(execution ? { execution } : {}),
     },
   };
 }
 
 export function predictionManifests(
   namespace: Record<string, unknown>, credentials: Credentials, registerConfig: RegisterConfig,
-  warn: (message: string) => void,
+  warn: (message: string) => void, credentialStore?: CredentialStoreFactory,
 ): VenueManifest[] {
   const manifests: VenueManifest[] = [];
   let table: Record<string, unknown>;
@@ -270,7 +278,7 @@ export function predictionManifests(
     try {
       const Exchange = table[id];
       if (typeof Exchange !== 'function') throw new TypeError('缺少预测市场构造器');
-      manifests.push(predictionManifest(id, Exchange as Constructor, credentials, registerConfig));
+      manifests.push(predictionManifest(id, Exchange as Constructor, credentials, registerConfig, credentialStore));
     } catch {
       warn(`ccxt.prediction.${id} 预测市场元数据不可用`);
     }

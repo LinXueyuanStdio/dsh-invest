@@ -63,12 +63,12 @@ function orderPrice(intent: OrderIntent): number {
 }
 
 /** 记录形状。 */
-function recordOf(value: unknown): Record<string, unknown> {
+export function recordOf(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
 }
 
 /** 数值字段;非有限数返回 undefined。 */
-function numberOf(record: Record<string, unknown>, key: string): number | undefined {
+export function numberOf(record: Record<string, unknown>, key: string): number | undefined {
   const value = record[key];
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value === 'string' && value.trim() !== '') {
@@ -86,7 +86,7 @@ function requiredNumber(record: Record<string, unknown>, key: string): number {
 }
 
 /** 字符串字段。 */
-function stringOf(record: Record<string, unknown>, key: string): string | undefined {
+export function stringOf(record: Record<string, unknown>, key: string): string | undefined {
   const value = record[key];
   return typeof value === 'string' && value !== '' ? value : typeof value === 'number' ? String(value) : undefined;
 }
@@ -102,7 +102,7 @@ function feeOf(record: Record<string, unknown>, row: CcxtMarket, price: number):
 }
 
 /** ccxt 状态 → 核心状态。 */
-function statusOf(status: unknown, filled: number, amount: number): OrderStatusView['status'] {
+export function statusOf(status: unknown, filled: number, amount: number): OrderStatusView['status'] {
   if (status === 'closed' || status === 'filled') return 'filled';
   if (status === 'canceled' || status === 'cancelled') return 'canceled';
   if (status === 'expired') return 'expired';
