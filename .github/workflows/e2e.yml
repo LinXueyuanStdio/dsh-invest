@@ -21,9 +21,12 @@ name: E2E
 # （`packages-watchlist,integrations-dsh-invest-provider-longbridge`）；
 # `platforms` 填 `all`，或 `linux,windows`；`grep` 按用例名收窄（调试用）。
 on:
-  # Release 只调用同一提交的完整矩阵，不向调用方暴露套件、平台和用例过滤器。
+  # Release 只接受已构建的同一提交，不向调用方暴露过滤器。
   workflow_call:
     inputs:
+      release_build:
+        type: boolean
+        required: true
       require_full:
         type: boolean
         required: true
@@ -84,7 +87,7 @@ permissions:
 
 env:
   # 手动跑别的版本时用 workflow_dispatch 的 dsh_version 覆盖。
-  DSH_VERSION: ${{ inputs.dsh_version || '0.4.0-rc.2' }}
+  DSH_VERSION: ${{ inputs.dsh_version }}
 
 # Windows 上的步骤也走 Git Bash：路径拼接、`tar`、`tee` 与日志文件在三个平台上是同一套写法。
 defaults:
@@ -94,14 +97,21 @@ defaults:
 jobs:
   # 选哪些套件、去掉哪些（缺凭据），都在这里定；矩阵由它的输出喂给下面的 job。
   plan:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
       count: ${{ steps.select.outputs.count }}
+      pending: ${{ steps.select.outputs.pending }}
     steps:
       # 只为核对「磁盘上有哪些套件」——避免新增一个 e2e/xxx/ 之后忘了登记，
       # 结果它静静地不进矩阵。
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: ${{ inputs.release_build && '0' || '1' }}
+          persist-credentials: false
 
       - name: 选套件
         id: select
@@ -110,6 +120,8 @@ jobs:
           REQUESTED: ${{ inputs.suites }}
           # 手动输入的平台列表；留空时跑全部。
           REQUESTED_PLATFORMS: ${{ inputs.platforms }}
+          GH_TOKEN: ${{ inputs.release_build && github.token || '' }}
+          RELEASE_BUILD: ${{ inputs.release_build }}
           REQUIRE_FULL: ${{ inputs.require_full }}
           FILTERED: ${{ inputs.grep != '' || inputs.real_ccxt }}
           EVENT_NAME: ${{ github.event_name }}
@@ -134,7 +146,7 @@ jobs:
   # 矩阵只负责解包。
   build:
     needs: plan
-    if: needs.plan.outputs.count != '0'
+    if: ${{ !inputs.release_build && needs.plan.outputs.count != '0' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # 同一个 ref 上又推了新提交时，这次构建已经没有意义。
@@ -157,21 +169,7 @@ jobs:
       - name: 构建全部包
         run: pnpm run build:all
 
-      - name: 打包构建产物
-        run: |
-          set -euo pipefail
-          find packages integrations apps -type d -name lib -not -path '*/node_modules/*' -prune -print \
-            | sort > /tmp/e2e-libs.txt
-          tar -czf e2e-build.tgz -T /tmp/e2e-libs.txt
-          echo "产物目录 $(wc -l < /tmp/e2e-libs.txt) 个，$(du -h e2e-build.tgz | cut -f1)"
-
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: e2e-build
-          path: e2e-build.tgz
-          if-no-files-found: error
-          # 只给这一轮矩阵用，没必要留一周。
-          retention-days: 1
+      - uses: ./.github/actions/save-build
 
   # 装一遍：把当前提交的每个包打成 tarball，像用户那样装进空消费者，再自检
   # 「声明的运行期依赖都在、宿主半 import 得动、ccxt 长尾真的发现得到」。
@@ -179,7 +177,10 @@ jobs:
   # devDependencies —— ccxt 就是这样在「可选 peer」时代藏住的。这里只认 tarball。
   packed-install:
     needs: [plan, build]
-    if: needs.plan.outputs.count != '0'
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.build.result == 'success' || (inputs.release_build && needs.build.result == 'skipped')) &&
+      needs.plan.outputs.count > 0
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -198,7 +199,10 @@ jobs:
   # 矩阵：一个「套件 × 平台」一个 job，互不等待。
   e2e:
     needs: [plan, build]
-    if: needs.plan.outputs.count != '0'
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.build.result == 'success' || (inputs.release_build && needs.build.result == 'skipped')) &&
+      needs.plan.outputs.pending > 0
     name: e2e / ${{ matrix.id }} / ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
     # 正常一条套件几分钟；上限是「全红时还能拿到报告」的余量，不是正常耗时。
@@ -216,7 +220,7 @@ jobs:
     # 这些只在对应套件被选中时才有意义；运行器从启动环境传给宿主，
     # 不写进 profile 或设置文件。没有凭据的套件在 `plan` 里就被去掉了。
     env:
-      E2E_STATIC_BASE_URL: https://docs.dsh-invest.com/e2e/${{ github.run_id }}
+      E2E_STATIC_BASE_URL: ${{ !inputs.release_build && format('https://docs.dsh-invest.com/e2e/{0}', github.run_id) || '' }}
       APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
       APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
       BINANCE_API_KEY: ${{ secrets.BINANCE_API_KEY }}
@@ -268,6 +272,7 @@ jobs:
           DSH_E2E_REAL_CCXT: ${{ inputs.real_ccxt && matrix.id == 'integrations-dsh-invest-provider-ccxt' && '1' || '0' }}
         with:
           suite: ${{ matrix.id }}
+          failure-only: ${{ inputs.release_build || false }}
           path: ${{ inputs.real_ccxt && matrix.id == 'integrations-dsh-invest-provider-ccxt' && 'e2e/integrations/dsh-invest-provider-ccxt/data/04-real-ccxt.spec.ts' || matrix.path }}
           platform: ${{ matrix.platform }}
           scripted: ${{ matrix.scripted }}
@@ -278,12 +283,34 @@ jobs:
           grep: ${{ inputs.grep }}
           dsh-version: ${{ steps.setup-dsh.outputs.version }}
 
+  # 即使某个依赖被跳过，也要明确验证发布所需的结果。
+  acceptance:
+    needs: [plan, packed-install, e2e]
+    if: always() && inputs.release_build
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: 核对完整计划、打包安装和本轮矩阵
+        env:
+          PLAN: ${{ needs.plan.result }}
+          TOTAL: ${{ needs.plan.outputs.count }}
+          PACKED: ${{ needs.packed-install.result }}
+          PENDING: ${{ needs.plan.outputs.pending }}
+          MATRIX: ${{ needs.e2e.result }}
+        run: |
+          [[ "$PLAN" == success && "$PACKED" == success && "$TOTAL" -gt 0 ]]
+          if [[ "$PENDING" == 0 ]]; then
+            [[ "$MATRIX" == skipped ]]
+          else
+            [[ "$PENDING" -gt 0 && "$MATRIX" == success ]]
+          fi
+
   # 收尾：把本次所有套件的 HTML 报告与截图收集成 docs 分支下的静态报告，
   # 同时清理历史 Actions artifact。静态站只留 HTML 与压缩后的截图，trace zip
   # 留在 Actions artifact 里 —— 全部塞进静态站会让 GitHub Pages 超过 1 GB 上限。
   cleanup:
     needs: e2e
-    if: always()
+    if: always() && !inputs.release_build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

@@ -1,0 +1,23 @@
+name: 保存共享构建
+description: 保存各包 lib 和 CLI、MCP 的 bin，供同一轮测试与打包使用。
+inputs:
+  days:
+    description: 构建保留天数
+    default: '1'
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        find packages integrations apps -type d -name lib -not -path '*/node_modules/*' -prune -print \
+          | sort > "$RUNNER_TEMP/e2e-libs.txt"
+        tar -czf e2e-build.tgz -T "$RUNNER_TEMP/e2e-libs.txt" apps/dsh-invest-cli/bin apps/dsh-invest-mcp/bin
+    - uses: actions/upload-artifact@v7.0.2
+      with:
+        name: e2e-build
+        path: e2e-build.tgz
+        if-no-files-found: error
+        compression-level: 0
+        overwrite: true
+        retention-days: ${{ inputs.days }}

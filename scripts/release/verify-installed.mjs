@@ -13,7 +13,7 @@
 import { writeFileSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { npmCommand, runConcurrent } from './process.mjs';
+import { npmInstallCommand, runConcurrent } from './process.mjs';
 
 /** 包都没声明 `publishConfig.registry` 时的默认源。 */
 const PUBLISH_REGISTRY = 'https://registry.npmjs.org/';
@@ -116,7 +116,7 @@ export function consumerDirectory(root) {
  * @param options.npm - npm 可执行文件。
  * @param options.log - 输出。
  */
-export async function verifyInstalled({ root, directory, channel, npm = npmCommand(), log = console.log }) {
+export async function verifyInstalled({ root, directory, channel, npm, log = console.log }) {
   const marker = readChannelMarker(directory);
   if (channel !== undefined) {
     if (marker === undefined) {
@@ -152,7 +152,8 @@ export async function verifyInstalled({ root, directory, channel, npm = npmComma
   }, undefined, 2)}\n`);
 
   log(`在 ${relative(root, consumer)} 里装 ${order.length} 个 tarball(通道 ${resolvedChannel ?? '未标记'},依赖从 ${registry} 取,会有下载)…`);
-  await runConcurrent(npm, [
+  const [command, ...prefix] = npm ? [npm] : npmInstallCommand();
+  await runConcurrent(command, [...prefix,
     'install',
     '--no-audit',
     '--no-fund',

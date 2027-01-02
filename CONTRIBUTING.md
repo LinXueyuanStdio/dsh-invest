@@ -171,15 +171,24 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
   （不含 private）设了 `minimumReleaseAgeExclude`；全量发布时它们本来就是本地链接，
   `--only` 子集发布时依赖的组件刚发过，不豁免就会在 24h 内一律失败。第三方依赖照旧按
   默认窗口校验。
-- **CI 发**：Actions 手动跑 [`release.yml`](./.github/workflows/release.yml)，选通道（默认 `latest`）。
-  正式上传 `latest` 前（包括单包），Release 会先调用同一提交的 [E2E](./.github/workflows/e2e.yml)，
-  在 Linux、macOS 和 Windows 上跑全部套件及打包安装验证。缺凭据导致套件不全、矩阵为空、
-  任务失败、取消、[非预期跳过](./scripts/e2e/policy.mjs)或用例重试后才通过都会阻止发布。
-  手动验证同一标准时选择 `require_full`。`next` 和 `dry_run` 不触发这轮 E2E。
-  各通道仍执行完整 `check:all` 和安装验证，公开仓库上传时附带 `--provenance`。
-  `latest` 在 CI 里同样要求 tag 与 `package.json` 一致、且 tag 在 `main` 上；`next` 跳过 tag
-  校验，也不建 GitHub Release。打包与装一遍都按所选通道走各自的目录。
-  **第一次跑把 `dry_run` 打开**，先看它打算发什么。
+- **本机先验**。在干净的目标提交上先用 `pnpm run release:preflight --list` 检查清单与缺失凭据，
+  再用 `pnpm run release:preflight`。默认 `latest`，可加 `--only 包名` 或 `--channel next`。
+  预检运行冻结安装、`check:all`、适用的历史兼容测试和 npm、镜像安装验证。正式版还会在本机平台
+  跑打包安装和完整 E2E。DSH 与云端版本不同时单独安装到 `.tmp/release-preflight/`。
+  预检不上传，可在打 tag 前运行。通过后记下 `verified_sha`，更改提交后重新预检。
+- **云端发布**。手动运行 [Release](./.github/workflows/release.yml)。正式 `latest`（含单包）选已在
+  `main` 上的正确 tag，填写预检输出的完整 `verified_sha`。这是操作者确认，云端会核对 SHA 并独立验收。
+  通过来源、版本、发布说明与快速检查后，共享构建给逐包检查、打包与双源安装、[E2E](./.github/workflows/e2e.yml)
+  三路并行执行。全部通过才上传验证过的 tarball。公开仓库带 `--provenance`。
+  `next` 和 `dry_run` 免填 SHA 且不运行 E2E，仍执行完整检查与安装验证。演练不上传。
+- **失败恢复**。同一提交优先在原运行选择 **Re-run failed jobs** 或 `gh run rerun <run-id> --failed`。
+  构建与发布包保留 7 天。上传中断后先核对 registry，继续用原运行的产物，避免重打包。
+  新触发的正式版从最近 10 次手动 Release 中核对 24 小时内同仓库、同 ref 的失败记录。
+  仅同一提交或祖先提交到当前只改了独立 `*.spec.ts` 时，才按套件和平台复用成功结果。
+  改过的套件三平台重验，失败、取消、跳过或无记录的任务补跑。共享代码变化或历史查询失败时全跑。
+  计划摘要列出复用来源。打包安装每轮都验证，缺凭据、空计划、[非预期跳过](./scripts/e2e/policy.mjs)
+  或重试后才通过仍阻止发布。Release 仅上传失败任务的详细报告。手动 E2E 保留静态报告，
+  可用 `require_full` 独立验收所有平台。
 - **GitHub Release 的正文是手写的**：`latest` 发布前先把
   `.github/release-notes/TEMPLATE.md` 复制成 `.github/release-notes/v<核心版本>.md`，
   写满这次发布 / 亮点 / 破坏性变更 / 升级 / 修复五节（没有内容写「无」）。workflow 在

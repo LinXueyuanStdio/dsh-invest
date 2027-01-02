@@ -1,6 +1,9 @@
 name: '运行一个 e2e 套件'
 description: '缓存行情、运行一个套件的用户故事、失败取证并上传产物。'
 inputs:
+  failure-only:
+    description: 发布时保留每个任务的摘要，仅失败时上传完整报告。
+    default: 'false'
   suite:
     description: '套件 id（job 名与 artifact 名的一部分）。'
     required: true
@@ -96,20 +99,6 @@ runs:
       shell: bash
       run: node scripts/e2e/diagnose.mjs artifacts/e2e/e2e.log
 
-    - name: 上传截图与报告（${{ inputs.suite }} / ${{ inputs.platform }}）
-      id: upload
-      if: always()
-      uses: actions/upload-artifact@v7.0.2
-      with:
-        name: e2e-${{ inputs.suite }}-${{ inputs.platform }}
-        # HTML 报告会把 trace/截图复制到 html/data；只传报告即可，避免与 results 目录各传一份。
-        path: |
-          artifacts/e2e/html
-          artifacts/e2e/e2e.log
-          artifacts/e2e/summary.json
-        if-no-files-found: warn
-        retention-days: 7
-
     - name: 写 job summary（${{ inputs.suite }} / ${{ inputs.platform }}）
       if: always()
       shell: bash
@@ -119,4 +108,25 @@ runs:
         E2E_PLATFORM: ${{ inputs.platform }}
         E2E_PATH: ${{ inputs.path }}
         E2E_DSH_VERSION: ${{ inputs.dsh-version }}
-        E2E_ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+
+    - name: 上传截图与报告（${{ inputs.suite }} / ${{ inputs.platform }}）
+      id: upload
+      if: always() && (inputs.failure-only != 'true' || failure())
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: e2e-${{ inputs.suite }}-${{ inputs.platform }}
+        overwrite: true
+        # HTML 报告会把 trace/截图复制到 html/data；只传报告即可，避免与 results 目录各传一份。
+        path: |
+          artifacts/e2e/html
+          artifacts/e2e/e2e.log
+          artifacts/e2e/summary.json
+        if-no-files-found: warn
+        retention-days: 7
+
+    - name: 附上报告下载链接
+      if: always() && steps.upload.outputs.artifact-url != ''
+      shell: bash
+      env:
+        URL: ${{ steps.upload.outputs.artifact-url }}
+      run: echo "[下载 HTML 报告与截图]($URL)" >> "$GITHUB_STEP_SUMMARY"

@@ -14,6 +14,8 @@
  *
  * 用法:
  *   node scripts/release.mjs order             [--channel latest|next] [--only pkg,...]
+ *   node scripts/release.mjs source            --channel latest|next [--only pkg,...] [--tag tag]
+ *   pnpm run release:preflight                 [--only pkg,...] [--list]
  *   node scripts/release.mjs pack              --channel latest|next [--only pkg,...] [--out dist/npm/<channel>]
  *   node scripts/release.mjs verify-installed  --channel latest|next [--from dist/npm/<channel>]
  *   node scripts/release.mjs verify-mirror     --channel latest|next [--registry <url>] [--from dist/npm/<channel>]
@@ -39,6 +41,7 @@ import { promoteRelease } from './release/promote.mjs';
 import { publishRelease } from './release/publish.mjs';
 import { reportPlan } from './release/report.mjs';
 import { latestSourceTag } from './release/source-tag.mjs';
+import { readNotes } from './release/notes.mjs';
 import { packedMembers } from './release/tarball.mjs';
 import { assertPnpm, verifyMirror } from './release/verify-mirror.mjs';
 import { syncMirrorRelease } from './release/sync-mirror.mjs';
@@ -155,6 +158,8 @@ async function main() {
       channel: { type: 'string' },
       'dist-tag': { type: 'string' },
       only: { type: 'string' },
+      tag: { type: 'string' },
+      list: { type: 'boolean' },
       'dry-run': { type: 'boolean' },
       provenance: { type: 'boolean' },
       'require-tag': { type: 'string' },
@@ -162,6 +167,26 @@ async function main() {
     },
   });
   const command = positionals[0] ?? 'order';
+
+  if (command === 'source' || command === 'preflight') {
+    const local = command === 'preflight';
+    const channel = local && !values.channel ? 'latest' : requiredChannel(values.channel, command);
+    const { plan } = await planned(channel, onlyNames(values.only));
+    if (plan.failures.length) throw new Error(plan.failures.join('\n'));
+    if (!plan.ordered.length) throw new Error('没有可发布的包');
+    if (channel === 'latest') {
+      const expected = latestSourceTag(plan.ordered);
+      if (values.tag && values.tag !== expected) throw new Error(`所选 tag 必须是 ${expected}`);
+      // 本地在打 tag 前就可以排查。云端构建前和实际上传时各核对一次来源。
+      if (!local) requireLatestSource(plan.ordered);
+      if (!plan.only) await readNotes(root, expected);
+    }
+    if (local) {
+      const { preflight } = await import('./release/preflight.mjs');
+      await preflight(root, plan, values.list);
+    }
+    return;
+  }
 
   if (command === 'order') {
     const { plan } = await planned(
@@ -249,7 +274,7 @@ async function main() {
     return;
   }
 
-  throw new Error(`不认识的命令 ${JSON.stringify(command)};可用:order | pack | verify-installed | verify-mirror | publish | sync-mirror | promote`);
+  throw new Error(`不认识的命令 ${JSON.stringify(command)};可用:order | source | preflight | pack | verify-installed | verify-mirror | publish | sync-mirror | promote`);
 }
 
 if (isEntry(import.meta.url)) {

@@ -15,7 +15,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
-import { attempt, capture, runConcurrent } from './process.mjs';
+import { attempt, capture, pnpmCommand, runConcurrent } from './process.mjs';
 import { packedIdentity, packedManifest, readChannelMarker, readPublishOrder } from './tarball.mjs';
 import { probeSource } from './verify-installed.mjs';
 import { readWorkspace } from './workspace.mjs';
@@ -84,7 +84,7 @@ export async function verifyMirror({
   directory,
   channel,
   registry = DEFAULT_MIRROR,
-  pnpm = 'pnpm',
+  pnpm,
   log = console.log,
 }) {
   const marker = readChannelMarker(directory);
@@ -141,9 +141,10 @@ export async function verifyMirror({
   const env = { ...process.env, CI: 'true' };
   // `--prod`:消费者装别人的包时不会装 devDependencies,这里也必须一样,
   // 否则 tarball 清单里的 dev 边会把私有的 executor 包拉进来。
-  const common = ['install', '--prod', '--ignore-scripts'];
+  const [command, ...prefix] = pnpm ? [pnpm] : pnpmCommand();
+  const common = [...prefix, 'install', '--prod', '--ignore-scripts'];
   try {
-    await runConcurrent(pnpm, common, { cwd: consumer, env });
+    await runConcurrent(command, common, { cwd: consumer, env });
   } catch (error) {
     throw new Error(`镜像解析失败:上面列的版本在镜像上不存在或不完整;先让镜像同步,或换一个依赖版本/镜像\n${error.message}`);
   }
@@ -152,7 +153,7 @@ export async function verifyMirror({
   // 第二遍才是用户更新时真正跑的校验:`minimumReleaseAge` 会向镜像查锁文件里
   // 每个 `name@version` 的发布时间,查不到就整体失败。
   try {
-    await runConcurrent(pnpm, [...common, '--frozen-lockfile'], { cwd: consumer, env });
+    await runConcurrent(command, [...common, '--frozen-lockfile'], { cwd: consumer, env });
   } catch (error) {
     throw new Error(`锁文件没过镜像的供应链校验 —— 用户更新时会看到同一条错误;上面列的版本查不到发布时间(多半是镜像没同步)\n${error.message}`);
   }
@@ -166,9 +167,10 @@ export async function verifyMirror({
  * pnpm 在不在。缺它时给出可操作的说明,而不是让用户对着 ENOENT 猜。
  * @param pnpm - pnpm 可执行文件。
  */
-export function assertPnpm(pnpm = 'pnpm') {
-  const result = attempt(pnpm, ['--version']);
+export function assertPnpm(pnpm) {
+  const [command, ...prefix] = pnpm ? [pnpm] : pnpmCommand();
+  const result = attempt(command, [...prefix, '--version']);
   if (result.status !== 0) {
-    throw new Error(`找不到可用的 pnpm(${pnpm});镜像校验要用它,先装 pnpm 或把 PATH 指对`);
+    throw new Error(`找不到可用的 pnpm(${command});镜像校验要用它,先装 pnpm 或把 PATH 指对`);
   }
 }

@@ -1,0 +1,23 @@
+name: 准备发布检查
+description: 使用锁定的 pnpm、Node 24 和冻结的依赖，不配置上传凭据。
+inputs:
+  check-source:
+    description: 在安装依赖前校验工作流选定的来源和发布范围。
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v6.1.1
+    - uses: actions/setup-node@v7.2.0
+      with:
+        node-version: 24
+        cache: pnpm
+    - name: 先核对发布范围、来源、版本和发布说明
+      if: inputs.check-source == 'true'
+      shell: bash
+      run: |
+        args=(--channel "$CHANNEL" --tag "$TAG")
+        if [[ -n "$ONLY" ]]; then args+=(--only "$ONLY"); fi
+        node scripts/release.mjs source "${args[@]}"
+    - shell: bash
+      run: pnpm install --frozen-lockfile --prefer-offline

@@ -138,3 +138,12 @@ export function npmCommand() {
     + '请设 RELEASE_NPM 指向它,例如 RELEASE_NPM=/opt/homebrew/bin/npm',
   );
 }
+
+// Windows 的 npm.cmd 不能由 spawn 直接执行。安装检查只需要 npm 的 JS 入口，
+// 避免把一长串本地 tarball 路径拼进 cmd.exe。
+export function npmInstallCommand() {
+  if (process.platform !== 'win32' || process.env.RELEASE_NPM) return [npmCommand()];
+  const cli = join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+  if (!existsSync(cli)) throw new Error(`找不到 npm 入口 ${cli}`);
+  return [process.execPath, cli];
+}

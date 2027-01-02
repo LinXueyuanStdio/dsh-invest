@@ -1,4 +1,5 @@
 import { appendFileSync } from 'node:fs';
+import { releaseSelection } from './reuse.mjs';
 import { SUITES, ALL_GROUPS, groupOf, suiteIdOf, validateSuites, selectSuites, missingOf } from './suites.mjs';
 
 validateSuites();
@@ -52,7 +53,6 @@ for (const suite of selected) {
   }
 }
 
-const matrix = JSON.stringify({ include });
 const selectedIds = [...new Set(include.map((one) => one.id))];
 const countByPlatform = platforms
   .map((one) => `${one.id} ${include.filter((job) => job.platform === one.id).length}`)
@@ -62,7 +62,7 @@ const lines = [
   `平台: ${platforms.map((one) => one.id).join(", ") || "(无)"}`,
   include.length === 0
     ? "将运行: (无)"
-    : `将运行: ${selectedIds.length} 个套件 / ${new Set(include.map((one) => one.group)).size} 个分组，共 ${include.length} 个 job（${countByPlatform}）`,
+    : `验收范围: ${selectedIds.length} 个套件 / ${new Set(include.map((one) => one.group)).size} 个分组，共 ${include.length} 个 job（${countByPlatform}）`,
   ...(skipped.length > 0 ? [`跳过: ${skipped.join(", ")}`] : []),
 ];
 console.log(lines.join("\n"));
@@ -81,7 +81,7 @@ const summaryLines = [
   `- 平台: ${platforms.map((one) => one.id).join(", ") || "(无)"}`,
   include.length === 0
     ? "- 将运行: (无)"
-    : `- 将运行: ${selectedIds.length} 个套件 / ${selectedByGroup.length} 个分组，共 ${include.length} 个 job`,
+    : `- 验收范围: ${selectedIds.length} 个套件 / ${selectedByGroup.length} 个分组，共 ${include.length} 个 job`,
 ];
 if (selectedByGroup.length > 0) {
   summaryLines.push(
@@ -99,9 +99,30 @@ if (skipped.length > 0) {
   summaryLines.push("", "跳过:", "", ...skipped.map((one) => `- ${one}`));
 }
 appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summaryLines.join("\n")}\n`);
-appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${matrix}\ncount=${include.length}\n`);
 if (process.env.REQUIRE_FULL === "true" &&
     (process.env.FILTERED === "true" || skipped.length || !include.length || selectedIds.length !== SUITES.length || platforms.length !== PLATFORMS.length)) {
   console.error("正式发布需要完整的 E2E 矩阵，请检查过滤条件、套件、平台和缺失凭据。");
   process.exit(1);
 }
+
+// 先验证完整矩阵（包括凭据），再从中扣除可证明已通过的格子。
+let pending = include;
+if (process.env.RELEASE_BUILD === 'true') {
+  if (process.env.REQUIRE_FULL !== 'true') throw new Error('Release 必须启用严格验收');
+  try {
+    const selection = await releaseSelection(include);
+    if (selection.include.length + selection.reused.size !== include.length) {
+      throw new Error('历史结果不能覆盖完整矩阵');
+    }
+    const lines = [`本轮执行 ${selection.include.length}，复用 ${selection.reused.size}，打包安装仍须通过。`];
+    for (const [row, id] of selection.reused) {
+      lines.push(`- ${row.id} / ${row.platform} [通过记录 ${id}](${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${id})`);
+    }
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
+    pending = selection.include;
+  } catch {
+    console.warn('::warning::无法核实历史 Release，执行完整矩阵');
+  }
+}
+const matrix = JSON.stringify({ include: pending });
+appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${matrix}\ncount=${include.length}\npending=${pending.length}\n`);

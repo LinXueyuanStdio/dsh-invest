@@ -32,16 +32,111 @@ on:
         required: false
         type: boolean
         default: false
+      verified_sha:
+        description: '正式 latest 必填，粘贴 pnpm run release:preflight 通过时输出的完整提交 SHA'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+# 同一通道只允许一个真实发布在途，后来的请求不能取消正在跑的矩阵或上传。
+concurrency:
+  group: release-${{ inputs.channel }}-${{ inputs.dry_run }}
+  cancel-in-progress: false
+
+env:
+  CHANNEL: ${{ inputs.channel }}
+  ONLY: ${{ inputs.only }}
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: 正式版核对本机预检提交
+        if: inputs.channel == 'latest' && !inputs.dry_run && inputs.verified_sha != github.sha
+        run: |
+          echo "::error::请在目标提交运行 pnpm run release:preflight 并填入对应的 verified_sha"
+          exit 1
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-release
+        with:
+          check-source: 'true'
+      - name: 验证 E2E 运行器和门禁
+        if: inputs.channel == 'latest' && !inputs.dry_run
+        run: node --test scripts/e2e/upstream.test.mjs scripts/e2e/runner.test.mjs scripts/release/e2e-policy.test.mjs scripts/release/workflow.test.mjs
+      - name: 快速检查与有序构建
+        run: pnpm run check:prepare
+      - uses: ./.github/actions/save-build
+        with:
+          days: '7'
+
+  check:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-release
+      - uses: ./.github/actions/unpack-build
+      - name: 完成 check:all 的逐包检查与仓库门禁
+        run: pnpm run check:built
+      - name: 双向检查独立应用与历史核心的注册、订阅和卸载
+        run: |
+          if [[ -z "$ONLY" || ",${ONLY// /}," == *,dsh-invest,* || "$ONLY" == *dsh-invest-app-* ]]; then
+            node scripts/release/check-app-compat.mjs
+          fi
+
+  pack:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      artifact: ${{ steps.save.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-release
+      - uses: ./.github/actions/unpack-build
+      - name: 按发布顺序打包
+        run: |
+          args=(--channel "$CHANNEL")
+          if [[ -n "$ONLY" ]]; then args+=(--only "$ONLY"); fi
+          node scripts/release.mjs pack "${args[@]}"
+      - name: 在空消费者中安装并加载
+        run: node scripts/release.mjs verify-installed --channel "$CHANNEL"
+      - name: 镜像安装和冻结锁文件验证
+        run: node scripts/release.mjs verify-mirror --channel "$CHANNEL"
+      - name: 保存已验证的原始 tarball
+        id: save
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-pack-${{ inputs.channel }}-${{ github.run_attempt }}
+          path: dist/npm/${{ inputs.channel }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
   e2e:
+    needs: prepare
     if: inputs.channel == 'latest' && !inputs.dry_run
     uses: ./.github/workflows/e2e.yml
-    # 只有 E2E 的 cleanup 需要写 docs 分支和清理报告。逐项传递数据源凭据，隔离 NPM_TOKEN。
+    # 可复用工作流的写权限只声明在手动报告 job，Release 跳过该 job。
     permissions:
       contents: write
       actions: write
     with:
+      release_build: true
       require_full: true
     secrets:
       APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
@@ -66,173 +161,48 @@ jobs:
       TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
 
   publish:
-    needs: e2e
-    # 只有演练和 next 可以跳过 E2E。失败、取消或意外跳过都不能上传 latest。
+    needs: [check, pack, e2e]
+    # 不让 next 或演练的预期跳过掩盖其它门禁的失败或取消。
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.check.result == 'success' &&
+      needs.pack.result == 'success' && needs.pack.outputs.artifact != '' &&
       (needs.e2e.result == 'success' ||
        (needs.e2e.result == 'skipped' && (inputs.dry_run || inputs.channel == 'next')))
     permissions:
       contents: read
       id-token: write
     runs-on: ubuntu-latest
-    # 66 个包的 check:all 在 runner 上要 ~20 分钟,后面还有 pack + verify-installed +
-    # publish;20 分钟会把整条发布链腰斩成 cancelled。
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
-      # fetch-depth: 0 —— GitHub Release 的「完整变更」要指向上一个 tag,得先有那些 tag。
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-
-      # pnpm 版本由 package.json 的 `packageManager` 钉住，这里不再写一遍
-      # （两处都写会让 action-setup 报 ERR_PNPM_BAD_PM_VERSION）。
-      - uses: pnpm/action-setup@v6.1.1
-
-      # registry-url 让 setup-node 写出一份带 `//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}`
-      # 的临时 .npmrc —— 这一步是必需的：本包发布到公开源，而开发机与 runner 的
-      # 默认源都可能指向镜像。pnpm 读同一份 .npmrc。
+          persist-credentials: false
       - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
           registry-url: 'https://registry.npmjs.org'
-          cache: pnpm
-
-      - name: 安装依赖
-        run: pnpm install --frozen-lockfile
-
-      # 发布前跑**和 CI 完全相同**的那条链：没构建过、没验过的树不许发出去。
-      # `check:all` = 构建 + 类型 + 语法 + 行为 + 包可用性。
-      - name: 发布物检查（构建 + 语法 + 类型 + 行为 + 包可用性）
-        run: pnpm run check:all
-
-      - name: 双向检查独立应用与历史核心的注册、订阅和卸载
-        if: ${{ inputs.only == '' || contains(inputs.only, 'dsh-invest-app-') || inputs.only == 'dsh-invest' }}
-        run: node scripts/release/check-app-compat.mjs
-
-      # tag 与 package.json 不一致是最容易犯的发布错：它会安静地发错版本号。
-      # 手动触发时两个来源都接受：输入框里的 tag，或当前 ref（在 tag 上手动运行）。
-      # next 通道不走 tag:候选版本从任意已提交状态出,版本号必须高于 latest,
-      # 由 scripts/release/channels.mjs 在发布前判。latest 的 tag 校验留给
-      # `publish --channel latest`(它还会验证这个 tag 在 main 上)。
-      - name: 校验 tag 与 package.json 版本一致
-        if: ${{ inputs.channel == 'latest' && inputs.only == '' }}
-        run: |
-          set -euo pipefail
-          tag="${{ inputs.tag }}"
-          if [ -z "$tag" ]; then tag="${GITHUB_REF_NAME}"; fi
-          case "$tag" in
-            v*) ;;
-            *) echo "::error::'$tag' 不是 v* 形式的 tag —— 请选一个 vX.Y.Z tag，或在 tag 输入框里填它"; exit 1 ;;
-          esac
-          want="${tag#v}"
-          # 版本号的真源是**核心包**的清单,不是 workspace 根(根是 private,没有版本)。
-          # 其余包(CLI / 首页 / 引擎 / 自选 / 资产 / 各个 provider / 组合包)各有版本、不参与这个比较;
-          # 它们之间谁先谁后由 `pnpm run release:order` 管,不看 tag。
-          pkg="$(node -p "require('./packages/dsh-invest/package.json').version")"
-          if [ "$want" != "$pkg" ]; then
-            echo "::error::tag v${want} 与 package.json 的 ${pkg} 不一致 —— 先对齐版本号再发布"
-            exit 1
-          fi
-          echo "tag v${want} 与 package.json 一致，继续。"
-
-      # 打包前校验手写的 `.github/release-notes/v<版本>.md`。
-      # 安装命令、包清单与完整变更链接由 render 追加;正文留给 finalize 渲染。
-      # 演练也跑这一步:第一次 dry_run 就该暴露「说明还没写」。
-      - name: 校验发布说明
-        if: ${{ inputs.channel == 'latest' && inputs.only == '' }}
-        run: |
-          set -euo pipefail
-          tag="${{ inputs.tag }}"
-          if [ -z "$tag" ]; then tag="${GITHUB_REF_NAME}"; fi
-          node scripts/release/notes.mjs check --tag "$tag"
-
-      # 一次发布 = workspace 全部可发布的包(核心 + 命令行 + 首页 + 引擎 + 自选 + 资产 + 各个 provider + 开箱装组合包)。
-      # 顺序不是人记的:`pnpm run release:order`(已经跑在 check:all 里)按**安装边**
-      # 做拓扑排序,组合包必然排在它的全部组件之后 —— 反过来发,用户装它时直接失败。
-      # CLI 和 MCP 的 bin/ 均由构建生成，pack 之前必须构建；缺少命令入口会被 release:pack 拦住。
-      - name: 打包(按发布顺序)
-        run: |
-          set -euo pipefail
-          args=(--channel "${{ inputs.channel }}")
-          if [ -n "${{ inputs.only }}" ]; then args+=(--only "${{ inputs.only }}"); fi
-          node scripts/release.mjs pack "${args[@]}"
-
-      # 唯一能证明"用户装得上"的一步:把刚打出来的 tarball 装进一个一次性消费者,
-      # 再验每个包解析得到、每个 workspace 内部依赖也解析得到。
-      # 打包目录自洽、publish 三态都对,都推不出这一条。
-      - name: 装一遍(证明用户装得上)
-        run: node scripts/release.mjs verify-installed --channel "${{ inputs.channel }}"
-
-      # 镜像装上的一遍是另一条判据:用户侧装插件用的是 pnpm,而 pnpm 11 在 install
-      # 前会按 minimumReleaseAge 校验整份锁文件 —— 它会向**用户配置的 registry**
-      # 查每个版本有没有发布时间。镜像没同步的依赖版本在这里会让整次更新报错,
-      # 而 npm 装的那一遍完全看不见。历史事故:v0.8.0 的 @luxalgo/vela@^0.11.2 在
-      # npmmirror 上不存在,用镜像的用户根本装不上。
-      - name: 镜像装一遍(pnpm + 供应链校验)
-        run: node scripts/release.mjs verify-mirror --channel "${{ inputs.channel }}"
-
-      # 建 Release 与镜像同步在下面的 finalize job 里:它们在 npm 发布之后才该发生,
-      # 也必须在失败后能单独重跑(见 finalize 的说明)。打包目录是那两步的唯一依据,
-      # 用 artifact 带过去;同步只认这份目录,不重新构建。
-      #
-      # 在发布到 npm **之前**上传:上传失败要赶在新版本出现之前暴露;否则 npm 已经发布、
-      # finalize 却拿不到目录,重跑 publish 又会因内容不同失败。
-      - name: 保存打包目录供发布后步骤使用
-        if: ${{ !inputs.dry_run }}
-        uses: actions/upload-artifact@v7.0.2
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8.0.2
         with:
-          name: release-pack-${{ inputs.channel }}
+          artifact-ids: ${{ needs.pack.outputs.artifact }}
+          merge-multiple: true
           path: dist/npm/${{ inputs.channel }}
-          if-no-files-found: error
-          # 整个 run 重跑时同名的旧 artifact 先删掉,而不是让上传失败。
-          overwrite: true
-          # 发布后步骤通常几分钟内重跑;留几天足够,不必长期占 artifact 额度。
-          retention-days: 7
-
-      # 上传只认 `dist/npm/` 里那些字节:pack 之后 checkout 再怎么变都不影响发出去的东西。
-      #
-      # 所以这里刻意**不用** pnpm 的 publish —— 无论 `-C <包目录>` 还是 `--filter`,
-      # 它都会自己再打一次包,于是"发出去的"和"装过一遍的"不是同一份。
-      # (旧版本用 `--filter` 还踩过另一个坑:递归发布把"版本已发过"当无事可做,退出 0
-      #   —— 把版本撞车从一个红灯变成假绿灯。现在撞车由 publish 的三态判定明确失败。)
-      #
-      # `--provenance` 需要上面的 id-token: write 与**公开**仓库。
-      # `publishConfig.access: public` 由 `release:order` 逐个检查(缺了直接失败),
-      # 所以命令行不再传 `--access`。
-      #
-      # ⚠️ 如果 npm 把这次发布转成**暂存发布**(账号侧要求 proof-of-presence 时会发生),
-      # 这一步会成功但版本不会立刻对外可见 —— 需要本机用 npm 12 批准:
-      #     npm stage list <包名>
-      #     npm stage approve <stage-id>      # 会提示 2FA
-      #
-      # ⚠️ 版本已发布但内容不同会**直接失败**,不覆盖 —— 那正是"改了东西没升版本号"的
-      # 报警(见 scripts/release/publish.mjs 顶部的三种状态)。升版本号再来。
-      - name: 发布到 npm
-        run: |
-          set -euo pipefail
-          dry=""
-          if [ "${{ inputs.dry_run }}" = "true" ]; then dry="--dry-run"; fi
-          # provenance 只支持**公开**源仓库；私有仓库上 npm 会回 E422，整个发布
-          # 停在第 1 个包。仓库公开后这里自动恢复带上 provenance。
-          prov=""
-          if [ "${{ github.event.repository.private }}" = "false" ]; then prov="--provenance"; fi
-          node scripts/release.mjs publish --channel "${{ inputs.channel }}" $prov $dry
+      # 上传只认验证过的目录。再次执行来源和 registry 完整性校验，不重新构建或打包。
+      - name: 演练或上传 npm
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ !inputs.dry_run && secrets.NPM_TOKEN || '' }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          args=(--channel "$CHANNEL")
+          if [[ "$DRY_RUN" == true ]]; then args+=(--dry-run); fi
+          if [[ "$PRIVATE" == false ]]; then args+=(--provenance); fi
+          node scripts/release.mjs publish "${args[@]}"
 
-  # 发布后收尾:建 GitHub Release 与触发国内镜像同步。
-  #
-  # 为什么不并回 publish:这两步都在 npm 已经发布之后;留在 publish 里的话,镜像同步
-  # 失败后重跑整个 job 会先重做 check:all 与打包 —— 而 pnpm pack 改写 workspace
-  # 依赖后的 package.json 键顺序不稳定,重新打包的 tarball 必然和已发布的内容不同,
-  # publish 的完整性校验会直接失败,镜像同步根本轮不到重试。拆出来后重跑只重跑本 job。
-  # 打包目录由 publish 上传 artifact 带过来,同步只认那份目录,不重新构建。
-  #
-  # GitHub Release 放在镜像同步之前:npm 已经发布成功就该有 Release,镜像同步超时
-  # 不该把它跳过。
+  # 镜像或 GitHub Release 失败时单独重跑，继续使用 pack 的产物。
   finalize:
-    needs: publish
+    needs: [publish, pack]
     if: >-
       !cancelled() &&
       needs.publish.result == 'success' &&
@@ -255,18 +225,17 @@ jobs:
       - name: 取回打包目录
         uses: actions/download-artifact@v8.0.2
         with:
-          name: release-pack-${{ inputs.channel }}
+          artifact-ids: ${{ needs.pack.outputs.artifact }}
+          merge-multiple: true
           path: dist/npm/${{ inputs.channel }}
 
-      # 发布说明在 publish 的「校验发布说明」里已经核对过;这里只为建 Release 重新渲染
+      # 发布说明在 prepare 里已经核对过;这里只为建 Release 重新渲染
       # 同一份正文(文件不跨 job 传递)。
       - name: 渲染发布说明
         if: ${{ inputs.channel == 'latest' && inputs.only == '' }}
         run: |
           set -euo pipefail
-          tag="${{ inputs.tag }}"
-          if [ -z "$tag" ]; then tag="${GITHUB_REF_NAME}"; fi
-          node scripts/release/notes.mjs render --tag "$tag" --out .tmp/release-notes.md
+          node scripts/release/notes.mjs render --tag "$TAG" --out .tmp/release-notes.md
 
       # 演练不建 Release:dry_run 第一次跑就建出来,会留下一个指向旧提交、
       # notes 还重复的 release(v0.4.0 真发前就踩过)。
@@ -292,7 +261,7 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in 1 2; do
-            if node scripts/release.mjs sync-mirror --channel "${{ inputs.channel }}"; then
+            if node scripts/release.mjs sync-mirror --channel "$CHANNEL"; then
               exit 0
             fi
             if [ "$attempt" = 2 ]; then

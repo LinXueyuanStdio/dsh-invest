@@ -17,7 +17,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { npmCommand, pnpmCommand } from '../release/process.mjs';
+import { npmInstallCommand, pnpmCommand } from '../release/process.mjs';
 import { readWorkspace } from '../release/workspace.mjs';
 
 const root = resolve(import.meta.dirname, '..', '..');
@@ -181,9 +181,9 @@ async function main() {
   );
 
   console.log('装进空消费者（npm 会把 tarball 与它们的 peer 一起铺平）…');
-  const npm = npmCommand();
+  const [npm, ...prefix] = npmInstallCommand();
   try {
-    run(npm, [
+    run(npm, [...prefix,
       'install',
       '--no-audit',
       '--no-fund',
