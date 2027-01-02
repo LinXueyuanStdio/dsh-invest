@@ -1,5 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="dsh-invest-provider-infoway" viewBox="0 0 100 100" width="128" height="128">
-<rect width="100" height="100" rx="22" fill="#fff"/>
-<g fill="none"><circle cx="50" cy="50" r="45" fill="#2681f3"/><path fill="#fff" fill-rule="evenodd" d="M24 26H30V32H35V26H41V32H47V26H53V32H59V26H65V32H70V26H76V43L70 49V89Q62 94 56 95V64A6 6 0 0 0 44 64V95Q38 94 30 89V49L24 43Z"/></g>
-<rect x=".5" y=".5" width="99" height="99" rx="21.5" fill="none" stroke="#152349" stroke-opacity=".08"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" aria-label="dsh-invest-provider-infoway" role="img" viewBox="0 0 100 100"><rect width="100" height="100" fill="#fff" rx="22"/><g fill="none"><circle cx="50" cy="50" r="45" fill="#2681f3"/><path fill="#fff" fill-rule="evenodd" d="M24 26H30V32H35V26H41V32H47V26H53V32H59V26H65V32H70V26H76V43L70 49V89Q62 94 56 95V64A6 6 0 0 0 44 64V95Q38 94 30 89V49L24 43Z"/></g><rect width="99" height="99" x=".5" y=".5" fill="none" stroke="#152349" stroke-opacity=".08" rx="21.5"/></svg>
