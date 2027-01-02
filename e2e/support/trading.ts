@@ -690,33 +690,34 @@ export async function openStrategyList(page: Page): Promise<void> {
   await openTrading(page);
   if (await page.locator('.dsh-invest-strategy-list').isVisible().catch(() => false)) return;
   // 会话页 → 策略详情 → 列表：底部一级导航只会停在详情，必须走面包屑根节点。
-  const sessionBack = page.locator('[data-session-back]');
-  if (await sessionBack.isVisible().catch(() => false)) {
-    await sessionBack.click({ timeout: 2_000 }).catch(() => undefined);
-  }
+  const sessionBack = page.locator('[data-session-back], [data-loading-back]').first();
   const crumb = page.getByTestId('trading-breadcrumb-root');
-  if (await crumb.isVisible().catch(() => false)) {
-    await crumb.click({ timeout: 2_000 }).catch(() => undefined);
-  }
-  if (!(await page.locator('.dsh-invest-strategy-list').isVisible().catch(() => false))) {
-    const back = page.getByRole('button', { name: /Back to strategies|返回策略/i }).first();
-    if (await back.isVisible().catch(() => false)) {
-      await back.click({ timeout: 2_000 }).catch(() => undefined);
-    } else {
-      // 宽档竖栏自动收起后 nav 按钮在屏外；先滑出来再点，否则这次点击被静默吞掉。
-      await ensureRailNav(page);
-      await page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]').click({ timeout: 8_000 }).catch(() => undefined);
-    }
-  }
   const list = page.locator('.dsh-invest-strategy-list');
   const timeout = page.getByRole('alert').filter({ hasText: /signal timed out/i });
-  // 工作区恢复可能晚于首次点击。只在根面包屑明确指向非列表视图时再导航。
-  const restored = page.locator('[data-testid="trading-breadcrumb-root"]:not([aria-current])');
+  const back = page.getByRole('button', { name: /Back to strategies|返回策略/i }).first();
+  /*
+   * 工作区恢复可能晚于首次检查，甚至先把整页会话压在工作台上：那时底下的面包屑被
+   * inert 挡住，点击会超时被吞。每轮先退掉整页（含加载层），再回列表。
+   */
   await expect.poll(async () => {
-    if (await list.isVisible() || await timeout.isVisible()) return true;
-    if (await restored.isVisible()) await restored.click({ timeout: 2_000 }).catch(() => undefined);
+    if (await list.isVisible().catch(() => false) || await timeout.isVisible().catch(() => false)) return true;
+    if (await sessionBack.isVisible().catch(() => false)) {
+      await sessionBack.click({ timeout: 2_000 }).catch(() => undefined);
+      return false;
+    }
+    if (await back.isVisible().catch(() => false)) {
+      await back.click({ timeout: 2_000 }).catch(() => undefined);
+      return false;
+    }
+    if (await crumb.isVisible().catch(() => false)) {
+      await crumb.click({ timeout: 2_000 }).catch(() => undefined);
+      return false;
+    }
+    // 宽档竖栏自动收起后 nav 按钮在屏外；先滑出来再点，否则这次点击被静默吞掉。
+    await ensureRailNav(page);
+    await page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]').click({ timeout: 8_000 }).catch(() => undefined);
     return false;
-  }, { timeout: 20_000 }).toBe(true);
+  }, { timeout: 30_000 }).toBe(true);
   if (await timeout.isVisible()) await page.getByTestId('workspace-retry').click();
   await expect(list).toBeVisible({ timeout: 20_000 });
 }
