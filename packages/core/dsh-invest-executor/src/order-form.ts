@@ -35,8 +35,10 @@ export interface OrderFormEntry {
   readonly fields: readonly OrderFormField[];
   /** 市价 / 条件单的参考价从哪来。 */
   readonly reference?: 'last' | 'book-mid';
+  /** GTD 实际到期时间距当前必须超过的秒数。 */
+  readonly minExpirySeconds?: number;
   /** 这一型允许的生效方式；缺省只有 GTC。 */
-  readonly timeInForces?: readonly ('GTC' | 'IOC' | 'FOK' | 'DAY')[];
+  readonly timeInForces?: readonly ('GTC' | 'IOC' | 'FOK' | 'DAY' | 'GTD')[];
   /** 对应开关打开时必须选择的生效方式。 */
   readonly requiredTimeInForce?: Readonly<Partial<Record<'postOnly' | 'reduceOnly', NonNullable<OrderFormEntry['timeInForces']>[number]>>>;
   /** 这一型可选的交易时段（`fields` 含 `session` 时才出现选择器）；第一项是默认。 */
@@ -116,6 +118,8 @@ export interface OrderFormPreviewRequest {
   readonly stopPrice?: string;
   readonly trailingPercent?: number;
   readonly timeInForce?: NonNullable<OrderFormEntry['timeInForces']>[number];
+  /** GTD 实际到期时间，Unix 毫秒，精确到秒。 */
+  readonly expiresAt?: number;
   readonly leverage?: number;
   readonly reduceOnly?: boolean;
   readonly session?: string;
@@ -139,7 +143,7 @@ export interface OrderFormPreview {
 
 const FIELDS: readonly string[] = ['protection', 'price', 'triggerPrice', 'trailingPercent', 'timeInForce', 'postOnly', 'reduceOnly', 'leverage', 'session', 'takeProfitPrice', 'stopLossPrice', 'stopLossLimitPrice'];
 const FEEDS: readonly string[] = ['book', 'ticker', 'markPrice', 'fundingRate'];
-const TIME_IN_FORCES: readonly string[] = ['GTC', 'IOC', 'FOK', 'DAY'];
+const TIME_IN_FORCES: readonly string[] = ['GTC', 'IOC', 'FOK', 'DAY', 'GTD'];
 
 function textOf(value: unknown): value is string {
   return typeof value === 'string' && value !== '';
@@ -179,8 +183,11 @@ function entryOf(value: unknown): OrderFormEntry | undefined {
   const timeInForces = row['timeInForces'];
   if (timeInForces !== undefined) {
     if (!Array.isArray(timeInForces) || timeInForces.length === 0) return undefined;
+    if (timeInForces.includes('GTD') && (row['type'] !== 'limit' || !fields.includes('timeInForce'))) return undefined;
     if (timeInForces.some((item) => typeof item !== 'string' || !TIME_IN_FORCES.includes(item))) return undefined;
   }
+  const minExpirySeconds = row['minExpirySeconds'];
+  if (minExpirySeconds !== undefined && (!nonNegative(minExpirySeconds) || !Array.isArray(timeInForces) || !timeInForces.includes('GTD'))) return undefined;
   const required = row['requiredTimeInForce'];
   if (required !== undefined) {
     const rules = plainRecord(required);
@@ -215,7 +222,8 @@ function entryOf(value: unknown): OrderFormEntry | undefined {
     ...(normalizedLabel === undefined ? {} : { label: normalizedLabel }),
     fields: fields as readonly OrderFormField[],
     ...(reference === undefined ? {} : { reference: reference as 'last' | 'book-mid' }),
-    ...(timeInForces === undefined ? {} : { timeInForces: timeInForces as readonly ('GTC' | 'IOC' | 'FOK' | 'DAY')[] }),
+    ...(minExpirySeconds === undefined ? {} : { minExpirySeconds }),
+    ...(timeInForces === undefined ? {} : { timeInForces: timeInForces as readonly ('GTC' | 'IOC' | 'FOK' | 'DAY' | 'GTD')[] }),
     ...(required === undefined ? {} : { requiredTimeInForce: required as NonNullable<OrderFormEntry['requiredTimeInForce']> }),
     ...(sessions === undefined ? {} : { sessions }),
     ...(quantityUnit === undefined ? {} : { quantityUnit }),

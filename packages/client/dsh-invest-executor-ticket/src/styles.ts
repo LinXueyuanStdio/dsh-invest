@@ -673,7 +673,7 @@ export const TICKET_CSS = `
   color: var(--tk-muted);
 }
 .dsh-invest-ticket-choice { display: flex; align-items: center; flex-wrap: wrap; padding-block: 2px; gap: 0 5px; }
-.dsh-invest-ticket-choice select {
+.dsh-invest-ticket-choice :is(select, input) {
   flex: 1 1 max-content;
   min-width: 0;
   height: 30px;
@@ -785,7 +785,7 @@ export const TICKET_CSS = `
   .dsh-invest-ticket-price[data-conditional] .dsh-invest-ticket-price-label { grid-column: 1 / -1; }
   .dsh-invest-ticket-switches .dsh-invest-ticket-option { padding-inline: 4px; gap: 3px; }
   .dsh-invest-ticket-choice { flex-direction: column; align-items: stretch; padding-top: 5px; }
-  .dsh-invest-ticket-choice select { text-align: start; width: 100%; flex: none; }
+  .dsh-invest-ticket-choice :is(select, input) { text-align: start; width: 100%; flex: none; }
   .dsh-invest-ticket-summary { grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 3px 5px; }
   .dsh-invest-ticket-summary-value { white-space: normal; overflow-wrap: anywhere; }
 }

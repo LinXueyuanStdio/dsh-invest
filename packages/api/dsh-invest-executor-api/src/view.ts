@@ -154,6 +154,8 @@ export interface OrderView {
   readonly instrument?: InstrumentRef;
   readonly side?: 'buy' | 'sell';
   readonly orderType?: string;
+  /** GTD 实际到期时间（Unix 毫秒）。 */
+  readonly expiresAt?: number;
   readonly kind?: OrderKind;
   readonly reduceOnly?: boolean;
   readonly leverage?: number;
@@ -837,6 +839,7 @@ function approvalOrderView(
     instrument,
     side,
     ...(typeof type === 'string' && type !== '' ? { orderType: type } : {}),
+    ...(args?.['timeInForce'] === 'GTD' && typeof args['expiresAt'] === 'number' ? { expiresAt: args['expiresAt'] } : {}),
     ...(typeof args?.['reduceOnly'] === 'boolean' ? { reduceOnly: args['reduceOnly'] } : {}),
     ...(typeof args?.['leverage'] === 'number' ? { leverage: args['leverage'] } : {}),
     time: action.time,
@@ -1014,6 +1017,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
       ...(order.side === undefined ? {} : { side: order.side }),
       ...(order.orderType === undefined ? {} : { orderType: order.orderType }),
+      ...(order.expiresAt === undefined ? {} : { expiresAt: order.expiresAt }),
       ...(order.kind === undefined ? {} : { kind: order.kind }),
       ...(order.reduceOnly === undefined ? {} : { reduceOnly: order.reduceOnly }),
       ...(order.leverage === undefined ? {} : { leverage: order.leverage }),

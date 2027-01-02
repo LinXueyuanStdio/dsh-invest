@@ -70,15 +70,18 @@ CCXT 4.5.98 的预测市场统一使用 `createOrder`，单独的 `createMarketO
 |---|---|---|---|
 | Binance | GTC | FOK | 否 |
 | Hyperliquid | GTC、IOC | IOC | 是 |
-| Kalshi | GTC、IOC、FOK | IOC、FOK | 否 |
+| Kalshi | GTC、IOC、FOK、GTD | IOC、FOK | 否 |
 | Limitless | GTC、IOC | FOK | 是 |
-| Myriad、Polymarket | GTC、IOC、FOK | FOK、IOC | 是 |
+| Myriad、Polymarket | GTC、IOC、FOK、GTD | FOK、IOC | 是 |
 | Opinion | GTC | 平台默认，不传有效期 | 是 |
-| Predict.fun | GTC、FOK | FOK | 是 |
-| SX Bet | GTC、IOC、FOK | IOC、FOK | 否 |
+| Predict.fun | GTC、FOK、GTD | FOK | 是 |
+| SX Bet | GTC、IOC、FOK、GTD | IOC、FOK | 否 |
 
 GTC 持续到撤销，IOC 允许部分成交并取消余量，FOK 要求立即全部成交。平台的 FAK 对应 IOC。
-只挂单仅能搭配 GTC。票据没有到期时间字段，因此不开放 GTD。
+只挂单仅能搭配 GTC。GTD 限价单按本地时间选择实际到期时间，API 传 `timeInForce: "GTD"` 和 `expiresAt`（Unix 毫秒，整秒）。市价单不能指定到期时间。
+CCXT 声明关闭 GTD 时隐藏该选项。声明缺失时仅对已核实到期参数的适配器开放。
+[Kalshi](https://docs.kalshi.com/api-reference/orders/create-order-v2) 用 GTC 加 expiration_time，SX Bet 用 expiry，Predict.fun 用 expiration，Myriad 和 Polymarket 用 GTD 加 expiration。
+[Polymarket](https://docs.polymarket.com/trading/place-orders) 提前一分钟停止撮合，适配器在提交时自动补上这一分钟，实际到期时间需距现在超过 120 秒。
 Predict.fun 的限价单若在 API 中省略有效期，仍沿用 CCXT 的一小时签名期限。显式选择 GTC 时使用[官方 SDK 的无到期日约定](https://github.com/PredictDotFun/sdk-python/blob/main/src/predict_sdk/order_builder.py#L481)。
 
 - 市价单使用行情参考价估算金额，实际成交按回报或成交明细记账。Kalshi 通过带价格的即时限价单执行，Hyperliquid 使用 CCXT 的滑点设置，均可能无法成交。

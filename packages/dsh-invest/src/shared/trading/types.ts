@@ -369,6 +369,8 @@ export interface RiskApprovalRequest {
   readonly stopPrice?: number;
   readonly stopKind?: StopKind;
   readonly timeInForce?: TimeInForce;
+  /** GTD 实际到期时间，Unix 毫秒，精确到秒。 */
+  readonly expiresAt?: number;
   readonly postOnly?: boolean;
   readonly trailingStop?: TrailingStop;
   readonly execution?: string;
@@ -414,7 +416,7 @@ export const ORDER_ENTRY_TYPES = [
 
 export type OrderEntryType = typeof ORDER_ENTRY_TYPES[number];
 
-export const TIME_IN_FORCES = ['GTC', 'IOC', 'FOK', 'DAY'] as const;
+export const TIME_IN_FORCES = ['GTC', 'IOC', 'FOK', 'DAY', 'GTD'] as const;
 
 /** 限价单的生效时间。 */
 export type TimeInForce = typeof TIME_IN_FORCES[number];
@@ -505,6 +507,8 @@ export interface OrderIntentBase {
   readonly stopKind?: StopKind;
   /** 限价单缺省 GTC。普通市价单仅接受执行器明确声明的 IOC / FOK。 */
   readonly timeInForce?: TimeInForce;
+  /** GTD 实际到期时间，Unix 毫秒，精确到秒。 */
+  readonly expiresAt?: number;
   /** 只做 maker；只对限价有意义。 */
   readonly postOnly?: boolean;
   /** 追踪止损；与 `stopPrice` 互斥。 */
@@ -653,6 +657,8 @@ export interface RestingOrder {
   readonly price: number;
   readonly triggerPrice?: number;
   readonly timeInForce?: TimeInForce;
+  /** GTD 实际到期时间，Unix 毫秒，精确到秒。 */
+  readonly expiresAt?: number;
   readonly postOnly?: boolean;
   readonly trailingStop?: TrailingStop;
   /** 受理时已经成交的数量（部分成交），剩余部分仍在挂。 */

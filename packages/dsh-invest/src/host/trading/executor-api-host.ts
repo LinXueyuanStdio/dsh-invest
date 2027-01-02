@@ -213,6 +213,7 @@ export function createExecutorRouteHandler(
         const price = row?.['price'];
         const stopPrice = row?.['stopPrice'];
         const timeInForce = row?.['timeInForce'];
+        const expiresAt = row?.['expiresAt'];
         const referencePrice = row?.['referencePrice'];
         const leverage = row?.['leverage'];
         const reduceOnly = row?.['reduceOnly'];
@@ -231,6 +232,7 @@ export function createExecutorRouteHandler(
           || (qty === undefined && notional === undefined)
           || (price !== undefined && typeof price !== 'string')
           || (stopPrice !== undefined && typeof stopPrice !== 'string')
+          || (expiresAt !== undefined && typeof expiresAt !== 'number')
           || (timeInForce !== undefined && (typeof timeInForce !== 'string' || !(TIME_IN_FORCES as readonly string[]).includes(timeInForce)))
           || (referencePrice !== undefined && typeof referencePrice !== 'string')
           || (leverage !== undefined && (typeof leverage !== 'number' || !Number.isFinite(leverage)))
@@ -254,6 +256,7 @@ export function createExecutorRouteHandler(
           ...(notional === undefined ? {} : { notional }),
           ...(price === undefined ? {} : { price }),
           ...(stopPrice === undefined ? {} : { stopPrice }),
+          ...(expiresAt === undefined ? {} : { expiresAt }),
           ...(timeInForce === undefined ? {} : { timeInForce: timeInForce as OrderFormPreviewRequest['timeInForce'] }),
           ...(referencePrice === undefined ? {} : { referencePrice }),
           ...(leverage === undefined ? {} : { leverage }),

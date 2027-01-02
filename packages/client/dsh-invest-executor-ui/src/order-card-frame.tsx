@@ -126,6 +126,11 @@ function SourceTag({ order, copy }: { readonly order: OrderCardUiProps['order'];
   return <span className="dsh-invest-executor-order-source" data-order-source={order.source}>{label}</span>;
 }
 
+function expiryText(order: OrderCardUiProps['order'], locale: string): string | undefined {
+  if (order.expiresAt === undefined) return undefined;
+  return 'GTD · ' + new Date(order.expiresAt).toLocaleString(locale, { hour12: false });
+}
+
 function typeLabelOf(order: OrderCardUiProps['order'], copy: OrderCardCopy): string | undefined {
   if (order.orderType === undefined || order.orderType === '') return undefined;
   return copy.types[order.orderType] ?? order.orderType;
@@ -160,7 +165,7 @@ function compactCard(input: CompactCardInput): ReactElement {
   const price = priceTextOf(order, copy, locale);
   const accountLabel = account.label === '' ? account.accountId : account.label;
   // 时间放最前：右侧被裁掉时先保住「什么时候」，账户/模式仍可在展开详情里看全。
-  const meta = [time, accountLabel]
+  const meta = [time, expiryText(order, locale), accountLabel]
     .filter((part): part is string => part !== undefined && part !== '')
     .join(' · ');
   return (
@@ -284,6 +289,7 @@ function OrderCardFrameComponent({ t, executor, account, order, onAction, availa
     <div className="dsh-invest-executor-order-sub">
       <span className="dsh-invest-executor-order-side" data-side={side} style={{ color: side === 'buy' ? 'var(--dsh-invest-up, #f6465d)' : side === 'sell' ? 'var(--dsh-invest-down, #0ecb81)' : undefined }}>{side === 'buy' ? copy.buy : side === 'sell' ? copy.sell : copy.sideUnknown}</span>
       {typeLabel === undefined ? null : <span className="dsh-invest-executor-order-type">{typeLabel}</span>}
+      {order.expiresAt === undefined ? null : <span data-order-expiry>{expiryText(order, locale)}</span>}
       {order.reduceOnly === true ? <span className="dsh-invest-executor-order-tag">{copy.reduceOnly}</span> : null}
       {order.leverage === undefined ? null : <span className="dsh-invest-executor-order-tag">{copy.leverage} {order.leverage}x</span>}
       <SourceTag order={order} copy={copy} />

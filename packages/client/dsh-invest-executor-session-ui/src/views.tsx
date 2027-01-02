@@ -363,7 +363,8 @@ function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, 
           });
         };
         const availableActions = onSubmitTicket === undefined ? [] : [
-          ...((modifyAction ?? cancelAction) && onAmendOrder ? ['amend' as const] : []),
+          // 撤单重挂不会继承到期时间，避免将 GTD 替换成无限期挂单。
+          ...(order.expiresAt === undefined && (modifyAction ?? cancelAction) && onAmendOrder ? ['amend' as const] : []),
           ...(syncAction ? ['sync' as const] : []),
           ...(cancelAction ? ['cancel' as const] : []),
         ];

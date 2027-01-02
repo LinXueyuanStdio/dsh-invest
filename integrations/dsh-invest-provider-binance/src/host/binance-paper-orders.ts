@@ -172,6 +172,7 @@ export function paperOrderOf(
   },
 ): PaperOrderState {
   if (intent.timeInForce === 'DAY') throw executionError('not-covered', 'binance-day-unsupported');
+  if (intent.timeInForce === 'GTD') throw executionError('not-covered', 'binance-gtd-unsupported');
   const stopPrice = input.triggerPrice;
   const instrument = intent.instrument.market === undefined && input.market !== undefined
     ? { ...intent.instrument, market: input.market }

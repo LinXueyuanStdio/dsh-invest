@@ -111,6 +111,7 @@ export interface Order {
   readonly instrument?: InstrumentRef;
   readonly side?: OrderSide;
   readonly orderType?: OrderType;
+  readonly expiresAt?: number;
   readonly reduceOnly?: boolean;
   readonly leverage?: number;
   readonly filledQty?: number;

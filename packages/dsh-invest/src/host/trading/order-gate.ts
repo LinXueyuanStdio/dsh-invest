@@ -7,6 +7,7 @@
  * @module dsh-invest/host/trading/order-gate
  */
 
+import { validOrderExpiry } from '../../shared/trading/schema.ts';
 import type {
   OrderEntryType,
   OrderFill,
@@ -218,6 +219,9 @@ export function createOrderGate(deps: OrderGateDeps) {
         return failure('post-only-requires-limit', 'post-only is only valid on plain limit orders');
       }
       const timeInForce = input.intent.timeInForce;
+      if (!validOrderExpiry(entryType, timeInForce, input.intent.expiresAt, now())) {
+        return failure('tif-not-supported', 'invalid or expired GTD deadline');
+      }
       const tifs: readonly TimeInForce[] = entryType === 'market'
         ? deps.executor.liveMarketOrder?.timeInForces ?? [] : deps.executor.timeInForces ?? ['GTC'];
       if (timeInForce !== undefined && !tifs.includes(timeInForce)) {

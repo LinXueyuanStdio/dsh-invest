@@ -218,6 +218,22 @@ describe('order form validation', () => {
   });
 });
 
+it('GTD 本地时间按整秒转换为 Unix 毫秒，切回 GTC 不再发送到期时间', () => {
+  const form: OrderForm = {
+    ...FORM, entries: [{ type: 'limit', fields: ['price', 'timeInForce'], timeInForces: ['GTC', 'GTD'] }],
+  };
+  const draft = { ...createOrderFormDraft(form), instrument: 'XYZ', qty: '100', price: '10', timeInForce: 'GTD' as const };
+  expect(orderFormCall(form, draft)).toMatchObject({ ok: false, code: 'invalid-expiry' });
+  expect(orderFormPreviewRequest(form, { ...draft, expiryLocal: '2020-10-01T09:00' }, 'a')).toBeUndefined();
+  const ready = { ...draft, expiryLocal: '2099-10-01T09:30:15' };
+  const args = { timeInForce: 'GTD', expiresAt: new Date(2099, 9, 1, 9, 30, 15).getTime() };
+  expect(orderFormCall(form, ready)).toMatchObject({ call: { args } });
+  expect(orderFormPreviewRequest(form, ready, 'a')).toMatchObject(args);
+  const gtc = { ...ready, timeInForce: 'GTC' as const };
+  expect(orderFormPreviewRequest(form, gtc, 'a')).not.toHaveProperty('expiresAt');
+  expect(orderFormCall(form, gtc)).not.toHaveProperty('call.args.expiresAt');
+});
+
 it('股票默认 DAY，明确切换后才发送 GTC', () => {
   const form: OrderForm = {
     ...FORM,

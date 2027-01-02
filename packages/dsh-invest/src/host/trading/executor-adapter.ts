@@ -6,6 +6,7 @@ import {
   type OrderForm, type OrderFormPreview, type OrderFormPreviewRequest,
   type RecoveryOrder,
 } from 'dsh-invest-executor';
+import { validOrderExpiry } from '../../shared/trading/schema.ts';
 import type { RestoredInboxItem } from 'dsh-invest-executor';
 import { ORDER_ENTRY_TYPES } from '../../shared/trading/index.ts';
 import type { OrderClass, OrderInstrumentRef, OrderIntent, OrderStatusView, RestingOrder, TimeInForce, TradingAccount } from '../../shared/trading/index.ts';
@@ -367,6 +368,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
             },
           } } : {}),
           reduceOnly: { type: 'boolean' },
+          ...(allowedTifs.includes('GTD') ? { expiresAt: { type: 'integer', description: 'GTD limit orders only. Future Unix milliseconds, whole seconds.' } } : {}),
           ...(placeTifs.length ? { timeInForce: { type: 'string', enum: placeTifs } } : {}),
           postOnly: { type: 'boolean' },
           session: { type: 'string', description: '交易时段；取值由 OrderForm 的 session 字段声明。' },
@@ -510,7 +512,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     extra: {
       orderId?: string; venueOrderId?: string; qty?: number; price?: number; instrument?: OrderInstrumentRef;
       side?: 'buy' | 'sell'; orderType?: string; reduceOnly?: boolean;
-      leverage?: number; filledQty?: number;
+      leverage?: number; filledQty?: number; expiresAt?: number;
       source?: 'session' | 'external' | 'reconciled';
       kind?: 'liquidation' | 'protective';
       previousQty?: number; previousPrice?: number;
@@ -544,6 +546,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         ...(extra.orderType === undefined ? {} : { orderType: extra.orderType }),
         ...(extra.reduceOnly === undefined ? {} : { reduceOnly: extra.reduceOnly }),
         ...(extra.leverage === undefined ? {} : { leverage: extra.leverage }),
+        ...(extra.expiresAt === undefined ? {} : { timeInForce: 'GTD', expiresAt: extra.expiresAt }),
         ...(extra.filledQty === undefined ? {} : { filledQty: extra.filledQty }),
         ...(extra.previousQty === undefined ? {} : { previousQty: extra.previousQty }),
         ...(extra.previousPrice === undefined ? {} : { previousPrice: extra.previousPrice }),
@@ -902,6 +905,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       return badArgs('stopPrice is required for conditional orders', call.actionId);
     }
     const timeInForce = args['timeInForce'] as TimeInForce | undefined;
+    const expiresAt = args['expiresAt'];
+    if (!validOrderExpiry(type, timeInForce, expiresAt, now())) return badArgs('expiresAt is invalid', call.actionId);
     if (timeInForce !== undefined && !validTif(type, limitLike, timeInForce)) return badArgs('timeInForce is invalid', call.actionId);
     if (args['postOnly'] !== undefined && typeof args['postOnly'] !== 'boolean') return badArgs('postOnly must be boolean', call.actionId);
     if (args['postOnly'] === true && !limitLike) return badArgs('postOnly is only valid on limit orders', call.actionId);
@@ -959,6 +964,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       ...(stopPrice === undefined ? {} : { stopPrice }),
       ...(type === 'stop-limit' || type === 'stop-market' || type === 'take-profit-limit' || type === 'take-profit-market' ? { stopKind } : {}),
       ...(timeInForce === undefined ? {} : { timeInForce }),
+      ...(typeof expiresAt === 'number' ? { expiresAt } : {}),
       ...(args['postOnly'] === true ? { postOnly: true } : {}),
       ...(typeof args['session'] === 'string' && args['session'] !== '' ? { session: args['session'] } : {}),
       ...(type === 'trailing-stop' ? { trailingStop: { percent: trailingPercent as number, ...(positive(trailing?.['activationPrice']) === undefined ? {} : { activationPrice: positive(trailing?.['activationPrice']) as number }) } } : {}),
@@ -975,6 +981,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }),
       side: side as 'buy' | 'sell',
       orderType: type,
+      ...(typeof expiresAt === 'number' ? { expiresAt } : {}),
       ...(args['reduceOnly'] === true ? { reduceOnly: true } : {}),
       ...(leverage === undefined ? {} : { leverage }),
     };
@@ -1784,6 +1791,9 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       || request.type === 'take-profit-limit' || request.type === 'take-profit-market';
     const stopPrice = amountOf(request.stopPrice);
     if (conditional ? stopPrice === undefined : request.stopPrice !== undefined) return { ok: false, issues: ['bad-trigger'] };
+    if (!validOrderExpiry(request.type, request.timeInForce, request.expiresAt, now())) {
+      return { ok: false, issues: ['invalid-expiry'] };
+    }
     if (request.timeInForce !== undefined && !validTif(request.type, limitLike, request.timeInForce)) {
       return { ok: false, issues: ['unsupported-tif'] };
     }
@@ -1840,6 +1850,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       basis: 'order-preview',
       ...(stopPrice === undefined ? {} : { stopPrice }),
       ...(request.timeInForce === undefined ? {} : { timeInForce: request.timeInForce }),
+      ...(request.expiresAt === undefined ? {} : { expiresAt: request.expiresAt }),
       ...(request.leverage === undefined ? {} : { leverage: request.leverage }),
       ...(request.reduceOnly === true ? { reduceOnly: true } : {}),
       ...(request.session === undefined ? {} : { session: request.session }),

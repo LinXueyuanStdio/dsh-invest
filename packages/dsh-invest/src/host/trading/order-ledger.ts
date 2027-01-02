@@ -24,7 +24,7 @@ export const TRANSACTION_HEADERS = [
   '日期', '委托时间', '品种', '标的', 'venue', '市场', '交易类型', '下单类型', '成交数量', '成交价', '成交额',
   '委托数量', '委托价格', '平仓盈亏', '手续费', '退出原因', '状态', '最后更新时间', '委托编号',
   '账户编号', '交易所订单号', '只减仓', '退出计划', '成交时间',
-  '条件类型', '触发价', '生效时间', '只做Maker', '追踪比例', '追踪激活价',
+  '条件类型', '触发价', '生效时间', '只做Maker', '追踪比例', '追踪激活价', '到期时间戳(ms)',
 ] as const;
 
 /** 订单行的内部形状(数量和成交额带方向)。 */
@@ -52,6 +52,7 @@ interface OrderRow {
   entryType?: string;
   triggerPrice?: number;
   timeInForce?: string;
+  expiresAt?: number;
   postOnly?: boolean;
   trailingPercent?: number;
   trailingActivation?: number;
@@ -294,6 +295,7 @@ export function createOrderLedger(options: {
     const entryIndex = index('条件类型');
     const triggerIndex = index('触发价');
     const tifIndex = index('生效时间');
+    const expiryIndex = index('到期时间戳(ms)');
     const postOnlyIndex = index('只做Maker');
     const trailingIndex = index('追踪比例');
     const trailingActivationIndex = index('追踪激活价');
@@ -341,6 +343,7 @@ export function createOrderLedger(options: {
         ...(reduceText === '是' || reduceText === 'true' || reduceText === '1' ? { reduceOnly: true } : {}),
         ...(textOf(row[entryIndex]) === undefined ? {} : { entryType: textOf(row[entryIndex]) }),
         ...(numberOf(row[triggerIndex]) === undefined ? {} : { triggerPrice: numberOf(row[triggerIndex]) }),
+        ...(numberOf(row[expiryIndex]) === undefined ? {} : { expiresAt: numberOf(row[expiryIndex]) }),
         ...(textOf(row[tifIndex]) === undefined ? {} : { timeInForce: textOf(row[tifIndex]) }),
         ...(postOnlyIndex < 0 ? {} : (row[postOnlyIndex] ?? '').trim() === '是' || (row[postOnlyIndex] ?? '').trim() === 'true' ? { postOnly: true } : {}),
         ...(numberOf(row[trailingIndex]) === undefined ? {} : { trailingPercent: numberOf(row[trailingIndex]) }),
@@ -387,6 +390,7 @@ export function createOrderLedger(options: {
         row.postOnly === true ? '是' : '否',
         row.trailingPercent === undefined ? '-' : csvNumber(row.trailingPercent),
         row.trailingActivation === undefined ? '-' : csvNumber(row.trailingActivation),
+        row.expiresAt === undefined ? '' : String(row.expiresAt),
       ]);
     return encodeCsv([TRANSACTION_HEADERS, ...body]);
   }
@@ -443,6 +447,7 @@ export function createOrderLedger(options: {
             row.entryType = orderEntryTypeOf(intent as unknown as OrderIntent);
             row.triggerPrice = finiteOf(intent['stopPrice']);
             row.timeInForce = textOf(intent['timeInForce']);
+            row.expiresAt = finiteOf(intent['expiresAt']);
             row.postOnly = intent['postOnly'] === true;
             const trailing = objectOf(intent['trailingStop']);
             row.trailingPercent = finiteOf(trailing?.['percent']);
@@ -543,6 +548,7 @@ export function createOrderLedger(options: {
             ...(row.triggerPrice === undefined ? {} : { stopPrice: row.triggerPrice }),
             ...(conditional ? { stopKind: takeProfit ? 'take-profit' as const : 'stop' as const } : {}),
             ...(row.timeInForce === undefined ? {} : { timeInForce: row.timeInForce as TimeInForce }),
+            ...(row.expiresAt === undefined ? {} : { expiresAt: row.expiresAt }),
             ...(row.postOnly === true ? { postOnly: true } : {}),
             ...(row.trailingPercent === undefined ? {} : { trailingStop: { percent: row.trailingPercent, ...(row.trailingActivation === undefined ? {} : { activationPrice: row.trailingActivation }) } }),
             basis,
@@ -590,6 +596,7 @@ export function createOrderLedger(options: {
                 price: row.limitPrice ?? row.triggerPrice ?? (row.filledQty === 0 ? 0 : Math.abs(row.filledNotional / row.filledQty)),
                 ...(row.triggerPrice === undefined ? {} : { triggerPrice: row.triggerPrice }),
                 ...(row.timeInForce === undefined ? {} : { timeInForce: row.timeInForce as TimeInForce }),
+                ...(row.expiresAt === undefined ? {} : { expiresAt: row.expiresAt }),
                 ...(row.postOnly === true ? { postOnly: true } : {}),
                 ...(row.trailingPercent === undefined ? {} : { trailingStop: { percent: row.trailingPercent, ...(row.trailingActivation === undefined ? {} : { activationPrice: row.trailingActivation }) } }),
                 filledQty: Math.abs(row.filledQty),

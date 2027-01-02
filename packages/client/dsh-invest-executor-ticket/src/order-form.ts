@@ -60,6 +60,7 @@ export interface OrderFormDraft {
   readonly triggerPrice: string;
   readonly trailingPercent: string;
   readonly timeInForce: OrderFormTimeInForce;
+  readonly expiryLocal?: string;
   readonly postOnly: boolean;
   readonly reduceOnly: boolean;
   readonly session: string;
@@ -112,6 +113,7 @@ export type OrderFormErrorCode =
   | 'missing-oto-leg'
   | 'oto-one-leg-only'
   | 'unsupported-tif'
+  | 'invalid-expiry'
   | 'unsupported-session'
   | 'bad-leverage';
 
@@ -244,6 +246,11 @@ export function orderFormValidation(
   if (fields.has('timeInForce')) {
     const allowed = entry.timeInForces ?? ['GTC'];
     if (!allowed.includes(draft.timeInForce)) return { ok: false, code: 'unsupported-tif' };
+    if (draft.timeInForce === 'GTD') {
+      const at = Date.parse(draft.expiryLocal ?? '');
+      if (entry.type !== 'limit' || !Number.isFinite(at) || at % 1000 !== 0
+        || at <= Date.now() + (entry.minExpirySeconds ?? 0) * 1000) return { ok: false, code: 'invalid-expiry' };
+    }
     for (const field of ['postOnly', 'reduceOnly'] as const) {
       const required = entry.requiredTimeInForce?.[field];
       if (draft[field] && required && draft.timeInForce !== required) return { ok: false, code: 'unsupported-tif' };
@@ -311,6 +318,7 @@ export function orderFormCall(
   if (fields.has('stopLossLimitPrice') && draft.stopLossLimitPrice.trim() !== '') args['stopLossLimitPrice'] = draft.stopLossLimitPrice;
   if (fields.has('trailingPercent')) args['trailingStop'] = { percent: Number(draft.trailingPercent) };
   if (fields.has('timeInForce')) args['timeInForce'] = draft.timeInForce;
+  if (fields.has('timeInForce') && draft.timeInForce === 'GTD') args['expiresAt'] = Date.parse(draft.expiryLocal!);
   if (fields.has('postOnly') && draft.postOnly) args['postOnly'] = true;
   if (fields.has('reduceOnly') && draft.reduceOnly) args['reduceOnly'] = true;
   if (fields.has('session') && draft.session !== '') args['session'] = draft.session;
@@ -352,6 +360,7 @@ export function orderFormPreviewRequest(
     ...(fields.has('triggerPrice') ? { stopPrice: draft.triggerPrice } : {}),
     ...(fields.has('trailingPercent') ? { trailingPercent: Number(draft.trailingPercent) } : {}),
     ...(fields.has('timeInForce') ? { timeInForce: draft.timeInForce } : {}),
+    ...(fields.has('timeInForce') && draft.timeInForce === 'GTD' ? { expiresAt: Date.parse(draft.expiryLocal!) } : {}),
     ...(fields.has('takeProfitPrice') && draft.takeProfitPrice.trim() !== '' ? { takeProfitPrice: draft.takeProfitPrice } : {}),
     ...(fields.has('stopLossPrice') && draft.stopLossPrice.trim() !== '' ? { stopLossPrice: draft.stopLossPrice } : {}),
     ...(fields.has('stopLossLimitPrice') && draft.stopLossLimitPrice.trim() !== '' ? { stopLossLimitPrice: draft.stopLossLimitPrice } : {}),

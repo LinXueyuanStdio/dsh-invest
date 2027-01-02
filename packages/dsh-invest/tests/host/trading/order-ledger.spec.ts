@@ -17,6 +17,22 @@ afterEach(async () => {
 });
 
 describe('transaction.csv', () => {
+  it('preserves GTD expiry across an order ledger reload', async () => {
+    const options = { store: createFileStore({ root }), path: 'transaction.csv', executorSessionId: 'r1', accountId: 'a1' };
+    const intent = {
+      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1',
+      instrument: { venue: 'demo', market: 'prediction', ticker: 'CPI:YES' },
+      side: 'buy', type: 'limit', qty: 10, limitPrice: 0.45, timeInForce: 'GTD', expiresAt: 1900000000000,
+    };
+    const ledger = createOrderLedger(options);
+    await ledger.apply({ type: 'intent', intent }, 1000);
+    await ledger.apply({ type: 'order-accepted', intent, order: { clientOrderId: 'c1', venueOrderId: 'v1' } }, 1200);
+    const read = await createOrderLedger(options).readTransactions();
+    expect(read.records[0]?.intent).toMatchObject({ timeInForce: 'GTD', expiresAt: intent.expiresAt });
+    expect(read.records.find(record => record.type === 'order-accepted')?.order)
+      .toMatchObject({ timeInForce: 'GTD', expiresAt: intent.expiresAt });
+  });
+
   it('keeps 反向永续的结构化标的逐字不变', async () => {
     const ledger = createOrderLedger({ store: createFileStore({ root }), path: 'transaction.csv', executorSessionId: 'r1', accountId: 'a1' });
     await ledger.apply({

@@ -10,6 +10,7 @@
 | `ui/02-exchange-key.spec.ts` | 设置 → 交易账户选 gate → probe → 四项能力/账户卡 | `ccxt-gate-probe.png`、`ccxt-gate-connected.png`、`ccxt-gate-accounts.png` |
 | `ui/03-order-flow.spec.ts` | 建策略/Executor Session → 经 host 路由启动（Executor Session 页的「开始交易」只复制提示词）→ 手工限价单 | `ccxt-order-placed.png` |
 | `data/04-real-ccxt.spec.ts` | 真实 ccxt + 真实公网 Gate / Coinbase / Hyperliquid 图表：**API 播种**后在页面点开（默认跳过） | 需要 `DSH_E2E_REAL_CCXT=1` |
+| `ui/06-prediction-gtd.spec.ts` | 模拟 Kalshi 账户 → GTD 限价单、过期校验、预览、市价切换与挂单到期时间 | `gtd-expired.png`、`gtd-ticket.png`、`gtd-limit.png`、`gtd-order.png`、`gtd-placed.png` |
 | `ui/05-watchlist.spec.ts` | API 播种 `gate:BTC/USDT` 自选 → 点行 → 新 tab → `GATE` 图表 | `ccxt-watchlist.png`、`ccxt-watchlist-chart.png` |
 | `venues/ccxt.coinbase/02-ccxt.spec.ts` | 搜索 `BTC/USDT` 并切换图表 | 通用 provider 截图 |
 | `venues/ccxt.polymarket/10-ccxt-polymarket.spec.ts` | 搜索永续合约 `SP500/USD:PUSD`，核对独立 venue | 通用 provider 截图 |

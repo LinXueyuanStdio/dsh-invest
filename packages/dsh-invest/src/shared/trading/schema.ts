@@ -504,6 +504,13 @@ function orderInstrumentOf(raw: unknown): OrderInstrumentRef | undefined {
   return { venue, ticker, ...(market === undefined ? {} : { market }) };
 }
 
+/** 指定到期时间只能用于 GTD 普通限价单。 */
+export function validOrderExpiry(type: string, tif: unknown, expiresAt: unknown, now: number): boolean {
+  if (tif !== 'GTD') return expiresAt === undefined;
+  return type === 'limit' && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt)
+    && expiresAt % 1000 === 0 && expiresAt > now && expiresAt <= 8_640_000_000_000_000;
+}
+
 /** 规整订单意图。 */
 export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
   if (typeof raw !== 'object' || raw === null) return { ok: false, message: 'intent must be an object' };
@@ -577,6 +584,9 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
     return { ok: false, message: 'intent.timeInForce is invalid for this order type' };
   }
   if (value.postOnly !== undefined && typeof value.postOnly !== 'boolean') return { ok: false, message: 'intent.postOnly must be boolean' };
+  if (!validOrderExpiry(entryType, timeInForce, value.expiresAt, Date.now())) {
+    return { ok: false, message: 'intent.expiresAt must be a future Unix millisecond timestamp on a GTD limit order' };
+  }
   if (value.postOnly === true && !limitLike) return { ok: false, message: 'intent.postOnly is only valid on limit orders' };
   const leverage = amount(value.leverage);
   if (leverage !== undefined && (leverage < 1 || leverage > 125)) {
@@ -634,6 +644,7 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
     ...(stopPrice === undefined ? {} : { stopPrice }),
     ...(!conditional ? {} : { stopKind }),
     ...(timeInForce === undefined ? {} : { timeInForce }),
+    ...(typeof value.expiresAt === 'number' ? { expiresAt: value.expiresAt } : {}),
     ...(value.postOnly === true ? { postOnly: true } : {}),
     ...(entryType === 'trailing-stop' ? { trailingStop: { percent: trailingPercent as number, ...(trailingActivation === undefined ? {} : { activationPrice: trailingActivation }) } } : {}),
   };

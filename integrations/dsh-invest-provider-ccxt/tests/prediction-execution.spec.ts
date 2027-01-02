@@ -64,13 +64,13 @@ describe('预测市场实盘', () => {
   it.each([
     ['binance', ['GTC'], ['FOK']],
     ['hyperliquid', ['GTC', 'IOC'], ['IOC']],
-    ['kalshi', ['GTC', 'IOC', 'FOK'], ['IOC', 'FOK']],
+    ['kalshi', ['GTC', 'IOC', 'FOK', 'GTD'], ['IOC', 'FOK']],
     ['limitless', ['GTC', 'IOC'], ['FOK']],
-    ['myriad', ['GTC', 'IOC', 'FOK'], ['FOK', 'IOC']],
+    ['myriad', ['GTC', 'IOC', 'FOK', 'GTD'], ['FOK', 'IOC']],
     ['opinion', ['GTC'], []],
-    ['polymarket', ['GTC', 'IOC', 'FOK'], ['FOK', 'IOC']],
-    ['predictfun', ['GTC', 'FOK'], ['FOK']],
-    ['sxbet', ['GTC', 'IOC', 'FOK'], ['IOC', 'FOK']],
+    ['polymarket', ['GTC', 'IOC', 'FOK', 'GTD'], ['FOK', 'IOC']],
+    ['predictfun', ['GTC', 'FOK', 'GTD'], ['FOK']],
+    ['sxbet', ['GTC', 'IOC', 'FOK', 'GTD'], ['IOC', 'FOK']],
   ] as const)('%s 逐单型开放有效期，市价单按参考价预览且不会挂单', async (id, limit, market) => {
     const { account, create, intent, createOrder } = fake(id);
     const live = create();
@@ -82,7 +82,7 @@ describe('预测市场实盘', () => {
     expect(marketEntry?.fields.includes('timeInForce')).toBe(market.length > 1);
     const buy = { ...intent, type: 'market' as const, referencePrice: 0.45, qty: 20 };
     expect(await live.previewOrder!(buy, account)).toMatchObject({ qty: 20, price: 0.45, notional: 9, issues: [] });
-    for (const timeInForce of ['GTC', 'IOC', 'FOK', 'DAY'] as const) {
+    for (const timeInForce of ['GTC', 'IOC', 'FOK', 'DAY', 'GTD'] as const) {
       if (!market.some((allowed) => allowed === timeInForce)) {
         await expect(live.place({ ...buy, timeInForce }, account)).rejects.toMatchObject({ code: 'not-covered' });
       }
@@ -97,6 +97,37 @@ describe('预测市场实盘', () => {
     if (id === 'opinion') expect(createOrder).toHaveBeenCalledWith('EVENT:NO', 'market', 'buy', 9, 0.45, {});
     if (id === 'binance') expect(createOrder).toHaveBeenCalledWith('EVENT:NO', 'market', 'buy', 20, 0.45,
       { accountType: 'SPOT', cost: 9, timeInForce: 'FOK' });
+  });
+
+  it.each([
+    ['kalshi', { expiration_time: 1800000300, client_order_id: 'local-1' }],
+    ['myriad', { timeInForce: 'GTD', expiration: '1800000300' }],
+    ['polymarket', { timeInForce: 'GTD', expiration: '1800000360' }],
+    ['predictfun', { expiration: 1800000300 }],
+    ['sxbet', { expiry: 1800000300, clientOrderId: 'local-1' }],
+  ] as const)('%s 指定实际到期时间，预览、提交和挂单保留同一期限', async (id, params) => {
+    const { account, create, intent, createOrder } = fake(id);
+    const live = create();
+    const order = { ...intent, qty: 20, timeInForce: 'GTD' as const, expiresAt: now() + 300_000 };
+    expect(await live.previewOrder!(order, account)).toMatchObject({ issues: [] });
+    expect(await live.place(order, account)).toMatchObject({ resting: true, timeInForce: 'GTD', expiresAt: order.expiresAt });
+    expect(createOrder).toHaveBeenCalledExactlyOnceWith('EVENT:NO', 'limit', 'buy', id === 'sxbet' ? 9 : 20, 0.45, params);
+    const disabled = fake(id, {}, { prediction: { createOrder: { timeInForce: { GTD: false } } } });
+    expect(disabled.create().timeInForces).not.toContain('GTD');
+    await expect(disabled.create().place(order, account)).rejects.toMatchObject({ code: 'not-covered' });
+    expect(disabled.createOrder).not.toHaveBeenCalled();
+  });
+
+  it('缺失、过期、非整秒、低于最短期限、非 GTD 带到期时间均不送单', async () => {
+    const { account, create, intent, createOrder } = fake('polymarket');
+    const live = create();
+    for (const expiresAt of [undefined, now(), now() + 119_000, now() + 200_001, NaN, Infinity]) {
+      const order = { ...intent, timeInForce: 'GTD' as const, expiresAt };
+      expect((await live.previewOrder!(order, account))?.issues).toContain('ccxt-prediction-invalid-expiry');
+      await expect(live.place(order, account)).rejects.toMatchObject({ code: 'rejected' });
+    }
+    await expect(live.place({ ...intent, expiresAt: now() + 400_000 }, account)).rejects.toMatchObject({ code: 'rejected' });
+    expect(createOrder).not.toHaveBeenCalled();
   });
 
   it('Predict.fun 仅在显式选择 GTC 时覆盖 CCXT 默认到期时间', async () => {
@@ -357,7 +388,11 @@ it('Kalshi 通过真实适配器签署 NO 限价和即时单，使用互补价�
   expect(result).toMatchObject({ resting: true, venueOrderId: 'k1', side: 'buy', price: 0.45 });
   await expect(live.place({ ...intent, clientOrderId: 'local-2', instrument: { ...intent.instrument, ticker },
     type: 'market', timeInForce: 'FOK', referencePrice: 0.45 }, account)).rejects.toMatchObject({ code: 'rejected' });
+  const expiresAt = now() + 600_000;
+  expect(await live.place({ ...intent, clientOrderId: 'local-3', instrument: { ...intent.instrument, ticker },
+    timeInForce: 'GTD', expiresAt }, account)).toMatchObject({ resting: true, venueOrderId: 'k3', timeInForce: 'GTD', expiresAt });
   expect(calls).toMatchObject([{ path: '/trade-api/v2/portfolio/events/orders', ticker: 'KXTEST-26-ABC',
     side: 'ask', price: '0.55', count: '10', time_in_force: 'good_till_canceled', client_order_id: 'local-1' },
-  { side: 'ask', price: '0.55', count: '10', time_in_force: 'fill_or_kill', client_order_id: 'local-2' }]);
+  { side: 'ask', price: '0.55', count: '10', time_in_force: 'fill_or_kill', client_order_id: 'local-2' },
+  { side: 'ask', price: '0.55', time_in_force: 'good_till_canceled', expiration_time: expiresAt / 1000, client_order_id: 'local-3' }]);
 });

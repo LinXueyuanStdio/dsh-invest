@@ -632,7 +632,7 @@ invest_action { "name": "executor.submit", "args": {
   \`stop-limit\` / \`stop-market\` / \`take-profit-limit\` / \`take-profit-market\` / \`trailing-stop\` / \`notional\`。
 - \`price\` 是限价；\`stopPrice\` 是条件单触发价；\`referencePrice\` 是市价单的参考价
   （paper 没给会回 \`binance-paper-price-required\`）；\`trailingStop = { percent, activationPrice }\`。
-- \`reduceOnly\` 只减仓；\`timeInForce\` = GTC/IOC/FOK；\`postOnly\`；\`leverage\`；\`clientOrderId\`。
+- \`reduceOnly\` 只减仓；\`timeInForce\` = GTC/IOC/FOK/DAY/GTD（按订单类型读取表单，仅 GTD 普通限价单必须传 expiresAt，值为未来的 Unix 毫秒时间戳，精确到秒）；\`postOnly\`；\`leverage\`；\`clientOrderId\`。
 - 名义必须 ≥ venue 的最小名义、数量必须落在步长上，否则 \`order-too-small\` /
   \`qty-not-on-step\`。**先 \`executor.read_market\` 读这个标的的 \`minNotional\`/\`stepSize\`**，
   再用实际价格 × 数量估；别拿 0.001 BTC 当 50 USDT。

@@ -48,10 +48,18 @@ export function ExecutionOptions({ t, draft, entry, update }: Controls & { entry
             onChange={event => update({ timeInForce: event.target.value as OrderFormDraft['timeInForce'] })}>
             {tifs.map(value => {
               const label = t(`executor.ticket.tif.${value}`);
-              const prefix = entry.requiredTimeInForce && label !== value ? value + ' · ' : '';
+              const prefix = (entry.requiredTimeInForce || value === 'GTD') && label !== value ? value + ' · ' : '';
               return <option key={value} value={value}>{prefix}{label}</option>;
             })}
           </select>
+        </label>
+      ) : null}
+      {draft.timeInForce === 'GTD' && tifs?.includes('GTD') ? (
+        <label className="dsh-invest-ticket-choice">
+          <span>{t('executor.ticket.expiryLocal')}</span>
+          <input data-ticket-expiry type="datetime-local" step="1" value={draft.expiryLocal ?? ''}
+            onChange={event => update({ expiryLocal: event.target.value })} />
+          {entry.minExpirySeconds ? <small>{t('executor.ticket.minExpiry', { seconds: entry.minExpirySeconds })}</small> : null}
         </label>
       ) : null}
       {switches.length ? (

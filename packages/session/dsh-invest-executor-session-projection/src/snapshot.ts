@@ -106,6 +106,8 @@ function orderFields(data: Record<string, unknown>): Mutable<OrderFields> {
   if (side !== undefined) patch.side = side;
   const orderType = oneOf(data['orderType'], ORDER_TYPES);
   if (orderType !== undefined) patch.orderType = orderType;
+  const expiresAt = number(data['expiresAt']);
+  if (data['timeInForce'] === 'GTD' && expiresAt !== undefined && expiresAt > 0) patch.expiresAt = expiresAt;
   const source = oneOf(data['source'], ORDER_SOURCES);
   if (source !== undefined) patch.source = source;
   const qty = number(data['qty']);

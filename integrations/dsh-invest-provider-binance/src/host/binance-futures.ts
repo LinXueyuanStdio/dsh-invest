@@ -356,6 +356,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
 
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
       if (intent.timeInForce === 'DAY') throw executionError('not-covered', 'binance-day-unsupported');
+      if (intent.timeInForce === 'GTD') throw executionError('not-covered', 'binance-gtd-unsupported');
       const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const symbol = upstreamTickerOf(intent.instrument);

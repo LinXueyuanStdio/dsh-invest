@@ -97,6 +97,7 @@ const ERROR_KEY: Readonly<Record<OrderFormErrorCode, string>> = {
   'missing-oto-leg': 'executor.ticket.error.missingOtoLeg',
   'oto-one-leg-only': 'executor.ticket.error.otoOneLegOnly',
   'unsupported-tif': 'executor.ticket.error.unsupportedTif',
+  'invalid-expiry': 'executor.ticket.error.invalidExpiry',
   'unsupported-session': 'executor.ticket.error.unsupportedSession',
   'bad-leverage': 'executor.ticket.error.badLeverage',
 };

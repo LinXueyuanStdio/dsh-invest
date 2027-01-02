@@ -56,7 +56,7 @@ function notional(market: LiveMarket, side: string, qty: number, price: number) 
 
 async function terms(market: LiveMarket, account: TradingAccount, intent: OrderIntent) {
   const ticker = validate(market, account, intent);
-  const tif = market.orders.resolve(intent);
+  const tif = market.orders.resolve(intent, market.now());
   if (intent.orderClass || intent.stopPrice !== undefined || intent.stopKind ||
     intent.takeProfit || intent.stopLoss || intent.protection || intent.trailingStop || intent.reduceOnly ||
     intent.leverage !== undefined || intent.notional !== undefined || intent.session !== undefined) {
@@ -229,6 +229,8 @@ export function predictionOrders(market: LiveMarket): Pick<TradingExecutor, 'pla
       const { client, ticker, qty, price, tif } = request;
       const isMarket = intent.type === 'market';
       const immediate = isMarket || tif === 'IOC' || tif === 'FOK';
+      // 加载市场或凭据时可能已过期。
+      if (tif === 'GTD') market.orders.resolve(intent, market.now());
       const order = await submit(intent, request);
       const id = stringOf(recordOf(order), 'id');
       if (String(order?.status).toLowerCase() === 'rejected') throw executionError('rejected', 'ccxt-prediction-rejected');
@@ -255,7 +257,8 @@ export function predictionOrders(market: LiveMarket): Pick<TradingExecutor, 'pla
       ordersOf(account).set(intent.clientOrderId, { id, ticker, isMarket });
       // 即时单的成交尚未证实时只留上游编号查证，不能把未成交部分挂成 GTC。
       if (immediate) uncertain(id);
-      return { ...common, resting: true, type: 'limit', timeInForce: 'GTC', qty, price, createdAt: market.now(),
+      return { ...common, resting: true, type: 'limit', timeInForce: tif ?? 'GTC', qty, price, createdAt: market.now(),
+        ...(tif === 'GTD' ? { expiresAt: intent.expiresAt } : {}),
         ...(intent.postOnly ? { postOnly: true } : {}),
         filledQty: view?.filledQty ?? 0, filledNotional: view?.filledNotional ?? 0, feeNotional: view?.feeNotional } satisfies RestingOrder;
     },

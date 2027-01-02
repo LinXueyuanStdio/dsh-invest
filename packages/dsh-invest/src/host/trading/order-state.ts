@@ -176,6 +176,7 @@ export function restingOrderOf(raw: unknown): RestingOrder | undefined {
   const type = order['type'] === 'market' ? 'market' : 'limit';
   const entryType = orderEntryTypeOfRaw(order['entryType']);
   const timeInForce = timeInForceOf(order['timeInForce']);
+  const expiresAt = numberOf(order['expiresAt']);
   const postOnly = order['postOnly'] === true ? true : undefined;
   const trailing = trailingStopOf(order['trailingStop']);
   return {
@@ -190,6 +191,7 @@ export function restingOrderOf(raw: unknown): RestingOrder | undefined {
     price: effectivePrice,
     ...(triggerPrice === undefined ? {} : { triggerPrice }),
     ...(timeInForce === undefined ? {} : { timeInForce }),
+    ...(expiresAt === undefined ? {} : { expiresAt }),
     ...(postOnly === undefined ? {} : { postOnly }),
     ...(trailing === undefined ? {} : { trailingStop: trailing }),
     filledQty,

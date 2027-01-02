@@ -392,6 +392,35 @@ test('never places a bad arg or a price-less limit and rejects a foreign target 
   expectOnly(sink.events);
 });
 
+test('GTD preview and placement carry the same deadline and recheck it at execution', async () => {
+  const { append } = collector();
+  const id = 'live:demo:prediction';
+  const previewOrder = vi.fn(async () => ({ qty: 10, price: 0.4, notional: 4, issues: [] }));
+  const place = vi.fn(async () => { throw Object.assign(new Error('unconfirmed'), { code: 'unknown' }); });
+  let now = 1_800_000_000_000;
+  const executor = adaptTradingExecutor({
+    executorId: id, executorSessionId: 'es_1', pluginId: 'demo', kind: 'spot', mode: 'live', append, now: () => now,
+    account: { ...executorAccount, mode: 'live', venue: 'demo' },
+    tradingAccount: { ...account, mode: 'live', executorId: id },
+    trading: legacy({ id, modes: ['live'], orderTypes: ['limit'], timeInForces: ['GTC', 'GTD'], place, previewOrder }),
+  });
+  const timing = { timeInForce: 'GTD' as const, expiresAt: now + 60000 };
+  const request = { accountId: account.id, ticker: 'EVENT:YES', type: 'limit', side: 'buy' as const, qty: '10', price: '0.4', ...timing };
+  expect(await executor.previewOrder!({ ...request, timeInForce: 'GTC' })).toMatchObject({ ok: false });
+  expect(await executor.previewOrder!(request)).toMatchObject({ ok: true });
+  expect(previewOrder).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(timing), expect.anything());
+  const submit = async (actionId: string) => {
+    await executor.submit({ ...call('order.place', {
+      ...request, instrument: { venue: 'demo', ticker: request.ticker },
+    }, { ...TARGET, executorId: id }), actionId });
+    return executor.pumpOne();
+  };
+  expect(await submit('valid')).toMatchObject({ status: 'unknown' });
+  now = timing.expiresAt;
+  expect(await submit('expired')).toMatchObject({ status: 'rejected' });
+  expect(place).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(timing), expect.anything());
+});
+
 test('live preview and submit validate market durations separately and preserve unconfirmed venue ids', async () => {
   const { append, events } = collector();
   const id = 'live:demo:prediction';

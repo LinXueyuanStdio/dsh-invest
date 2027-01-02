@@ -133,7 +133,7 @@ const ACTIVITY_KEYS = [
 /** 动作参数里允许进 activity 的标量；刻意不整包透传 args（可能带 provider 私有字段）。 */
 const ACTIVITY_ARG_KEYS = [
   'instrument', 'side', 'type', 'qty', 'price', 'referencePrice', 'stopPrice',
-  'clientOrderId', 'timeInForce',
+  'clientOrderId', 'timeInForce', 'expiresAt',
 ] as const;
 
 /** 只保留列出的标量键；一个都没命中就不上 wire。 */

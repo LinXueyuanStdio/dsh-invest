@@ -301,5 +301,36 @@ for (const id of IDS) {
 // watchOrderBook，把它同时挂到 pro 上，订阅侧的能力探测才会声明 orderbook。
 table.pro = table;
 
+// 预测市场使用独立命名空间。只接受测试凭据，模拟 Kalshi V2 的定时挂单。
+const eventOrders = new Map();
+table.prediction = {
+  exchanges: ['kalshi'],
+  kalshi: class {
+    name = 'Kalshi';
+    has = { createOrder: true, fetchBalance: true, fetchPositions: true, fetchOrder: true };
+    requiredCredentials = { apiKey: true };
+    precisionMode = 4;
+    constructor(config) { this.apiKey = config.apiKey; }
+    async loadMarkets() {
+      return { CPI: { market: 'CPI', quote: 'USD', precision: { price: 0.01, amount: 1 },
+        outcomes: [{ outcome: 'CPI:YES', outcomeId: 'yes' }, { outcome: 'CPI:NO', outcomeId: 'no' }] } };
+    }
+    async fetchBalance() {
+      if (this.apiKey !== 'mock-prediction') throw new Error('mock account required');
+      return { USD: { free: 1000, total: 1000 } };
+    }
+    async fetchPositions() { return []; }
+    async createOrder(outcome, type, side, amount, price, params) {
+      await this.fetchBalance();
+      if (type !== 'limit' || !(params.expiration_time > Date.now() / 1000 && params.expiration_time < 1e10) || params.timeInForce) throw new Error('expected Kalshi expiry');
+      const id = 'mock-' + params.client_order_id;
+      const order = { id, outcome, type, side, amount, price, status: 'open', filled: 0 };
+      eventOrders.set(id, order);
+      return order;
+    }
+    async fetchOrder(id) { return eventOrders.get(id); }
+  },
+};
+
 export default table;
 export const exchanges = IDS;

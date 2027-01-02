@@ -26,6 +26,8 @@ export interface ApprovalOrderBase {
   readonly stopPrice?: number;
   readonly stopKind?: 'stop' | 'take-profit';
   readonly timeInForce?: TimeInForce;
+  /** GTD 实际到期时间，Unix 毫秒，精确到秒。 */
+  readonly expiresAt?: number;
   readonly postOnly?: boolean;
   readonly trailingStop?: { readonly percent: number; readonly activationPrice?: number };
 }
