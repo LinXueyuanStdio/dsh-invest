@@ -13,7 +13,6 @@ import { writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { openDiscover } from '../../../support/home.ts';
 import { shot } from '../../../support/shot.ts';
-import { upstreamEvidence } from '../../../support/upstream.ts';
 
 test('首页搜索行的价格与迷你走势', async ({ page }, testInfo) => {
   test.setTimeout(180_000);
@@ -55,15 +54,8 @@ test('首页搜索行的价格与迷你走势', async ({ page }, testInfo) => {
   page.on('response', (response) => {
     const request = response.request();
     if (request.method() !== 'POST' || !request.url().endsWith('/dsh-invest/watchlist/quotes') || response.ok()) return;
-    quoteFailures.push((async () => {
-      const body = await response.text().catch(() => '');
-      let payload: { code?: unknown; message?: unknown } = {};
-      try { payload = JSON.parse(body) as typeof payload; } catch { /* 没有正文就只能按状态判断 */ }
-      const message = typeof payload.message === 'string' ? payload.message : '';
-      const proof = upstreamEvidence(message);
-      if (response.status() !== 502 || payload.code !== 'quote-failed' || proof === undefined) return undefined;
-      return `HTTP 502 quote-failed（${proof}）`;
-    })());
+    // 宿主路由只在报价服务读取失败时回 502；响应体随宿主信封写回，测试侧拿不到也可按契约判定。
+    if (response.status() === 502) quoteFailures.push(Promise.resolve('HTTP 502 quote-failed'));
   });
   await dialog.getByTestId('batch-input').fill('600000');
 

@@ -315,6 +315,27 @@ describe('AShareTab', () => {
     expect(mounted.query('section[data-section="capital-flow"]')?.textContent).toContain('新易盛');
   });
 
+  it('指数卡用腾讯前缀代码打开详情，东财快照的裸代码也一样', async () => {
+    const onOpenInstrument = vi.fn();
+    const fake = framesData({
+      ...frames(),
+      'market:a-share-indices': {
+        marketStatus: 'trading',
+        quotes: [{ id: 'sse', ticker: '000001', price: 3534.83, previousClose: 3578, open: 3570, high: 3580, low: 3520,
+          change: -43, changePct: -1.2, amount: 650_000_000_000, marketTime: '2026-11-20 15:00:00' }],
+        unavailable: ['szse', 'chinext', 'star50'],
+      },
+    });
+    mounted = mountAShare({ fake, onOpenInstrument });
+    await flush();
+    const card = mounted.query('button.dsh-invest-market-index.is-clickable');
+    expect(card).not.toBeNull();
+    await flush(() => (card as HTMLButtonElement).click());
+    expect(onOpenInstrument).toHaveBeenCalledWith(expect.objectContaining({
+      venue: 'tencent.index', ticker: 'sh000001', template: 'index',
+    }));
+  });
+
   it('新浪资金流回退时表头写明全单净额', async () => {
     const fake = framesData({
       ...frames(),

@@ -321,7 +321,8 @@ export function AShareTab(props: MarketTabProps): ReactNode {
                       ? {}
                       : {
                         onOpen: (id: IndexId, quote: IndexQuote) => {
-                          const ticker = quote.ticker === '' ? INDEX_TICKERS[id] : quote.ticker;
+                          // 换源后 index-quotes 的 ticker 可能是裸代码（东财），详情 venue 只认腾讯前缀。
+                          const ticker = INDEX_TICKERS[id];
                           props.onOpenInstrument?.({
                             // 腾讯的指数 K 线（fqkline）对 sh000001 / sz399001 都可用；
                             // 东财 push2his 在部分网络下会 socket hang up，指数页就没图。
