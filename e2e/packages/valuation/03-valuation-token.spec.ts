@@ -51,6 +51,8 @@ test('无 Token 时显示官方兜底卡片；配 TuShare 后换成富字段', a
      * 固定源已经落在宿主；重新加载后卡片按固定源重新订阅，三张卡从同一前提起步。
     */
     await page.reload({ waitUntil: 'domcontentloaded' });
+    // 旧页面的场景 source 在 hub 里保留 5 秒宽限，重订阅会直接复用它的旧 last 帧而不再读取。
+    await page.waitForTimeout(6_000);
     await openMarket(page);
     const pinned = await openMarketTab(page, 'a-share');
     const valuationPinned = pinned.locator('section[data-section="valuation"]');
