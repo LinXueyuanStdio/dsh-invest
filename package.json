@@ -31,6 +31,7 @@
     "dev:web": "pnpm --filter dsh-invest run dev:web",
     "dev:register": "pnpm --filter dsh-invest run dev:register",
     "e2e": "pnpm run build:all && node scripts/e2e/run.mjs",
+    "e2e:all": "node scripts/e2e/all.mjs",
     "e2e:run": "node scripts/e2e/run.mjs",
     "e2e:lake": "node scripts/e2e/lake.mjs",
     "e2e:packed-install": "node scripts/gates/check-packed-install.mjs",

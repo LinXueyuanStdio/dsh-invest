@@ -25,6 +25,8 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveDshBin } from '../../packages/dsh-invest/scripts/dsh-bin.mjs';
 import { defaultWorkspace, launchCommand, packPlugin, run, startDsh, stopChild, workspacePatch } from './dsh-process.mjs';
+import { loadLocalEnv } from './local-env.mjs';
+import { cacheMode, SUITES } from './suites.mjs';
 import { attachMarketCache } from './market-cache.mjs';
 import { packVersionedWorkbench } from './versioned-packages.mjs';
 import { redactToken } from './redact.mjs';
@@ -36,54 +38,21 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ARTIFACT_KEEP_RUNS = 3;
 const ARTIFACT_BUSY_WINDOW_MS = 10 * 60_000;
 
-/** 读仓库根的 `.env`（已 gitignore）：只把键值放进本次 e2e 的环境，不打印值。 */
-async function loadLocalEnv() {
-  // 需要验证「没有 Token」的分支时，显式关掉 .env 注入，让启动环境决定。
-  if (process.env.DSH_E2E_DISABLE_DOTENV === '1') return [];
-  const envFile = join(ROOT, '.env');
-  let rawEnv;
-  try {
-    rawEnv = await readFile(envFile, 'utf8');
-  } catch {
-    return [];
-  }
-  const loadedKeys = [];
-  for (const rawLine of rawEnv.split(/\r?\n/u)) {
-    const line = rawLine.trim();
-    if (line === '' || line.startsWith('#')) continue;
-    const assignment = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/u.exec(line);
-    if (assignment === null) continue;
-    const key = assignment[1];
-    // e2e 自己的控制变量留给命令行；进程必需变量也不让 .env 误覆盖。
-    if (key.startsWith('DSH_E2E_')) continue;
-    if ([
-      'PATH', 'HOME', 'SHELL', 'USER', 'LOGNAME', 'NODE_OPTIONS', 'LD_PRELOAD',
-      // Windows 上 DSH 用 USERPROFILE 找 home，SystemRoot/COMSPEC 是系统必需项。
-      'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'COMSPEC', 'PATHEXT',
-    ].includes(key)) continue;
-    let value = assignment[2].trim();
-    if ((value.startsWith('"') && value.endsWith('"'))
-      || (value.startsWith("'") && value.endsWith("'"))) {
-      value = value.slice(1, -1);
-    }
-    if (value === '') continue;
-    // 工作区 `.env` 的优先级高于启动环境；空值不覆盖已有值。
-    process.env[key] = value;
-    loadedKeys.push(key);
-  }
-  return loadedKeys;
-}
-
 // 本地按组运行时也按套件隔离，尤其不能让安装方式不同的故事共用一个 profile。
 const suitePaths = (process.env.DSH_E2E_PATH ?? '').split(',')
   .map(entry => entry.trim().replaceAll('\\', '/').replace(/^\.\//u, '').replace(/\/+$/u, '')).filter(Boolean);
-const groups = ['e2e/apps', 'e2e/journey', 'e2e/install'];
-if (suitePaths.some(path => groups.includes(path)) ||
+// 无筛选时与 e2e:all 共用全量入口。此处已经由上层决定是否构建。
+if (!suitePaths.length && !['GREP', 'PROJECTS', 'INSTALL', 'MARKET_LIVE', 'MARKET_OFFLINE']
+  .some(key => process.env['DSH_E2E_' + key])) {
+  await runAsync(process.execPath, [join(ROOT, 'scripts/e2e/all.mjs'), '--no-build'], { cwd: ROOT });
+  process.exit(0);
+}
+const isGroup = path => SUITES.some(s => s.path.startsWith(path + '/'));
+if (suitePaths.some(isGroup) ||
     (suitePaths.length > 1 && suitePaths.some(path => path.startsWith('e2e/install/')))) {
   for (const path of suitePaths) {
-    const suites = groups.includes(path)
-      ? (await readdir(join(ROOT, path), { withFileTypes: true }))
-        .filter(entry => entry.isDirectory()).map(entry => path + '/' + entry.name)
+    const suites = isGroup(path)
+      ? SUITES.map(s => s.path).filter(entry => entry.startsWith(path + '/'))
       : [path];
     for (const suite of suites) {
       await runAsync(process.execPath, [fileURLToPath(import.meta.url)], {
@@ -94,12 +63,11 @@ if (suitePaths.some(path => groups.includes(path)) ||
   process.exit(0);
 }
 const selected = suite => suitePaths.some(path => path === suite || path.startsWith(suite + '/'));
-if (selected('e2e/install/core')) process.env.DSH_E2E_INSTALL = 'core';
-if (selected('e2e/install/upgrade')) process.env.DSH_E2E_INSTALL = 'versioned';
-if (selected('e2e/install/mirror')) process.env.DSH_E2E_INSTALL = 'mirror';
-if (selected('e2e/install/platform')) process.env.DSH_E2E_INSTALL = 'local';
-if (selected('e2e/journey/workbench') && !process.env.DSH_E2E_SCRIPTED_MODEL) {
-  process.env.DSH_E2E_SCRIPTED_MODEL = '1';
+for (const suite of SUITES.filter(s => selected(s.path))) {
+  if (suite.env?.DSH_E2E_INSTALL) process.env.DSH_E2E_INSTALL = suite.env.DSH_E2E_INSTALL;
+  if (suite.env?.DSH_E2E_SCRIPTED_MODEL && !process.env.DSH_E2E_SCRIPTED_MODEL) {
+    process.env.DSH_E2E_SCRIPTED_MODEL = suite.env.DSH_E2E_SCRIPTED_MODEL;
+  }
 }
 const marketLive = process.env.DSH_E2E_MARKET_LIVE === '1';
 const marketOffline = ['1', '429'].includes(process.env.DSH_E2E_MARKET_OFFLINE);
@@ -117,9 +85,9 @@ if (marketIsolated) {
 }
 const coreOnly = process.env.DSH_E2E_INSTALL === 'core';
 if (coreOnly && !process.env.DSH_E2E_PATH) process.env.DSH_E2E_PATH = 'e2e/install/core';
-const loadedEnvKeys = coreOnly || marketOffline ? [] : await loadLocalEnv();
+const loadedEnvKeys = coreOnly || marketOffline ? [] : await loadLocalEnv(ROOT);
 // 独立估值套件从没有凭据的干净宿主启动，不影响真实源套件。
-if (process.env.DSH_E2E_PATH === 'e2e/packages/valuation') {
+if (selected('e2e/packages/valuation')) {
   delete process.env.TUSHARE_TOKEN;
   delete process.env.LIXINGER_TOKEN;
 }
@@ -443,18 +411,17 @@ async function main() {
   const proxy = configureE2eProxy({ offline: marketOffline });
   const dshVersion = requireDsh();
   console.info(`[e2e] dsh: ${dshBin} (${dshVersion})`);
-  const prunedRuns = marketOffline ? 0 : await pruneArtifactRuns();
+  const prunedRuns = marketOffline || process.env.DSH_E2E_REPORT_DIR ? 0 : await pruneArtifactRuns();
   if (prunedRuns > 0) console.info(`[e2e] 已清理 ${prunedRuns} 个旧产物目录（保留最近 ${ARTIFACT_KEEP_RUNS} 次）`);
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-invest-e2e-home-'));
   const installMode = process.env.DSH_E2E_INSTALL || 'local';
   // 行情缓存跨次复用：只接 `invest/cache` 与 `invest/lake`，其余数据仍在临时 HOME。
-  const freshLake = suitePaths.length === 0 || [
-    'e2e/packages/executor-session/13-data-ledger.spec.ts',
-    'e2e/packages/download/05-upstream-budget.spec.ts',
-  ].some(file => suitePaths.some(path => file === path || file.startsWith(path + '/') || path.startsWith(file + ':')));
-  const releaseMarketCache = coreOnly || marketIsolated ? undefined : await attachMarketCache(dshHome, {
-    root: ROOT, freshLake, log: (line) => console.info(line),
+  const mode = coreOnly || marketIsolated ? 'cold' : cacheMode(suitePaths);
+  const releaseMarketCache = await attachMarketCache(dshHome, {
+    root: ROOT, mode, log: (line) => console.info(line),
   });
+  process.env.DSH_E2E_CACHE_MODE = releaseMarketCache.mode;
+  console.info(`[e2e] 缓存策略 ${mode}，本次 ${releaseMarketCache.mode}`);
   /*
    * 脚本化模型：给「需要 agent」的故事一条不依赖真实凭据的路径。
    * 只替换模型那一层（`DEEPSEEK_BASE_URL` 指到本地），会话、agent loop、
@@ -576,15 +543,6 @@ async function main() {
      * 带进来。单独跑其它套件时仍按下面的细粒度清单装，免得工作台把没凭据的源也拉进来。
      */
     const docsRun = (process.env.DSH_E2E_PATH ?? '').split(',').some((entry) => entry.trim().includes('e2e/docs'));
-    /*
-     * providers 套件跑的是 `e2e/integrations` 整个目录，它自己的故事就含 tdx 与
-     * kalshi。下面按 provider 目录判断的两个条件只对单跑某个 provider 成立，
-     * 整套 providers 时一个都不匹配 —— 于是 tdx 的湖故事没有 venue、kalshi 的
-     * 交易所下拉没有选项。整套 providers 时这两家都必须装。
-     */
-    const providersSuite = (process.env.DSH_E2E_PATH ?? '')
-      .split(',')
-      .some((entry) => entry.trim().replace(/\\/gu, '/').replace(/\/+$/u, '') === 'e2e/integrations');
     const bundles = [];
     if (marketOffline) {
       bundles.push(CORE_DIR, HOME_DIR, MARKET_DIR, EASTMONEY_DIR);
@@ -626,13 +584,12 @@ async function main() {
         bundles.push(WORLDBANK_DIR, NATURAL_EARTH_DIR, join(ROOT, 'integrations', 'dsh-invest-provider-chinamoney'), WORLD_APP_DIR);
       }
       // TDX 会作为 A 股日线的候选源参与换源；只在跑它自己的故事时装，别改变其它套件的选源。
-      const wantsTdx = providersSuite
-        || (process.env.DSH_E2E_PATH ?? '').includes('provider-tdx')
+      const wantsTdx = (process.env.DSH_E2E_PATH ?? '').includes('provider-tdx')
         || process.env.DSH_E2E_TDX === '1';
       if (wantsTdx) bundles.push(TDX_DIR);
       // 行情页的预测分类需要三个平台独立供数。
       const marketSuite = (process.env.DSH_E2E_PATH ?? '').includes('packages/market');
-      if (marketSuite || providersSuite || (process.env.DSH_E2E_PATH ?? '').includes('provider-kalshi')) bundles.push(KALSHI_DIR);
+      if (marketSuite || (process.env.DSH_E2E_PATH ?? '').includes('provider-kalshi')) bundles.push(KALSHI_DIR);
       if (marketSuite) bundles.push(
         ...['cffex', 'shfe', 'ine', 'czce', 'gfex'].map(id => join(ROOT, 'integrations', 'dsh-invest-provider-' + id)),
         join(ROOT, 'integrations', 'dsh-invest-provider-fortytwo'),
@@ -698,7 +655,7 @@ async function main() {
     );
 
     if (!coreOnly && !marketIsolated) {
-      if (process.env.FUTU_E2E !== '1' && (providersSuite || !process.env.DSH_E2E_PATH || process.env.DSH_E2E_PATH.includes('provider-futu'))) {
+      if (process.env.FUTU_E2E !== '1' && (!process.env.DSH_E2E_PATH || process.env.DSH_E2E_PATH.includes('provider-futu'))) {
         const { startMockFutu } = await import('../../e2e/fixtures/mock-futu.mjs');
         futuMock = await startMockFutu();
         process.env.FUTU_OPEND_URL = futuMock.url;

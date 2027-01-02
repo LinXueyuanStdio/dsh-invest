@@ -70,7 +70,7 @@ async function main() {
   const bin = resolveDshBin();
   run(bin, ['--version']);
   const home = await mkdtemp(join(tmpdir(), 'dsh-invest-lake-e2e-'));
-  const releaseMarketCache = await attachMarketCache(home, { root: ROOT, log: (line) => console.log(line) });
+  const releaseMarketCache = await attachMarketCache(home, { mode: 'shared-lake', root: ROOT, log: (line) => console.log(line) });
   const documents = join(home, 'documents');
   const workspace = defaultWorkspace(documents);
   const env = { ...process.env, HOME: home, USERPROFILE: home, DSH_HOME: home };

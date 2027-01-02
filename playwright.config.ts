@@ -1,5 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
+const reportDir = process.env.DSH_E2E_REPORT_DIR || 'artifacts/e2e';
+
 /**
  * 只跑“真实 DSH 页面点击”的 E2E。单元/产物验证在 CI 的另一条 workflow 里，
  * 这里不重复。
@@ -35,10 +37,10 @@ export default defineConfig({
   ],
   reporter: [
     ['list'],
-    ['html', { outputFolder: 'artifacts/e2e/html', open: 'never' }],
-    ['./e2e/reporters/summary-reporter.ts', { outputFile: 'artifacts/e2e/summary.json' }],
+    ['html', { outputFolder: `${reportDir}/html`, open: 'never' }],
+    ['./e2e/reporters/summary-reporter.ts', { outputFile: `${reportDir}/summary.json` }],
   ],
-  outputDir: `artifacts/e2e/results${process.env.DSH_E2E_RUN_ID ? `-${process.env.DSH_E2E_RUN_ID}` : ''}`,
+  outputDir: `${reportDir}/results${process.env.DSH_E2E_RUN_ID ? `-${process.env.DSH_E2E_RUN_ID}` : ''}`,
   use: {
     // 用 runner 自带 Chrome，不下载 Playwright 浏览器。
     channel: 'chrome',

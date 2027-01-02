@@ -2,7 +2,7 @@
  * 文档截图套件的公共动作。
  *
  * 每条故事只负责说明「这张图要证明哪一页」，导航、全屏与等待都收在这里；
- * 图片同时写进本次 e2e 产物与 `apps/docs/content/_screenshots/`，
+ * 本地批跑只写本次产物，单跑与 CI 也写入 `apps/docs/content/_screenshots/`，
  * 后者是 Blume 的内容资源目录，会被 `./_screenshots/<编号>-<slug>.png` 引用。
  *
  * 截图一律在**全屏**的投资面板里拍：右栏默认只占窗口一半，另一半是空的聊天区，
@@ -83,8 +83,10 @@ export async function docShot(
     await page.waitForTimeout(options.settle ?? 900);
     const name = width === 'wide' ? base : `${base}--${width}`;
     const png = await capture(page, options.target ?? 'app', options.clipHeight, options.clipFrom, options.clipTo);
-    await mkdir(DOCS_DIR, { recursive: true });
-    await writeFile(join(DOCS_DIR, `${name}.png`), png);
+    if (!process.env.DSH_E2E_REPORT_DIR) {
+      await mkdir(DOCS_DIR, { recursive: true });
+      await writeFile(join(DOCS_DIR, `${name}.png`), png);
+    }
     await writeFile(testInfo.outputPath(`${name}.png`), png);
     await testInfo.attach(name, { body: png, contentType: 'image/png' });
   }

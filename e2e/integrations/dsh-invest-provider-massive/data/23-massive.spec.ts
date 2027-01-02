@@ -66,7 +66,6 @@ test.describe('provider / massive', () => {
           continue;
         }
         expectUnavailable('Massive ' + name, status, body.error ?? body);
-        test.info().annotations.push({ type: 'upstream-restriction', description: `Massive ${name} HTTP ${status}` });
         continue;
       }
       expect(status, name).toBe(200);

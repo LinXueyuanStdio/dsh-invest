@@ -62,6 +62,7 @@ lines.push('### 测试环境', '', '| 配置 | 值 |', '|---|---|');
 lines.push(`| 套件 | ${code(suite)} |`);
 if (suitePath !== '') lines.push(`| 目录 | ${code(suitePath)} |`);
 lines.push(`| 平台 | ${inline(platform)} |`);
+if (summary?.cacheMode) lines.push(`| 行情缓存 | ${code(summary.cacheMode)} |`);
 if (dshVersion !== '') lines.push(`| DSH 版本 | ${code(dshVersion)} |`);
 if (runId !== '' && repo !== '') {
   lines.push(`| 运行 | ${link(`#${runId}`, `${server}/${repo}/actions/runs/${runId}`)} |`);
@@ -85,16 +86,18 @@ if (gate.invalid) {
 } else {
   const { tests, errors } = summary;
   const { counts, skipped, unexpected } = gate;
+  const restricted = tests.filter(test => test.outcome === 'restricted');
   const failed = tests.filter((test) => test.outcome === 'failed');
   const flaky = tests.filter((test) => test.outcome === 'flaky');
   const statusText = gate.issues.length === 0
-    ? (counts.total > 0 && counts.skipped === counts.total ? '全部跳过' : '通过')
+    ? (counts.total > 0 && counts.skipped === counts.total ? '全部跳过' : counts.restricted ? '有受限' : '通过')
     : summary.status === 'timedout' ? '超时'
       : summary.status === 'interrupted' ? '中断'
         : !strict && summary.status === 'passed' ? '有异常' : '失败';
   lines.push(`### 测试${statusText}`, '', '| 指标 | 数量 |', '|---|---:|');
   lines.push(`| 用例 | ${counts.total} |`);
   lines.push(`| 首次通过 | ${counts.passed} |`);
+  lines.push(`| 上游受限 | ${counts.restricted} |`);
   lines.push(`| 失败 | ${counts.failed} |`);
   lines.push(`| 跳过 | ${counts.skipped} |`);
   lines.push(`| 重试后通过 | ${counts.flaky} |`);
@@ -113,6 +116,13 @@ if (gate.invalid) {
     lines.push(`${link('打开静态报告', staticUrl)}（截图已压缩，trace 留在 Actions artifact）`, '');
   }
 
+  if (restricted.length) {
+    lines.push(`### 受限明细（${restricted.length}）`, '');
+    for (const test of restricted) {
+      lines.push(`- ${inline(test.title)} · ${code(test.file + ':' + test.line)} · ${inline(test.restrictions?.join('、') || '无原因')}`);
+    }
+    lines.push('');
+  }
   if (skipped.length) {
     lines.push(`### 跳过明细（${skipped.length}）`, '');
     for (const { test, category, allowed } of skipped) {

@@ -25,7 +25,7 @@ export async function requireServices(...services: Service[]): Promise<boolean> 
  * 断言响应是已证实的上游限制，而不是产品故障或协议变化。
  *
  * 上游受限时返回后由用例以受限态结束；未证实仍是失败。发布门禁不接受
- * 运行期跳过，所以这类故事验证到可读错误信封后照样算通过。
+ * 运行期跳过，所以这类故事验证到可读错误信封后单列为受限。
  * @param label - 出错的那段读取。
  * @param status - 宿主返回的 HTTP 状态。
  * @param body - 响应信封。
@@ -38,6 +38,9 @@ export function expectUnavailable(label: string, status: number, body: Failure):
   const rateLimited = status === 429 && body.code === 'rate-limited';
   if (!reason && !rateLimited) throw new Error(`${label} HTTP ${status} 未证实上游限制，错误码 ${body.code ?? '缺失'}`);
   if ((body.message ?? '').trim() === '') throw new Error(`${label} HTTP ${status} 的上游限制响应缺少可读说明`);
+  test.info().annotations.push({
+    type: 'upstream-restriction', description: `${label} HTTP ${status} ${reason ?? 'rate-limited'}`,
+  });
   return true;
 }
 

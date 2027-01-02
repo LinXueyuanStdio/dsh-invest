@@ -49,15 +49,21 @@ function classify({ file, title, skipReason, attempts, errors }, env) {
   return '未列入白名单';
 }
 
+export function emptyCounts() {
+  return { total: 0, passed: 0, restricted: 0, failed: 0, skipped: 0, flaky: 0 };
+}
+
 export function evaluate(summary, env = process.env) {
   const issues = [];
   const skipped = [];
-  const counts = { total: 0, passed: 0, failed: 0, skipped: 0, flaky: 0 };
+  const counts = emptyCounts();
   if (!Array.isArray(summary?.tests) || !Array.isArray(summary.errors) || !summary.tests.every(t =>
     typeof t?.title === 'string' && typeof t.file === 'string' && Array.isArray(t.titlePath)
     && (t.skipReason === undefined || typeof t.skipReason === 'string')
-    && Array.isArray(t.errors) && Number.isInteger(t.attempts) && t.attempts >= 0
-    && ['passed', 'failed', 'skipped', 'flaky'].includes(t.outcome))) {
+    && Array.isArray(t.errors) && t.errors.every(error => typeof error === 'string')
+    && Number.isInteger(t.attempts) && t.attempts >= 0
+    && (t.restrictions === undefined || (Array.isArray(t.restrictions) && t.restrictions.every(r => typeof r === 'string')))
+    && ['passed', 'restricted', 'failed', 'skipped', 'flaky'].includes(t.outcome))) {
     return { issues: ['Playwright 结果缺失或格式无效'], skipped, invalid: true };
   }
   for (const test of summary.tests) {
@@ -68,7 +74,11 @@ export function evaluate(summary, env = process.env) {
       const allowed = ['平台不适用', '可选凭据', '可选开关'].includes(category);
       skipped.push({ test, category, allowed });
     }
-    if (test.outcome === 'passed' && (test.attempts !== 1 || test.errors.length)) {
+    if (test.outcome === 'restricted' && (!test.restrictions?.length || test.restrictions.some(r => !r.trim()))) {
+      issues.push('受限记录缺少原因');
+    }
+    if (test.outcome === 'passed' && test.restrictions?.length) issues.push('首次通过记录含受限标记');
+    if (['passed', 'restricted'].includes(test.outcome) && (test.attempts !== 1 || test.errors.length)) {
       issues.push('通过记录包含异常或重试');
     }
   }

@@ -1,6 +1,6 @@
 ---
 name: writing-e2e-ui-checks
-description: 'Use when you implemented or changed a UI surface in this repo (panel, dialog, tab, table, drawer) and must prove it in a real DSH page - writing a Playwright story that clicks through it, running that story against an isolated DSH, and opening the screenshots yourself. Triggers: e2e, Playwright, 截图, screenshot, 点击验证, 视觉回归, 真实浏览器, artifacts/e2e, 界面测试. Also use for diagnosing flaky runs, upstream restrictions, suite moves and release checks.'
+description: 'Use when you implemented or changed a UI surface in this repo (panel, dialog, tab, table, drawer) and must prove it in a real DSH page - writing a Playwright story that clicks through it, running that story against an isolated DSH, and opening the screenshots yourself. Triggers: e2e, Playwright, 截图, screenshot, 点击验证, 视觉回归, 真实浏览器, artifacts/e2e, 界面测试. Also use for diagnosing flaky runs, upstream restrictions, suite moves, cache isolation, full local runs and release checks.'
 ---
 
 # 给自己实现的界面补一条真实 e2e，并亲眼看截图
@@ -37,6 +37,7 @@ description: 'Use when you implemented or changed a UI surface in this repo (pan
 | 首次失败 trace（默认不录屏） | 上目录的 `trace.zip` |
 | HTML 报告（给人看） | `artifacts/e2e/html/index.html` |
 | 逐条执行摘要 | `artifacts/e2e/summary.json`。单独指定 `--reporter=list` 不会生成默认 HTML 和摘要 |
+| 本地全量与 CI 共用的套件、前提、模型与缓存策略 | [suites.mjs](../../../scripts/e2e/suites.mjs)，本地 [all.mjs](../../../scripts/e2e/all.mjs)，CI [plan.mjs](../../../scripts/e2e/plan.mjs) |
 | CI 的 e2e | [`.github/workflows/e2e.yml`](../../../.github/workflows/e2e.yml) |
 | 临时 DSH_HOME / 工作区 | `mkdtemp` 在系统临时目录创建，Windows 用 `[IO.Path]::GetTempPath()` 查根目录，Linux 常见 `/tmp/dsh-invest-e2e-home-*`（macOS 在 `/var/folders/...`）；`DSH_E2E_KEEP=1` 会打印确切路径 |
 
@@ -70,7 +71,7 @@ description: 'Use when you implemented or changed a UI surface in this repo (pan
 - 把 `LIXINGER_TOKEN` / `TUSHARE_TOKEN` / `FMP_API_KEY` / `INFOWAY_API_KEY` 等放进 `.env`，按目标路径运行需要凭据的故事；按对应 spec 的 `process.env` 判据区分可选故事和必须出数的分支。
 - 要验证「没配 Token 时入口隐藏」，加 `DSH_E2E_DISABLE_DOTENV=1`，并确保 shell 里也没有同名变量。
 - `.env` 里不要写 `DSH_E2E_PATH` / `DSH_E2E_GREP` 这类控制变量（会被忽略）；测试断言里也永远不要出现 Token 值本身。
-- `install/core` 和离线行情不加载根 `.env`。估值故事更特殊，运行器只在 `DSH_E2E_PATH` **精确等于 `e2e/packages/valuation`** 时清除 `TUSHARE_TOKEN` 与 `LIXINGER_TOKEN`。直接指定文件、加尾斜杠或拼其他目录都会错过这个分支。要缩小范围可在目录参数上加 `DSH_E2E_GREP`。
+- `install/core` 和离线行情不加载根 `.env`。运行器按估值套件的目录或文件路径清除 `TUSHARE_TOKEN` 与 `LIXINGER_TOKEN`。涉及真实凭据的其他套件另起宿主。
 - 不要把 API Key、带 token 的 URL 或完整诊断响应粘到日志和报告。
 
 ## 1. 在自己的实现里埋锚点
@@ -160,7 +161,7 @@ createElement('div', { className: 'dsh-invest-my-dialog', 'data-testid': 'my-dia
 
 **每个 spec 必须恰好由一个套件路径覆盖**。CI 再按套件和所选平台生成任务（`fixtures/` 与只有
 设计笔记的目录不算）。新增目录必须同时登记
-[`e2e/README.md`](../../../e2e/README.md) 和 [`.github/workflows/e2e.yml`](../../../.github/workflows/e2e.yml)
+[`e2e/README.md`](../../../e2e/README.md) 和 [suites.mjs](../../../scripts/e2e/suites.mjs)
 的 `SUITES`（`plan` job 扫描所有 spec，逐个核对它是否落在某个已登记 `path` 下）。
 只写 spec 不登记，`plan` 会直接 `exit 1`，整个 E2E workflow 在第一步就红。
 - 新建或移动套件要一起查相对 import、包与 provider 装载、`DSH_E2E_PATH` 分支、`testMatch/testIgnore`、CI 的 `needs/env`、[独立安装工作流](../../../.github/workflows/install-apps.yml)、跳过规则与单测、索引和技能示例。搜旧路径、旧 ID 和相对 `e2e/` 的文件名。用 `--list` 比较迁移前后用例标题和数量，再核对矩阵的平台、分组和环境。
@@ -285,9 +286,40 @@ if (!(await requireServices('spotData', 'spotStream'))) return;
 2. **界面** 等目标行或错误出现。受限分支核对错误分类、可读说明、可用的重试入口，按故事实际点击重试并留图。区分 [首页榜单](../../../e2e/packages/home/04-ranking.spec.ts) 明确认出的首帧超时、[第二源](../../../e2e/packages/home/10-scene-second-sources.spec.ts) 的目标源错误和 [行情多榜单](../../../e2e/support/market.ts) 的规则。`skipUnavailableBoards` 会逐卡断言，只有首帧超时而同屏没有已证实限制仍会失败。调用后结束该分支。
 3. **湖下载** 若结算超时，先读对应 Intent 的 `lastAttempt.message` 与 `detail`。临时错误可能只在诊断环里，按本次标的与任务关联检查 `/dsh-invest/telemetry`。找不到证据就重抛原错误，见 [TDX 盘后包](../../../e2e/integrations/dsh-invest-provider-tdx/09-lake-history.spec.ts)。
 
-**Playwright 等待超时、占位符或一次空列表本身都不能证明上游受限。** 不用 `test.skip`、裸 `catch` 或无条件 `return` 消掉失败。交付时标明受限点、证据与未覆盖的成功路径，即使报告显示通过。
+**Playwright 等待超时、占位符或一次空列表本身都不能证明上游受限。** 不用 `test.skip`、裸 `catch` 或无条件 `return` 消掉失败。交付时标明受限点、证据与未覆盖的成功路径，以本轮自定义摘要为准。
+
+### 复盘失败时先保留能区分原因的证据
+
+1. **先确认复现条件。** 记录提交、已构建的包、套件和项目、首次失败的文件与行号、缓存模式、尝试次数。保留首轮 trace、截图和错误上下文。版本变了、只跑单条或热缓存重跑成功，都单独记录。用相同输入复跑，再只改变一个条件做冷启动对照。
+2. **点击或布局异常。** 用角色、可访问名称或稳定标识定位目标，限定当前卡片与业务对象。对比真实设备的 `pointer: coarse`、视口、计算样式、行高、滚动范围和命中元素。画布曾用 34px 计算实际 44px 的触屏行。几何不一致时修产品并补计算测试，保留真实点击断言。
+3. **列表或订阅没更新。** 确认目标区域已进入视口并建立对应订阅。快讯刷新用按钮角色，分页先把加载哨兵滚入视口，再等下一页特有记录。布局、乱序和分页用可控帧，公网可用性另测。不要靠加长固定等待或反复点击取巧。
+4. **台账、覆盖率或请求预算异常。** 查看本轮 Intent、attempt、分片和历史读取结果。先按真实查询条件选好标的，再造缺口，避免 `tradableOnly` 的 JOIN 改变候选集。等任务、投影和界面分别就绪，交叉核对缺口与历史。参考 [台账](../../../e2e/packages/executor-session/13-data-ledger.spec.ts) 和 [请求预算](../../../e2e/packages/download/05-upstream-budget.spec.ts)。
+5. **供数或授权异常。** 沿请求检查状态码、错误信封、来源、可重试性和用户可见降级。东财曾被本地空湖掩盖上游错误，要保留真正的失败原因。[Massive](../../../e2e/integrations/dsh-invest-provider-massive/data/23-massive.spec.ts) 只接受已知端点的授权映射，其他端点继续断言。通用 404、未知 502、产品异常与空成功均不能默认归为受限。
 
 ## 3. 跑起来
+
+### 本地全量与结果判读
+
+小改动只验证受影响的文件或套件。用户要求全量时用 `pnpm run e2e:all`。默认先构建一次，每套新建宿主和工作区，逐套执行，失败继续。启动前清掉路径、项目、标题、安装和行情专项过滤。PowerShell 下给逗号列表加引号。
+
+```sh
+pnpm run e2e:all --list
+pnpm run e2e:all --no-build --suites 'packages-calendar,packages-valuation'
+```
+
+`--list` 只核对套件与文件归属、配置前提和缓存策略。`--no-build` 仅用于已确认产物最新时。打开本次 `artifacts/e2e/full-local-*/index.html`，对应 `summary.json` 汇总各套，套件子目录内保留各自日志、报告与首次失败现场。批跑 docs 不覆盖文档站配图。不要拼接不同运行的通过数。
+
+| 结果 | 如何认定和汇报 |
+|---|---|
+| Passed | 首次完整通过，未触发受限分支 |
+| Restricted | 首次走到已确认的外部限制，按实际路径说明独立探针结果或已验证的降级，以及未覆盖的成功断言。`requireServices`、`expectUnavailable` 和 `skipUnavailableBoards` 自带标记。自定义分支在核验证据后写 `test.info().annotations.push({ type: 'upstream-restriction', description: reason })`，原因需非空且脱敏 |
+| Flaky | 失败后重试通过。末次即使受限也归到此项，保留首次错误 |
+| Skipped | 明确前提不足，核对门禁分类。失败后跳过、无理由或已配置却跳过均阻断 |
+| Failed | 末次执行失败或超时。受限标记不能盖掉后续断言失败 |
+
+五项互斥，合计等于本轮用例数。缺必需前提的整套单列 `omitted`，不虚构用例数。先查总表的运行状态与问题，再看明细。缺报告、漏文件、进程异常、非预期跳过和 flaky 都要处理。`completed` 可能包含受限与合规跳过，逐项写清数量和影响，不能用 Playwright 原生的 passed 数代替。
+
+### 按文件调试
 
 **默认走隔离运行**（临时 DSH_HOME + 临时工作区，不碰你的 profile）：
 
@@ -346,7 +378,7 @@ DSH_E2E_RUN_ID="$(node -p 'Date.now()')" pnpm exec playwright test "$story" --gr
 
 ### 本地模型、行情与缓存
 
-本地不会自动继承工作流的 `env`。工作台旅程按路径默认开脚本化模型，执行会话、会话面板、核心 mux 和性能套件中依赖脚本化模型的故事要自行设置。真实模型故事另需模型凭据，普通运行会按前置条件跳过。
+工作台旅程、执行会话、会话面板、核心 mux 和性能套件按清单默认开脚本化模型。真实模型故事另需模型凭据，普通运行会按前置条件跳过。
 
 ```bash
 # 脚本化模型，保留真实 agent 和工具链路
@@ -361,7 +393,8 @@ env -u LIXINGER_TOKEN -u TUSHARE_TOKEN DSH_E2E_DISABLE_DOTENV=1 DSH_E2E_PATH=e2e
 
 - `DSH_E2E_REUSE_CREDENTIALS=1` 会把本机 `~/.dsh/.credentials.yaml` 复制到临时 HOME。启用脚本化模型时不会复制。真实模型可能产生调用费用，别用 `KEEP` 留下带凭据的现场。
 - [行情缓存](../../../scripts/e2e/market-cache.mjs) 默认在 `.tmp/e2e-cache`。另一个进程持锁时，本次自动冷启动。先看启动日志，不要手删活动锁。独立对照用 `DSH_E2E_CACHE_DIR`，要验证冷启动用 `DSH_E2E_NO_CACHE=1`。这个开关不清当前浏览器的 IndexedDB。
-- 普通运行会共享公开行情数据。路径含 `packages/download`、`packages/executor-session` 或未指定路径时还会共享 `lake/_state`，台账、结算和请求预算可能受上次 Intent、attempt 影响。其余套件隔离这些状态，避免旧下载占用出站队列。核心安装与行情专项运行不挂这份缓存。
+- 清单每套必填 `cache`。`cold` 不挂跨次行情缓存，适合首装、无凭据和资源基线。`fresh-lake` 只复用 `invest/cache`，下载与执行会话要独立建湖。`shared-data` 还可读取共享湖里已有的数据子目录。所有套件的 `lake/_state`、锁、凭据、自选、设置与工作区都独立。多路径按最严格策略处理。报告里的 `cacheMode` 是实际生效值。
+- 临时 HOME 按套件创建，同套故事和重试仍可共享业务状态。用唯一业务标识限定断言，显式准备和恢复本条所需状态。验证空工作区、首次下载或冷启动要另起隔离运行，勿清理别人正在使用的缓存。
 - 行情专项运行二选一。`DSH_E2E_MARKET_LIVE=1` 走 [真实供数](../../../e2e/packages/market/12-live-supply.spec.ts)，`DSH_E2E_MARKET_OFFLINE=1` 或 `429` 走 [离线供数或限流重试](../../../e2e/packages/market/13-offline-supply.spec.ts)。运行器会指定文件与 `main`，不重试、不开 trace、只用 list reporter。不要拿上次的 HTML 或 summary 当本次结果。
 
 ## 4. 找到本次的图，然后亲眼看
@@ -423,8 +456,8 @@ artifacts/e2e/results-1792497178919/watchlist-01-open-and-brow-c21cf-情-从空�
 
 - 在 `e2e/<dir>/README.md` 的表格里加一行：故事、用户轨迹、关键断言 + 截图名。
   临时写来验证一次的故事删掉即可，不必进 README/CI；要留下的回归故事才做这一步。
-- 新目录要进 CI：在 [`.github/workflows/e2e.yml`](../../../.github/workflows/e2e.yml) 的 `SUITES`
-  里登记 `path`（每个套件根一条，已覆盖的子目录无需重复登记）。套件 id 由 `path` 推导
+- 新目录要进 CI：在 [suites.mjs](../../../scripts/e2e/suites.mjs) 的 `SUITES`
+  里登记 `path`、`cache` 和必要的 `needs`、`env`（每个套件根一条，已覆盖的子目录无需重复登记）。套件 id 由 `path` 推导
   （去掉 `e2e/`、`/` 换成 `-`），不要再登记简称或把多个目录合成一个套件。`plan`
   job 会拿磁盘目录对账，漏登记直接 `exit 1`。手动触发时 `suites` 填 `all`、分组名
   （`packages`、`integrations` 等）或具体套件 id；整组会送进矩阵并行。
@@ -442,7 +475,7 @@ artifacts/e2e/results-1792497178919/watchlist-01-open-and-brow-c21cf-情-从空�
 - 改探针或门禁时按改动选相关离线测试。只在本次生成了 summary 时复核单个任务，平台填实际的 `linux`、`macos` 或 `windows`，保留该次开关值。
 
 ```bash
-node --test scripts/e2e/upstream.test.mjs
+node --test scripts/e2e/upstream.test.mjs scripts/e2e/runner.test.mjs
 node --test scripts/release/e2e-policy.test.mjs
 E2E_REQUIRE_FULL=true E2E_PLATFORM=linux node scripts/e2e/summary.mjs
 ```
@@ -477,7 +510,7 @@ E2E_REQUIRE_FULL=true E2E_PLATFORM=linux node scripts/e2e/summary.mjs
 - [ ] 用隔离运行跑过（或说明了为何用已知 URL 的快循环）。
 - [ ] 打开了**本次** `results-<RUN_ID>` 下的 PNG，并逐条核对了上面的 7 项。
 - [ ] 失败现场（`error-context.md`）看过；没有把旧图当证据。
-- [ ] `e2e/<dir>/README.md` 故事表已更新；新目录已在 `e2e/README.md` 与 CI 的 `SUITES` 登记。
+- [ ] `e2e/<dir>/README.md` 故事表已更新；新目录已在 `e2e/README.md` 与共享 `SUITES` 登记。
 - [ ] 跨套件动作放进了 `e2e/support/` 对应模块，套件 `helpers.ts` 没有复制一份。
 - [ ] 截图全部走 `testInfo.outputPath()` / `shot()`，没有写进 `e2e/**/screenshots/`。
 - [ ] 没有留下临时 spec、硬编码 URL、被改脏的 `settings.json`/`watchlist.json`。

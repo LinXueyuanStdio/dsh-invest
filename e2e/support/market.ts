@@ -5,7 +5,7 @@
  */
 
 import { restriction } from './upstream.ts';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { dismissStartupGates } from './gates.ts';
 import { ensureRailNav, openChart } from './trading.ts';
 
@@ -148,6 +148,7 @@ export async function skipUnavailableBoards(boards: Locator, label: string): Pro
     throw new Error(`${label} 场景首帧超时，但没有同屏已证实的上游限制：${sceneTimeouts[0]}`);
   }
   expect(visible, label + ' 至少有一张榜单能看到重试入口').toBe(true);
-  // 发布门禁不接受运行期跳过。这里已经确认每张榜单都给出了可重试的上游错误，
-  // 调用方随即结束本条故事；产品错误态本身就是这条受限路径的判据。
+  test.info().annotations.push({
+    type: 'upstream-restriction', description: `${label} ${[...reasons].join('、')}`,
+  });
 }

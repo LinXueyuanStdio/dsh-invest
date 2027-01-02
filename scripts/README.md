@@ -22,7 +22,7 @@
 | --- | --- |
 | `pnpm run e2e:run`（`DSH_E2E_PATH=…`） | `e2e/run.mjs`：起隔离 DSH 跑套件 |
 | `pnpm run e2e:lake` | `e2e/lake.mjs`：行情湖控制面与落盘往返 |
-| `node scripts/e2e/all.mjs` | 分阶段的整套端到端 |
+| `pnpm run e2e:all` | 按 [CI 共用清单](./e2e/suites.mjs) 串行隔离执行并汇总 HTML 与 JSON，`--list` 预检，`--suites` 选组或套件 |
 | `node scripts/e2e/diagnose.mjs [日志]` | 失败现场取证 |
 | `node scripts/e2e/chat-case-fixtures.mjs`、`chat-case-pairs.mjs` | 对话用例的 HTML 与并排截图 |
 | `pnpm run lint` / `lint:update-baseline` | `gates/lint.mjs`，存量见 `gates/lint-baseline.json` |

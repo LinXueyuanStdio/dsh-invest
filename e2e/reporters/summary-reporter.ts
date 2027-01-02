@@ -4,6 +4,7 @@
  *
  * 不抄 trace / 截图正文；那部分已经由 HTML 报告和 artifact 承载。
  */
+import { redactToken } from '../../scripts/e2e/redact.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import type {
@@ -25,8 +26,9 @@ interface SummaryTest {
   file: string;
   line: number;
   project: string;
-  outcome: 'passed' | 'failed' | 'skipped' | 'flaky';
+  outcome: 'passed' | 'restricted' | 'failed' | 'skipped' | 'flaky';
   skipReason?: string;
+  restrictions?: string[];
   attempts: number;
   durationMs: number;
   errors: string[];
@@ -34,9 +36,10 @@ interface SummaryTest {
 
 interface Summary {
   status: string;
+  cacheMode?: string;
   startedAt: string;
   durationMs: number;
-  counts: { total: number; passed: number; failed: number; skipped: number; flaky: number };
+  counts: { total: number; passed: number; restricted: number; failed: number; skipped: number; flaky: number };
   tests: SummaryTest[];
   errors: string[];
 }
@@ -70,12 +73,14 @@ export default class SummaryReporter implements Reporter {
     const counts = {
       total: tests.length,
       passed: tests.filter((test) => test.outcome === 'passed').length,
+      restricted: tests.filter((test) => test.outcome === 'restricted').length,
       failed: tests.filter((test) => test.outcome === 'failed').length,
       skipped: tests.filter((test) => test.outcome === 'skipped').length,
       flaky: tests.filter((test) => test.outcome === 'flaky').length,
     };
     const summary: Summary = {
       status: result.status,
+      cacheMode: process.env.DSH_E2E_CACHE_MODE,
       startedAt: result.startTime.toISOString(),
       durationMs: result.duration,
       counts,
@@ -83,17 +88,22 @@ export default class SummaryReporter implements Reporter {
       errors: this.fatalErrors,
     };
     await mkdir(dirname(this.outputFile), { recursive: true });
-    await writeFile(this.outputFile, `${JSON.stringify(summary, null, 2)}\n`, 'utf8');
+    await writeFile(this.outputFile, `${redactToken(JSON.stringify(summary, null, 2))}\n`, 'utf8');
   }
 
   private reportTest(test: TestCase): SummaryTest {
     const outcome = test.outcome();
     // Playwright 也会把 failed → skipped 归入 flaky。只有末次确实通过才算重试通过。
     const last = test.results.at(-1);
+    const annotations = [...test.annotations, ...(last?.annotations ?? [])];
+    const restrictions = [...new Set(annotations
+      .filter(item => item.type === 'upstream-restriction' || item.type === 'upstream')
+      .map(item => item.description?.trim() ?? ''))];
     const status = last?.status === 'skipped' || outcome === 'skipped' ? 'skipped'
       : last?.status !== 'passed' ? 'failed'
-        : outcome === 'expected' ? 'passed'
-          : outcome === 'flaky' ? 'flaky' : 'failed';
+        : outcome === 'flaky' || test.results.length > 1 ? 'flaky'
+          : outcome !== 'expected' ? 'failed'
+            : restrictions.length ? 'restricted' : 'passed';
     return {
       title: test.title,
       titlePath: test.titlePath(),
@@ -101,9 +111,9 @@ export default class SummaryReporter implements Reporter {
       line: test.location.line,
       project: test.parent.project()?.name ?? '',
       outcome: status,
+      restrictions: restrictions.length ? restrictions : undefined,
       skipReason: status === 'skipped'
-        ? [...test.annotations, ...(last?.annotations ?? [])]
-          .findLast(item => item.type === 'skip')?.description
+        ? annotations.findLast(item => item.type === 'skip')?.description
         : undefined,
       attempts: test.results.length,
       durationMs: test.results.reduce((sum, result) => sum + result.duration, 0),

@@ -18,7 +18,7 @@ function skipped(file, skipReason) {
 
 function report(...tests) {
   return { status: 'passed', errors: [], tests, counts: {
-    total: tests.length, passed: 0, failed: 0, skipped: tests.length, flaky: 0,
+    total: tests.length, passed: 0, restricted: 0, failed: 0, skipped: tests.length, flaky: 0,
   } };
 }
 
@@ -68,7 +68,7 @@ test('报告区分重试通过与重试跳过，正式门禁写完摘要后退�
   reporter.onBegin({ rootDir: dir }, { allTests: () => tests });
   await reporter.onEnd({ status: 'passed', startTime: new Date(), duration: 12 });
   const summary = JSON.parse(await readFile(outputFile, 'utf8'));
-  assert.deepEqual(summary.counts, { total: 3, passed: 0, failed: 0, skipped: 2, flaky: 1 });
+  assert.deepEqual(summary.counts, { total: 3, passed: 0, restricted: 0, failed: 0, skipped: 2, flaky: 1 });
   assert.equal(evaluate(summary, {}).unexpected, 1);
   const run = strict => spawnSync(process.execPath, ['scripts/e2e/summary.mjs'], {
     encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '', E2E_LOG: join(dir, 'absent.log'),
@@ -88,4 +88,38 @@ test('报告区分重试通过与重试跳过，正式门禁写完摘要后退�
   assert.equal(run(true).status, 0);
   await writeFile(outputFile, '{');
   assert.equal(run(true).status, 1);
+});
+
+test('受限与首次通过互斥，标记不能覆盖失败或重试，缺证据时门禁阻断', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-restricted-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const outputFile = join(dir, 'summary.json');
+  const reporter = new Reporter({ outputFile });
+  const base = { title: '报价', titlePath: () => [], parent: { project: () => undefined },
+    location: { file: join(dir, live), line: 1 }, outcome: () => 'expected', annotations: [] };
+  const pass = { status: 'passed', errors: [], duration: 1, annotations: [] };
+  const reason = { type: 'upstream-restriction', description: '端点未授权 403' };
+  const limited = { ...pass, annotations: [reason, reason] };
+  const failed = { ...limited, status: 'failed', errors: [{ message: '产品断言失败' }] };
+  const tests = [[pass], [limited], [failed, limited], [failed],
+    [{ ...pass, annotations: [{ type: 'upstream', description: '旧标记' }] }]]
+    .map(results => ({ ...base, results }));
+  reporter.onBegin({ rootDir: dir }, { allTests: () => tests });
+  await reporter.onEnd({ status: 'failed', startTime: new Date(), duration: 10 });
+  const summary = JSON.parse(await readFile(outputFile, 'utf8'));
+  assert.deepEqual(summary.counts, { total: 5, passed: 1, restricted: 2, failed: 1, skipped: 0, flaky: 1 });
+  const item = summary.tests[1];
+  assert.deepEqual(item.restrictions, [reason.description]);
+  const one = { ...report(item), counts: { ...report().counts, total: 1, restricted: 1 } };
+  assert.deepEqual(evaluate(one).issues, []);
+  for (const patch of [{ restrictions: [] }, { restrictions: [' '] }, { attempts: 2 }, { errors: ['fail'] }]) {
+    assert.ok(evaluate({ ...one, tests: [{ ...item, ...patch }] }).issues.length);
+  }
+  await writeFile(outputFile, JSON.stringify(one));
+  const result = spawnSync(process.execPath, ['scripts/e2e/summary.mjs'], {
+    encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '', E2E_SUMMARY_PATH: outputFile, E2E_REQUIRE_FULL: 'true' },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /上游受限 \| 1/);
+  assert.match(result.stdout, /端点未授权 403/);
 });

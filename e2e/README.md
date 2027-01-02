@@ -1,6 +1,6 @@
 # e2e —— 真实 DSH 页面里的用户故事
 
-[CI 套件清单](../.github/workflows/e2e.yml) 中的每个路径对应一组 Playwright 故事。
+[本地与 CI 共用的套件清单](../scripts/e2e/suites.mjs) 中的每个路径对应一组 Playwright 故事。
 常规运行由 [run.mjs](../scripts/e2e/run.mjs) 启动隔离 DSH，浏览器按用户路径操作，部分用例直接验证宿主返回值或持久化结果。组件行为和产物接线分别由包内单测与 `verify` 验证。
 
 ## 目录分层
@@ -45,7 +45,7 @@ e2e/
 | 前置条件不适用 | 由 `test.skip` 给出明确原因，按[发布规则](../scripts/e2e/policy.mjs)核对文件、平台、开关或凭据。运行时上游失败不能改成跳过。 |
 
 [探针](./support/availability.ts)单次最多 8 秒，网络错误复查一次，同一 worker 内复用 60 秒。WebSocket 探针只验握手。TLS 校验失败、错误路径和无效响应仍会报错。
-离线复核用 `node --test scripts/e2e/upstream.test.mjs scripts/release/e2e-policy.test.mjs`。
+离线复核用 `node --test scripts/e2e/upstream.test.mjs scripts/e2e/runner.test.mjs scripts/release/e2e-policy.test.mjs`。
 
 ## 套件
 
@@ -134,8 +134,7 @@ e2e/
 整合包（`integrations/`）的索引、`ui/data/venues` 的落位规则和各源的运行条件，
 见 [`integrations/README.md`](./integrations/README.md)。
 
-CI 的套件清单只有一份，在 [`.github/workflows/e2e.yml`](../.github/workflows/e2e.yml)
-的 `SUITES` 里；上表是索引，**两边不一致时以 CI 为准**。`plan` job 会扫描磁盘上的
+本地和 CI 都读取 [suites.mjs](../scripts/e2e/suites.mjs) 的 `SUITES`，上表是索引。`plan` job 会扫描磁盘上的
 所有 `*.spec.ts`，逐个核对它是否落在某个已登记的 `path` 下，漏登记会让它直接 `exit 1`。
 
 CI 的 `e2e` job 是「套件 × 平台」矩阵：全部套件在 Linux（`ubuntu-latest`）、
@@ -165,7 +164,7 @@ macOS（`macos-latest`）、Windows（`windows-latest`）上各跑一次。手�
 
 ## 规则
 
-- **新增套件**：建目录，写 `NN-*.spec.ts` + `README.md`，把目录登记进 CI 的 `SUITES`。
+- **新增套件**：建目录，写 `NN-*.spec.ts` + `README.md`，在共享 `SUITES` 登记 `path`、`cache`、必要的 `needs` 和 `env`。
   套件独有动作放 `helpers.ts`，共用动作放 [support/](./support/)。每个 spec 必须恰好被一个路径覆盖。
   迁移套件时还要检查 `run.mjs` 的加载分支、[独立安装工作流](../.github/workflows/install-apps.yml)、Playwright project、发布规则和对应单测。
 - **新增 provider 故事**：先看 [`integrations/README.md`](./integrations/README.md) 的
@@ -200,7 +199,7 @@ macOS（`macos-latest`）、Windows（`windows-latest`）上各跑一次。手�
 - **截图**用 `testInfo.outputPath()` 或 [shot](./support/shot.ts)，落在 `artifacts/e2e/results-<RUN_ID>/`。核对本次截图和 HTML 附件，普通测试截图不提交。
   [文档配图](./docs/README.md)还会更新站点资产，[执行会话图册](./packages/executor-session/ui/README.md)有独立产物目录。
 - **汇总**：`reporters/summary-reporter.ts` 把用例结果写成 `artifacts/e2e/summary.json`，
-  `scripts/e2e/summary.mjs` 在 CI 里生成 job summary（环境、通过/失败/跳过/重试统计、
+  `scripts/e2e/summary.mjs` 在 CI 里生成 job summary（环境、首次通过/受限/失败/跳过/重试通过统计、
   失败用例与错误，并链接 HTML 报告 artifact）；本地没有 `GITHUB_STEP_SUMMARY` 时打印到终端。
   CI 收尾 job 还会把所有套件的 HTML 报告与压缩后的截图收进 docs 分支的
   `e2e/<run>/`，静态地址是 `https://docs.dsh-invest.com/e2e/<run>/<套件>/<平台>/`；
@@ -218,6 +217,19 @@ macOS（`macos-latest`）、Windows（`windows-latest`）上各跑一次。手�
 ## 本地运行
 
 在仓库根目录执行。先安装工作区依赖，确认 `dsh` 在 PATH（多版本时可用 `DSH_BIN` 指定），本机安装 Chrome。根据套件准备公网、模型或供应商凭据。`pnpm run e2e` 先构建再按路径运行，已有最新构建时用 `pnpm run e2e:run`。
+
+### 按套件批跑
+
+```sh
+pnpm run e2e:all --list
+pnpm run e2e:all
+pnpm run e2e:all --no-build --suites 'packages-calendar,integrations-dsh-invest-provider-massive'
+```
+
+- `--list` 核对全部 spec 的归属，列出所选套件、文件数、缓存策略及缺失前提。`--suites` 与 CI 共用分组和套件 ID。清除 `DSH_E2E_PATH`、`DSH_E2E_PROJECTS`、`DSH_E2E_GREP`、安装和行情专项过滤后再批跑。
+- 默认构建一次。已有最新产物可加 `--no-build`。每套串行启动隔离 DSH，失败后继续。无筛选的 `e2e` 和 `e2e:run` 也走同一入口。按文件调试仍用 `DSH_E2E_PATH`。
+- 打开本轮 `artifacts/e2e/full-local-*/index.html` 或读取同目录 `summary.json`。每套有独立的 `run.log`、`summary.json`、`html/` 和 `results-*/`。本地批跑不会改写文档站配图。要更新配图，单跑 `e2e/docs`。
+- 五类用例互斥。首次受限单列 `restricted` 并保留原因，失败后重试通过记 `flaky`。原生 Playwright 通过数含已确认的受限路径。缺前提的套件单列 `omitted`，不计入已收集的用例。批跑遇到整套缺席、漏文件、无效报告、进程或测试失败、非预期跳过、重试通过时退出非零。`completed` 仍可能含受限与合规跳过。
 
 ### 本机代理
 
@@ -259,13 +271,21 @@ DSH_E2E_PATH=e2e/packages/watchlist DSH_E2E_KEEP=1 pnpm run e2e:run  # 保留临
 ### 本地环境和排查
 
 - DSH 加载 `lib/`。改过 `src/` 先重建，host 半还要重启对应的隔离实例。不要在正在使用的 DSH Web 会话里随手运行 `pnpm dev:web`，它可能停掉当前宿主。
-- 运行器读取仓库根 `.env`，非空凭据优先于同名启动变量，忽略文件里的 `DSH_E2E_*` 控制项。验证无凭据场景还要设置 `DSH_E2E_DISABLE_DOTENV=1` 并排除 shell 中的同名值。核心安装和离线行情不读根 `.env`。[估值套件](./packages/valuation/README.md) 要传完整目录名。
+- 运行器读取仓库根 `.env`，非空凭据优先于同名启动变量，忽略文件里的 `DSH_E2E_*` 控制项。验证无凭据场景还要设置 `DSH_E2E_DISABLE_DOTENV=1` 并排除 shell 中的同名值。核心安装和离线行情不读根 `.env`。按目录或文件选择[估值套件](./packages/valuation/README.md)会清除 TuShare 和理杏仁凭据。
 - `DSH_E2E_KEEP=1` 会打印并保留临时 HOME 和工作区，宿主和替身仍会停止。不要和复制真实凭据的 `DSH_E2E_REUSE_CREDENTIALS=1` 一起使用。
 - 本地串行运行，默认 HTML 和 summary 会覆盖前一批。按截图名、写入时间、用例和重试编号找本次结果。首轮失败时在同一测试目录查 `test-failed-1.png`、`error-context.md`、`trace.zip`。默认 trace 没有录屏。
 
-本地传 `e2e/apps`、`e2e/install` 或 `e2e/journey` 时，运行器逐个启动独立宿主。`install/{core,upgrade,platform,mirror}` 分别选择 `core`、`versioned`、`local`、`mirror` 安装方式。`journey/workbench` 默认启用脚本化模型；单跑核心 mux、执行会话、会话面板和性能套件中需要模型回执的故事时，本地显式设置 `DSH_E2E_SCRIPTED_MODEL=1`。
+本地传 `e2e/apps`、`e2e/install` 或 `e2e/journey` 时，运行器逐个启动独立宿主。`install/{core,upgrade,platform,mirror}` 分别选择 `core`、`versioned`、`local`、`mirror` 安装方式。工作台旅程、核心 mux、执行会话、会话面板与性能套件按清单默认启用脚本化模型。
 
-普通运行按[缓存策略](../scripts/e2e/market-cache.mjs)复用 `.tmp/e2e-cache`。不指定路径，或所选路径包含执行会话的 `13-data-ledger`、下载的 `05-upstream-budget` 时，使用独立 lake，避免旧分片填平缺口或省掉预期的上游请求。单跑其他下载和执行会话故事可共享整个 lake，其他套件的 `lake/_state` 与锁留在临时 HOME。核心安装及行情专项模式不接跨次缓存。设置、自选、日志和凭据仍在隔离环境。
+[缓存策略](../scripts/e2e/market-cache.mjs)按套件声明，路径包含多个套件时取最严格的策略。所有套件的 `lake/_state`、锁、设置、自选、日志和凭据都留在临时环境。报告的 `cacheMode` 记录实际生效值。
+
+| 模式 | 复用范围 |
+|---|---|
+| `cold` | 不挂跨次行情缓存。安装、首次引导、估值、性能和行情专项用此模式 |
+| `fresh-lake` | 仅复用 `invest/cache`。下载与执行会话独立建湖，避免旧分片填平缺口或省掉预期请求 |
+| `shared-data` | 还会挂载共享湖内已有的数据子目录，不共享 Intent 和结算状态 |
+
+默认缓存目录为 `.tmp/e2e-cache`。
 `DSH_E2E_NO_CACHE=1` 跑冷启动，`DSH_E2E_CACHE_DIR=...` 换目录（CI 用工作区里的
 `.e2e-cache` 交给 actions/cache，按套件与平台每周滚动）。两个 e2e 抢同一个目录时，
 后到的自动冷启动。CI 的截图与报告会进入静态站点，原始 trace 留在 artifact，不进入缓存。

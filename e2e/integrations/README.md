@@ -93,7 +93,7 @@ CI 里每个 provider 目录是矩阵的一个套件：跑全部用
 
 ## 前置条件和上游限制
 
-- `plan` 按 [SUITES](../../.github/workflows/e2e.yml) 的 `needs` 和长桥凭据条件筛选。必需凭据缺失会让完整矩阵无法通过。单条用例的 `test.skip` 另按[文件、原因和环境](../../scripts/e2e/policy.mjs)判定。
+- `plan` 按 [SUITES](../../scripts/e2e/suites.mjs) 的 `needs` 和长桥凭据条件筛选。必需凭据缺失会让完整矩阵无法通过。单条用例的 `test.skip` 另按[文件、原因和环境](../../scripts/e2e/policy.mjs)判定。
 - 有 `services` 的故事由独立探针检查上游。探针通过后的产品请求错误要报错。其余故事校验结构化状态和可读原因，未知 502、普通 404、空成功、TLS 错误都不能直接归为上游受限。目录未就绪时另查对应 slot 的行数、刷新状态和 `lastError`。
 - [上游判据](../support/upstream.ts)适用于直接读取数据的用例。TuShare 分钟线另核对 `404 + not-covered` 与权限说明。TDX 结算超时先看本次 Intent，再查宿主诊断环中匹配标的和盘后包的记录，找不到上游证据就重抛。
 - Futu 默认验证本地 OpenD 替身，`FUTU_E2E=1` 需要真实网关。CCXT 的真实公网验证单跑 `04-real-ccxt.spec.ts`。
