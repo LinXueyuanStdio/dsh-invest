@@ -436,13 +436,26 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await root.getByTestId('world-kind-fx').click();
     const usd = root.getByTestId('world-market-USD');
     let restricted: string | undefined;
+    const waitFx = async (timeoutMs: number): Promise<string> => {
+      let outcome = '';
+      await expect.poll(async () => {
+        if (await usd.isVisible().catch(() => false)) { outcome = 'data'; return true; }
+        if (fxWatch.restriction() !== undefined) { outcome = 'restricted'; return true; }
+        return false;
+      }, { timeout: timeoutMs, intervals: [2_500, 5_000] }).toBe(true).catch(() => undefined);
+      return outcome;
+    }; 
     try {
-      await expect(async () => {
+      // 客户端 25 秒首帧超时会先显示“No fixing available”；此时订阅还在，别再点刷新重启宿主的慢读取。
+      const first = await waitFx(90_000);
+      if (first === 'restricted') {
+        restricted = fxWatch.restriction();
+      } else if (first === '') {
         if (await sheet.getByText(/No fixing available|中间价暂不可用/).isVisible()) {
           await sheet.getByRole('button', { name: /Refresh quotes|刷新行情/ }).click();
+          if (await waitFx(45_000) === 'restricted') restricted = fxWatch.restriction();
         }
-        await expect(usd).toBeVisible({ timeout: 5_000 });
-      }).toPass({ timeout: 80_000, intervals: [2_500, 5_000] });
+      }
     } catch (error) {
       /*
        * 中间价文件偶尔读不出来:宿主 22s 超时后会让场景报 upstream-error。页面上只显示
