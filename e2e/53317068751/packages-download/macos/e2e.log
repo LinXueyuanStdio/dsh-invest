@@ -1,0 +1,639 @@
+$ node scripts/e2e/run.mjs
+[e2e] dsh: dsh (0.4.0-rc.2)
+[e2e] 行情缓存: /Users/runner/work/dsh-invest/dsh-invest/.e2e-cache（cache，独立 lake；DSH_E2E_NO_CACHE=1 关闭）
+[e2e] 缓存策略 fresh-lake，本次 fresh-lake
+[e2e] 子进程 pnpm: 11.8.0（启动本脚本的那个）
+[e2e] mock Viben: http://127.0.0.1:49266(登录 demo@viben.test / viben)
+[e2e] mock Token Plan: http://127.0.0.1:49267
+[e2e] mock TuShare: http://127.0.0.1:49268
+[e2e] mock Eastmoney trends: http://127.0.0.1:49269
+[e2e] mock Alpaca trading: http://127.0.0.1:49270; mock Kalshi: http://127.0.0.1:49271
+
+[e2e] $ dsh plugin --profile web add /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-pine /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-indicator /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tencent-finance /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-executor-context /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-binance /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ccxt /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polymarket /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fmp /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-longbridge /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tushare /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-infoway /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-yahoo /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polygon /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-twelvedata /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-alpaca /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tiingo /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-finnhub /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-massive /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-futu /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coindesk /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-theblock /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coingecko /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-eastmoney /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sse /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-szse /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-watchlist /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-asset /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cnindex /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-lixinger /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sina /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ths /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-market /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-home /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-calendar /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-me /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-schedule /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-viben /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-ai
+dsh: initialized profile web at /var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-cnYg6e/profiles/web
+
+dependencies:
++ dsh-invest link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest
++ dsh-invest-ai link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-ai
++ dsh-invest-asset link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-asset
++ dsh-invest-calendar link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-calendar
++ dsh-invest-executor-context link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-executor-context
++ dsh-invest-home link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-home
++ dsh-invest-indicator link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-indicator
++ dsh-invest-market link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-market
++ dsh-invest-me link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-me
++ dsh-invest-pine link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-pine
++ dsh-invest-provider-alpaca link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-alpaca
++ dsh-invest-provider-binance link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-binance
++ dsh-invest-provider-ccxt link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ccxt
++ dsh-invest-provider-cnindex link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cnindex
++ dsh-invest-provider-coindesk link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coindesk
++ dsh-invest-provider-coingecko link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coingecko
++ dsh-invest-provider-eastmoney link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-eastmoney
++ dsh-invest-provider-finnhub link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-finnhub
++ dsh-invest-provider-fmp link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fmp
++ dsh-invest-provider-futu link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-futu
++ dsh-invest-provider-infoway link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-infoway
++ dsh-invest-provider-lixinger link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-lixinger
++ dsh-invest-provider-longbridge link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-longbridge
++ dsh-invest-provider-massive link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-massive
++ dsh-invest-provider-polygon link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polygon
++ dsh-invest-provider-polymarket link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polymarket
++ dsh-invest-provider-sina link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sina
++ dsh-invest-provider-sse link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sse
++ dsh-invest-provider-szse link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-szse
++ dsh-invest-provider-tencent-finance link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tencent-finance
++ dsh-invest-provider-theblock link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-theblock
++ dsh-invest-provider-ths link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ths
++ dsh-invest-provider-tiingo link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tiingo
++ dsh-invest-provider-tushare link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tushare
++ dsh-invest-provider-twelvedata link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-twelvedata
++ dsh-invest-provider-viben link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-viben
++ dsh-invest-provider-yahoo link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-yahoo
++ dsh-invest-schedule link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-schedule
++ dsh-invest-watchlist link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-watchlist
+
+Already up to date
+Done in 570ms using pnpm v11.8.0
+[e2e] CCXT mock: /Users/runner/work/dsh-invest/dsh-invest/e2e/fixtures/mock-ccxt.mjs
+
+[e2e] DSH: http://127.0.0.1:49272/?token=***
+[e2e] workspace: /var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-cnYg6e/documents/deepseek-harness/default-workspace
+
+[e2e] $ /Users/runner/hostedtoolcache/node/24.24.0/arm64/bin/node /Users/runner/work/dsh-invest/dsh-invest/node_modules/.pnpm/@playwright+test@1.66.1/node_modules/@playwright/test/cli.js test --config /Users/runner/work/dsh-invest/dsh-invest/playwright.config.ts e2e/packages/download
+
+Running 9 tests using 1 worker
+
+[dl2] chart open
+[dl2] trading page ready
+[dl2] manager rows
+[dl2] manager ready
+[dl1] 135 paper executors / 155 market rows
+[dl2] row binance:spot visible
+[dl2] ledger visible
+[dl2] row binance:inverse-btc visible
+[dl2] ledger visible
+[dl2] row tencent:stock visible
+[dl2] ledger visible
+[dl2] row sse:etf visible
+[dl2] ledger visible
+[dl2] row eastmoney.sh.etf:etf visible
+[dl2] ledger visible
+[dl2] row ccxt.okx:spot visible
+[dl2] ledger visible
+[dl2] row polymarket:prediction visible
+[dl2] ledger visible
+  ✓  1 [download] › e2e/packages/download/01-executor-ledger.spec.ts:40:3 › US-DL1 全部本地模拟执行器的数据台账入口 › 每个 paper 执行器都能在管理页找到并打开下载弹窗 (1.2m)
+[dl2] chart open
+[dl2] trading page ready
+[dl2] manager rows
+[dl2] manager ready
+[dl2] market binance:spot (1m,5m,15m,30m,1h,2h,4h,6h,8h,12h,1d) symbols=BTCUSDT,ETHUSDT,BNBUSDT,SOLUSDT
+[dl2] row binance:spot visible
+[dl2] ledger visible
+[dl2] ledger open
+[dl2] case recent-year
+[dl2]   dialog open for binance::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-01-02 2026-12-31
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=BTCUSDT
+[dl2]   picked BTCUSDT
+[dl2]   apply (1)
+[dl2]   symbols picked: BTCUSDT
+[dl2]   submitting
+[dl2] binance:spot recent-year -> in_10a14863-3f56-47a9-a5a3-aeea383abdf0 (1 symbols × 1d)
+[dl2] case verified recent-year in 2071ms
+[dl2] case all-history
+[dl2]   dialog open for binance::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2018-01-01 2026-12-31
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=ETHUSDT
+[dl2]   picked ETHUSDT
+[dl2]   apply (1)
+[dl2]   symbols picked: ETHUSDT
+[dl2]   submitting
+[dl2] binance:spot all-history -> in_3e70bf51-a294-4212-a2d2-4b33d6f0dc9b (1 symbols × 1d)
+[dl2] case verified all-history in 6173ms
+[dl2] case six-months
+[dl2]   dialog open for binance::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2025-01-01 2025-06-30
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=BNBUSDT
+[dl2]   picked BNBUSDT
+[dl2]   apply (1)
+[dl2]   symbols picked: BNBUSDT
+[dl2]   submitting
+[dl2] binance:spot six-months -> in_0a172798-464a-4ac1-8e01-2f56850b83df (1 symbols × 1d)
+[dl2] case verified six-months in 2059ms
+[dl2] case recent-90d
+[dl2]   dialog open for binance::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-10-04 2026-12-31
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=SOLUSDT
+[dl2]   picked SOLUSDT
+[dl2]   apply (1)
+[dl2]   symbols picked: SOLUSDT
+[dl2]   submitting
+[dl2] binance:spot recent-90d -> in_c0467276-2b9b-42fe-ab6c-66cccb6bf3c1 (1 symbols × 1d)
+[dl2] case verified recent-90d in 30ms
+[dl2] case multi-timeframe
+[dl2]   dialog open for binance::spot
+[dl2]   market selected
+[dl2]   tfs=1d+4h+1h
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-10-04 2026-12-31
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=BTCUSDT
+[dl2]   picked BTCUSDT
+[dl2]   apply (1)
+[dl2]   symbols picked: BTCUSDT
+[dl2]   submitting
+[dl2] binance:spot multi-timeframe -> in_fcb76df0-7cae-4909-ae87-c27e769e50b6 (1 symbols × 1d+4h+1h)
+[dl2] case verified multi-timeframe in 2098ms
+[dl2] case multi-symbol
+[dl2]   dialog open for binance::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-01-02 2026-12-31
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=BTCUSDT
+[dl2]   picked BTCUSDT
+[dl2]   search=ETHUSDT
+[dl2]   picked ETHUSDT
+[dl2]   search=BNBUSDT
+[dl2]   picked BNBUSDT
+[dl2]   apply (3)
+[dl2]   symbols picked: BTCUSDT,ETHUSDT,BNBUSDT
+[dl2]   submitting
+[dl2] binance:spot multi-symbol -> in_e27c6489-c22a-4340-a0fd-6257a916f7d4 (3 symbols × 1d)
+[dl2] case verified multi-symbol in 2076ms
+[dl2] case combined
+[dl2]   dialog open for binance::spot
+[dl2]   market selected
+[dl2]   tfs=1d+4h
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-07-06 2026-12-31
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=BTCUSDT
+[dl2]   picked BTCUSDT
+[dl2]   search=ETHUSDT
+[dl2]   picked ETHUSDT
+[dl2]   apply (2)
+[dl2]   symbols picked: BTCUSDT,ETHUSDT
+[dl2]   submitting
+[dl2] binance:spot combined -> in_9b861a98-bfea-4c69-be18-c7d6d2223d8a (2 symbols × 1d+4h)
+[dl2] case verified combined in 2072ms
+[dl2] case minute-day
+[dl2]   dialog open for binance::spot
+[dl2]   market selected
+[dl2]   tfs=1m
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2027-01-01 2027-01-01
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=BTCUSDT
+[dl2]   picked BTCUSDT
+[dl2]   apply (1)
+[dl2]   symbols picked: BTCUSDT
+[dl2]   submitting
+[dl2] binance:spot minute-day -> in_f49283d4-88b4-44f5-96e3-ff193b4dbdcc (1 symbols × 1m)
+[dl2] case verified minute-day in 2093ms
+[dl2] case rank-volume
+[dl2]   dialog open for binance::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-12-03 2026-12-31
+[dl2]   selector=rank 20
+[dl2]   submitting
+[dl2] binance:spot rank-volume -> in_1ef72a90-c026-4a13-ad91-5535ac9293a3 (20 symbols × 1d)
+[dl2] case verified rank-volume in 2151ms
+[dl2] case latest
+[dl2]   dialog open for binance::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-12-03 2027-01-02
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=BTCUSDT
+[dl2]   picked BTCUSDT
+[dl2]   apply (1)
+[dl2]   symbols picked: BTCUSDT
+[dl2]   submitting
+[dl2] binance:spot latest -> in_f9ef8097-e219-48cb-80e5-60f6f8c6b6be (1 symbols × 1d)
+[dl2] case verified latest in 23ms
+[dl2] case follow
+[dl2]   dialog open for binance::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-12-26 2027-01-02
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=BTCUSDT
+[dl2]   picked BTCUSDT
+[dl2]   apply (1)
+[dl2]   symbols picked: BTCUSDT
+[dl2]   submitting
+[dl2] binance:spot follow -> in_d7fb8785-3610-4276-aadc-e7895b254c4d (1 symbols × 1d)
+[dl2] case verified follow in 65ms
+[dl2] market ccxt.okx:spot (1m,5m,15m,30m,1h,2h,4h,6h,8h,12h,1d) symbols=BTC/USDT,ETH/USDT,SOL/USDT
+[dl2] row ccxt.okx:spot visible
+[dl2] ledger visible
+[dl2] ledger open
+[dl2] case recent-year
+[dl2]   dialog open for ccxt.okx::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-01-02 2026-12-31
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=BTC/USDT
+[dl2]   picked BTC/USDT
+[dl2]   apply (1)
+[dl2]   symbols picked: BTC/USDT
+[dl2]   submitting
+[dl2] ccxt.okx:spot recent-year -> in_421207f7-9e7c-44c3-8621-f1e50e19cf10 (1 symbols × 1d)
+[dl2] case verified recent-year in 2072ms
+[dl2] case all-history
+[dl2]   dialog open for ccxt.okx::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2019-01-01 2026-12-31
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=ETH/USDT
+[dl2]   picked ETH/USDT
+[dl2]   apply (1)
+[dl2]   symbols picked: ETH/USDT
+[dl2]   submitting
+[dl2] ccxt.okx:spot all-history -> in_ac7bf39e-3c0f-4abe-94f4-a6842a79a69b (1 symbols × 1d)
+[dl2] case verified all-history in 4073ms
+[dl2] case six-months
+[dl2]   dialog open for ccxt.okx::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2025-01-01 2025-06-30
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=SOL/USDT
+[dl2]   picked SOL/USDT
+[dl2]   apply (1)
+[dl2]   symbols picked: SOL/USDT
+[dl2]   submitting
+[dl2] ccxt.okx:spot six-months -> in_c8571654-e770-4d59-8c71-1552f05bf3c4 (1 symbols × 1d)
+[dl2] case verified six-months in 2055ms
+[dl2] case recent-90d
+[dl2]   dialog open for ccxt.okx::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-10-04 2026-12-31
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=SOL/USDT
+[dl2]   picked SOL/USDT
+[dl2]   apply (1)
+[dl2]   symbols picked: SOL/USDT
+[dl2]   submitting
+[dl2] ccxt.okx:spot recent-90d -> in_f959dc24-5496-41c6-aafe-31953d09e8bc (1 symbols × 1d)
+[dl2] case verified recent-90d in 17ms
+[dl2] case multi-timeframe
+[dl2]   dialog open for ccxt.okx::spot
+[dl2]   market selected
+[dl2]   tfs=1d+4h+1h
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-10-04 2026-12-31
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=BTC/USDT
+[dl2]   picked BTC/USDT
+[dl2]   apply (1)
+[dl2]   symbols picked: BTC/USDT
+[dl2]   submitting
+[dl2] ccxt.okx:spot multi-timeframe -> in_66571b2a-e53a-40c8-b00c-dd1ca6b57bdc (1 symbols × 1d+4h+1h)
+[dl2] case verified multi-timeframe in 2240ms
+[dl2] case multi-symbol
+[dl2]   dialog open for ccxt.okx::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-01-02 2026-12-31
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=BTC/USDT
+[dl2]   picked BTC/USDT
+[dl2]   search=ETH/USDT
+[dl2]   picked ETH/USDT
+[dl2]   search=SOL/USDT
+[dl2]   picked SOL/USDT
+[dl2]   apply (3)
+[dl2]   symbols picked: BTC/USDT,ETH/USDT,SOL/USDT
+[dl2]   submitting
+[dl2] ccxt.okx:spot multi-symbol -> in_b95c3a9b-d6b5-4cd3-9fe2-3fd2815251cb (3 symbols × 1d)
+[dl2] case verified multi-symbol in 53ms
+[dl2] case combined
+[dl2]   dialog open for ccxt.okx::spot
+[dl2]   market selected
+[dl2]   tfs=1d+4h
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-07-06 2026-12-31
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=BTC/USDT
+[dl2]   picked BTC/USDT
+[dl2]   search=ETH/USDT
+[dl2]   picked ETH/USDT
+[dl2]   apply (2)
+[dl2]   symbols picked: BTC/USDT,ETH/USDT
+[dl2]   submitting
+[dl2] ccxt.okx:spot combined -> in_b505b1cf-a946-41ff-afd7-82c50d4e627e (2 symbols × 1d+4h)
+[dl2] case verified combined in 2103ms
+[dl2] case minute-day
+[dl2]   dialog open for ccxt.okx::spot
+[dl2]   market selected
+[dl2]   tfs=1m
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2027-01-01 2027-01-01
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=BTC/USDT
+[dl2]   picked BTC/USDT
+[dl2]   apply (1)
+[dl2]   symbols picked: BTC/USDT
+[dl2]   submitting
+[dl2] ccxt.okx:spot minute-day -> in_a4717599-0087-45bd-9394-3bca58edc0d5 (1 symbols × 1m)
+[dl2] case verified minute-day in 4081ms
+[dl2] case rank-volume
+[dl2]   dialog open for ccxt.okx::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-12-03 2026-12-31
+[dl2]   selector=rank 20
+[dl2]   submitting
+[dl2] ccxt.okx:spot rank-volume -> in_b95c3a9b-d6b5-4cd3-9fe2-3fd2815251cb (3 symbols × 1d)
+[dl2] case verified rank-volume in 54ms
+[dl2] case latest
+[dl2]   dialog open for ccxt.okx::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-12-03 2027-01-02
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=BTC/USDT
+[dl2]   picked BTC/USDT
+[dl2]   apply (1)
+[dl2]   symbols picked: BTC/USDT
+[dl2]   submitting
+[dl2] ccxt.okx:spot latest -> in_27ab9d13-9107-4ab3-9ce7-792aeaf4cbc6 (1 symbols × 1d)
+[dl2] case verified latest in 34ms
+[dl2] case follow
+[dl2]   dialog open for ccxt.okx::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-12-26 2027-01-02
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=BTC/USDT
+[dl2]   picked BTC/USDT
+[dl2]   apply (1)
+[dl2]   symbols picked: BTC/USDT
+[dl2]   submitting
+[dl2] ccxt.okx:spot follow -> in_690b8e77-6c60-45bc-8806-5b8e533cce0d (1 symbols × 1d)
+[dl2] case verified follow in 58ms
+[dl2] 2 markets / 22 downloads 全部完成
+  ✓  2 [download] › e2e/packages/download/02-data-matrix.spec.ts:147:3 › US-DL2 执行器数据的全形状下载 › 每个代表执行器的 1 年/全史/6 个月/多周期/多标的都真的下完 (1.7m)
+[dl3] first progress after 17ms
+  ✓  3 [download] › e2e/packages/download/03-rank-api.spec.ts:15:3 › US-DL3 按成交量前 N › binance 现货 rank 100：按成交量解析、全部 done、没有 400 (21.6s)
+[dl2] chart open
+[dl2] trading page ready
+[dl2] manager rows
+[dl2] manager ready
+[dl2] row binance:spot visible
+[dl2] ledger visible
+[dl2]   dialog open for binance::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-12-03 2026-12-31
+[dl2]   selector=rank 5
+[dl2]   submitting
+[dl2] row binance:spot visible
+[dl2] ledger visible
+  ✓  4 [download] › e2e/packages/download/04-progress-restore.spec.ts:9:3 › US-DL4 下载进度跨页面恢复 › 下载中离开再回来，进度卡片还在 (11.6s)
+[dl2] chart open
+[dl2] trading page ready
+[dl2] manager rows
+[dl2] manager ready
+[dl2] row binance:spot visible
+[dl2] ledger visible
+[dl2]   dialog open for binance::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-10-04 2026-12-31
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=BTCUSDT
+[dl2]   picked BTCUSDT
+[dl2]   apply (1)
+[dl2]   symbols picked: BTCUSDT
+[dl2]   submitting
+  ✓  5 [download] › e2e/packages/download/05-upstream-budget.spec.ts:21:1 › binance 现货 90 天日线：不重复请求、不超速、数据与日历一致 (11.1s)
+[dl2] chart open
+[dl2] trading page ready
+[dl2] manager rows
+[dl2] manager ready
+[dl2] row ccxt.okx:spot visible
+[dl2] ledger visible
+[dl2]   dialog open for ccxt.okx::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-12-03 2026-12-31
+[dl2]   selector=all
+[dl2]   submitting
+[dl2]   dialog open for ccxt.okx::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-12-03 2026-12-31
+[dl2]   selector=all
+[dl2]   submitting
+[dl2]   dialog open for ccxt.okx::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-12-03 2026-12-31
+[dl2]   selector=rank 3
+[dl2]   submitting
+[dl2]   dialog open for ccxt.okx::spot
+[dl2]   market selected
+[dl2]   tfs=1m
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2027-01-01 2027-01-01
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=BTC/USDT
+[dl2]   picked BTC/USDT
+[dl2]   apply (1)
+[dl2]   symbols picked: BTC/USDT
+[dl2]   submitting
+  ✓  6 [download] › e2e/packages/download/06-selectors.spec.ts:19:1 › all / list / rank / 单日 1m / 重复请求复用 (15.2s)
+[dl2] chart open
+[dl2] trading page ready
+[dl2] manager rows
+[dl2] manager ready
+[dl2] row ccxt.okx:spot visible
+[dl2] ledger visible
+[dl2]   dialog open for ccxt.okx::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-12-26 2027-01-02
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=BTC/USDT
+[dl2]   picked BTC/USDT
+[dl2]   apply (1)
+[dl2]   symbols picked: BTC/USDT
+[dl2]   submitting
+[dl2]   dialog open for ccxt.okx::spot
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2026-11-03 2026-12-03
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=BTC/USDT
+[dl2]   picked BTC/USDT
+[dl2]   apply (1)
+[dl2]   symbols picked: BTC/USDT
+[dl2]   submitting
+  ✓  7 [download] › e2e/packages/download/07-lifecycle.spec.ts:23:1 › follow 暂停/恢复/删除，静态任务暂停/恢复/延长 (34.6s)
+[dl2] chart open
+[dl2] trading page ready
+[dl2] manager rows
+[dl2] manager ready
+[dl2] row tencent:stock visible
+[dl2] ledger visible
+[dl2]   dialog open for tencent::stock
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2016-12-06 2027-01-01
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=000001
+[dl2]   picked 000001
+[dl2]   apply (1)
+[dl2]   symbols picked: 000001
+[dl2]   submitting
+  ✓  8 [download] › e2e/packages/download/08-a-share-history.spec.ts:42:1 › 000001 从 2016-12-06 到最近的日线全部下完 (34.7s)
+[dl2] chart open
+[dl2] trading page ready
+[dl2] manager rows
+[dl2] manager ready
+[dl2] row tencent:stock visible
+[dl2] ledger visible
+[dl2]   dialog open for tencent::stock
+[dl2]   market selected
+[dl2]   tfs=1d
+[dl2]   from set
+[dl2]   to set
+[dl2]   dates 2016-12-06 2027-01-01
+[dl2]   selector=list
+[dl2]   picker clicked
+[dl2]   picker open, searching
+[dl2]   search=300750
+[dl2]   picked 300750
+[dl2]   apply (1)
+[dl2]   symbols picked: 300750
+[dl2]   submitting
+  ✓  9 [download] › e2e/packages/download/08-a-share-history.spec.ts:75:1 › 2016 年后上市的 300750：上市前窗口收敛成 verified-empty，下载仍 done (34.0s)
+
+  9 passed (5.7m)
+[e2e] 保留现场: dshHome=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-cnYg6e workspace=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-cnYg6e/documents/deepseek-harness/default-workspace

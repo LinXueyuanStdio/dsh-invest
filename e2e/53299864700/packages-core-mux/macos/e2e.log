@@ -1,0 +1,151 @@
+$ node scripts/e2e/run.mjs
+[e2e] dsh: dsh (0.4.0-rc.2)
+[e2e] 行情缓存: /Users/runner/work/dsh-invest/dsh-invest/.e2e-cache（cache + lake，lake/_state 隔离；DSH_E2E_NO_CACHE=1 关闭）
+[e2e] 缓存策略 shared-data，本次 shared-data
+[e2e] 脚本化模型: http://127.0.0.1:49260
+[e2e] 子进程 pnpm: 11.8.0（启动本脚本的那个）
+[e2e] mock Viben: http://127.0.0.1:49262(登录 demo@viben.test / viben)
+[e2e] mock Token Plan: http://127.0.0.1:49263
+[e2e] mock TuShare: http://127.0.0.1:49264
+[e2e] mock Eastmoney trends: http://127.0.0.1:49265
+[e2e] mock Alpaca trading: http://127.0.0.1:49266; mock Kalshi: http://127.0.0.1:49267
+
+[e2e] $ dsh plugin --profile web add /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-pine /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-indicator /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tencent-finance /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-executor-context /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-binance /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ccxt /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polymarket /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fmp /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-longbridge /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tushare /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-infoway /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-yahoo /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polygon /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-twelvedata /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-alpaca /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tiingo /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-finnhub /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-massive /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-futu /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coindesk /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-theblock /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coingecko /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-eastmoney /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sse /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-szse /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-watchlist /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-asset /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cnindex /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-lixinger /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sina /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ths /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-market /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-home /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-calendar /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-me /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-schedule /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-viben /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-ai
+dsh: initialized profile web at /var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-D1G7hP/profiles/web
+
+dependencies:
++ dsh-invest link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest
++ dsh-invest-ai link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-ai
++ dsh-invest-asset link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-asset
++ dsh-invest-calendar link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-calendar
++ dsh-invest-executor-context link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-executor-context
++ dsh-invest-home link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-home
++ dsh-invest-indicator link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-indicator
++ dsh-invest-market link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-market
++ dsh-invest-me link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-me
++ dsh-invest-pine link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-pine
++ dsh-invest-provider-alpaca link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-alpaca
++ dsh-invest-provider-binance link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-binance
++ dsh-invest-provider-ccxt link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ccxt
++ dsh-invest-provider-cnindex link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cnindex
++ dsh-invest-provider-coindesk link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coindesk
++ dsh-invest-provider-coingecko link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coingecko
++ dsh-invest-provider-eastmoney link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-eastmoney
++ dsh-invest-provider-finnhub link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-finnhub
++ dsh-invest-provider-fmp link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fmp
++ dsh-invest-provider-futu link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-futu
++ dsh-invest-provider-infoway link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-infoway
++ dsh-invest-provider-lixinger link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-lixinger
++ dsh-invest-provider-longbridge link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-longbridge
++ dsh-invest-provider-massive link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-massive
++ dsh-invest-provider-polygon link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polygon
++ dsh-invest-provider-polymarket link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polymarket
++ dsh-invest-provider-sina link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sina
++ dsh-invest-provider-sse link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sse
++ dsh-invest-provider-szse link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-szse
++ dsh-invest-provider-tencent-finance link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tencent-finance
++ dsh-invest-provider-theblock link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-theblock
++ dsh-invest-provider-ths link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ths
++ dsh-invest-provider-tiingo link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tiingo
++ dsh-invest-provider-tushare link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tushare
++ dsh-invest-provider-twelvedata link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-twelvedata
++ dsh-invest-provider-viben link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-viben
++ dsh-invest-provider-yahoo link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-yahoo
++ dsh-invest-schedule link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-schedule
++ dsh-invest-watchlist link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-watchlist
+
+Already up to date
+Done in 509ms using pnpm v11.8.0
+[e2e] CCXT mock: /Users/runner/work/dsh-invest/dsh-invest/e2e/fixtures/mock-ccxt.mjs
+
+[e2e] DSH: http://127.0.0.1:49269/?token=***
+[e2e] workspace: /var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-D1G7hP/documents/deepseek-harness/default-workspace
+
+[e2e] $ /Users/runner/hostedtoolcache/node/24.24.0/arm64/bin/node /Users/runner/work/dsh-invest/dsh-invest/node_modules/.pnpm/@playwright+test@1.66.1/node_modules/@playwright/test/cli.js test --config /Users/runner/work/dsh-invest/dsh-invest/playwright.config.ts e2e/packages/core/mux
+
+Running 11 tests using 1 worker
+
+  ✓   1 [main] › e2e/packages/core/mux/01-one-socket.spec.ts:14:3 › US-MUX-1 一个页面只维护一条 mux socket › 打开面板、切页之后仍然只有一条 /dsh-invest/mux (17.3s)
+  ✓   2 [main] › e2e/packages/core/mux/01-one-socket.spec.ts:97:3 › US-MUX-1 一个页面只维护一条 mux socket › 页面重新可见之后也不重开 socket（订阅按身份重放，不是重建连接） (7.6s)
+  ✓   3 [main] › e2e/packages/core/mux/02-quotes-subscription.spec.ts:20:3 › US-MUX-2 自选报价走订阅，不再轮询 › 60 秒窗口内 0 次 GET /watchlist/quotes，而价格仍在表里 (1.2m)
+  ✓   4 [main] › e2e/packages/core/mux/03-degrade.spec.ts:35:3 › US-MUX-3 mux 被拦 → 轮询回退 › 图表照常出现，数据面回退到轮询，页面无未捕获异常 (39.0s)
+  ✓   5 [main] › e2e/packages/core/mux/04-reconnect.spec.ts:33:3 › US-MUX-4 断线恢复 › 掐网 8 秒：画面保留，恢复后自动重连且不刷新页面 (38.5s)
+  ✓   6 [main] › e2e/packages/core/mux/05-detail.spec.ts:41:3 › US-MUX-5 详情：首屏 HTTP、后续订阅 › 打开详情 → 有订阅；关掉 → 退订归零 (16.1s)
+[scripted-model] #1 calls=0 → chart.screenshot
+[scripted-model] #2 calls=0 → chart.screenshot
+[scripted-model] #3 calls=1 → (final text)
+  ✓   7 [main] › e2e/packages/core/mux/06-action-fold.spec.ts:35:3 › US-MUX-6 动作走 mux 控制车道 › agent 截图：mux 上出现 req，浏览器回 res (8.8s)
+[e8-diag] {"seq":5,"status":"running"}
+[e8-events] ["24910 msg frame/refreshing","24935 msg frame/active","25948 msg frame","29918 msg frame/refreshing","29944 msg frame/active","30953 msg frame","34920 msg frame/refreshing","34947 msg frame/active","35950 msg frame","39924 msg frame/refreshing","39943 msg frame/active","40945 msg frame","44925 msg frame/refreshing","44943 msg frame/active","45945 msg frame","49925 msg frame/refreshing","49935 msg frame/active","50937 msg frame","54932 msg frame/refreshing","54953 msg frame/active","55957 msg frame","59935 msg frame/refreshing","59950 msg frame/active","60359 msg frame/refreshing","60952 msg frame","64849 msg frame/failed/upstream-error","64910 msg frame/refreshing","64912 msg frame/failed/upstream-error","64937 msg frame/refreshing","64945 msg frame/active","65947 msg frame","69940 msg frame/refreshing","69949 msg frame/active","70950 msg frame","74944 msg frame/refreshing","74953 msg frame/active","75956 msg frame","79947 msg frame/refreshing","79958 msg frame/active","80961 msg frame"]
+[e8-logical] 7
+  ✓   8 [main] › e2e/packages/core/mux/07-journal-gap.spec.ts:28:3 › US-MUX-7 执行会话断流续读 › 掐网 8 秒：页面不闪，恢复后订阅回来，不刷新页面 (1.5m)
+[live-diag] {
+  "symbol": "BTC / USDT",
+  "muxSockets": 1,
+  "logical": 10,
+  "barsSubFrames": 1,
+  "historyRequests": {
+    "before": 0,
+    "after": 0,
+    "delta": 0
+  },
+  "sentSample": [
+    "{\"ch\":\"hello\",\"protocol\":2,\"revision\":\"2027-01-02 12:15:19\",\"wants\":[\"bars\",\"orderbook\",\"ticker\",\"trades\",\"markPrice\",\"fundingRate\",\"liquidations\",\"bidsAsks\",\"balance\",\"orders\",\"positions\",\"myTrades\",",
+    "{\"ch\":\"sub\",\"id\":\"catalog:bcec9d70-cac4-4606-9751-2a4339198a81\",\"kind\":\"catalog\",\"key\":{}}",
+    "{\"ch\":\"sub\",\"id\":\"outbox:c01863ca-81c9-458a-97e8-6d90bff5a2d5\",\"kind\":\"outbox\",\"key\":{}}",
+    "{\"ch\":\"sub\",\"id\":\"alerts:2dc9eff2-d0bd-4dee-a210-a0f991caa939\",\"kind\":\"alerts\",\"key\":{}}",
+    "{\"ch\":\"page\",\"path\":\"chart\",\"paths\":[\"chart\",\"strategy\",\"assets\",\"home\",\"market\",\"me\",\"watchlist\"],\"actions\":[{\"name\":\"detail.open\",\"side\":\"client\",\"class\":\"render\",\"title\":\"打开标的详情（全局浮层）；无参时恢复最后一只标的\",",
+    "{\"ch\":\"page\",\"path\":\"chart\",\"paths\":[\"chart\",\"strategy\",\"assets\",\"home\",\"market\",\"me\",\"watchlist\"],\"actions\":[{\"name\":\"detail.open\",\"side\":\"client\",\"class\":\"render\",\"title\":\"打开标的详情（全局浮层）；无参时恢复最后一只标的\","
+  ],
+  "receivedSample": [
+    "{\"ch\":\"ready\",\"protocol\":2,\"epoch\":17,\"kinds\":[{\"id\":\"bars\",\"title\":{\"zh\":\"K 线\",\"en\":\"Bars\"},\"key\":\"structured\",\"delivery\":\"journal\",\"version\":1},{\"id\":\"orderbook\",\"title\":{\"zh\":\"盘口\",\"en\":\"Order book\"",
+    "{\"ch\":\"ack\",\"id\":\"catalog:bcec9d70-cac4-4606-9751-2a4339198a81\",\"mode\":\"stream\"}",
+    "{\"ch\":\"ack\",\"id\":\"outbox:c01863ca-81c9-458a-97e8-6d90bff5a2d5\",\"mode\":\"stream\"}",
+    "{\"ch\":\"ack\",\"id\":\"alerts:2dc9eff2-d0bd-4dee-a210-a0f991caa939\",\"mode\":\"stream\"}",
+    "{\"ch\":\"frame\",\"id\":\"catalog:bcec9d70-cac4-4606-9751-2a4339198a81\",\"seq\":1,\"payload\":{\"type\":\"slot\",\"slot\":\"eastmoney.sz.etf:etf\",\"state\":\"refreshing\",\"progress\":0},\"replay\":true}",
+    "{\"ch\":\"ack\",\"id\":\"catalog:bcec9d70-cac4-4606-9751-2a4339198a81\",\"mode\":\"stream\"}"
+  ],
+  "enabledProviders": {
+    "builtins": [],
+    "custom": [],
+    "exchangeSources": []
+  }
+}
+[live-diag] {
+  "symbol": "BTC / USDT",
+  "muxSockets": 1,
+  "logical": 10,
+  "barsSubFrames": 1,
+  "historyRequests": {
+    "before": 0,
+    "after": 0,
+    "delta": 0
+  },
+  "sentSample": [
+    "{\"ch\":\"hello\",\"protocol\":2,\"revision\":\"2027-01-02 12:15:19\",\"wants\":[\"bars\",\"orderbook\",\"ticker\",\"trades\",\"markPrice\",\"fundingRate\",\"liquidations\",\"bidsAsks\",\"balance\",\"orders\",\"positions\",\"myTrades\",",
+    "{\"ch\":\"sub\",\"id\":\"catalog:bcec9d70-cac4-4606-9751-2a4339198a81\",\"kind\":\"catalog\",\"key\":{}}",
+    "{\"ch\":\"sub\",\"id\":\"outbox:c01863ca-81c9-458a-97e8-6d90bff5a2d5\",\"kind\":\"outbox\",\"key\":{}}",
+    "{\"ch\":\"sub\",\"id\":\"alerts:2dc9eff2-d0bd-4dee-a210-a0f991caa939\",\"kind\":\"alerts\",\"key\":{}}",
+    "{\"ch\":\"page\",\"path\":\"chart\",\"paths\":[\"chart\",\"strategy\",\"assets\",\"home\",\"market\",\"me\",\"watchlist\"],\"actions\":[{\"name\":\"detail.open\",\"side\":\"client\",\"class\":\"render\",\"title\":\"打开标的详情（全局浮层）；无参时恢复最后一只标的\",",
+    "{\"ch\":\"page\",\"path\":\"chart\",\"paths\":[\"chart\",\"strategy\",\"assets\",\"home\",\"market\",\"me\",\"watchlist\"],\"actions\":[{\"name\":\"detail.open\",\"side\":\"client\",\"class\":\"render\",\"title\":\"打开标的详情（全局浮层）；无参时恢复最后一只标的\","
+  ],
+  "receivedSample": [
+    "{\"ch\":\"ready\",\"protocol\":2,\"epoch\":17,\"kinds\":[{\"id\":\"bars\",\"title\":{\"zh\":\"K 线\",\"en\":\"Bars\"},\"key\":\"structured\",\"delivery\":\"journal\",\"version\":1},{\"id\":\"orderbook\",\"title\":{\"zh\":\"盘口\",\"en\":\"Order book\"",
+    "{\"ch\":\"ack\",\"id\":\"catalog:bcec9d70-cac4-4606-9751-2a4339198a81\",\"mode\":\"stream\"}",
+    "{\"ch\":\"ack\",\"id\":\"outbox:c01863ca-81c9-458a-97e8-6d90bff5a2d5\",\"mode\":\"stream\"}",
+    "{\"ch\":\"ack\",\"id\":\"alerts:2dc9eff2-d0bd-4dee-a210-a0f991caa939\",\"mode\":\"stream\"}",
+    "{\"ch\":\"frame\",\"id\":\"catalog:bcec9d70-cac4-4606-9751-2a4339198a81\",\"seq\":1,\"payload\":{\"type\":\"slot\",\"slot\":\"eastmoney.sz.etf:etf\",\"state\":\"refreshing\",\"progress\":0},\"replay\":true}",
+    "{\"ch\":\"ack\",\"id\":\"catalog:bcec9d70-cac4-4606-9751-2a4339198a81\",\"mode\":\"stream\"}"
+  ],
+  "enabledProviders": {
+    "builtins": [],
+    "custom": [],
+    "exchangeSources": []
+  }
+}
+  ✓   9 [main] › e2e/packages/core/mux/08-live-diagnose.spec.ts:39:3 › 诊断：图表的实时数据路径 › bars 走 mux：订阅被 ack、帧在进、且没有 3s 轮询 (27.4s)
+  ✓  10 [main] › e2e/packages/core/mux/09-market-cards.spec.ts:28:3 › US-MUX-9 行情页收进一条 socket › 20 张卡：物理 socket 1 条、逻辑订阅两位数、帧在进、没有旧通道 (8.7s)
+  ✓  11 [main] › e2e/packages/core/mux/10-detail-grace.spec.ts:34:3 › US-MUX-10 详情切标宽限命中 last › A→B→A：切标不刷新页面、socket 恒 1、订阅不归零、帧继续 (17.2s)
+
+  11 passed (5.8m)
+[e2e] 保留现场: dshHome=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-D1G7hP workspace=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-D1G7hP/documents/deepseek-harness/default-workspace

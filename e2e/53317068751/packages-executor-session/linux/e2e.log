@@ -1,0 +1,159 @@
+$ node scripts/e2e/run.mjs
+[e2e] dsh: dsh (0.4.0-rc.2)
+[e2e] 行情缓存: /home/runner/work/dsh-invest/dsh-invest/.e2e-cache（cache，独立 lake；DSH_E2E_NO_CACHE=1 关闭）
+[e2e] 缓存策略 fresh-lake，本次 fresh-lake
+[e2e] 脚本化模型: http://127.0.0.1:37229
+[e2e] 子进程 pnpm: 11.8.0（启动本脚本的那个）
+[e2e] mock Viben: http://127.0.0.1:44043(登录 demo@viben.test / viben)
+[e2e] mock Token Plan: http://127.0.0.1:37671
+[e2e] mock TuShare: http://127.0.0.1:38913
+[e2e] mock Eastmoney trends: http://127.0.0.1:45833
+[e2e] mock Alpaca trading: http://127.0.0.1:44397; mock Kalshi: http://127.0.0.1:39739
+
+[e2e] $ dsh plugin --profile web add /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-pine /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-indicator /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tencent-finance /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-executor-context /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-binance /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ccxt /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polymarket /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fmp /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-longbridge /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tushare /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-infoway /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-yahoo /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polygon /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-twelvedata /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-alpaca /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tiingo /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-finnhub /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-massive /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-futu /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coindesk /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-theblock /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coingecko /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-eastmoney /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sse /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-szse /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-watchlist /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-asset /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cnindex /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-lixinger /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sina /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ths /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-market /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-home /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-calendar /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-me /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-schedule /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-viben /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-ai
+dsh: initialized profile web at /tmp/dsh-invest-e2e-home-Z6MoZW/profiles/web
+
+dependencies:
++ dsh-invest link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest
++ dsh-invest-ai link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-ai
++ dsh-invest-asset link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-asset
++ dsh-invest-calendar link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-calendar
++ dsh-invest-executor-context link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-executor-context
++ dsh-invest-home link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-home
++ dsh-invest-indicator link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-indicator
++ dsh-invest-market link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-market
++ dsh-invest-me link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-me
++ dsh-invest-pine link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-pine
++ dsh-invest-provider-alpaca link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-alpaca
++ dsh-invest-provider-binance link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-binance
++ dsh-invest-provider-ccxt link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ccxt
++ dsh-invest-provider-cnindex link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cnindex
++ dsh-invest-provider-coindesk link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coindesk
++ dsh-invest-provider-coingecko link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coingecko
++ dsh-invest-provider-eastmoney link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-eastmoney
++ dsh-invest-provider-finnhub link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-finnhub
++ dsh-invest-provider-fmp link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fmp
++ dsh-invest-provider-futu link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-futu
++ dsh-invest-provider-infoway link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-infoway
++ dsh-invest-provider-lixinger link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-lixinger
++ dsh-invest-provider-longbridge link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-longbridge
++ dsh-invest-provider-massive link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-massive
++ dsh-invest-provider-polygon link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polygon
++ dsh-invest-provider-polymarket link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polymarket
++ dsh-invest-provider-sina link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sina
++ dsh-invest-provider-sse link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sse
++ dsh-invest-provider-szse link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-szse
++ dsh-invest-provider-tencent-finance link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tencent-finance
++ dsh-invest-provider-theblock link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-theblock
++ dsh-invest-provider-ths link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ths
++ dsh-invest-provider-tiingo link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tiingo
++ dsh-invest-provider-tushare link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tushare
++ dsh-invest-provider-twelvedata link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-twelvedata
++ dsh-invest-provider-viben link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-viben
++ dsh-invest-provider-yahoo link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-yahoo
++ dsh-invest-schedule link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-schedule
++ dsh-invest-watchlist link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-watchlist
+
+Already up to date
+Done in 527ms using pnpm v11.8.0
+[e2e] CCXT mock: /home/runner/work/dsh-invest/dsh-invest/e2e/fixtures/mock-ccxt.mjs
+
+[e2e] DSH: http://127.0.0.1:45793/?token=***
+[e2e] workspace: /tmp/dsh-invest-e2e-home-Z6MoZW/documents/deepseek-harness/default-workspace
+
+[e2e] $ /opt/hostedtoolcache/node/24.24.0/x64/bin/node /home/runner/work/dsh-invest/dsh-invest/node_modules/.pnpm/@playwright+test@1.66.1/node_modules/@playwright/test/cli.js test --config /home/runner/work/dsh-invest/dsh-invest/playwright.config.ts e2e/packages/executor-session
+
+Running 58 tests using 1 worker
+
+  ✓   1 [main] › e2e/packages/executor-session/01-open-trading.spec.ts:13:3 › US-1 从投资进入交易并选择执行器 › 设置里选择执行器，交易页只剩只读入口 (10.3s)
+  ✓   2 [main] › e2e/packages/executor-session/02-paper-run-order.spec.ts:16:3 › US-2 paper Executor Session 下单闭环 › 创建、启动、成交，并在日志时间线留下证据 (14.1s)
+  ✓   3 [main] › e2e/packages/executor-session/03-human-approval.spec.ts:15:3 › US-3 人工审批 › 下单暂停，批准后继续 (10.2s)
+  ✓   4 [main] › e2e/packages/executor-session/04-account-credentials.spec.ts:18:3 › US-4 只看行情的 Key › 账户无权仍可连接，不生成账户卡 (10.1s)
+  ✓   5 [main] › e2e/packages/executor-session/05-backtest.spec.ts:15:3 › US-7 策略回测 › 跑完回测后关闭弹窗,从策略详情重新打开这条 Executor Session 仍能看到期末权益 (10.1s)
+  ✓   6 [main] › e2e/packages/executor-session/06-strategy-wizard.spec.ts:29:3 › US-8 创建策略向导 › 用提示词创建策略并出现在列表里 (10.3s)
+  ✓   7 [main] › e2e/packages/executor-session/06-strategy-wizard.spec.ts:150:3 › US-8 模板下拉 › 选中模板自动填身份,已存在目录标红 (8.6s)
+  ✓   8 [main] › e2e/packages/executor-session/07-strategy-page.spec.ts:20:3 › US-9 图表/自选/策略是同一个投资 tab 的三个页面 › 三个导航按钮都在；点策略进交易页、点图表回图表页，tab 数不变 (8.1s)
+[scripted-model] #1 calls=0 → list_actions
+[scripted-model] #2 calls=0 → list_actions
+[scripted-model] #3 calls=1 → strategy.create
+[scripted-model] #4 calls=2 → executor.create
+[scripted-model] #5 calls=3 → executor.submit
+[scripted-model] #6 calls=4 → (final text)
+  ✓   9 [main] › e2e/packages/executor-session/08-agent-led-trading.spec.ts:284:3 › US-14 一句话开仓 › agent 自己开面板、建策略、起 paper Executor Session 并下单 (7.4s)
+  -  10 [main] › e2e/packages/executor-session/09-exchange-key.spec.ts:55:3 › US-15 交易所 Key 派生卡片 › 探针生成只读账户/数据源卡，移除连接时一起回收
+[scripted-model] #7 calls=0 → list_actions
+[scripted-model] #8 calls=0 → list_actions
+[scripted-model] #9 calls=1 → strategy.create
+[scripted-model] #10 calls=2 → (final text)
+[scripted-model] #11 calls=0 → list_actions
+[scripted-model] #12 calls=0 → list_actions
+[scripted-model] #13 calls=1 → strategy.create
+[scripted-model] #14 calls=2 → (final text)
+  ✓  11 [main] › e2e/packages/executor-session/10-session-restore.spec.ts:19:3 › US-18 agent session 路径 › 切回 session A 时详情和列表数据不等待轮询 (16.0s)
+  ✓  12 [main] › e2e/packages/executor-session/11-provider-config.spec.ts:17:3 › US-18 提供商配置写入全局凭据域 › 保存 Kraken Key：界面高亮已配置，值进全局凭据域 (7.9s)
+  ✓  13 [main] › e2e/packages/executor-session/11-provider-config.spec.ts:88:3 › US-18 提供商配置写入全局凭据域 › 工作区 .env 的 Token 优先于启动环境/全局凭据 (6.9s)
+  ✓  14 [main] › e2e/packages/executor-session/12-simulator.spec.ts:18:3 › US-22 模拟交易入口、管理页与 Executor Session 空态 › 入口打开管理页；Executor Session 列出全部可模拟执行器 (10.6s)
+[e2e] 公开服务不可达 inverseData (dapi.binance.com) HTTP 451
+  ✓  15 [main] › e2e/packages/executor-session/13-data-ledger.spec.ts:316:3 › US-23 单个本地模拟执行器的数据就绪台账 › 种下真数据后从管理页进台账：矩阵、缺口与覆盖率都是湖里的事实 (747ms)
+  ✓  16 [main] › e2e/packages/executor-session/14-egress-ip.spec.ts:15:3 › US-24 添加交易所 API Key 时的出口 IP › 显示并复制出口 IP，跟随出站代理重探 (8.7s)
+  ✓  17 [main] › e2e/packages/executor-session/15-tencent-executors.spec.ts:28:3 › US-25 腾讯的 6 个模拟执行器 › 管理页按插件列出 A 股/ETF/港股执行器 (7.6s)
+  ✓  18 [main] › e2e/packages/executor-session/16-infoway-executor.spec.ts:40:1 › Infoway 的九个模拟盘执行器都注册进了宿主 (3.1s)
+  ✓  19 [main] › e2e/packages/executor-session/17-executor-session-records.spec.ts:107:3 › US-EXEC-RECORDS 订单历史 / 成交历史的分页、预加载与过滤 › 首屏一页，下滑自动加载，过滤器把两个历史页都收窄 (12.3s)
+  ✓  20 [main] › e2e/packages/executor-session/18-strategy-executor-page.spec.ts:17:3 › US-29 策略 tab 的 Executor Session 整页 › 点 Executor Session 压栈成整页，返回回到进入前那一层 (14.3s)
+  ✓  21 [main] › e2e/packages/executor-session/19-executor-approval.spec.ts:5:1 › 审批卡出现，批准请求打到 host，随后 composer 折叠 (12.7s)
+  ✓  22 [main] › e2e/packages/executor-session/20-executor-trajectory.spec.ts:111:3 › US-EXEC-TRAJECTORY 轨迹 tab 的诊断内容 › 按轮次分组、搜索筛选并展开一条动作的字段 (22.0s)
+  ✓  23 [main] › e2e/packages/executor-session/21-executor-inventory.spec.ts:78:3 › US-EXEC-INVENTORY · Binance 的 executor 都注册进了宿主 (2.9s)
+  ✓  24 [main] › e2e/packages/executor-session/21-executor-inventory.spec.ts:78:3 › US-EXEC-INVENTORY · Longbridge 的 executor 都注册进了宿主 (3.0s)
+  ✓  25 [main] › e2e/packages/executor-session/21-executor-inventory.spec.ts:78:3 › US-EXEC-INVENTORY · CCXT 的 executor 都注册进了宿主 (3.0s)
+  ✓  26 [main] › e2e/packages/executor-session/21-executor-inventory.spec.ts:78:3 › US-EXEC-INVENTORY · Eastmoney 的 executor 都注册进了宿主 (2.9s)
+  ✓  27 [main] › e2e/packages/executor-session/21-executor-inventory.spec.ts:78:3 › US-EXEC-INVENTORY · Infoway 的 executor 都注册进了宿主 (3.0s)
+  ✓  28 [main] › e2e/packages/executor-session/21-executor-inventory.spec.ts:78:3 › US-EXEC-INVENTORY · FMP 的 executor 都注册进了宿主 (3.0s)
+  ✓  29 [main] › e2e/packages/executor-session/21-executor-inventory.spec.ts:78:3 › US-EXEC-INVENTORY · SSE 的 executor 都注册进了宿主 (2.9s)
+  ✓  30 [main] › e2e/packages/executor-session/21-executor-inventory.spec.ts:78:3 › US-EXEC-INVENTORY · SZSE 的 executor 都注册进了宿主 (3.0s)
+  ✓  31 [main] › e2e/packages/executor-session/21-executor-inventory.spec.ts:78:3 › US-EXEC-INVENTORY · Tencent 的 executor 都注册进了宿主 (2.9s)
+  ✓  32 [main] › e2e/packages/executor-session/21-executor-inventory.spec.ts:78:3 › US-EXEC-INVENTORY · Polymarket 的 executor 都注册进了宿主 (3.0s)
+  ✓  33 [main] › e2e/packages/executor-session/22-chat-rich.spec.ts:12:3 › US-35 真实 rich 对话流 › 订单/成交卡、短会话完整加载与三种密度 (14.1s)
+  ✓  34 [main] › e2e/packages/executor-session/23-chat-history.spec.ts:11:3 › US-36 对话历史分页与折叠 › 预加载历史、整轮自动折叠、切页签恢复 (21.1s)
+  ✓  35 [main] › e2e/packages/executor-session/24-chat-empty-turn.spec.ts:8:3 › US-37 空 tick Turn › 空 tick 仍生成 Turn header、控制行和 process group (10.0s)
+  ✓  36 [main] › e2e/packages/executor-session/25-chat-journal-reconnect.spec.ts:4:1 › journal reconnect (18.9s)
+  ✓  37 [main] › e2e/packages/executor-session/26-session-launcher.spec.ts:59:3 › US-40 新建执行会话弹窗 › 选模拟盘市场、按场馆选标的、单选风控;切回测后预检给出就绪与估算 (11.5s)
+  ✓  38 [main] › e2e/packages/executor-session/26-session-launcher.spec.ts:153:3 › US-40 新建执行会话弹窗 › 实盘 + 全权风控:不勾选确认就不能启动 (9.6s)
+  ✓  39 [main] › e2e/packages/executor-session/27-symbol-search.spec.ts:111:3 › US-SYMBOL-SEARCH 执行票据 › 票据打开 symbol search，搜 ETH 选中后回到票面 (14.2s)
+  ✓  40 [main] › e2e/packages/executor-session/29-chat-list-redesign.spec.ts:10:3 › US-41 Chat 列表两行轮次头 › 真实会话显示触发行与状态/时间行，不显示第几轮 (13.1s)
+[e2e] 公开服务不可达 linearData (fapi.binance.com) HTTP 451
+  ✓  41 [main] › e2e/packages/executor-session/29-controls.spec.ts:6:1 › perp ticket controls react (729ms)
+  ✓  42 [main] › e2e/packages/executor-session/30-chat-list-cases.spec.ts:31:3 › US-42 Chat 列表 11 个用例 › each case renders with its key content (2.3s)
+  ✓  43 [main] › e2e/packages/executor-session/31-approval-dock.spec.ts:24:3 › US-42 待审批接管 composer 与 dock › chat 的「去底部审批」把焦点送进 composer，批准后 dock 恢复可点 (12.4s)
+  -  44 [main] › e2e/packages/executor-session/33-ashare-real-data.spec.ts:82:3 › A 股 paper 真实数据 › 600022 的真实日线驱动一手成交
+  ✓  45 [main] › e2e/packages/executor-session/34-missing-session-back.spec.ts:15:3 › US-EXEC-MISSING 不存在的执行会话给出退路 › 读 404 时整页给出回首页而不是重试，点了就离开这一页 (10.8s)
+  ✓  46 [main] › e2e/packages/executor-session/34-missing-session-back.spec.ts:72:3 › US-EXEC-MISSING 不存在的执行会话给出退路 › 只在同一个工作区里恢复路径：别的会话/工作区记住的会话页不能带过来 (17.5s)
+[scripted-model] #15 calls=0 → list_actions
+[scripted-model] #16 calls=0 → list_actions
+[scripted-model] #17 calls=1 → strategy.create
+[scripted-model] #18 calls=2 → executor.create
+[scripted-model] #19 calls=3 → (final text)
+  ✓  47 [main] › e2e/packages/executor-session/35-session-binding-chip.spec.ts:32:3 › US-43 聊天页 header 的执行会话入口 › 绑定时出现，点击打开右侧栏里那条执行会话 (13.9s)
+[scripted-model] #20 calls=0 → (final text)
+  ✓  48 [main] › e2e/packages/executor-session/37-pine-signal.spec.ts:216:3 › US-PINE 策略种子 → 会话脚本 → market.pine 信号 › 真实宿主里写脚本、arm 触发器并收到 session-signals 注入 (1.3m)
+[scripted-model] #21 calls=0 → (final text)
+[scripted-model] #22 calls=0 → (final text)
+  ✓  49 [main] › e2e/packages/executor-session/37-pine-signal.spec.ts:290:3 › US-PINE 策略种子 → 会话脚本 → market.pine 信号 › 预热后连续计算布尔标记，缺失的绑定单独停用并提示重新绑定 (2.0m)
+  ✓  50 [main] › e2e/packages/executor-session/38-trade-detail.spec.ts:125:3 › US-38 交易详情 › KPI、账本与账户市值都跟着会话事实走 (19.4s)
+  ✓  51 [main] › e2e/packages/executor-session/38-trade-detail.spec.ts:447:3 › 执行会话触屏布局 › 窄屏持仓与挂单的操作和明细 (14.6s)
+[scripted-model] #23 calls=0 → (final text)
+  ✓  52 [main] › e2e/packages/executor-session/38-trade-detail.spec.ts:516:3 › 执行会话触屏布局 › 窄屏下数量加减键居中，摘要不遮住输入框 (27.1s)
+[e2e] 公开服务不可达 inverseData (dapi.binance.com) HTTP 451
+  ✓  53 [main] › e2e/packages/executor-session/38-trade-detail.spec.ts:687:3 › 执行会话触屏布局 › 币本位永续按张换算，并提交独立触发来源的保护单 (738ms)
+[e2e] 公开服务不可达 linearData (fapi.binance.com) HTTP 451
+  ✓  54 [main] › e2e/packages/executor-session/38-trade-detail.spec.ts:776:3 › 执行会话触屏布局 › 横屏下永续票据的双向下单区随表单滚动 (705ms)
+[scripted-model] #24 calls=0 → (final text)
+[scripted-model] #25 calls=0 → (final text)
+  ✓  55 [main] › e2e/packages/executor-session/39-session-panel.spec.ts:38:3 › US-114 会话面板的自选与交易组件 › 自选行情出现在会话面板，点击行进标的页 (41.2s)
+  ✓  56 [main] › e2e/packages/executor-session/41-strategy-tools.spec.ts:8:3 › US-94 策略表工具栏 › 筛选单选、列设置多选，缩窄后保留搜索与焦点 (8.3s)
+[scripted-model] #26 calls=0 → (final text)
+  ✓  57 [main] › e2e/packages/executor-session/ui/chat-states.spec.ts:39:3 › US-UI executor session chat 状态图册 › 每个状态都有可断言的文本与截图 (11.2s)
+  ✓  58 [main] › e2e/packages/executor-session/40-tab-order-dock-metrics.spec.ts:85:3 › US-EXEC-TABS-DOCK 页签顺序、dock 留白阴影与底部收益配色 › 交易详情排第一，dock 左右留白与柔和投影对齐宿主 InputBar，收益色跟涨跌配色 (20.9s)
+
+  2 skipped
+  56 passed (12.6m)
+[e2e] 保留现场: dshHome=/tmp/dsh-invest-e2e-home-Z6MoZW workspace=/tmp/dsh-invest-e2e-home-Z6MoZW/documents/deepseek-harness/default-workspace

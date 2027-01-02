@@ -1,0 +1,44 @@
+$ node scripts/e2e/run.mjs
+[e2e] dsh: dsh (0.4.0-rc.2)
+[e2e] 缓存策略 cold，本次 cold
+[e2e] 子进程 pnpm: 11.8.0（启动本脚本的那个）
+[e2e] mock Viben: http://127.0.0.1:41449(登录 demo@viben.test / viben)
+[e2e] mock Token Plan: http://127.0.0.1:38153
+[e2e] mock TuShare: http://127.0.0.1:41513
+[e2e] mock Eastmoney trends: http://127.0.0.1:38915
+[e2e] mock Alpaca trading: http://127.0.0.1:46265; mock Kalshi: http://127.0.0.1:39067
+[e2e] 国内用户身份：从 https://registry.npmmirror.com 装 dsh-invest-workbench@1.0.15
+
+[e2e] $ dsh plugin --profile web add dsh-invest-workbench@1.0.15
+dsh: initialized profile web at /tmp/dsh-invest-e2e-home-UR9Uxp/profiles/web
+Progress: resolved 1, reused 0, downloaded 0, added 0
+Progress: resolved 93, reused 0, downloaded 0, added 0
+Progress: resolved 127, reused 0, downloaded 0, added 0
+[WARN] 2 deprecated subdependencies found: @opentelemetry/sdk-trace-base@2.12.0, @opentelemetry/sdk-trace-node@2.12.0
+Progress: resolved 174, reused 0, downloaded 0, added 0
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest-workbench 1.0.15
+
+Packages: +172
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 174, reused 49, downloaded 0, added 49
+Progress: resolved 174, reused 49, downloaded 115, added 165
+Progress: resolved 174, reused 49, downloaded 122, added 172, done
+Done in 6.6s using pnpm v11.8.0
+[e2e] 装出来的核心版本：0.22.0
+[e2e] CCXT mock: /home/runner/work/dsh-invest/dsh-invest/e2e/fixtures/mock-ccxt.mjs
+
+[e2e] DSH: http://127.0.0.1:41053/?token=***
+[e2e] workspace: /tmp/dsh-invest-e2e-home-UR9Uxp/documents/deepseek-harness/default-workspace
+
+[e2e] $ /opt/hostedtoolcache/node/24.24.0/x64/bin/node /home/runner/work/dsh-invest/dsh-invest/node_modules/.pnpm/@playwright+test@1.66.1/node_modules/@playwright/test/cli.js test --config /home/runner/work/dsh-invest/dsh-invest/playwright.config.ts e2e/install/mirror
+
+Running 2 tests using 1 worker
+
+  ✓  1 [main] › e2e/install/mirror/01-install-from-mirror.spec.ts:19:3 › US-55 从国内镜像装出来的工作台 › 装完打开投资：版本、七个内置页面、A 股报价 (12.3s)
+  ✓  2 [main] › e2e/install/mirror/02-pine-editor-run.spec.ts:55:1 › 编辑器里点运行:宿主的 Pine 引擎能加载 pinets (10.9s)
+
+  2 passed (24.2s)
+[e2e] 保留现场: dshHome=/tmp/dsh-invest-e2e-home-UR9Uxp workspace=/tmp/dsh-invest-e2e-home-UR9Uxp/documents/deepseek-harness/default-workspace

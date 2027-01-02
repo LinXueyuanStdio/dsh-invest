@@ -1,0 +1,105 @@
+$ node scripts/e2e/run.mjs
+[e2e] dsh: dsh (0.4.0-rc.2)
+[e2e] 行情缓存: D:\a\dsh-invest\dsh-invest\.e2e-cache（cache + lake，lake/_state 隔离；DSH_E2E_NO_CACHE=1 关闭）
+[e2e] 缓存策略 shared-data，本次 shared-data
+[e2e] 脚本化模型: http://127.0.0.1:65391
+[e2e] mock Viben: http://127.0.0.1:65392(登录 demo@viben.test / viben)
+[e2e] mock Token Plan: http://127.0.0.1:65393
+[e2e] mock TuShare: http://127.0.0.1:65394
+[e2e] mock Eastmoney trends: http://127.0.0.1:65395
+[e2e] mock Alpaca trading: http://127.0.0.1:65396; mock Kalshi: http://127.0.0.1:65397
+
+[e2e] $ dsh plugin --profile web add D:\a\dsh-invest\dsh-invest\packages\dsh-invest D:\a\dsh-invest\dsh-invest\packages\dsh-invest-pine D:\a\dsh-invest\dsh-invest\packages\dsh-invest-indicator D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-tencent-finance D:\a\dsh-invest\dsh-invest\packages\dsh-invest-executor-context D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-binance D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-ccxt D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-polymarket D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-fmp D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-longbridge D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-tushare D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-infoway D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-yahoo D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-polygon D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-twelvedata D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-alpaca D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-tiingo D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-finnhub D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-massive D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-futu D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-coindesk D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-theblock D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-coingecko D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-eastmoney D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-sse D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-szse D:\a\dsh-invest\dsh-invest\packages\dsh-invest-watchlist D:\a\dsh-invest\dsh-invest\packages\dsh-invest-asset D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-cnindex D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-lixinger D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-sina D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-ths D:\a\dsh-invest\dsh-invest\packages\dsh-invest-market D:\a\dsh-invest\dsh-invest\packages\dsh-invest-home D:\a\dsh-invest\dsh-invest\packages\dsh-invest-calendar D:\a\dsh-invest\dsh-invest\packages\dsh-invest-me D:\a\dsh-invest\dsh-invest\packages\dsh-invest-schedule D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-viben D:\a\dsh-invest\dsh-invest\packages\dsh-invest-ai
+dsh: initialized profile web at C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-YB7QX3\profiles\web
+
+dependencies:
++ dsh-invest link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest
++ dsh-invest-ai link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-ai
++ dsh-invest-asset link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-asset
++ dsh-invest-calendar link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-calendar
++ dsh-invest-executor-context link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-executor-context
++ dsh-invest-home link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-home
++ dsh-invest-indicator link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-indicator
++ dsh-invest-market link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-market
++ dsh-invest-me link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-me
++ dsh-invest-pine link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-pine
++ dsh-invest-provider-alpaca link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-alpaca
++ dsh-invest-provider-binance link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-binance
++ dsh-invest-provider-ccxt link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ccxt
++ dsh-invest-provider-cnindex link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cnindex
++ dsh-invest-provider-coindesk link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coindesk
++ dsh-invest-provider-coingecko link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coingecko
++ dsh-invest-provider-eastmoney link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-eastmoney
++ dsh-invest-provider-finnhub link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-finnhub
++ dsh-invest-provider-fmp link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fmp
++ dsh-invest-provider-futu link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-futu
++ dsh-invest-provider-infoway link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-infoway
++ dsh-invest-provider-lixinger link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-lixinger
++ dsh-invest-provider-longbridge link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-longbridge
++ dsh-invest-provider-massive link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-massive
++ dsh-invest-provider-polygon link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polygon
++ dsh-invest-provider-polymarket link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polymarket
++ dsh-invest-provider-sina link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sina
++ dsh-invest-provider-sse link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sse
++ dsh-invest-provider-szse link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-szse
++ dsh-invest-provider-tencent-finance link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tencent-finance
++ dsh-invest-provider-theblock link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-theblock
++ dsh-invest-provider-ths link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ths
++ dsh-invest-provider-tiingo link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tiingo
++ dsh-invest-provider-tushare link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tushare
++ dsh-invest-provider-twelvedata link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-twelvedata
++ dsh-invest-provider-viben link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-viben
++ dsh-invest-provider-yahoo link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-yahoo
++ dsh-invest-schedule link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-schedule
++ dsh-invest-watchlist link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-watchlist
+
+Done in 471ms using pnpm v11.8.0
+[e2e] CCXT mock: D:\a\dsh-invest\dsh-invest\e2e\fixtures\mock-ccxt.mjs
+
+[e2e] DSH: http://127.0.0.1:65399/?token=***
+[e2e] workspace: C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-YB7QX3\documents\deepseek-harness\default-workspace
+
+[e2e] $ C:\hostedtoolcache\windows\node\24.24.0\x64\node.exe D:\a\dsh-invest\dsh-invest\node_modules\.pnpm\@playwright+test@1.66.1\node_modules\@playwright\test\cli.js test --config D:\a\dsh-invest\dsh-invest\playwright.config.ts e2e/journey/workbench
+
+Running 15 tests using 1 worker
+
+  ok  1 [main] › e2e\journey\workbench\01-install.spec.ts:11:3 › US-41 装包后的第一眼 › 左栏有入口，七个页面都在，health 正常 (10.3s)
+  ok  2 [main] › e2e\journey\workbench\02-first-run.spec.ts:15:3 › US-42 首跑引导 › 自动出现、市场提示贴着选项、关掉后刷新不再弹 (10.9s)
+  ok  3 [main] › e2e\journey\workbench\03-chart.spec.ts:15:3 › US-43 看盘 › K 线画出来，切周期后图上跟着换 (6.1s)
+  ok  4 [main] › e2e\journey\workbench\04-watchlist.spec.ts:12:3 › US-44 自选 › 空态有出路、没有假等待 (6.2s)
+  ok  5 [main] › e2e\journey\workbench\04-watchlist.spec.ts:25:3 › US-44 自选 › 加一只后行情行出现 (8.5s)
+  ok  6 [main] › e2e\journey\workbench\05-strategy.spec.ts:12:3 › US-45 建策略 › 走完向导，列表里出现这条策略 (7.4s)
+  ok  7 [main] › e2e\journey\workbench\06-paper.spec.ts:12:3 › US-46 纸面盘 › 起一个 paper 执行会话并看到它在跑 (8.1s)
+  ok  8 [main] › e2e\journey\workbench\07-review.spec.ts:15:3 › US-47 复盘 › 打开 paper 会话，看权益、订单历史与成交历史 (11.3s)
+  ok  9 [main] › e2e\journey\workbench\08-hot-list.spec.ts:12:3 › US-48 热榜快速切换 › 快速连切类目，落点总有可读内容 (8.4s)
+[scripted-model] #1 calls=0 → list_actions
+[scripted-model] #2 calls=0 → list_actions
+[scripted-model] #3 calls=1 → chart.set_instrument
+[scripted-model] #4 calls=2 → chart.set_timeframe
+[scripted-model] #5 calls=3 → chart.apply_script
+[scripted-model] #6 calls=4 → chart.apply_script
+[scripted-model] #7 calls=5 → chart.read_bars
+[scripted-model] #8 calls=6 → schedule.price_alert.create
+[scripted-model] #9 calls=7 → (final text)
+  ok 10 [main] › e2e\journey\workbench\09-template-watch.spec.ts:20:1 › US-49 模板一：盯住一只票（600519 日线 + MA，价格预警等待中） (15.4s)
+[scripted-model] #10 calls=0 → list_actions
+[scripted-model] #11 calls=0 → list_actions
+[scripted-model] #12 calls=1 → strategy.create
+[scripted-model] #13 calls=2 → executor.create
+[scripted-model] #14 calls=3 → (final text)
+  ok 11 [main] › e2e\journey\workbench\10-template-paper.spec.ts:20:1 › US-50 模板二：先纸面盘跑一周（paper 会话运行中，会话落盘） (8.4s)
+[scripted-model] #15 calls=0 → list_actions
+[scripted-model] #16 calls=0 → list_actions
+[scripted-model] #17 calls=1 → chart.apply_script
+[scripted-model] #18 calls=2 → chart.apply_script
+[scripted-model] #19 calls=3 → chart.read_bars
+[scripted-model] #20 calls=4 → chart.add_drawing
+[scripted-model] #21 calls=5 → (final text)
+  ok 12 [main] › e2e\journey\workbench\11-template-chart.spec.ts:19:1 › US-51 模板三：一句话出图（BB + MACD + 一条画线） (8.3s)
+  ok 13 [main] › e2e\journey\workbench\12-paper-trading.spec.ts:26:3 › US-52 真实用户 paper 交易过程 › 从建策略到平仓复盘，纸面盘每一步都留下证据 (16.9s)
+  ok 14 [main] › e2e\journey\workbench\13-workbench-states.spec.ts:41:3 › US-53 下单工作台状态覆盖 › 两执行器：dock、执行器/账户筛选、五个视图、聊天模式 (15.9s)
+[e2e] 公开服务不可达 linearData (fapi.binance.com) HTTP 451
+  ok 15 [main] › e2e\journey\workbench\13-workbench-states.spec.ts:168:3 › US-53 下单工作台状态覆盖 › perp 票据：七种订单类型、买卖/只减仓/校验、待审批→批准/拒绝 (627ms)
+
+  15 passed (2.4m)
+[e2e] 保留现场: dshHome=C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-YB7QX3 workspace=C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-YB7QX3\documents\deepseek-harness\default-workspace

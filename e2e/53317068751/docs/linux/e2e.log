@@ -1,0 +1,62 @@
+$ node scripts/e2e/run.mjs
+[e2e] dsh: dsh (0.4.0-rc.2)
+[e2e] 行情缓存: /home/runner/work/dsh-invest/dsh-invest/.e2e-cache（cache + lake，lake/_state 隔离；DSH_E2E_NO_CACHE=1 关闭）
+[e2e] 缓存策略 shared-data，本次 shared-data
+[e2e] 子进程 pnpm: 11.8.0（启动本脚本的那个）
+[e2e] mock Viben: http://127.0.0.1:46719(登录 demo@viben.test / viben)
+[e2e] mock Token Plan: http://127.0.0.1:35143
+[e2e] mock TuShare: http://127.0.0.1:36731
+[e2e] mock Eastmoney trends: http://127.0.0.1:36185
+[e2e] mock Alpaca trading: http://127.0.0.1:45663; mock Kalshi: http://127.0.0.1:37221
+
+[e2e] $ dsh plugin --profile web add /home/runner/work/dsh-invest/dsh-invest/apps/dsh-invest-workbench
+dsh: initialized profile web at /tmp/dsh-invest-e2e-home-lxNkeI/profiles/web
+
+dependencies:
++ dsh-invest-workbench link:/home/runner/work/dsh-invest/dsh-invest/apps/dsh-invest-workbench
+
+Already up to date
+Done in 503ms using pnpm v11.8.0
+[e2e] CCXT mock: /home/runner/work/dsh-invest/dsh-invest/e2e/fixtures/mock-ccxt.mjs
+
+[e2e] DSH: http://127.0.0.1:40825/?token=***
+[e2e] workspace: /tmp/dsh-invest-e2e-home-lxNkeI/documents/deepseek-harness/default-workspace
+
+[e2e] $ /opt/hostedtoolcache/node/24.24.0/x64/bin/node /home/runner/work/dsh-invest/dsh-invest/node_modules/.pnpm/@playwright+test@1.66.1/node_modules/@playwright/test/cli.js test --config /home/runner/work/dsh-invest/dsh-invest/playwright.config.ts e2e/docs
+
+Running 26 tests using 1 worker
+
+  ✓   1 [main] › e2e/docs/01-quickstart.spec.ts:10:3 › US-DOCS 01-quickstart 快速开始 › 首页：投资 tab 的默认落点 (24.9s)
+  ✓   2 [main] › e2e/docs/02-data-sources.spec.ts:10:3 › US-DOCS 02-data-sources 数据源 › 设置 → 提供商配置：选择器与配置项 (11.0s)
+  ✓   3 [main] › e2e/docs/03-charts.spec.ts:10:3 › US-DOCS 03-charts 图表 › 图表页：K 线、周期与指标 (20.8s)
+  ✓   4 [main] › e2e/docs/04-watchlist.spec.ts:11:3 › US-DOCS 04-watchlist 自选 › 自选：分组、表格与行情 (16.7s)
+  ✓   5 [main] › e2e/docs/05-trading.spec.ts:10:3 › US-DOCS 05-trading 交易 › 策略页：策略列表与执行入口 (21.7s)
+  ✓   6 [main] › e2e/docs/06-faq.spec.ts:10:3 › US-DOCS 06-faq 常见问题 › 插件页：安装、组件与详情入口 (9.2s)
+  ✓   7 [main] › e2e/docs/07-extend.spec.ts:10:3 › US-DOCS 07-extend 扩展点 › 插件页：投资工作台的偏好与配置 (8.9s)
+  ✓   8 [main] › e2e/docs/08-provider-manifest.spec.ts:10:3 › US-DOCS 08-provider-manifest 接入一个 provider › 设置 → 提供商配置：provider 的 manifest 字段 (10.2s)
+  ✓   9 [main] › e2e/docs/09-provider-catalog-history.spec.ts:10:3 › US-DOCS 09-provider-catalog-history 目录与 K 线 › 图表标的搜索：目录与 K 线源 (18.0s)
+  ✓  10 [main] › e2e/docs/10-provider-snapshot-detail.spec.ts:10:3 › US-DOCS 10-provider-snapshot-detail 快照与详情 › 标的详情：资讯与简况 (35.7s)
+  ✓  11 [main] › e2e/docs/11-provider-streams.spec.ts:10:3 › US-DOCS 11-provider-streams 实时流 › 自选：实时行情状态 (12.6s)
+  ✓  12 [main] › e2e/docs/12-provider-execution.spec.ts:10:3 › US-DOCS 12-provider-execution 交易执行 › 设置 → 交易账户：交易所连接与执行器 (11.9s)
+[dl2] chart open
+[dl2] trading page ready
+[dl2] manager rows
+[dl2] manager ready
+  ✓  13 [main] › e2e/docs/13-provider-lake.spec.ts:10:3 › US-DOCS 13-provider-lake 湖与落盘缓存 › 数据下载：执行器数据台账 (12.0s)
+  ✓  14 [main] › e2e/docs/14-chart-provider.spec.ts:11:3 › US-DOCS 14-chart-provider 图表接缝 › 图表：周期与指标接缝 (27.8s)
+  ✓  15 [main] › e2e/docs/15-page-tabs.spec.ts:10:3 › US-DOCS 15-page-tabs 页面与 tab › 投资导航：宽档竖栏与窄档底栏 (20.7s)
+  ✓  16 [main] › e2e/docs/16-testing.spec.ts:11:3 › US-DOCS 16-testing 测试 › 插件页：组件状态 (13.0s)
+  ✓  17 [main] › e2e/docs/17-publishing.spec.ts:10:3 › US-DOCS 17-publishing 发布 › 插件页：版本与发布通道 (8.2s)
+  ✓  18 [main] › e2e/docs/18-venues.spec.ts:10:3 › US-DOCS 18-venues Venue 清单 › 设置 → 提供商配置：已注册的源 (9.9s)
+  ✓  19 [main] › e2e/docs/19-provider-manifest-fields.spec.ts:10:3 › US-DOCS 19-provider-manifest-fields VenueManifest 字段 › 设置 → 提供商配置：provider 配置字段 (10.0s)
+  ✓  20 [main] › e2e/docs/20-actions.spec.ts:10:3 › US-DOCS 20-actions 动作清单 › 策略页：执行会话与动作入口 (18.5s)
+  ✓  21 [main] › e2e/docs/21-http-routes.spec.ts:10:3 › US-DOCS 21-http-routes HTTP 路由 › 插件页：版本与入口 (12.4s)
+  ✓  22 [main] › e2e/docs/22-config.spec.ts:10:3 › US-DOCS 22-config 配置字段 › 设置 → 通用：偏好与回放 (9.1s)
+  ✓  23 [main] › e2e/docs/23-workspace.spec.ts:10:3 › US-DOCS 23-workspace 工作台 › 首页：一级导航、发现卡片与热榜 (18.2s)
+  ✓  24 [main] › e2e/docs/24-automation.spec.ts:11:3 › US-DOCS 24-automation 自动化 › 我的：自动化入口 (9.7s)
+  -  25 [main] › e2e/docs/25-starters.spec.ts:14:3 › US-DOCS 25-starters 创建插件 › 在真实宿主搜索示例标的，查询日线、报价和月度数据集
+  -  26 [main] › e2e/docs/25-starters.spec.ts:49:3 › US-DOCS 25-starters 创建插件 › 从工作台打开市场情绪并切换时间范围
+
+  2 skipped
+  24 passed (6.2m)
+[e2e] 保留现场: dshHome=/tmp/dsh-invest-e2e-home-lxNkeI workspace=/tmp/dsh-invest-e2e-home-lxNkeI/documents/deepseek-harness/default-workspace

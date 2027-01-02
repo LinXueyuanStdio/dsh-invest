@@ -1,0 +1,19 @@
+{
+  "linkset": [
+    {
+      "anchor": "https://docs.dsh-invest.com/api/docs",
+      "service-desc": [
+        {
+          "href": "https://docs.dsh-invest.com/openapi.json",
+          "type": "application/json"
+        }
+      ],
+      "service-doc": [
+        {
+          "href": "https://docs.dsh-invest.com/",
+          "type": "text/html"
+        }
+      ]
+    }
+  ]
+}

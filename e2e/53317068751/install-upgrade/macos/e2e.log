@@ -1,0 +1,48 @@
+$ node scripts/e2e/run.mjs
+[e2e] dsh: dsh (0.4.0-rc.2)
+[e2e] 缓存策略 cold，本次 cold
+[e2e] 子进程 pnpm: 11.8.0（启动本脚本的那个）
+[e2e] mock Viben: http://127.0.0.1:49254(登录 demo@viben.test / viben)
+[e2e] mock Token Plan: http://127.0.0.1:49255
+[e2e] mock TuShare: http://127.0.0.1:49256
+[e2e] mock Eastmoney trends: http://127.0.0.1:49257
+[e2e] mock Alpaca trading: http://127.0.0.1:49258; mock Kalshi: http://127.0.0.1:49259
+[e2e] 打成正式包：dsh-invest-workbench@1.1.1 + dsh-invest@1.0.1
+
+[e2e] $ dsh plugin --profile web add /Users/runner/work/dsh-invest/dsh-invest/.tmp/e2e-versioned/dsh-invest-workbench-1.1.1.tgz
+dsh: initialized profile web at /var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-IYbqQu/profiles/web
+Progress: resolved 0, reused 0, downloaded 1, added 0
+Progress: resolved 92, reused 0, downloaded 92, added 0
+[WARN] 2 deprecated subdependencies found: @opentelemetry/sdk-trace-base@2.12.0, @opentelemetry/sdk-trace-node@2.12.0
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest-workbench file:/Users/runner/work/dsh-invest/dsh-invest/.tmp/e2e-versioned/dsh-invest-workbench-1.1.1.tgz
+
+Packages: +173
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 176, reused 5, downloaded 100, added 0
+Progress: resolved 176, reused 50, downloaded 102, added 4
+Progress: resolved 176, reused 50, downloaded 103, added 4
+Progress: resolved 176, reused 50, downloaded 104, added 4
+Progress: resolved 176, reused 50, downloaded 122, added 104
+Progress: resolved 176, reused 50, downloaded 122, added 146
+Progress: resolved 176, reused 50, downloaded 122, added 155
+Progress: resolved 176, reused 50, downloaded 122, added 156
+Progress: resolved 176, reused 50, downloaded 122, added 173, done
+Done in 12.4s using pnpm v11.8.0
+[e2e] 装出来的核心版本：1.0.1
+[e2e] CCXT mock: /Users/runner/work/dsh-invest/dsh-invest/e2e/fixtures/mock-ccxt.mjs
+
+[e2e] DSH: http://127.0.0.1:49270/?token=***
+[e2e] workspace: /var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-IYbqQu/documents/deepseek-harness/default-workspace
+
+[e2e] $ /Users/runner/hostedtoolcache/node/24.24.0/arm64/bin/node /Users/runner/work/dsh-invest/dsh-invest/node_modules/.pnpm/@playwright+test@1.66.1/node_modules/@playwright/test/cli.js test --config /Users/runner/work/dsh-invest/dsh-invest/playwright.config.ts e2e/install/upgrade
+
+Running 1 test using 1 worker
+
+[versioned-install] workbench=1.1.1 core=1.0.1
+  ✓  1 [main] › e2e/install/upgrade/01-workbench-install.spec.ts:30:3 › US-118 工作台版本安装 › 当前工作台打成下一补丁版本，能正式安装并加载 (16.8s)
+
+  1 passed (20.3s)
+[e2e] 保留现场: dshHome=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-IYbqQu workspace=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-IYbqQu/documents/deepseek-harness/default-workspace

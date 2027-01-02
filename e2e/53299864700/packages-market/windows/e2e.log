@@ -1,0 +1,149 @@
+$ node scripts/e2e/run.mjs
+[e2e] dsh: dsh (0.4.0-rc.2)
+[e2e] 行情缓存: D:\a\dsh-invest\dsh-invest\.e2e-cache（cache + lake，lake/_state 隔离；DSH_E2E_NO_CACHE=1 关闭）
+[e2e] 缓存策略 shared-data，本次 shared-data
+[e2e] mock Viben: http://127.0.0.1:58381(登录 demo@viben.test / viben)
+[e2e] mock Token Plan: http://127.0.0.1:58382
+[e2e] mock TuShare: http://127.0.0.1:58383
+[e2e] mock Eastmoney trends: http://127.0.0.1:58384
+[e2e] mock Alpaca trading: http://127.0.0.1:58385; mock Kalshi: http://127.0.0.1:58386
+
+[e2e] $ dsh plugin --profile web add D:\a\dsh-invest\dsh-invest\packages\dsh-invest D:\a\dsh-invest\dsh-invest\packages\dsh-invest-pine D:\a\dsh-invest\dsh-invest\packages\dsh-invest-indicator D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-tencent-finance D:\a\dsh-invest\dsh-invest\packages\dsh-invest-executor-context D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-kalshi D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-cffex D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-shfe D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-ine D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-czce D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-gfex D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-fortytwo D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-cboe D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-chinabond D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-federal-reserve D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-ecb D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-chinamoney D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-hkex D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-binance D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-ccxt D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-polymarket D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-fmp D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-longbridge D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-tushare D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-infoway D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-yahoo D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-polygon D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-twelvedata D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-alpaca D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-tiingo D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-finnhub D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-massive D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-futu D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-coindesk D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-theblock D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-coingecko D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-eastmoney D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-sse D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-szse D:\a\dsh-invest\dsh-invest\packages\dsh-invest-watchlist D:\a\dsh-invest\dsh-invest\packages\dsh-invest-asset D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-cnindex D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-lixinger D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-sina D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-ths D:\a\dsh-invest\dsh-invest\packages\dsh-invest-market D:\a\dsh-invest\dsh-invest\packages\dsh-invest-home D:\a\dsh-invest\dsh-invest\packages\dsh-invest-calendar D:\a\dsh-invest\dsh-invest\packages\dsh-invest-me D:\a\dsh-invest\dsh-invest\packages\dsh-invest-schedule D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-viben D:\a\dsh-invest\dsh-invest\packages\dsh-invest-ai
+dsh: initialized profile web at C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-yVxvxa\profiles\web
+
+dependencies:
++ dsh-invest link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest
++ dsh-invest-ai link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-ai
++ dsh-invest-asset link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-asset
++ dsh-invest-calendar link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-calendar
++ dsh-invest-executor-context link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-executor-context
++ dsh-invest-home link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-home
++ dsh-invest-indicator link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-indicator
++ dsh-invest-market link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-market
++ dsh-invest-me link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-me
++ dsh-invest-pine link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-pine
++ dsh-invest-provider-alpaca link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-alpaca
++ dsh-invest-provider-binance link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-binance
++ dsh-invest-provider-cboe link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cboe
++ dsh-invest-provider-ccxt link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ccxt
++ dsh-invest-provider-cffex link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cffex
++ dsh-invest-provider-chinabond link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-chinabond
++ dsh-invest-provider-chinamoney link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-chinamoney
++ dsh-invest-provider-cnindex link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cnindex
++ dsh-invest-provider-coindesk link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coindesk
++ dsh-invest-provider-coingecko link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coingecko
++ dsh-invest-provider-czce link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-czce
++ dsh-invest-provider-eastmoney link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-eastmoney
++ dsh-invest-provider-ecb link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ecb
++ dsh-invest-provider-federal-reserve link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-federal-reserve
++ dsh-invest-provider-finnhub link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-finnhub
++ dsh-invest-provider-fmp link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fmp
++ dsh-invest-provider-fortytwo link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fortytwo
++ dsh-invest-provider-futu link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-futu
++ dsh-invest-provider-gfex link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-gfex
++ dsh-invest-provider-hkex link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-hkex
++ dsh-invest-provider-ine link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ine
++ dsh-invest-provider-infoway link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-infoway
++ dsh-invest-provider-kalshi link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-kalshi
++ dsh-invest-provider-lixinger link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-lixinger
++ dsh-invest-provider-longbridge link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-longbridge
++ dsh-invest-provider-massive link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-massive
++ dsh-invest-provider-polygon link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polygon
++ dsh-invest-provider-polymarket link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polymarket
++ dsh-invest-provider-shfe link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-shfe
++ dsh-invest-provider-sina link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sina
++ dsh-invest-provider-sse link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sse
++ dsh-invest-provider-szse link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-szse
++ dsh-invest-provider-tencent-finance link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tencent-finance
++ dsh-invest-provider-theblock link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-theblock
++ dsh-invest-provider-ths link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ths
++ dsh-invest-provider-tiingo link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tiingo
++ dsh-invest-provider-tushare link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tushare
++ dsh-invest-provider-twelvedata link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-twelvedata
++ dsh-invest-provider-viben link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-viben
++ dsh-invest-provider-yahoo link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-yahoo
++ dsh-invest-schedule link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-schedule
++ dsh-invest-watchlist link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-watchlist
+
+Done in 598ms using pnpm v11.8.0
+[e2e] CCXT mock: D:\a\dsh-invest\dsh-invest\e2e\fixtures\mock-ccxt.mjs
+
+[e2e] DSH: http://127.0.0.1:58392/?token=***
+[e2e] workspace: C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-yVxvxa\documents\deepseek-harness\default-workspace
+
+[e2e] $ C:\hostedtoolcache\windows\node\24.24.0\x64\node.exe D:\a\dsh-invest\dsh-invest\node_modules\.pnpm\@playwright+test@1.66.1\node_modules\@playwright\test\cli.js test --config D:\a\dsh-invest\dsh-invest\playwright.config.ts e2e/packages/market
+
+Running 66 tests using 1 worker
+
+  ok  1 [main] › e2e\packages\market\01-market.spec.ts:25:3 › US-17 行情页的分类版式 › 十二个分类 tab，默认落在全球，三区域指数有真实报价 (35.6s)
+  ok  2 [main] › e2e\packages\market\01-market.spec.ts:65:3 › US-17 行情页的分类版式 › A 股页：市场总览/板块研究/个股，各自的分区与数据都可断言 (33.1s)
+  ok  3 [main] › e2e\packages\market\01-market.spec.ts:172:3 › US-17 行情页的分类版式 › 滑动手势：拖拽 / 触控板 / 键盘都能翻页 (16.8s)
+  ok  4 [main] › e2e\packages\market\01-market.spec.ts:206:3 › US-17 行情页的分类版式 › 滚动后分类条粘在顶部，页头位移并淡出（视差） (9.5s)
+  ok  5 [main] › e2e\packages\market\01-market.spec.ts:259:5 › US-17b 其余分类与缺口 › 分类报价板展示真实行情 hk (8.8s)
+  ok  6 [main] › e2e\packages\market\01-market.spec.ts:259:5 › US-17b 其余分类与缺口 › 分类报价板展示真实行情 us (8.4s)
+  ok  7 [main] › e2e\packages\market\01-market.spec.ts:259:5 › US-17b 其余分类与缺口 › 分类报价板展示真实行情 futures (15.4s)
+  ok  8 [main] › e2e\packages\market\01-market.spec.ts:259:5 › US-17b 其余分类与缺口 › 分类报价板展示真实行情 gold (18.9s)
+  ok  9 [main] › e2e\packages\market\01-market.spec.ts:277:3 › US-17b 其余分类与缺口 › ETF / 可转债 / 加密货币：榜单各有真实行 (31.9s)
+  ok 10 [main] › e2e\packages\market\01-market.spec.ts:304:3 › US-17b 其余分类与缺口 › ETF 榜单点行打开行情页自带的 ETF 详情：持仓优先、K 线可用 (15.8s)
+  ok 11 [main] › e2e\packages\market\01-market.spec.ts:342:3 › US-17b 其余分类与缺口 › 加密货币点行打开 Binance 详情，K 线能出数 (11.3s)
+  ok 12 [main] › e2e\packages\market\01-market.spec.ts:357:3 › US-17b 其余分类与缺口 › 行情页详情页的盘口 tab：与面板同一套五档 + 逐笔 (14.1s)
+  ok 13 [main] › e2e\packages\market\01-market.spec.ts:378:3 › US-17b 其余分类与缺口 › 行情设置：隐藏模块后不画，刷新后仍生效，恢复默认可逆 (17.5s)
+  ok 14 [main] › e2e\packages\market\01-market.spec.ts:406:3 › US-17b 其余分类与缺口 › 全球指数详情：恒生与日经都有 K 线 (12.3s)
+  ok 15 [main] › e2e\packages\market\01-market.spec.ts:439:3 › US-17b 其余分类与缺口 › 全部分类：十二行索引、覆盖度徽标，点一行切过去 (8.8s)
+  ok 16 [main] › e2e\packages\market\01-market.spec.ts:456:3 › US-17c 详情与重开 › A 股点指数卡进详情：面板内整页，返回仍停在 A 股 (10.7s)
+  ok 17 [main] › e2e\packages\market\01-market.spec.ts:484:3 › US-17c 详情与重开 › 整页刷新后再开 A 股：第一帧先画缓存，不闪骨架 (15.6s)
+  ok 18 [main] › e2e\packages\market\01-market.spec.ts:514:3 › US-17c 详情与重开 › 指数卡 → 相关 ETF tab（需要 LIXINGER_TOKEN） (10.4s)
+  ok 19 [main] › e2e\packages\market\01-market.spec.ts:533:3 › US-17d 深色与窄栏 › 深色主题下全球页与 A 股页都还分得清 (16.3s)
+  ok 20 [main] › e2e\packages\market\01-market.spec.ts:550:3 › US-17d 深色与窄栏 › 页头：头像、搜索与交易时段、消息；分类页底部一个「自定义布局」 (13.9s)
+  ok 21 [main] › e2e\packages\market\01-market.spec.ts:613:3 › US-17d 深色与窄栏 › 窄栏（720px、390px）：分类条可横滑，搜索按钮在视口内 (18.8s)
+  ok 22 [main] › e2e\packages\market\02-scenes.spec.ts:52:3 › US-17e 场景选择诊断 › 场景账本可读；排除 A 股指数主源后 next 换人 (8.1s)
+  ok 23 [main] › e2e\packages\market\04-global-width.spec.ts:121:3 › US-17h 全球指数的宽度 › 侧栏与手机三格一行铺满，指数卡片足够宽时三区域并排 (23.1s)
+  ok 24 [main] › e2e\packages\market\05-detail-wide.spec.ts:36:3 › US-17i 标的详情的宽屏状态 › 全屏宽度：左图右 tab、可拖分隔条、header 收紧；缩窄回到单列 (15.5s)
+  ok 25 [main] › e2e\packages\market\05-detail-wide.spec.ts:138:3 › US-17i 标的详情的宽屏状态 › 行情插件的指数模板也走同一套宽屏两栏 (13.1s)
+  ok 26 [main] › e2e\packages\market\06-etf-flow.spec.ts:13:1 › 未打开 ETF 时后台已回填，真实份额缺失时提供重试 (8.8s)
+  ok 27 [main] › e2e\packages\market\06-etf-flow.spec.ts:100:1 › ETF 资金流趋势、下钻和导出共享披露日期 (14.3s)
+  ok 28 [main] › e2e\packages\market\06-etf-flow.spec.ts:165:3 › 行情窄屏标签 › 基金、ETF 周期与资产分类、期货分段各自横滑 (18.3s)
+  ok 29 [main] › e2e\packages\market\07-prediction.spec.ts:32:1 › 预测市场通过独立场景展示主动成交并缓存来源 (9.0s)
+  ok 30 [main] › e2e\packages\market\07-prediction.spec.ts:49:1 › 预测市场按平台浏览、切换排序并打开结果详情 (17.0s)
+  ok 31 [main] › e2e\packages\market\07-prediction.spec.ts:153:1 › 预测市场滚动预取续页、跨页去重并从合约返回原位 (11.0s)
+  ok 32 [main] › e2e\packages\market\08-responsive.spec.ts:4:1 › 切换行情分类和容器宽度，报价与榜单保持可读和可操作 (1.6m)
+  ok 33 [main] › e2e\packages\market\08-responsive.spec.ts:83:1 › A 股分段卡片按容器宽度重排，加载和切换后各卡不重叠 (22.4s)
+  ok 34 [main] › e2e\packages\market\09-bond-curves.spec.ts:5:1 › 债券曲线图表联动，悬停预览、点选固定和按日比较 (10.3s)
+  ok 35 [main] › e2e\packages\market\09-bond-curves.spec.ts:74:1 › 债券同时展示转债榜和中债曲线，选择期限并查看历史 (9.0s)
+  ok 36 [main] › e2e\packages\market\10-prediction-detail.spec.ts:6:3 › 预测市场 · polymarket 点开事件结果即显示简况与行情 (24.9s)
+  ok 37 [main] › e2e\packages\market\10-prediction-detail.spec.ts:6:3 › 预测市场 · kalshi 点开事件结果即显示简况与行情 (10.2s)
+  ok 38 [main] › e2e\packages\market\10-prediction-detail.spec.ts:6:3 › 预测市场 · fortytwo 点开事件结果即显示简况与行情 (10.9s)
+  ok 39 [main] › e2e\packages\market\11-prediction-vela.spec.ts:7:1 › 预测详情 · 事件标题、面板、周期与图例跟随目录候选 (17.1s)
+  -  40 [main] › e2e\packages\market\12-live-supply.spec.ts:230:1 › 行情每个分类、卡片订阅和候选数据集均走真实上游
+  -  41 [main] › e2e\packages\market\13-offline-supply.spec.ts:21:1 › 东财冷启动从全球切入 A 股，四张概览卡在首轮读取成功
+  ok 42 [main] › e2e\packages\market\14-activity.spec.ts:7:1 › A 股大盘按交易时段标注题材，切换资金和板块 (36.7s)
+  -  43 [main] › e2e\packages\market\14-activity.spec.ts:142:3 › 手机行情 › 休市日实盘的停板异动与上证分时对齐最近交易日
+  ok 44 [main] › e2e\packages\market\15-comparisons.spec.ts:17:1 › 行情对比卡按市场展示，分组筛选与日内区间在窄栏仍可操作 (33.7s)
+  ok 45 [main] › e2e\packages\market\15-futures.spec.ts:13:1 › 主力合约排行点价格或按回车打开对应主连 (14.2s)
+  ok 46 [main] › e2e\packages\market\15-futures.spec.ts:35:1 › 期货按交易所和板块展开，切换宽度后仍能查看合约 (1.3m)
+  ok 47 [main] › e2e\packages\market\16-a-share-signals.spec.ts:6:1 › A 股大盘切换资金、情绪、股指期货、利率、估值与国债 (33.4s)
+  -  48 [main] › e2e\packages\market\16-a-share-signals.spec.ts:135:3 › 手机实盘 › A 股大盘分钟行情经真实场景返回最近交易时段
+  -  49 [main] › e2e\packages\market\16-a-share-signals.spec.ts:209:3 › 手机实盘 › 板块领涨切换分组，进入研究并点开热力格和热点
+  ok 50 [main] › e2e\packages\market\16-source-menu.spec.ts:9:1 › 卡片选源支持点击、右键、触摸长按及直达缺 Key 的提供方 @ui (14.7s)
+  ok 51 [main] › e2e\packages\market\17-global-details.spec.ts:5:1 › 全球行情补充源返回真实报价，汇率进入同一标的的详情 (14.9s)
+  ok 52 [main] › e2e\packages\market\17-world-quotes.spec.ts:6:1 › 全球页跨资产直达图表、交易时钟与紧凑的指数热力图 (21.5s)
+  -  53 [main] › e2e\packages\market\18-global-insights.spec.ts:6:1 › 全球分析卡片真实供数、周期切换、详情和财经日历
+  -  54 [main] › e2e\packages\market\18-global-insights.spec.ts:232:5 › 桌面 › 全球默认布局按方案 A 排列，首屏与日历不溢出
+  -  55 [main] › e2e\packages\market\18-global-insights.spec.ts:232:5 › 触屏 › 全球默认布局按方案 A 排列，首屏与日历不溢出
+  ok 56 [main] › e2e\packages\market\19-card-drag.spec.ts:4:1 › 行情卡片拖放保存顺序，窄栏可从把手打开布局 (19.0s)
+  ok 57 [main] › e2e\packages\market\19-card-drag.spec.ts:62:3 › 触屏 › 同排横拖只调整榜单，不切换行情分类 (10.5s)
+  ok 58 [main] › e2e\packages\market\20-preferred-market.spec.ts:7:1 › 引导先选 A 股再选美股，首次打开行情落在 A 股 (9.1s)
+  ok 59 [main] › e2e\packages\market\21-layout-settings.spec.ts:6:1 › 行情设置整理长列表，切换窄屏后仍能找到隐藏卡片 (11.0s)
+  ok 60 [main] › e2e\packages\market\21-layout-settings.spec.ts:46:1 › A 股涨跌家数与成交额独立排序和显隐 (12.4s)
+  ok 61 [main] › e2e\packages\market\21-layout-settings.spec.ts:87:1 › 全球与港美股的榜单、指数估值和分析卡可分别编排 (29.8s)
+  ok 62 [main] › e2e\packages\market\21-layout-settings.spec.ts:165:3 › 触屏 › 行情设置从卡片直接定位，关闭全部 ETF 榜单后仍能恢复 (20.4s)
+  ok 63 [main] › e2e\packages\market\22-turnover.spec.ts:9:1 › 两市成交额可预览、固定和触屏拖动，切区间不重订 (21.9s)
+  ok 64 [main] › e2e\packages\market\23-card-frames.spec.ts:28:1 › 全球与 ETF 卡片只保留分区外框，正文与标题对齐 (28.4s)
+  ok 65 [main] › e2e\packages\market\24-detail-sources.spec.ts:5:1 › 行情详情选源随帧更新，窄屏悬停重试不改变首行布局 (11.2s)
+  ok 66 [main] › e2e\packages\market\24-detail-sources.spec.ts:108:1 › 行情详情选源显示指数报价区和活动页签的场景 (10.3s)
+
+  Slow test file: [main] › e2e\packages\market\01-market.spec.ts (5.7m)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  8 skipped
+  58 passed (18.7m)
+[e2e] 保留现场: dshHome=C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-yVxvxa workspace=C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-yVxvxa\documents\deepseek-harness\default-workspace

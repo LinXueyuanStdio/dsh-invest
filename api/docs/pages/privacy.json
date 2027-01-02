@@ -1,0 +1,12 @@
+{
+  "contentType": "doc",
+  "json": "https://docs.dsh-invest.com/api/docs/pages/privacy.json",
+  "lastModified": null,
+  "locale": "zh",
+  "markdownUrl": "https://docs.dsh-invest.com/privacy.md",
+  "route": "/privacy",
+  "title": "数据存储与隐私",
+  "url": "https://docs.dsh-invest.com/privacy",
+  "description": "查找本机或远程 DSH 上的工作区文件、全局数据和凭据，备份迁移图表与自选，了解行情、交易、模型与故障诊断的数据去向及退出方式。",
+  "markdown": "---\ntitle: 数据存储与隐私\ndescription: 查找本机或远程 DSH 上的工作区文件、全局数据和凭据，备份迁移图表与自选，了解行情、交易、模型与故障诊断的数据去向及退出方式。\nsearch:\n  keywords: [备份, 迁移, 遥测, 日志]\n---\n\n文件保存在运行 DSH 的机器上。通过浏览器连接远程 DSH 时，请到服务器上找这些文件。导航排序等浏览器偏好则保存在当前浏览器里。\n\n## 找到要备份的文件\n\n| 范围 | 位置 | 常用内容 |\n| --- | --- | --- |\n| 当前工作区 | `<workspace>/.dsh/invest/` | 图表、工作区自选、策略、执行会话和客户端日志 |\n| 同一 DSH 环境 | `$DSH_HOME/invest/` | 全局自选、行情湖 `lake/`、缓存 `cache/` 和日志 `logs/` |\n| DSH 凭据 | 默认 ``/.dsh/.credentials.yaml` | 通过宿主凭据服务保存的密钥和账户记录 |\n\n`<workspace>` 指项目根目录。未设置 `DSH_HOME` 时，全局目录默认是 ``/.dsh/invest/`。工作区和全局目录下都可能有 `watchlist.json`，请先核对要迁移哪一份。\n\n## 换电脑或迁移工作区 [#backup]\n\n1. 先核对运行中的任务和交易会话，妥善处理挂单。退出可能写入这些文件的 DSH 实例，再备份原目录。避免两个实例同时改写同一份工作目录。\n2. 只迁移图表时，复制工作区里的整个 `charts/` 目录，保留标签索引和各张图的子目录。迁移自选时，复制对应的 `watchlist.json` 和已有的备份文件。\n3. 在目标环境备份同名文件后再恢复，启用对应插件。重新打开工作区，检查分组、图表和指标，并单独确认凭据、账户和任务状态。\n\n> **分享工作区前检查敏感文件**\n>\n> 凭据还可能来自进程环境或工作区 `.env`。分享项目前请排除凭据、账户记录、执行日志和其他私人文件。\n\n## 哪些操作会发送数据\n\n- **行情和交易**　查询标的、读取账户或提交委托时，相应请求会发往所选数据源、券商或交易所。详见[数据来源与使用限制](/compliance)。\n- **模型功能**　使用对话、AI 列或事件判定时，任务需要的提示词和上下文会交给所选模型处理。打开联网选项前请检查输入内容。\n- **Token Plan**　登录、套餐、余额和支付由 [Token Plan](https://ai.dsh-invest.com) 提供。\n- **故障诊断**　是否外发还取决于体验改善计划、已安装组件和部署配置。\n\n## 关闭体验改善计划\n\n在 DSH 的 **插件** 页打开投资插件详情，关闭 **加入体验改善计划**。该选项默认开启。关闭后会停止相关事件和提供商跟踪上报，本机诊断日志仍会记录。这个开关不影响你主动发起的行情、交易和模型请求。\n\n公开构建的 [<img class=\"package-icon\" src=\"/blume-assets/content/_/345fb549b7f64402.svg\" alt=\"\" width=\"20\" height=\"20\" />`dsh-invest-telemetry`](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/packages/dsh-invest-telemetry) 默认将诊断跟踪发送到 `https://telemetry.dsh-invest.com/v1/traces`，部署方可以更改或关闭端点。诊断内容包括动作名称、请求状态、耗时、错误信息和界面事件。请求正文、凭据、持仓和对话不属于诊断字段。手动提交日志或截图前仍请检查并遮盖敏感内容。\n\n隐私问题可联系 [support@dsh-invest.com](mailto:support@dsh-invest.com)。\n"
+}

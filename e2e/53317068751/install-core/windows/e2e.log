@@ -1,0 +1,191 @@
+$ node scripts/e2e/run.mjs
+[e2e] dsh: dsh (0.4.0-rc.2)
+[e2e] 缓存策略 cold，本次 cold
+
+[e2e] $ pnpm pack --pack-destination C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-mmFy3K
+
+[e2e] $ dsh plugin --profile web add C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-mmFy3K\dsh-invest-1.0.0.tgz
+dsh: initialized profile web at C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-mmFy3K\profiles\web
+.../profiles/web                         | Progress: resolved 0, reused 0, downloaded 1, added 0
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest file:C:/Users/RUNNER~1/AppData/Local/Temp/dsh-invest-e2e-home-mmFy3K/dsh-invest-1.0.0.tgz
+
+.../profiles/web                         |  +33 +++
+.../profiles/web                         | Progress: resolved 33, reused 0, downloaded 17, added 1
+.../profiles/web                         | Progress: resolved 33, reused 0, downloaded 26, added 2
+.../profiles/web                         | Progress: resolved 33, reused 0, downloaded 27, added 2
+.../profiles/web                         | Progress: resolved 33, reused 0, downloaded 31, added 12
+.../profiles/web                         | Progress: resolved 33, reused 0, downloaded 31, added 24
+.../profiles/web                         | Progress: resolved 33, reused 0, downloaded 31, added 26
+.../profiles/web                         | Progress: resolved 33, reused 0, downloaded 31, added 29
+.../profiles/web                         | Progress: resolved 33, reused 0, downloaded 31, added 30
+.../profiles/web                         | Progress: resolved 33, reused 0, downloaded 31, added 31
+.../profiles/web                         | Progress: resolved 33, reused 0, downloaded 32, added 31
+.../profiles/web                         | Progress: resolved 33, reused 0, downloaded 33, added 31
+.../profiles/web                         | Progress: resolved 33, reused 0, downloaded 33, added 32
+.../profiles/web                         | Progress: resolved 33, reused 0, downloaded 33, added 33
+.../profiles/web                         | Progress: resolved 33, reused 0, downloaded 33, added 33, done
+Done in 19.2s using pnpm v11.8.0
+[e2e] 装出来的核心版本：1.0.0
+
+[e2e] DSH: http://127.0.0.1:57144/?token=***
+[e2e] workspace: C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-mmFy3K\documents\deepseek-harness\default-workspace
+
+[e2e] $ C:\hostedtoolcache\windows\node\24.24.0\x64\node.exe D:\a\dsh-invest\dsh-invest\node_modules\.pnpm\@playwright+test@1.66.1\node_modules\@playwright\test\cli.js test --config D:\a\dsh-invest\dsh-invest\playwright.config.ts e2e/install/core
+
+Running 4 tests using 1 worker
+
+  ok 1 [main] › e2e\install\core\01-core.spec.ts:15:1 › 只安装核心包，能查看安装指引、保存无数据源策略并打开宿主插件页 (9.2s)
+
+[e2e] $ pnpm pack --pack-destination C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-mmFy3K
+
+[e2e] $ pnpm pack --pack-destination C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-mmFy3K
+
+[e2e] $ dsh plugin --profile web add C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-mmFy3K\dsh-invest-1.0.0.tgz
+dsh: initialized profile web at C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-mmFy3K\install-OBA1Y2\profiles\web
+.../install-OBA1Y2/profiles/web          | Progress: resolved 0, reused 0, downloaded 1, added 0
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest file:C:/Users/RUNNER~1/AppData/Local/Temp/dsh-invest-e2e-home-mmFy3K/dsh-invest-1.0.0.tgz
+
+.../install-OBA1Y2/profiles/web          |  +33 +++
+.../install-OBA1Y2/profiles/web          | Progress: resolved 33, reused 32, downloaded 1, added 24
+.../install-OBA1Y2/profiles/web          | Progress: resolved 33, reused 32, downloaded 1, added 28
+.../install-OBA1Y2/profiles/web          | Progress: resolved 33, reused 32, downloaded 1, added 29
+.../install-OBA1Y2/profiles/web          | Progress: resolved 33, reused 32, downloaded 1, added 31
+.../install-OBA1Y2/profiles/web          | Progress: resolved 33, reused 32, downloaded 1, added 32
+.../install-OBA1Y2/profiles/web          | Progress: resolved 33, reused 32, downloaded 1, added 33
+.../install-OBA1Y2/profiles/web          | Progress: resolved 33, reused 32, downloaded 1, added 33, done
+Done in 7.6s using pnpm v11.8.0
+
+[e2e] $ dsh plugin --profile web add C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-mmFy3K\dsh-invest-provider-tencent-finance-0.7.17.tgz
+✓ Lockfile passes supply-chain policies (verified 14s ago)
+.../install-OBA1Y2/profiles/web          | Progress: resolved 0, reused 0, downloaded 1, added 0
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest-provider-tencent-finance file:C:/Users/RUNNER~1/AppData/Local/Temp/dsh-invest-e2e-home-mmFy3K/dsh-invest-provider-tencent-finance-0.7.17.tgz
+
+.../install-OBA1Y2/profiles/web          |   +1 +
+.../install-OBA1Y2/profiles/web          | Progress: resolved 34, reused 1, downloaded 1, added 1, done
+Done in 638ms using pnpm v11.8.0
+
+[e2e] $ dsh plugin --profile web add C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-mmFy3K\dsh-invest-provider-tushare-0.7.17.tgz
+✓ Lockfile passes supply-chain policies (verified 12s ago)
+.../install-OBA1Y2/profiles/web          | Progress: resolved 0, reused 1, downloaded 0, added 0
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest-provider-tushare file:C:/Users/RUNNER~1/AppData/Local/Temp/dsh-invest-e2e-home-mmFy3K/dsh-invest-provider-tushare-0.7.17.tgz
+
+.../install-OBA1Y2/profiles/web          |   +1 +
+.../install-OBA1Y2/profiles/web          | Progress: resolved 35, reused 2, downloaded 1, added 1, done
+Done in 633ms using pnpm v11.8.0
+  ok 2 [main] › e2e\install\core\02-providers.spec.ts:56:3 › 无市场偏好，依次安装核心、腾讯、TuShare (1.1m)
+
+[e2e] $ dsh plugin --profile web add C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-mmFy3K\dsh-invest-1.0.0.tgz
+dsh: initialized profile web at C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-mmFy3K\install-SQL4L9\profiles\web
+.../install-SQL4L9/profiles/web          | Progress: resolved 0, reused 1, downloaded 0, added 0
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest file:C:/Users/RUNNER~1/AppData/Local/Temp/dsh-invest-e2e-home-mmFy3K/dsh-invest-1.0.0.tgz
+
+.../install-SQL4L9/profiles/web          |  +33 +++
+.../install-SQL4L9/profiles/web          | Progress: resolved 33, reused 33, downloaded 0, added 16
+.../install-SQL4L9/profiles/web          | Progress: resolved 33, reused 33, downloaded 0, added 28
+.../install-SQL4L9/profiles/web          | Progress: resolved 33, reused 33, downloaded 0, added 29
+.../install-SQL4L9/profiles/web          | Progress: resolved 33, reused 33, downloaded 0, added 31
+.../install-SQL4L9/profiles/web          | Progress: resolved 33, reused 33, downloaded 0, added 32
+.../install-SQL4L9/profiles/web          | Progress: resolved 33, reused 33, downloaded 0, added 33
+.../install-SQL4L9/profiles/web          | Progress: resolved 33, reused 33, downloaded 0, added 33, done
+Done in 8.6s using pnpm v11.8.0
+
+[e2e] $ dsh plugin --profile web add C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-mmFy3K\dsh-invest-provider-tencent-finance-0.7.17.tgz
+✓ Lockfile passes supply-chain policies (verified 16s ago)
+.../install-SQL4L9/profiles/web          | Progress: resolved 0, reused 1, downloaded 0, added 0
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest-provider-tencent-finance file:C:/Users/RUNNER~1/AppData/Local/Temp/dsh-invest-e2e-home-mmFy3K/dsh-invest-provider-tencent-finance-0.7.17.tgz
+
+.../install-SQL4L9/profiles/web          |   +1 +
+.../install-SQL4L9/profiles/web          | Progress: resolved 34, reused 2, downloaded 0, added 1, done
+Done in 640ms using pnpm v11.8.0
+
+[e2e] $ dsh plugin --profile web add C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-mmFy3K\dsh-invest-provider-tushare-0.7.17.tgz
+✓ Lockfile passes supply-chain policies (verified 12s ago)
+.../install-SQL4L9/profiles/web          | Progress: resolved 0, reused 1, downloaded 0, added 0
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest-provider-tushare file:C:/Users/RUNNER~1/AppData/Local/Temp/dsh-invest-e2e-home-mmFy3K/dsh-invest-provider-tushare-0.7.17.tgz
+
+.../install-SQL4L9/profiles/web          |   +1 +
+.../install-SQL4L9/profiles/web          | Progress: resolved 35, reused 3, downloaded 0, added 1, done
+Done in 641ms using pnpm v11.8.0
+  ok 3 [main] › e2e\install\core\02-providers.spec.ts:56:3 › 港股优先于 A 股，依次安装核心、腾讯、TuShare (1.1m)
+
+[e2e] $ dsh plugin --profile web add dsh-invest-workbench@1.0.10
+dsh: initialized profile web at C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-mmFy3K\chain-xZankr\profiles\web
+.../chain-xZankr/profiles/web            | Progress: resolved 1, reused 0, downloaded 0, added 0
+[WARN] 2 deprecated subdependencies found: @opentelemetry/sdk-trace-base@2.12.0, @opentelemetry/sdk-trace-node@2.12.0
+.../chain-xZankr/profiles/web            | +178 ++++++++++++++++++
+.../chain-xZankr/profiles/web            | Progress: resolved 182, reused 0, downloaded 43, added 0
+.../chain-xZankr/profiles/web            | Progress: resolved 182, reused 0, downloaded 47, added 0
+.../chain-xZankr/profiles/web            | Progress: resolved 182, reused 25, downloaded 85, added 0
+.../chain-xZankr/profiles/web            | Progress: resolved 182, reused 25, downloaded 103, added 3
+.../chain-xZankr/profiles/web            | Progress: resolved 182, reused 25, downloaded 104, added 3
+.../chain-xZankr/profiles/web            | Progress: resolved 182, reused 25, downloaded 116, added 4
+.../chain-xZankr/profiles/web            | Progress: resolved 182, reused 25, downloaded 141, added 4
+.../chain-xZankr/profiles/web            | Progress: resolved 182, reused 25, downloaded 142, added 4
+.../chain-xZankr/profiles/web            | Progress: resolved 182, reused 25, downloaded 147, added 4
+.../chain-xZankr/profiles/web            | Progress: resolved 182, reused 25, downloaded 151, added 7
+.../chain-xZankr/profiles/web            | Progress: resolved 182, reused 25, downloaded 153, added 63
+.../chain-xZankr/profiles/web            | Progress: resolved 182, reused 25, downloaded 153, added 126
+.../chain-xZankr/profiles/web            | Progress: resolved 182, reused 25, downloaded 153, added 128
+.../chain-xZankr/profiles/web            | Progress: resolved 182, reused 25, downloaded 153, added 135
+.../chain-xZankr/profiles/web            | Progress: resolved 182, reused 25, downloaded 153, added 141
+.../chain-xZankr/profiles/web            | Progress: resolved 182, reused 25, downloaded 153, added 165
+.../chain-xZankr/profiles/web            | Progress: resolved 182, reused 25, downloaded 153, added 175
+.../chain-xZankr/profiles/web            | Progress: resolved 182, reused 25, downloaded 153, added 178, done
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest-workbench 1.0.10 (1.0.15 is available)
+
+Done in 20.2s using pnpm v11.8.0
+
+[e2e] $ dsh plugin --profile web add dsh-invest-app-world@0.1.5
+✓ Lockfile passes supply-chain policies (verified 1s ago)
+.../chain-xZankr/profiles/web            | Progress: resolved 1, reused 0, downloaded 0, added 0
+[WARN] 2 deprecated subdependencies found: @opentelemetry/sdk-trace-base@2.12.0, @opentelemetry/sdk-trace-node@2.12.0
+.../chain-xZankr/profiles/web            |   +2 +
+.../chain-xZankr/profiles/web            | Progress: resolved 184, reused 178, downloaded 1, added 1
+.../chain-xZankr/profiles/web            | Progress: resolved 184, reused 178, downloaded 2, added 2, done
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest-app-world 0.1.5 (0.1.10 is available)
+
+Done in 2.4s using pnpm v11.8.0
+
+[e2e] $ dsh plugin --profile web add dsh-invest-app-industry-chain@0.1.1
+✓ Lockfile passes supply-chain policies (verified 2s ago)
+.../chain-xZankr/profiles/web            | Progress: resolved 1, reused 0, downloaded 0, added 0
+[WARN] 2 deprecated subdependencies found: @opentelemetry/sdk-trace-base@2.12.0, @opentelemetry/sdk-trace-node@2.12.0
+.../chain-xZankr/profiles/web            |   +1 +
+.../chain-xZankr/profiles/web            | Progress: resolved 185, reused 180, downloaded 1, added 1, done
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest-app-industry-chain 0.1.1 (0.1.6 is available)
+
+Done in 1.1s using pnpm v11.8.0
+  ok 4 [main] › e2e\install\core\03-industry-chain.spec.ts:16:1 › 安装 dsh-invest-app-industry-chain 后能打开产业链并保留世界 (43.7s)
+
+  4 passed (3.1m)
+[e2e] 保留现场: dshHome=C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-mmFy3K workspace=C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-mmFy3K\documents\deepseek-harness\default-workspace

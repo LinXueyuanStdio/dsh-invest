@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="dsh-invest-provider-tiger" viewBox="0 0 100 100" width="128" height="128">
+<rect width="100" height="100" rx="22" fill="#fff"/>
+<g fill="none"><circle cx="50" cy="50" r="45" fill="#150b07"/><circle cx="50" cy="50" r="42" fill="#ffdc00"/><path fill="#150b07" fill-rule="evenodd" d="M7 51Q47 69 63 34Q73 12 82 34Q72 81 23 81ZM31 62 33 78 44 76 39 61ZM45 59 54 72 62 67 52 54ZM58 50 69 62Q78 45 78 34Q73 21 66 39L74 47 62 44ZM16 58 22 77 27 77 25 61Z"/></g>
+<rect x=".5" y=".5" width="99" height="99" rx="21.5" fill="none" stroke="#152349" stroke-opacity=".08"/>
+</svg>

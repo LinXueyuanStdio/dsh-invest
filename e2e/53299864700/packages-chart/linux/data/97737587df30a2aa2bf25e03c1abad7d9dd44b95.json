@@ -1,0 +1,2765 @@
+{
+  "chart": "pine-flow-1798895260430",
+  "run": "pine-flow-1798895260430-20270102-130752910",
+  "url": "https://data-api.binance.vision/api/v3/trades?symbol=AVAXUSDT&limit=1000",
+  "source": "//@version=6\nstrategy(\"AVAX Order Flow\", initial_capital=1000000)\nfp = request.footprint(1)\ndelta = na(fp) ? na : fp.delta()\nplot(delta, \"Buy volume - sell volume\")\nif not na(delta) and bar_index % 2 == 0\n    strategy.entry(\"Flow\", delta > 0 ? strategy.long : strategy.short, qty=math.abs(delta))\nif bar_index % 2 == 1\n    strategy.close(\"Flow\")",
+  "flow": [
+    {
+      "time": 1798894860000,
+      "count": 60,
+      "buy": 242.4200000000001,
+      "sell": 107.11,
+      "delta": 135.31000000000012,
+      "open": 5.252
+    },
+    {
+      "time": 1798894920000,
+      "count": 89,
+      "buy": 306.51000000000005,
+      "sell": 92.25999999999999,
+      "delta": 214.25000000000006,
+      "open": 5.26
+    },
+    {
+      "time": 1798894980000,
+      "count": 40,
+      "buy": 56.349999999999994,
+      "sell": 522.74,
+      "delta": -466.39,
+      "open": 5.263
+    },
+    {
+      "time": 1798895040000,
+      "count": 64,
+      "buy": 61.66,
+      "sell": 2906.3400000000006,
+      "delta": -2844.6800000000007,
+      "open": 5.266
+    },
+    {
+      "time": 1798895100000,
+      "count": 42,
+      "buy": 137.36,
+      "sell": 37.81,
+      "delta": 99.55000000000001,
+      "open": 5.265
+    }
+  ],
+  "report": {
+    "runName": "pine-flow-1798895260430-20270102-130752910",
+    "chartSlug": "pine-flow-1798895260430",
+    "mode": "strategy",
+    "initialCash": 1000000,
+    "metrics": {
+      "finalEquity": 1000000.87232,
+      "totalReturnPct": 0.000087,
+      "maxDrawdownPct": 0.000047,
+      "sharpe": 917.305599,
+      "sortino": 0,
+      "trades": 2
+    },
+    "scriptHash": "148c24cdc4a56b7fa8b1f7761ffee8bef7d50c7b503525bdd1963cc4e29c5ea5",
+    "studyId": "s_myefsric_1x6",
+    "inputs": {},
+    "from": 1798894860000,
+    "to": 1798895100000,
+    "tradeCount": 2,
+    "trades": [
+      {
+        "entryTime": 1798894920000,
+        "entryPrice": 5.26,
+        "exitTime": 1798894980000,
+        "exitPrice": 5.263,
+        "qty": 135.31,
+        "pnl": 0.40593
+      },
+      {
+        "entryTime": 1798895040000,
+        "entryPrice": 5.266,
+        "exitTime": 1798895100000,
+        "exitPrice": 5.265,
+        "qty": -466.39,
+        "pnl": 0.46639
+      }
+    ],
+    "equity": [
+      {
+        "time": 1798894860000,
+        "value": 1000000
+      },
+      {
+        "time": 1798894920000,
+        "value": 1000000.27062
+      },
+      {
+        "time": 1798894980000,
+        "value": 1000000.40593
+      },
+      {
+        "time": 1798895040000,
+        "value": 1000000.87232
+      },
+      {
+        "time": 1798895100000,
+        "value": 1000000.87232
+      }
+    ]
+  },
+  "rows": [
+    {
+      "id": 480373472,
+      "price": "5.25200000",
+      "qty": "6.38000000",
+      "quoteQty": "33.50776000",
+      "time": 1798894861153,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373473,
+      "price": "5.25200000",
+      "qty": "0.96000000",
+      "quoteQty": "5.04192000",
+      "time": 1798894862039,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373474,
+      "price": "5.25200000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25200000",
+      "time": 1798894862039,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373475,
+      "price": "5.25200000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25200000",
+      "time": 1798894862039,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373476,
+      "price": "5.25200000",
+      "qty": "3.00000000",
+      "quoteQty": "15.75600000",
+      "time": 1798894862039,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373477,
+      "price": "5.25200000",
+      "qty": "3.00000000",
+      "quoteQty": "15.75600000",
+      "time": 1798894862039,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373478,
+      "price": "5.25200000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25200000",
+      "time": 1798894862039,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373479,
+      "price": "5.25200000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25200000",
+      "time": 1798894866134,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373480,
+      "price": "5.25200000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25200000",
+      "time": 1798894866134,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373481,
+      "price": "5.25200000",
+      "qty": "130.26000000",
+      "quoteQty": "684.12552000",
+      "time": 1798894866134,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373482,
+      "price": "5.25200000",
+      "qty": "2.00000000",
+      "quoteQty": "10.50400000",
+      "time": 1798894866134,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373483,
+      "price": "5.25200000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25200000",
+      "time": 1798894866134,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373484,
+      "price": "5.25300000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25300000",
+      "time": 1798894866495,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373485,
+      "price": "5.25300000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25300000",
+      "time": 1798894866495,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373486,
+      "price": "5.25300000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25300000",
+      "time": 1798894866495,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373487,
+      "price": "5.25400000",
+      "qty": "1.05000000",
+      "quoteQty": "5.51670000",
+      "time": 1798894867549,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373488,
+      "price": "5.25400000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25400000",
+      "time": 1798894867549,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373489,
+      "price": "5.25400000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25400000",
+      "time": 1798894867549,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373490,
+      "price": "5.25400000",
+      "qty": "3.00000000",
+      "quoteQty": "15.76200000",
+      "time": 1798894867549,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373491,
+      "price": "5.25400000",
+      "qty": "3.00000000",
+      "quoteQty": "15.76200000",
+      "time": 1798894867549,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373492,
+      "price": "5.25400000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25400000",
+      "time": 1798894867549,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373493,
+      "price": "5.25500000",
+      "qty": "1.05000000",
+      "quoteQty": "5.51775000",
+      "time": 1798894868598,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373494,
+      "price": "5.25500000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25500000",
+      "time": 1798894868598,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373495,
+      "price": "5.25500000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25500000",
+      "time": 1798894868598,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373496,
+      "price": "5.25500000",
+      "qty": "3.00000000",
+      "quoteQty": "15.76500000",
+      "time": 1798894868598,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373497,
+      "price": "5.25500000",
+      "qty": "3.00000000",
+      "quoteQty": "15.76500000",
+      "time": 1798894868598,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373498,
+      "price": "5.25500000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25500000",
+      "time": 1798894868598,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373499,
+      "price": "5.25500000",
+      "qty": "90.77000000",
+      "quoteQty": "476.99635000",
+      "time": 1798894873571,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373500,
+      "price": "5.25600000",
+      "qty": "1.05000000",
+      "quoteQty": "5.51880000",
+      "time": 1798894899276,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373501,
+      "price": "5.25600000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25600000",
+      "time": 1798894899276,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373502,
+      "price": "5.25600000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25600000",
+      "time": 1798894899276,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373503,
+      "price": "5.25600000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25600000",
+      "time": 1798894899276,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373504,
+      "price": "5.25700000",
+      "qty": "1.05000000",
+      "quoteQty": "5.51985000",
+      "time": 1798894900855,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373505,
+      "price": "5.25700000",
+      "qty": "2.86000000",
+      "quoteQty": "15.03502000",
+      "time": 1798894900855,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373506,
+      "price": "5.25800000",
+      "qty": "1.05000000",
+      "quoteQty": "5.52090000",
+      "time": 1798894914821,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373507,
+      "price": "5.25800000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25800000",
+      "time": 1798894914821,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373508,
+      "price": "5.25800000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25800000",
+      "time": 1798894914821,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373509,
+      "price": "5.25800000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25800000",
+      "time": 1798894914821,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373510,
+      "price": "5.25900000",
+      "qty": "0.98000000",
+      "quoteQty": "5.15382000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373511,
+      "price": "5.25900000",
+      "qty": "1.43000000",
+      "quoteQty": "7.52037000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373512,
+      "price": "5.25900000",
+      "qty": "0.96000000",
+      "quoteQty": "5.04864000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373513,
+      "price": "5.25900000",
+      "qty": "1.43000000",
+      "quoteQty": "7.52037000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373514,
+      "price": "5.25900000",
+      "qty": "2.20000000",
+      "quoteQty": "11.56980000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373515,
+      "price": "5.25900000",
+      "qty": "0.80000000",
+      "quoteQty": "4.20720000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373516,
+      "price": "5.25900000",
+      "qty": "3.00000000",
+      "quoteQty": "15.77700000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373517,
+      "price": "5.25900000",
+      "qty": "1.05000000",
+      "quoteQty": "5.52195000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373518,
+      "price": "5.25900000",
+      "qty": "1.90000000",
+      "quoteQty": "9.99210000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373519,
+      "price": "5.25900000",
+      "qty": "0.25000000",
+      "quoteQty": "1.31475000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373520,
+      "price": "5.25900000",
+      "qty": "0.80000000",
+      "quoteQty": "4.20720000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373521,
+      "price": "5.25900000",
+      "qty": "6.20000000",
+      "quoteQty": "32.60580000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373522,
+      "price": "5.25900000",
+      "qty": "7.00000000",
+      "quoteQty": "36.81300000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373523,
+      "price": "5.25900000",
+      "qty": "7.00000000",
+      "quoteQty": "36.81300000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373524,
+      "price": "5.25900000",
+      "qty": "7.00000000",
+      "quoteQty": "36.81300000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373525,
+      "price": "5.25900000",
+      "qty": "7.00000000",
+      "quoteQty": "36.81300000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373526,
+      "price": "5.25900000",
+      "qty": "4.00000000",
+      "quoteQty": "21.03600000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373527,
+      "price": "5.25900000",
+      "qty": "4.00000000",
+      "quoteQty": "21.03600000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373528,
+      "price": "5.25900000",
+      "qty": "7.00000000",
+      "quoteQty": "36.81300000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373529,
+      "price": "5.25900000",
+      "qty": "7.00000000",
+      "quoteQty": "36.81300000",
+      "time": 1798894914822,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373530,
+      "price": "5.25900000",
+      "qty": "1.00000000",
+      "quoteQty": "5.25900000",
+      "time": 1798894914823,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373531,
+      "price": "5.25900000",
+      "qty": "0.05000000",
+      "quoteQty": "0.26295000",
+      "time": 1798894914823,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373532,
+      "price": "5.26000000",
+      "qty": "1.05000000",
+      "quoteQty": "5.52300000",
+      "time": 1798894927069,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373533,
+      "price": "5.26000000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26000000",
+      "time": 1798894927069,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373534,
+      "price": "5.26000000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26000000",
+      "time": 1798894927069,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373535,
+      "price": "5.26000000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26000000",
+      "time": 1798894927071,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373536,
+      "price": "5.26000000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26000000",
+      "time": 1798894927071,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373537,
+      "price": "5.26000000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26000000",
+      "time": 1798894927282,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373538,
+      "price": "5.26000000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26000000",
+      "time": 1798894927282,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373539,
+      "price": "5.26000000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26000000",
+      "time": 1798894927282,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373540,
+      "price": "5.26100000",
+      "qty": "3.41000000",
+      "quoteQty": "17.94001000",
+      "time": 1798894930825,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373541,
+      "price": "5.26100000",
+      "qty": "4.37000000",
+      "quoteQty": "22.99057000",
+      "time": 1798894930826,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373542,
+      "price": "5.26100000",
+      "qty": "1.81000000",
+      "quoteQty": "9.52241000",
+      "time": 1798894931068,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373543,
+      "price": "5.26100000",
+      "qty": "7.00000000",
+      "quoteQty": "36.82700000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373544,
+      "price": "5.26100000",
+      "qty": "7.00000000",
+      "quoteQty": "36.82700000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373545,
+      "price": "5.26100000",
+      "qty": "2.95000000",
+      "quoteQty": "15.51995000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373546,
+      "price": "5.26100000",
+      "qty": "1.05000000",
+      "quoteQty": "5.52405000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373547,
+      "price": "5.26100000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26100000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373548,
+      "price": "5.26100000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26100000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373549,
+      "price": "5.26100000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26100000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373550,
+      "price": "5.26200000",
+      "qty": "3.00000000",
+      "quoteQty": "15.78600000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373551,
+      "price": "5.26200000",
+      "qty": "3.00000000",
+      "quoteQty": "15.78600000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373552,
+      "price": "5.26200000",
+      "qty": "0.97000000",
+      "quoteQty": "5.10414000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373553,
+      "price": "5.26200000",
+      "qty": "0.03000000",
+      "quoteQty": "0.15786000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373554,
+      "price": "5.26200000",
+      "qty": "1.02000000",
+      "quoteQty": "5.36724000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373555,
+      "price": "5.26200000",
+      "qty": "1.90000000",
+      "quoteQty": "9.99780000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373556,
+      "price": "5.26200000",
+      "qty": "1.43000000",
+      "quoteQty": "7.52466000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373557,
+      "price": "5.26200000",
+      "qty": "1.43000000",
+      "quoteQty": "7.52466000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373558,
+      "price": "5.26200000",
+      "qty": "1.22000000",
+      "quoteQty": "6.41964000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373559,
+      "price": "5.26200000",
+      "qty": "0.86000000",
+      "quoteQty": "4.52532000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373560,
+      "price": "5.26200000",
+      "qty": "1.05000000",
+      "quoteQty": "5.52510000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373561,
+      "price": "5.26200000",
+      "qty": "1.90000000",
+      "quoteQty": "9.99780000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373562,
+      "price": "5.26200000",
+      "qty": "0.19000000",
+      "quoteQty": "0.99978000",
+      "time": 1798894934284,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373563,
+      "price": "5.26200000",
+      "qty": "1.71000000",
+      "quoteQty": "8.99802000",
+      "time": 1798894934285,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373564,
+      "price": "5.26200000",
+      "qty": "2.86000000",
+      "quoteQty": "15.04932000",
+      "time": 1798894934285,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373565,
+      "price": "5.26200000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26200000",
+      "time": 1798894934285,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373566,
+      "price": "5.26200000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26200000",
+      "time": 1798894934285,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373567,
+      "price": "5.26200000",
+      "qty": "0.43000000",
+      "quoteQty": "2.26266000",
+      "time": 1798894934285,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373568,
+      "price": "5.26200000",
+      "qty": "0.53000000",
+      "quoteQty": "2.78886000",
+      "time": 1798894934285,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373569,
+      "price": "5.26200000",
+      "qty": "6.47000000",
+      "quoteQty": "34.04514000",
+      "time": 1798894934285,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373570,
+      "price": "5.26200000",
+      "qty": "4.00000000",
+      "quoteQty": "21.04800000",
+      "time": 1798894934286,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373571,
+      "price": "5.26200000",
+      "qty": "1.05000000",
+      "quoteQty": "5.52510000",
+      "time": 1798894934286,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373572,
+      "price": "5.26300000",
+      "qty": "3.00000000",
+      "quoteQty": "15.78900000",
+      "time": 1798894936694,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373573,
+      "price": "5.26300000",
+      "qty": "3.00000000",
+      "quoteQty": "15.78900000",
+      "time": 1798894936694,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373574,
+      "price": "5.26300000",
+      "qty": "3.13000000",
+      "quoteQty": "16.47319000",
+      "time": 1798894936694,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373575,
+      "price": "5.26300000",
+      "qty": "1.05000000",
+      "quoteQty": "5.52615000",
+      "time": 1798894936694,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373576,
+      "price": "5.26300000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26300000",
+      "time": 1798894936694,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373577,
+      "price": "5.26300000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26300000",
+      "time": 1798894936694,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373578,
+      "price": "5.26300000",
+      "qty": "87.76000000",
+      "quoteQty": "461.88088000",
+      "time": 1798894936694,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373579,
+      "price": "5.26300000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26300000",
+      "time": 1798894943722,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373580,
+      "price": "5.26300000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26300000",
+      "time": 1798894943722,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373581,
+      "price": "5.26300000",
+      "qty": "36.10000000",
+      "quoteQty": "189.99430000",
+      "time": 1798894943722,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373582,
+      "price": "5.26200000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26200000",
+      "time": 1798894945957,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373583,
+      "price": "5.26200000",
+      "qty": "3.00000000",
+      "quoteQty": "15.78600000",
+      "time": 1798894945957,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373584,
+      "price": "5.26200000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26200000",
+      "time": 1798894945957,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373585,
+      "price": "5.26400000",
+      "qty": "1.05000000",
+      "quoteQty": "5.52720000",
+      "time": 1798894956853,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373586,
+      "price": "5.26400000",
+      "qty": "2.85000000",
+      "quoteQty": "15.00240000",
+      "time": 1798894956853,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373587,
+      "price": "5.26400000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26400000",
+      "time": 1798894956853,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373588,
+      "price": "5.26400000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26400000",
+      "time": 1798894956853,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373589,
+      "price": "5.26400000",
+      "qty": "1.10000000",
+      "quoteQty": "5.79040000",
+      "time": 1798894956853,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373590,
+      "price": "5.26400000",
+      "qty": "7.00000000",
+      "quoteQty": "36.84800000",
+      "time": 1798894956853,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373591,
+      "price": "5.26400000",
+      "qty": "45.77000000",
+      "quoteQty": "240.93328000",
+      "time": 1798894956853,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373592,
+      "price": "5.26400000",
+      "qty": "7.00000000",
+      "quoteQty": "36.84800000",
+      "time": 1798894956853,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373593,
+      "price": "5.26400000",
+      "qty": "7.00000000",
+      "quoteQty": "36.84800000",
+      "time": 1798894956853,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373594,
+      "price": "5.26400000",
+      "qty": "7.00000000",
+      "quoteQty": "36.84800000",
+      "time": 1798894956853,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373595,
+      "price": "5.26400000",
+      "qty": "7.00000000",
+      "quoteQty": "36.84800000",
+      "time": 1798894956853,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373596,
+      "price": "5.26400000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26400000",
+      "time": 1798894956853,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373597,
+      "price": "5.26500000",
+      "qty": "0.97000000",
+      "quoteQty": "5.10705000",
+      "time": 1798894956853,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373598,
+      "price": "5.26500000",
+      "qty": "1.43000000",
+      "quoteQty": "7.52895000",
+      "time": 1798894956853,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373599,
+      "price": "5.26500000",
+      "qty": "0.60000000",
+      "quoteQty": "3.15900000",
+      "time": 1798894956853,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373600,
+      "price": "5.26500000",
+      "qty": "1.01000000",
+      "quoteQty": "5.31765000",
+      "time": 1798894958726,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373601,
+      "price": "5.26400000",
+      "qty": "2.02000000",
+      "quoteQty": "10.63328000",
+      "time": 1798894959888,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373602,
+      "price": "5.26400000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26400000",
+      "time": 1798894961332,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373603,
+      "price": "5.26400000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26400000",
+      "time": 1798894961332,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373604,
+      "price": "5.26400000",
+      "qty": "23.95000000",
+      "quoteQty": "126.07280000",
+      "time": 1798894961332,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373605,
+      "price": "5.26400000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26400000",
+      "time": 1798894961332,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373606,
+      "price": "5.26300000",
+      "qty": "3.00000000",
+      "quoteQty": "15.78900000",
+      "time": 1798894962610,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373607,
+      "price": "5.26300000",
+      "qty": "3.00000000",
+      "quoteQty": "15.78900000",
+      "time": 1798894962610,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373608,
+      "price": "5.26300000",
+      "qty": "2.86000000",
+      "quoteQty": "15.05218000",
+      "time": 1798894962610,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373609,
+      "price": "5.26300000",
+      "qty": "1.43000000",
+      "quoteQty": "7.52609000",
+      "time": 1798894962610,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373610,
+      "price": "5.26300000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26300000",
+      "time": 1798894962610,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373611,
+      "price": "5.26300000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26300000",
+      "time": 1798894962610,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373612,
+      "price": "5.26300000",
+      "qty": "8.00000000",
+      "quoteQty": "42.10400000",
+      "time": 1798894962610,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373613,
+      "price": "5.26300000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26300000",
+      "time": 1798894962610,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373614,
+      "price": "5.26200000",
+      "qty": "4.53000000",
+      "quoteQty": "23.83686000",
+      "time": 1798894966753,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373615,
+      "price": "5.26200000",
+      "qty": "1.43000000",
+      "quoteQty": "7.52466000",
+      "time": 1798894966753,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373616,
+      "price": "5.26200000",
+      "qty": "1.05000000",
+      "quoteQty": "5.52510000",
+      "time": 1798894966753,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373617,
+      "price": "5.26200000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26200000",
+      "time": 1798894966753,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373618,
+      "price": "5.26200000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26200000",
+      "time": 1798894966753,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373619,
+      "price": "5.26200000",
+      "qty": "8.00000000",
+      "quoteQty": "42.09600000",
+      "time": 1798894966753,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373620,
+      "price": "5.26200000",
+      "qty": "19.99000000",
+      "quoteQty": "105.18738000",
+      "time": 1798894966753,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373621,
+      "price": "5.26300000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26300000",
+      "time": 1798894980952,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373622,
+      "price": "5.26300000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26300000",
+      "time": 1798894980952,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373623,
+      "price": "5.26300000",
+      "qty": "2.86000000",
+      "quoteQty": "15.05218000",
+      "time": 1798894980952,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373624,
+      "price": "5.26300000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26300000",
+      "time": 1798894980952,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373625,
+      "price": "5.26400000",
+      "qty": "2.84000000",
+      "quoteQty": "14.94976000",
+      "time": 1798895012779,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373626,
+      "price": "5.26500000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26500000",
+      "time": 1798895014456,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373627,
+      "price": "5.26500000",
+      "qty": "0.25000000",
+      "quoteQty": "1.31625000",
+      "time": 1798895014456,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373628,
+      "price": "5.26500000",
+      "qty": "0.75000000",
+      "quoteQty": "3.94875000",
+      "time": 1798895014456,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373629,
+      "price": "5.26500000",
+      "qty": "2.85000000",
+      "quoteQty": "15.00525000",
+      "time": 1798895014456,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373630,
+      "price": "5.26500000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26500000",
+      "time": 1798895014456,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373631,
+      "price": "5.26600000",
+      "qty": "1.05000000",
+      "quoteQty": "5.52930000",
+      "time": 1798895020948,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373632,
+      "price": "5.26600000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26600000",
+      "time": 1798895020948,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373633,
+      "price": "5.26600000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26600000",
+      "time": 1798895020948,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373634,
+      "price": "5.26600000",
+      "qty": "2.85000000",
+      "quoteQty": "15.00810000",
+      "time": 1798895020948,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373635,
+      "price": "5.26600000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26600000",
+      "time": 1798895020948,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373636,
+      "price": "5.26700000",
+      "qty": "0.10000000",
+      "quoteQty": "0.52670000",
+      "time": 1798895020948,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373637,
+      "price": "5.26700000",
+      "qty": "2.90000000",
+      "quoteQty": "15.27430000",
+      "time": 1798895020948,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373638,
+      "price": "5.26700000",
+      "qty": "0.97000000",
+      "quoteQty": "5.10899000",
+      "time": 1798895020948,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373639,
+      "price": "5.26700000",
+      "qty": "1.90000000",
+      "quoteQty": "10.00730000",
+      "time": 1798895020948,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373640,
+      "price": "5.26700000",
+      "qty": "1.23000000",
+      "quoteQty": "6.47841000",
+      "time": 1798895020948,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373641,
+      "price": "5.26700000",
+      "qty": "0.20000000",
+      "quoteQty": "1.05340000",
+      "time": 1798895020949,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373642,
+      "price": "5.26700000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00365000",
+      "time": 1798895020949,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373643,
+      "price": "5.26700000",
+      "qty": "1.05000000",
+      "quoteQty": "5.53035000",
+      "time": 1798895020949,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373644,
+      "price": "5.26700000",
+      "qty": "0.96000000",
+      "quoteQty": "5.05632000",
+      "time": 1798895020949,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373645,
+      "price": "5.26700000",
+      "qty": "3.84000000",
+      "quoteQty": "20.22528000",
+      "time": 1798895020949,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373646,
+      "price": "5.26700000",
+      "qty": "7.00000000",
+      "quoteQty": "36.86900000",
+      "time": 1798895020949,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373647,
+      "price": "5.26700000",
+      "qty": "7.00000000",
+      "quoteQty": "36.86900000",
+      "time": 1798895020949,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373648,
+      "price": "5.26700000",
+      "qty": "4.00000000",
+      "quoteQty": "21.06800000",
+      "time": 1798895020949,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373649,
+      "price": "5.26600000",
+      "qty": "237.31000000",
+      "quoteQty": "1249.67446000",
+      "time": 1798895020982,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373650,
+      "price": "5.26600000",
+      "qty": "237.31000000",
+      "quoteQty": "1249.67446000",
+      "time": 1798895020982,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373651,
+      "price": "5.26600000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26600000",
+      "time": 1798895020982,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373652,
+      "price": "5.26600000",
+      "qty": "11.76000000",
+      "quoteQty": "61.92816000",
+      "time": 1798895020982,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373653,
+      "price": "5.26600000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26600000",
+      "time": 1798895020982,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373654,
+      "price": "5.26600000",
+      "qty": "24.24000000",
+      "quoteQty": "127.64784000",
+      "time": 1798895020982,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373655,
+      "price": "5.26600000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26600000",
+      "time": 1798895036401,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373656,
+      "price": "5.26600000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26600000",
+      "time": 1798895036401,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373657,
+      "price": "5.26600000",
+      "qty": "2.85000000",
+      "quoteQty": "15.00810000",
+      "time": 1798895036401,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373658,
+      "price": "5.26600000",
+      "qty": "1.43000000",
+      "quoteQty": "7.53038000",
+      "time": 1798895036401,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373659,
+      "price": "5.26600000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26600000",
+      "time": 1798895036401,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373660,
+      "price": "5.26600000",
+      "qty": "5.64000000",
+      "quoteQty": "29.70024000",
+      "time": 1798895036519,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373661,
+      "price": "5.26600000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26600000",
+      "time": 1798895055998,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373662,
+      "price": "5.26600000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26600000",
+      "time": 1798895055998,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373663,
+      "price": "5.26600000",
+      "qty": "39.58000000",
+      "quoteQty": "208.42828000",
+      "time": 1798895055998,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373664,
+      "price": "5.26600000",
+      "qty": "2.85000000",
+      "quoteQty": "15.00810000",
+      "time": 1798895055998,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373665,
+      "price": "5.26600000",
+      "qty": "3.00000000",
+      "quoteQty": "15.79800000",
+      "time": 1798895055998,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373666,
+      "price": "5.26600000",
+      "qty": "3.00000000",
+      "quoteQty": "15.79800000",
+      "time": 1798895055998,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373667,
+      "price": "5.26600000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26600000",
+      "time": 1798895055998,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373668,
+      "price": "5.26700000",
+      "qty": "2.85000000",
+      "quoteQty": "15.01095000",
+      "time": 1798895074383,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373669,
+      "price": "5.26600000",
+      "qty": "1.43000000",
+      "quoteQty": "7.53038000",
+      "time": 1798895074563,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373670,
+      "price": "5.26600000",
+      "qty": "7.99000000",
+      "quoteQty": "42.07534000",
+      "time": 1798895074563,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373671,
+      "price": "5.26600000",
+      "qty": "9.42000000",
+      "quoteQty": "49.60572000",
+      "time": 1798895074563,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373672,
+      "price": "5.26600000",
+      "qty": "13.95000000",
+      "quoteQty": "73.46070000",
+      "time": 1798895074614,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373673,
+      "price": "5.26600000",
+      "qty": "8.59000000",
+      "quoteQty": "45.23494000",
+      "time": 1798895074663,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373674,
+      "price": "5.26600000",
+      "qty": "116.91000000",
+      "quoteQty": "615.64806000",
+      "time": 1798895074966,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373675,
+      "price": "5.26600000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26600000",
+      "time": 1798895074966,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373676,
+      "price": "5.26600000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26600000",
+      "time": 1798895074966,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373677,
+      "price": "5.26600000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26600000",
+      "time": 1798895074966,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373678,
+      "price": "5.26500000",
+      "qty": "19.00000000",
+      "quoteQty": "100.03500000",
+      "time": 1798895078084,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373679,
+      "price": "5.26500000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00175000",
+      "time": 1798895078108,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373680,
+      "price": "5.26500000",
+      "qty": "6.01000000",
+      "quoteQty": "31.64265000",
+      "time": 1798895078109,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373681,
+      "price": "5.26500000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00175000",
+      "time": 1798895078158,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373682,
+      "price": "5.26500000",
+      "qty": "242.38000000",
+      "quoteQty": "1276.13070000",
+      "time": 1798895078159,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373683,
+      "price": "5.26500000",
+      "qty": "4.82000000",
+      "quoteQty": "25.37730000",
+      "time": 1798895078180,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373684,
+      "price": "5.26500000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00175000",
+      "time": 1798895078208,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373685,
+      "price": "5.26500000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00175000",
+      "time": 1798895078212,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373686,
+      "price": "5.26500000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00175000",
+      "time": 1798895078222,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373687,
+      "price": "5.26500000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00175000",
+      "time": 1798895078308,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373688,
+      "price": "5.26500000",
+      "qty": "6.36000000",
+      "quoteQty": "33.48540000",
+      "time": 1798895078309,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373689,
+      "price": "5.26500000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00175000",
+      "time": 1798895078311,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373690,
+      "price": "5.26500000",
+      "qty": "4.22000000",
+      "quoteQty": "22.21830000",
+      "time": 1798895078371,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373691,
+      "price": "5.26500000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00175000",
+      "time": 1798895078372,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373692,
+      "price": "5.26500000",
+      "qty": "125.98000000",
+      "quoteQty": "663.28470000",
+      "time": 1798895078372,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373693,
+      "price": "5.26500000",
+      "qty": "11.64000000",
+      "quoteQty": "61.28460000",
+      "time": 1798895078482,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373694,
+      "price": "5.26500000",
+      "qty": "1.06000000",
+      "quoteQty": "5.58090000",
+      "time": 1798895078492,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373695,
+      "price": "5.26500000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00175000",
+      "time": 1798895078493,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373696,
+      "price": "5.26500000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00175000",
+      "time": 1798895078502,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373697,
+      "price": "5.26500000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00175000",
+      "time": 1798895078512,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373698,
+      "price": "5.26500000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00175000",
+      "time": 1798895078522,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373699,
+      "price": "5.26500000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00175000",
+      "time": 1798895078523,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373700,
+      "price": "5.26500000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00175000",
+      "time": 1798895078532,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373701,
+      "price": "5.26500000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00175000",
+      "time": 1798895078542,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373702,
+      "price": "5.26500000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26500000",
+      "time": 1798895078552,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373703,
+      "price": "5.26500000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00175000",
+      "time": 1798895078554,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373704,
+      "price": "5.26500000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00175000",
+      "time": 1798895078562,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373705,
+      "price": "5.26500000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00175000",
+      "time": 1798895078572,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373706,
+      "price": "5.26500000",
+      "qty": "23.70000000",
+      "quoteQty": "124.78050000",
+      "time": 1798895083212,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373707,
+      "price": "5.26600000",
+      "qty": "10.23000000",
+      "quoteQty": "53.87118000",
+      "time": 1798895098150,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373708,
+      "price": "5.26500000",
+      "qty": "91.08000000",
+      "quoteQty": "479.53620000",
+      "time": 1798895099857,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373709,
+      "price": "5.26500000",
+      "qty": "153.22000000",
+      "quoteQty": "806.70330000",
+      "time": 1798895099861,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373710,
+      "price": "5.26500000",
+      "qty": "168.54000000",
+      "quoteQty": "887.36310000",
+      "time": 1798895099861,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373711,
+      "price": "5.26500000",
+      "qty": "147.78000000",
+      "quoteQty": "778.06170000",
+      "time": 1798895099861,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373712,
+      "price": "5.26500000",
+      "qty": "209.29000000",
+      "quoteQty": "1101.91185000",
+      "time": 1798895099861,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373713,
+      "price": "5.26500000",
+      "qty": "153.36000000",
+      "quoteQty": "807.44040000",
+      "time": 1798895099862,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373714,
+      "price": "5.26500000",
+      "qty": "130.98000000",
+      "quoteQty": "689.60970000",
+      "time": 1798895099862,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373715,
+      "price": "5.26500000",
+      "qty": "19.00000000",
+      "quoteQty": "100.03500000",
+      "time": 1798895099880,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373716,
+      "price": "5.26500000",
+      "qty": "1.02000000",
+      "quoteQty": "5.37030000",
+      "time": 1798895099882,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373717,
+      "price": "5.26500000",
+      "qty": "0.95000000",
+      "quoteQty": "5.00175000",
+      "time": 1798895099892,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373718,
+      "price": "5.26500000",
+      "qty": "5.67000000",
+      "quoteQty": "29.85255000",
+      "time": 1798895099906,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373719,
+      "price": "5.26500000",
+      "qty": "258.74000000",
+      "quoteQty": "1362.26610000",
+      "time": 1798895099908,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373720,
+      "price": "5.26500000",
+      "qty": "841.29000000",
+      "quoteQty": "4429.39185000",
+      "time": 1798895099912,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373721,
+      "price": "5.26500000",
+      "qty": "1.05000000",
+      "quoteQty": "5.52825000",
+      "time": 1798895099912,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373722,
+      "price": "5.26500000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26500000",
+      "time": 1798895099912,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373723,
+      "price": "5.26500000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26500000",
+      "time": 1798895099912,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373724,
+      "price": "5.26500000",
+      "qty": "94.96000000",
+      "quoteQty": "499.96440000",
+      "time": 1798895099912,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373725,
+      "price": "5.26500000",
+      "qty": "44.05000000",
+      "quoteQty": "231.92325000",
+      "time": 1798895121051,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373726,
+      "price": "5.26500000",
+      "qty": "10.40000000",
+      "quoteQty": "54.75600000",
+      "time": 1798895121051,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373727,
+      "price": "5.26500000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26500000",
+      "time": 1798895121051,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373728,
+      "price": "5.26500000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26500000",
+      "time": 1798895121051,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373729,
+      "price": "5.26500000",
+      "qty": "34.63000000",
+      "quoteQty": "182.32695000",
+      "time": 1798895121051,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373730,
+      "price": "5.26500000",
+      "qty": "7.68000000",
+      "quoteQty": "40.43520000",
+      "time": 1798895121052,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373731,
+      "price": "5.26500000",
+      "qty": "22.69000000",
+      "quoteQty": "119.46285000",
+      "time": 1798895121053,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373732,
+      "price": "5.26500000",
+      "qty": "3.00000000",
+      "quoteQty": "15.79500000",
+      "time": 1798895121053,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373733,
+      "price": "5.26500000",
+      "qty": "3.00000000",
+      "quoteQty": "15.79500000",
+      "time": 1798895121053,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373734,
+      "price": "5.26500000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26500000",
+      "time": 1798895121053,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373735,
+      "price": "5.26500000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26500000",
+      "time": 1798895121053,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373736,
+      "price": "5.26500000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26500000",
+      "time": 1798895121053,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373737,
+      "price": "5.26500000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26500000",
+      "time": 1798895124956,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373738,
+      "price": "5.26500000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26500000",
+      "time": 1798895124956,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373739,
+      "price": "5.26500000",
+      "qty": "3.00000000",
+      "quoteQty": "15.79500000",
+      "time": 1798895124956,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373740,
+      "price": "5.26500000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26500000",
+      "time": 1798895124956,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373741,
+      "price": "5.26400000",
+      "qty": "1.05000000",
+      "quoteQty": "5.52720000",
+      "time": 1798895125013,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373742,
+      "price": "5.26400000",
+      "qty": "0.96000000",
+      "quoteQty": "5.05344000",
+      "time": 1798895125013,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373743,
+      "price": "5.26400000",
+      "qty": "2.85000000",
+      "quoteQty": "15.00240000",
+      "time": 1798895125013,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373744,
+      "price": "5.26400000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26400000",
+      "time": 1798895125013,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373745,
+      "price": "5.26400000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26400000",
+      "time": 1798895125013,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373746,
+      "price": "5.26400000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26400000",
+      "time": 1798895125013,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373747,
+      "price": "5.26400000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26400000",
+      "time": 1798895130672,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373748,
+      "price": "5.26400000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26400000",
+      "time": 1798895130672,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373749,
+      "price": "5.26400000",
+      "qty": "8.00000000",
+      "quoteQty": "42.11200000",
+      "time": 1798895130672,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373750,
+      "price": "5.26400000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26400000",
+      "time": 1798895130672,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373751,
+      "price": "5.26300000",
+      "qty": "1.05000000",
+      "quoteQty": "5.52615000",
+      "time": 1798895131302,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373752,
+      "price": "5.26300000",
+      "qty": "2.86000000",
+      "quoteQty": "15.05218000",
+      "time": 1798895131302,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373753,
+      "price": "5.26300000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26300000",
+      "time": 1798895131302,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373754,
+      "price": "5.26300000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26300000",
+      "time": 1798895131302,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373755,
+      "price": "5.26300000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26300000",
+      "time": 1798895131302,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373756,
+      "price": "5.26200000",
+      "qty": "1.05000000",
+      "quoteQty": "5.52510000",
+      "time": 1798895135023,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373757,
+      "price": "5.26200000",
+      "qty": "1.03000000",
+      "quoteQty": "5.41986000",
+      "time": 1798895135023,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373758,
+      "price": "5.26200000",
+      "qty": "0.96000000",
+      "quoteQty": "5.05152000",
+      "time": 1798895135023,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373759,
+      "price": "5.26200000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26200000",
+      "time": 1798895135023,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373760,
+      "price": "5.26200000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26200000",
+      "time": 1798895135023,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373761,
+      "price": "5.26200000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26200000",
+      "time": 1798895135023,
+      "isBuyerMaker": true,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373762,
+      "price": "5.26300000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26300000",
+      "time": 1798895150612,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373763,
+      "price": "5.26300000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26300000",
+      "time": 1798895150612,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373764,
+      "price": "5.26300000",
+      "qty": "2.86000000",
+      "quoteQty": "15.05218000",
+      "time": 1798895150612,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373765,
+      "price": "5.26300000",
+      "qty": "1.00000000",
+      "quoteQty": "5.26300000",
+      "time": 1798895150612,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    },
+    {
+      "id": 480373766,
+      "price": "5.26400000",
+      "qty": "1.05000000",
+      "quoteQty": "5.52720000",
+      "time": 1798895158804,
+      "isBuyerMaker": false,
+      "isBestMatch": true
+    }
+  ]
+}

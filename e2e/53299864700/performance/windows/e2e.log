@@ -1,0 +1,123 @@
+$ node scripts/e2e/run.mjs
+[e2e] dsh: dsh (0.4.0-rc.2)
+[e2e] 缓存策略 cold，本次 cold
+[e2e] 脚本化模型: http://127.0.0.1:50180
+[e2e] mock Viben: http://127.0.0.1:50181(登录 demo@viben.test / viben)
+[e2e] mock Token Plan: http://127.0.0.1:50182
+[e2e] mock TuShare: http://127.0.0.1:50183
+[e2e] mock Eastmoney trends: http://127.0.0.1:50184
+[e2e] mock Alpaca trading: http://127.0.0.1:50185; mock Kalshi: http://127.0.0.1:50186
+
+[e2e] $ dsh plugin --profile web add D:\a\dsh-invest\dsh-invest\packages\dsh-invest D:\a\dsh-invest\dsh-invest\packages\dsh-invest-pine D:\a\dsh-invest\dsh-invest\packages\dsh-invest-indicator D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-tencent-finance D:\a\dsh-invest\dsh-invest\packages\dsh-invest-executor-context D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-binance D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-ccxt D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-polymarket D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-fmp D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-longbridge D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-tushare D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-infoway D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-yahoo D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-polygon D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-twelvedata D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-alpaca D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-tiingo D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-finnhub D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-massive D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-futu D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-coindesk D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-theblock D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-coingecko D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-eastmoney D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-sse D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-szse D:\a\dsh-invest\dsh-invest\packages\dsh-invest-watchlist D:\a\dsh-invest\dsh-invest\packages\dsh-invest-asset D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-cnindex D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-lixinger D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-sina D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-ths D:\a\dsh-invest\dsh-invest\packages\dsh-invest-market D:\a\dsh-invest\dsh-invest\packages\dsh-invest-home D:\a\dsh-invest\dsh-invest\packages\dsh-invest-calendar D:\a\dsh-invest\dsh-invest\packages\dsh-invest-me D:\a\dsh-invest\dsh-invest\packages\dsh-invest-schedule D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-viben D:\a\dsh-invest\dsh-invest\packages\dsh-invest-ai
+dsh: initialized profile web at C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-cQbI7o\profiles\web
+
+dependencies:
++ dsh-invest link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest
++ dsh-invest-ai link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-ai
++ dsh-invest-asset link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-asset
++ dsh-invest-calendar link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-calendar
++ dsh-invest-executor-context link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-executor-context
++ dsh-invest-home link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-home
++ dsh-invest-indicator link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-indicator
++ dsh-invest-market link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-market
++ dsh-invest-me link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-me
++ dsh-invest-pine link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-pine
++ dsh-invest-provider-alpaca link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-alpaca
++ dsh-invest-provider-binance link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-binance
++ dsh-invest-provider-ccxt link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ccxt
++ dsh-invest-provider-cnindex link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cnindex
++ dsh-invest-provider-coindesk link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coindesk
++ dsh-invest-provider-coingecko link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coingecko
++ dsh-invest-provider-eastmoney link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-eastmoney
++ dsh-invest-provider-finnhub link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-finnhub
++ dsh-invest-provider-fmp link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fmp
++ dsh-invest-provider-futu link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-futu
++ dsh-invest-provider-infoway link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-infoway
++ dsh-invest-provider-lixinger link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-lixinger
++ dsh-invest-provider-longbridge link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-longbridge
++ dsh-invest-provider-massive link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-massive
++ dsh-invest-provider-polygon link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polygon
++ dsh-invest-provider-polymarket link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polymarket
++ dsh-invest-provider-sina link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sina
++ dsh-invest-provider-sse link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sse
++ dsh-invest-provider-szse link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-szse
++ dsh-invest-provider-tencent-finance link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tencent-finance
++ dsh-invest-provider-theblock link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-theblock
++ dsh-invest-provider-ths link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ths
++ dsh-invest-provider-tiingo link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tiingo
++ dsh-invest-provider-tushare link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tushare
++ dsh-invest-provider-twelvedata link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-twelvedata
++ dsh-invest-provider-viben link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-viben
++ dsh-invest-provider-yahoo link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-yahoo
++ dsh-invest-schedule link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-schedule
++ dsh-invest-watchlist link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-watchlist
+
+Done in 562ms using pnpm v11.8.0
+[e2e] CCXT mock: D:\a\dsh-invest\dsh-invest\e2e\fixtures\mock-ccxt.mjs
+
+[e2e] DSH: http://127.0.0.1:50193/?token=***
+[e2e] workspace: C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-cQbI7o\documents\deepseek-harness\default-workspace
+
+[e2e] $ C:\hostedtoolcache\windows\node\24.24.0\x64\node.exe D:\a\dsh-invest\dsh-invest\node_modules\.pnpm\@playwright+test@1.66.1\node_modules\@playwright\test\cli.js test --config D:\a\dsh-invest\dsh-invest\playwright.config.ts e2e/performance
+
+Running 5 tests using 1 worker
+
+
+──── invest tab 资源账单 ────
+阶段          墙钟      JS 总/投资     任务     脚本    布局   重算样式   堆增量   节点增量   请求    字节
+启动           6725ms   1271/165  ms   3242ms    667ms    58ms      83ms    44.6MB     6395    75   8717127B
+右侧栏           271ms      0/0    ms    382ms     36ms    19ms      23ms    0.33MB      232     0         0B
+打开 tab       1225ms    576/360  ms   1835ms    104ms   164ms     333ms    6.43MB     6250    13     82451B
+
+合计（到 tab 数据到齐）：8221ms，JS 1847ms 其中投资 525ms，网络 88 请求 / 8799578B（投资路径 82214B）
+tab 首帧 292ms，数据到齐 1225ms；打开后堆 52MB / 12882 节点
+启动期投资包 CPU：dsh-invest=95ms  dsh-invest-ai=21ms  dsh-invest-schedule=16ms  dsh-invest-watchlist=14ms  dsh-invest-market=3ms  dsh-invest-home=2ms  dsh-invest-asset=2ms  dsh-invest-provider-binance=2ms  dsh-invest-executor-context=1ms  dsh-invest-provider-polygon=1ms  dsh-invest-indicator=1ms  dsh-invest-provider-tencent-finance=1ms
+打开期投资包 CPU：dsh-invest=335ms  dsh-invest-pine=23ms  dsh-invest-home=1ms  dsh-invest-asset=1ms  dsh-invest-me=1ms  dsh-invest-watchlist=1ms
+投资包自身体积：19.64MB（解码后；最大的几个 dsh-invest=7467KB  dsh-invest-pine=2476KB  dsh-invest-watchlist=2048KB  dsh-invest-schedule=1024KB  dsh-invest-market=637KB）
+
+  ok 1 [main] › e2e\performance\01-invest-tab-budget.spec.ts:251:1 › 从启动到打开投资 tab 的资源账单 (13.1s)
+
+──── 自选行情预算（5000 行）────
+阶段          墙钟      任务      脚本      布局    重算样式   堆增量   长任务
+idle           2026ms      88ms      34ms      9ms       3ms   -5.02MB     0次/0ms
+empty-deltas   1218ms     161ms      54ms      1ms       0ms   -9.82MB     0次/0ms
+price-deltas   1491ms     404ms     274ms      1ms       0ms   12.77MB     0次/0ms
+scroll         3665ms     624ms     163ms      2ms       6ms  -14.54MB     0次/0ms
+hidden         2020ms      28ms       0ms      0ms       1ms    4.55MB     0次/0ms
+
+订阅：滚完存活 1（累计 sub 9 / unsub 8，单条最多 206 行）；隐藏后 0，回来 1
+脚本耗时：空帧 54ms/10，价格帧 274ms/10，滚动 163ms/20 次滚轮
+
+  ok 2 [main] › e2e\performance\02-watchlist-quotes-budget.spec.ts:34:1 › 5000 行自选：空帧、滚动重订与隐藏暂停 (24.5s)
+
+──── 隐藏页行情推送预算 ────
+可见 6s：quotes 2 帧，framesOut 7
+隐藏 7s：quotes 0 帧，framesOut 1561
+恢复 6s：quotes 1 帧，framesOut 7
+mux sockets 1，logical 可见 5 / 隐藏 6 / 恢复 5
+
+  ok 3 [main] › e2e\performance\03-hidden-page-push-budget.spec.ts:43:1 › 切走后行情推帧停止，切回来恢复 (36.0s)
+──── sources read budget ────
+/sources（整表）                323585B  median    19.7ms  p95    38.5ms
+/sources/:id（单条）              2692B  median    10.1ms  p95    20.8ms
+/sources @4G+CPU4x          323585B  median   435.4ms  p95  8658.8ms
+/sources/:id @4G+CPU4x        2692B  median     382ms  p95  1420.5ms
+形状：整表 194 行；单条 1 行（命中 tencent=true）
+  ok 4 [main] › e2e\performance\04-sources-read-budget.spec.ts:63:1 › 冷读 /sources 整表与 /sources/:id 单条 (15.6s)
+[scripted-model] #1 calls=0 → (final text)
+[scripted-model] #2 calls=0 → (final text)
+
+──── 会话面板重建预算（收起/展开右侧栏 × 6）────
+稳态每轮：2446.4ms，请求 0.2（投资路径）/5.2 总，任务 682.6ms，脚本 90.4ms，堆 Δ0.2MB，节点 Δ7.8，监听 Δ0
+#1 3346ms 投资请求 0 长任务 0 节点 8402 堆 49.77MB
+#2 2307ms 投资请求 0 长任务 0 节点 8414 堆 50.04MB
+#3 2856ms 投资请求 0 长任务 0 节点 8438 堆 50.27MB
+#4 2329ms 投资请求 0 长任务 0 节点 8429 堆 50.47MB
+#5 2372ms 投资请求 1 长任务 0 节点 8430 堆 50.58MB
+#6 2368ms 投资请求 0 长任务 0 节点 8430 堆 50.66MB
+请求最多：[{"url":"http://127.0.0.1:50193/dsh-invest/health","bytes":44847,"count":7},{"url":"http://127.0.0.1:50193/dsh-invest/router/history","bytes":23445,"count":2},{"url":"http://127.0.0.1:50193/dsh-invest/watchlist/quotes","bytes":14546,"count":2},{"url":"http://127.0.0.1:50193/dsh-invest/watchlist","bytes":1707,"count":3},{"url":"http://127.0.0.1:50193/dsh-invest/executor-sessions/es_49537aa0c5bf/equity","bytes":1275,"count":2},{"url":"http://127.0.0.1:50193/dsh-invest/sources/binance","bytes":1265,"count":1},{"url":"http://127.0.0.1:50193/dsh-invest/executor-sessions/es_49537aa0c5bf","bytes":1148,"count":1},{"url":"http://127.0.0.1:50193/dsh-invest/provider-config/infoway","bytes":1039,"count":1},{"url":"http://127.0.0.1:50193/dsh-invest/executor-sessions","bytes":619,"count":1},{"url":"http://127.0.0.1:50193/dsh-invest/trading/state","bytes":405,"count":1},{"url":"http://127.0.0.1:50193/dsh-invest/executor-sessions/live","bytes":267,"count":1},{"url":"http://127.0.0.1:50193/dsh-invest/outbox","bytes":260,"count":1}]
+
+  ok 5 [main] › e2e\performance\05-session-panel-remount-budget.spec.ts:78:1 › 会话面板：反复停靠/卸载的资源账单 (31.1s)
+
+  5 passed (2.0m)
+[e2e] 保留现场: dshHome=C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-cQbI7o workspace=C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-cQbI7o\documents\deepseek-harness\default-workspace

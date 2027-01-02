@@ -1,0 +1,160 @@
+$ node scripts/e2e/run.mjs
+[e2e] dsh: dsh (0.4.0-rc.2)
+[e2e] 缓存策略 cold，本次 cold
+[e2e] 子进程 pnpm: 11.8.0（启动本脚本的那个）
+
+[e2e] $ pnpm pack --pack-destination /tmp/dsh-invest-e2e-home-tWMaq4
+
+[e2e] $ dsh plugin --profile web add /tmp/dsh-invest-e2e-home-tWMaq4/dsh-invest-1.0.0.tgz
+dsh: initialized profile web at /tmp/dsh-invest-e2e-home-tWMaq4/profiles/web
+Progress: resolved 0, reused 0, downloaded 1, added 0
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest file:/tmp/dsh-invest-e2e-home-tWMaq4/dsh-invest-1.0.0.tgz
+
+Packages: +33
++++++++++++++++++++++++++++++++++
+Progress: resolved 33, reused 18, downloaded 15, added 33, done
+Done in 1.1s using pnpm v11.8.0
+[e2e] 装出来的核心版本：1.0.0
+
+[e2e] DSH: http://127.0.0.1:35555/?token=***
+[e2e] workspace: /tmp/dsh-invest-e2e-home-tWMaq4/documents/deepseek-harness/default-workspace
+
+[e2e] $ /opt/hostedtoolcache/node/24.24.0/x64/bin/node /home/runner/work/dsh-invest/dsh-invest/node_modules/.pnpm/@playwright+test@1.66.1/node_modules/@playwright/test/cli.js test --config /home/runner/work/dsh-invest/dsh-invest/playwright.config.ts e2e/install/core
+
+Running 4 tests using 1 worker
+
+  ✓  1 [main] › e2e/install/core/01-core.spec.ts:15:1 › 只安装核心包，能查看安装指引、保存无数据源策略并打开宿主插件页 (9.9s)
+
+[e2e] $ pnpm pack --pack-destination /tmp/dsh-invest-e2e-home-tWMaq4
+
+[e2e] $ pnpm pack --pack-destination /tmp/dsh-invest-e2e-home-tWMaq4
+
+[e2e] $ dsh plugin --profile web add /tmp/dsh-invest-e2e-home-tWMaq4/dsh-invest-1.0.0.tgz
+dsh: initialized profile web at /tmp/dsh-invest-e2e-home-tWMaq4/install-2C6Z7G/profiles/web
+Progress: resolved 0, reused 0, downloaded 1, added 0
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest file:/tmp/dsh-invest-e2e-home-tWMaq4/dsh-invest-1.0.0.tgz
+
+Packages: +33
++++++++++++++++++++++++++++++++++
+Progress: resolved 33, reused 32, downloaded 1, added 33, done
+Done in 755ms using pnpm v11.8.0
+
+[e2e] $ dsh plugin --profile web add /tmp/dsh-invest-e2e-home-tWMaq4/dsh-invest-provider-tencent-finance-0.7.17.tgz
+✓ Lockfile passes supply-chain policies (verified 8s ago)
+Progress: resolved 0, reused 0, downloaded 1, added 0
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest-provider-tencent-finance file:/tmp/dsh-invest-e2e-home-tWMaq4/dsh-invest-provider-tencent-finance-0.7.17.tgz
+
+Packages: +1
++
+Progress: resolved 34, reused 1, downloaded 1, added 1, done
+Done in 517ms using pnpm v11.8.0
+
+[e2e] $ dsh plugin --profile web add /tmp/dsh-invest-e2e-home-tWMaq4/dsh-invest-provider-tushare-0.7.17.tgz
+✓ Lockfile passes supply-chain policies (verified 9s ago)
+Progress: resolved 0, reused 1, downloaded 0, added 0
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest-provider-tushare file:/tmp/dsh-invest-e2e-home-tWMaq4/dsh-invest-provider-tushare-0.7.17.tgz
+
+Packages: +1
++
+Progress: resolved 35, reused 2, downloaded 1, added 1, done
+Done in 542ms using pnpm v11.8.0
+  ✓  2 [main] › e2e/install/core/02-providers.spec.ts:56:3 › 无市场偏好，依次安装核心、腾讯、TuShare (51.0s)
+
+[e2e] $ dsh plugin --profile web add /tmp/dsh-invest-e2e-home-tWMaq4/dsh-invest-1.0.0.tgz
+dsh: initialized profile web at /tmp/dsh-invest-e2e-home-tWMaq4/install-aCxHLs/profiles/web
+Progress: resolved 0, reused 1, downloaded 0, added 0
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest file:/tmp/dsh-invest-e2e-home-tWMaq4/dsh-invest-1.0.0.tgz
+
+Packages: +33
++++++++++++++++++++++++++++++++++
+Progress: resolved 33, reused 33, downloaded 0, added 33, done
+Done in 669ms using pnpm v11.8.0
+
+[e2e] $ dsh plugin --profile web add /tmp/dsh-invest-e2e-home-tWMaq4/dsh-invest-provider-tencent-finance-0.7.17.tgz
+✓ Lockfile passes supply-chain policies (verified 8s ago)
+Progress: resolved 0, reused 1, downloaded 0, added 0
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest-provider-tencent-finance file:/tmp/dsh-invest-e2e-home-tWMaq4/dsh-invest-provider-tencent-finance-0.7.17.tgz
+
+Packages: +1
++
+Progress: resolved 34, reused 2, downloaded 0, added 1, done
+Done in 524ms using pnpm v11.8.0
+
+[e2e] $ dsh plugin --profile web add /tmp/dsh-invest-e2e-home-tWMaq4/dsh-invest-provider-tushare-0.7.17.tgz
+✓ Lockfile passes supply-chain policies (verified 12s ago)
+Progress: resolved 0, reused 1, downloaded 0, added 0
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest-provider-tushare file:/tmp/dsh-invest-e2e-home-tWMaq4/dsh-invest-provider-tushare-0.7.17.tgz
+
+Packages: +1
++
+Progress: resolved 35, reused 3, downloaded 0, added 1, done
+Done in 543ms using pnpm v11.8.0
+  ✓  3 [main] › e2e/install/core/02-providers.spec.ts:56:3 › 港股优先于 A 股，依次安装核心、腾讯、TuShare (57.8s)
+
+[e2e] $ dsh plugin --profile web add dsh-invest-workbench@1.0.10
+dsh: initialized profile web at /tmp/dsh-invest-e2e-home-tWMaq4/chain-Q5QQd5/profiles/web
+Progress: resolved 1, reused 0, downloaded 0, added 0
+[WARN] 2 deprecated subdependencies found: @opentelemetry/sdk-trace-base@2.12.0, @opentelemetry/sdk-trace-node@2.12.0
+Packages: +178
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 182, reused 68, downloaded 109, added 177
+Progress: resolved 182, reused 68, downloaded 110, added 178, done
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest-workbench 1.0.10 (1.0.15 is available)
+
+Done in 1.7s using pnpm v11.8.0
+
+[e2e] $ dsh plugin --profile web add dsh-invest-app-world@0.1.5
+✓ Lockfile passes supply-chain policies (verified 952ms ago)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+[WARN] 2 deprecated subdependencies found: @opentelemetry/sdk-trace-base@2.12.0, @opentelemetry/sdk-trace-node@2.12.0
+Packages: +2
+++
+Progress: resolved 184, reused 179, downloaded 1, added 2, done
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest-app-world 0.1.5 (0.1.10 is available)
+
+Done in 1s using pnpm v11.8.0
+
+[e2e] $ dsh plugin --profile web add dsh-invest-app-industry-chain@0.1.1
+✓ Lockfile passes supply-chain policies (verified 950ms ago)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+[WARN] 2 deprecated subdependencies found: @opentelemetry/sdk-trace-base@2.12.0, @opentelemetry/sdk-trace-node@2.12.0
+Packages: +1
++
+Progress: resolved 185, reused 180, downloaded 1, added 1, done
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest-app-industry-chain 0.1.1 (0.1.6 is available)
+
+Done in 945ms using pnpm v11.8.0
+  ✓  4 [main] › e2e/install/core/03-industry-chain.spec.ts:16:1 › 安装 dsh-invest-app-industry-chain 后能打开产业链并保留世界 (15.1s)
+
+  4 passed (2.3m)
+[e2e] 保留现场: dshHome=/tmp/dsh-invest-e2e-home-tWMaq4 workspace=/tmp/dsh-invest-e2e-home-tWMaq4/documents/deepseek-harness/default-workspace

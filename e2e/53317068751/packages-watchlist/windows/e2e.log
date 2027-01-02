@@ -1,0 +1,139 @@
+$ node scripts/e2e/run.mjs
+[e2e] dsh: dsh (0.4.0-rc.2)
+[e2e] 行情缓存: D:\a\dsh-invest\dsh-invest\.e2e-cache（cache + lake，lake/_state 隔离；DSH_E2E_NO_CACHE=1 关闭）
+[e2e] 缓存策略 shared-data，本次 shared-data
+[e2e] mock Viben: http://127.0.0.1:50246(登录 demo@viben.test / viben)
+[e2e] mock Token Plan: http://127.0.0.1:50247
+[e2e] mock TuShare: http://127.0.0.1:50248
+[e2e] mock Eastmoney trends: http://127.0.0.1:50249
+[e2e] mock Alpaca trading: http://127.0.0.1:50250; mock Kalshi: http://127.0.0.1:50251
+
+[e2e] $ dsh plugin --profile web add D:\a\dsh-invest\dsh-invest\packages\dsh-invest D:\a\dsh-invest\dsh-invest\packages\dsh-invest-pine D:\a\dsh-invest\dsh-invest\packages\dsh-invest-indicator D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-tencent-finance D:\a\dsh-invest\dsh-invest\packages\dsh-invest-executor-context D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-binance D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-ccxt D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-polymarket D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-fmp D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-longbridge D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-tushare D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-infoway D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-yahoo D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-polygon D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-twelvedata D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-alpaca D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-tiingo D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-finnhub D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-massive D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-futu D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-coindesk D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-theblock D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-coingecko D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-eastmoney D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-sse D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-szse D:\a\dsh-invest\dsh-invest\packages\dsh-invest-watchlist D:\a\dsh-invest\dsh-invest\packages\dsh-invest-asset D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-cnindex D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-lixinger D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-sina D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-ths D:\a\dsh-invest\dsh-invest\packages\dsh-invest-market D:\a\dsh-invest\dsh-invest\packages\dsh-invest-home D:\a\dsh-invest\dsh-invest\packages\dsh-invest-calendar D:\a\dsh-invest\dsh-invest\packages\dsh-invest-me D:\a\dsh-invest\dsh-invest\packages\dsh-invest-schedule D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-viben D:\a\dsh-invest\dsh-invest\packages\dsh-invest-ai
+dsh: initialized profile web at C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-24WdX6\profiles\web
+
+dependencies:
++ dsh-invest link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest
++ dsh-invest-ai link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-ai
++ dsh-invest-asset link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-asset
++ dsh-invest-calendar link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-calendar
++ dsh-invest-executor-context link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-executor-context
++ dsh-invest-home link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-home
++ dsh-invest-indicator link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-indicator
++ dsh-invest-market link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-market
++ dsh-invest-me link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-me
++ dsh-invest-pine link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-pine
++ dsh-invest-provider-alpaca link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-alpaca
++ dsh-invest-provider-binance link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-binance
++ dsh-invest-provider-ccxt link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ccxt
++ dsh-invest-provider-cnindex link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cnindex
++ dsh-invest-provider-coindesk link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coindesk
++ dsh-invest-provider-coingecko link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coingecko
++ dsh-invest-provider-eastmoney link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-eastmoney
++ dsh-invest-provider-finnhub link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-finnhub
++ dsh-invest-provider-fmp link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fmp
++ dsh-invest-provider-futu link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-futu
++ dsh-invest-provider-infoway link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-infoway
++ dsh-invest-provider-lixinger link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-lixinger
++ dsh-invest-provider-longbridge link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-longbridge
++ dsh-invest-provider-massive link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-massive
++ dsh-invest-provider-polygon link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polygon
++ dsh-invest-provider-polymarket link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polymarket
++ dsh-invest-provider-sina link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sina
++ dsh-invest-provider-sse link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sse
++ dsh-invest-provider-szse link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-szse
++ dsh-invest-provider-tencent-finance link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tencent-finance
++ dsh-invest-provider-theblock link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-theblock
++ dsh-invest-provider-ths link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ths
++ dsh-invest-provider-tiingo link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tiingo
++ dsh-invest-provider-tushare link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tushare
++ dsh-invest-provider-twelvedata link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-twelvedata
++ dsh-invest-provider-viben link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-viben
++ dsh-invest-provider-yahoo link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-yahoo
++ dsh-invest-schedule link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-schedule
++ dsh-invest-watchlist link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-watchlist
+
+Done in 499ms using pnpm v11.8.0
+[e2e] CCXT mock: D:\a\dsh-invest\dsh-invest\e2e\fixtures\mock-ccxt.mjs
+
+[e2e] DSH: http://127.0.0.1:50256/?token=***
+[e2e] workspace: C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-24WdX6\documents\deepseek-harness\default-workspace
+
+[e2e] $ C:\hostedtoolcache\windows\node\24.24.0\x64\node.exe D:\a\dsh-invest\dsh-invest\node_modules\.pnpm\@playwright+test@1.66.1\node_modules\@playwright\test\cli.js test --config D:\a\dsh-invest\dsh-invest\playwright.config.ts e2e/packages/watchlist
+
+Running 71 tests using 1 worker
+
+  ok  1 [main] › e2e\packages\watchlist\01-open-and-browse.spec.ts:20:3 › US-1 打开自选并浏览行情 › 从空白到两只行情：价格、涨跌幅、走势、概览都是真的 (1.1m)
+  ok  2 [main] › e2e\packages\watchlist\02-manage-watchlist.spec.ts:17:3 › US-2 管理自选 › 窄屏搜索框可直接添加指定来源的标的 (9.6s)
+  ok  3 [main] › e2e\packages\watchlist\02-manage-watchlist.spec.ts:32:3 › US-2 管理自选 › 重复添加不产生第二行；删除取消/确认都走同一条路 (10.3s)
+  ok  4 [main] › e2e\packages\watchlist\03-sort-columns-detail.spec.ts:72:3 › US-3 排序、列与详情 › 表头是唯一排序入口；列菜单真的改变列；详情不再假装日 K (15.5s)
+  ok  5 [main] › e2e\packages\watchlist\04-workbench-and-persistence.spec.ts:17:3 › US-4 持久化与工作台 › 刷新后数据还在；工作台打开第二个自选面 (14.2s)
+  ok  6 [main] › e2e\packages\watchlist\05-responsive-theme-language.spec.ts:27:3 › US-5 窄屏、主题与语言 › 窄屏保留走势；深色不白底；中英文表头都真的换语言 (14.0s)
+  ok  7 [main] › e2e\packages\watchlist\06-long-list.spec.ts:20:3 › US-6 一万行长列表 › 10k 行只渲染可见窗口，搜索仍能命中最后一只 (10.3s)
+  ok  8 [main] › e2e\packages\watchlist\07-invest-tab-rich-table.spec.ts:22:3 › US-7 投资 tab 里的富自选表 › 分组/表格/走势/增删改查与点击联动都挂在投资 tab (18.1s)
+  ok  9 [main] › e2e\packages\watchlist\08-batch-add.spec.ts:57:3 › US-8 批量加入自选 › 搜索并勾选多个标的后一次加入 (9.8s)
+  ok 10 [main] › e2e\packages\watchlist\09-row-group.spec.ts:31:3 › US-9 行模式与分组 › 菜单、聚合与三种分组段,清除后回到平表 (11.8s)
+  ok 11 [main] › e2e\packages\watchlist\10-table-settings.spec.ts:181:5 › US-10 表格设置与自选分组 › 中文设置 › 工具栏预览同步显隐和移动，分组始终可见 (16.7s)
+  ok 12 [main] › e2e\packages\watchlist\10-table-settings.spec.ts:211:5 › US-10 表格设置与自选分组 › 中文设置 › 外观预览跟随设置，窄屏可访问所有分组 (8.1s)
+  ok 13 [main] › e2e\packages\watchlist\10-table-settings.spec.ts:243:3 › US-10 表格设置与自选分组 › 四个分区都真的改变表格、工具栏与分组 (24.0s)
+  ok 14 [main] › e2e\packages\watchlist\11-dynamic-group.spec.ts:57:3 › US-11 动态分组入口 › 分组 tablist 的 + 菜单有新建入口；弹窗显示宿主模型 (8.2s)
+  ok 15 [main] › e2e\packages\watchlist\11-dynamic-group.spec.ts:92:5 › US-11 动态分组入口 › 390 窄屏 › 新建动态分组是页面栈的一页,返回后退回自选 (8.3s)
+  ok 16 [main] › e2e\packages\watchlist\11-dynamic-group.spec.ts:138:5 › US-11 动态分组入口 › 390 窄屏 › 动态分组里右上角是设置,点开是编辑整页 (13.6s)
+  ok 17 [main] › e2e\packages\watchlist\11-dynamic-group.spec.ts:182:5 › US-11 动态分组入口 › 深色 › 动态分组表单在深色下仍可读 (7.2s)
+  ok 18 [main] › e2e\packages\watchlist\11-dynamic-group.spec.ts:202:3 › US-11 动态分组入口 › 动态分组里工具栏的 + 换成动态分组设置 (13.7s)
+  -  19 [main] › e2e\packages\watchlist\12-dynamic-model-cycle.spec.ts:53:3 › US-12 动态分组模型与周期更新 › 真实模型创建分组;进入分组自动跑一次;手动刷新再跑一次
+  -  20 [main] › e2e\packages\watchlist\13-dynamic-prompt-cases.spec.ts:71:3 › 动态分组 prompt 诊断 › 20 个问句的第一版 SQL 与结果
+  ok 21 [main] › e2e\packages\watchlist\13-tencent-a-share.spec.ts:65:3 › US-13 腾讯 A 股数据源 › 手动加入 tencent:600519 → 有价 → TENCENT 图表 → 设置里看见插件 (23.4s)
+  -  22 [main] › e2e\packages\watchlist\14-dynamic-web-tools.spec.ts:28:3 › 动态分组 web 工具 › 市盈率缺字段时用 web_search 找代码再查 catalog
+  ok 23 [main] › e2e\packages\watchlist\14-instrument-detail-layout.spec.ts:20:3 › US-14 标的详情主从布局 › 默认右侧栏就够宽：右栏常驻详情 (13.9s)
+  ok 24 [main] › e2e\packages\watchlist\14-instrument-detail-layout.spec.ts:89:3 › US-14 标的详情主从布局 › 工作台窗口：分隔条拖动改变宽度 (11.9s)
+  ok 25 [main] › e2e\packages\watchlist\14-instrument-detail-layout.spec.ts:122:3 › US-14 标的详情主从布局 › 窄面：点行开整页详情，header 切标的、tab 条吸附、可返回 (12.2s)
+  ok 26 [main] › e2e\packages\watchlist\14-instrument-detail-layout.spec.ts:269:1 › 深色首帧：页面在图表创建前就是深色时，K 线不会先画成白底 (9.1s)
+  ok 27 [main] › e2e\packages\watchlist\15-group-tabs-and-manager.spec.ts:48:3 › US-15 自选分组 tablist 与管理页 › 分组 tablist / 管理页 / 分享菜单 / 长图浮层 (8.6s)
+  ok 28 [main] › e2e\packages\watchlist\15-group-tabs-and-manager.spec.ts:98:3 › US-15 自选分组 tablist 与管理页 › 表格设置内直接管理分组，分享返回后仍能编辑，独立弹窗同步显示 (9.8s)
+  ok 29 [main] › e2e\packages\watchlist\15-group-tabs-and-manager.spec.ts:135:3 › US-15 自选分组 tablist 与管理页 › 加号跟随最后一组，齿轮打开偏好设置 (7.1s)
+  ok 30 [main] › e2e\packages\watchlist\15-group-tabs-and-manager.spec.ts:149:3 › US-15 自选分组 tablist 与管理页 › 创建分组 Menu 在 tablist 末尾展开 (6.9s)
+  ok 31 [main] › e2e\packages\watchlist\15-group-tabs-and-manager.spec.ts:159:3 › US-15 自选分组 tablist 与管理页 › 新建分组走宿主弹窗,创建后切到新分组 (7.4s)
+  ok 32 [main] › e2e\packages\watchlist\15-group-tabs-and-manager.spec.ts:175:3 › US-15 自选分组 tablist 与管理页 › 390px 窄屏列自适应:成交额让位,表不被裁 (7.4s)
+  ok 33 [main] › e2e\packages\watchlist\15-group-tabs-and-manager.spec.ts:195:3 › US-15 触屏分组栏 › 横向滚动时加号固定在偏好设置左侧，分组管理可纵向滚动 (7.3s)
+  ok 34 [main] › e2e\packages\watchlist\16-detail-chart-settings.spec.ts:23:3 › US-16 详情图 Vela 设置浮层 › 设置弹窗完整可见,Canvas 与涨跌色可读 (11.6s)
+  ok 35 [main] › e2e\packages\watchlist\16-detail-chart-settings.spec.ts:67:3 › US-16 详情图 Vela 设置浮层 › 默认隐藏画线工具栏/撤销重做,右上角按钮可切换 (10.3s)
+  ok 36 [main] › e2e\packages\watchlist\16-group-tab-context-menu.spec.ts:36:3 › US-24 自选分组页签右键菜单 › 右键页签：菜单内容、目标高亮、当前分组不变 (7.3s)
+  ok 37 [main] › e2e\packages\watchlist\16-group-tab-context-menu.spec.ts:57:3 › US-24 自选分组页签右键菜单 › 菜单里重命名：弹窗预填并写回页签 (8.8s)
+  ok 38 [main] › e2e\packages\watchlist\16-group-tab-context-menu.spec.ts:75:3 › US-24 自选分组页签右键菜单 › 菜单里上移：分组顺序写回 (8.1s)
+  ok 39 [main] › e2e\packages\watchlist\16-group-tab-context-menu.spec.ts:87:3 › US-24 自选分组页签右键菜单 › 菜单里删除：确认后分组与成员一起消失 (7.9s)
+  ok 40 [main] › e2e\packages\watchlist\16-group-tab-context-menu.spec.ts:104:3 › US-24 自选分组页签右键菜单 › 键盘 Shift+F10 打开、Esc 关闭并回焦点 (7.6s)
+  ok 41 [main] › e2e\packages\watchlist\16-group-tab-context-menu.spec.ts:121:3 › US-24 自选分组页签右键菜单 › 深色下菜单与目标高亮仍可读 (8.4s)
+  ok 42 [main] › e2e\packages\watchlist\16-group-tab-context-menu.spec.ts:140:3 › US-24 自选分组页签右键菜单 › 390px 触屏长按打开，页签不被选中 (8.7s)
+  ok 43 [main] › e2e\packages\watchlist\17-add-symbol-pagination.spec.ts:152:3 › US-17 加标的弹窗的分页与索引刷新 › 滚到底自动加载下一页,索引建完后不用重开也会刷新 (7.8s)
+  ok 44 [main] › e2e\packages\watchlist\18-positions-tab.spec.ts:49:3 › US-18 自选持仓页签 › 第二个固定页签按组合分段，靠推送更新且不发 HTTP 轮询 (16.0s)
+  ok 45 [main] › e2e\packages\watchlist\19-document-push.spec.ts:16:3 › US-19 自选文档变更推送 › 不轮询文档；外部改文件也会更新界面 (18.0s)
+  ok 46 [main] › e2e\packages\watchlist\20-mobile-touch.spec.ts:58:3 › US-20 手机上的自选主表 › 390 下工具栏可点、搜索 16px、长按/右键开行菜单 (8.4s)
+  ok 47 [main] › e2e\packages\watchlist\20-mobile-touch.spec.ts:133:3 › US-20 桌面回归 › 桌面工具栏仍是 32px 一行、28px 图标 (7.5s)
+  ok 48 [main] › e2e\packages\watchlist\21-menu-anchors.spec.ts:78:3 › US-21 弹层锚点 › 桌面:右侧触发器贴右开,全部在视口内 (8.5s)
+  ok 49 [main] › e2e\packages\watchlist\21-menu-anchors.spec.ts:133:5 › US-21 弹层锚点 › 390:工具栏折行后弹层仍贴右且不出屏 (8.6s)
+  ok 50 [main] › e2e\packages\watchlist\21-menu-anchors.spec.ts:133:5 › US-21 弹层锚点 › 320:工具栏折行后弹层仍贴右且不出屏 (8.1s)
+  ok 51 [main] › e2e\packages\watchlist\22-positions-cache.spec.ts:55:3 › US-22 持仓页签先画缓存 › 首帧未到时先画上次的表格，推送回来再覆盖 (8.6s)
+  ok 52 [main] › e2e\packages\watchlist\23-table-delta.spec.ts:136:3 › US-23 表格增量与单元格缓存 › 缓存先画价格单元格，行情/组合增量逐格更新 (11.9s)
+  ok 53 [main] › e2e\packages\watchlist\24-spark-sina.spec.ts:21:3 › US-30 自选分时列 · A 股真实联网（新浪） › sh600519 的价格线 + 虚线均价都在 (8.9s)
+  ok 54 [main] › e2e\packages\watchlist\25-spark-average.spec.ts:19:3 › US-23 自选分时列 · 价格 + 均价 › 走势格同时画价格线与均价虚线 (9.7s)
+  ok 55 [main] › e2e\packages\watchlist\26-spark-real.spec.ts:17:3 › US-25 自选分时列 · 真实联网 › 真实 BTCUSDT：走势格价格线 + 虚线均价 + 零点虚线 (9.1s)
+  ok 56 [main] › e2e\packages\watchlist\27-detail-chart-and-trades.spec.ts:26:3 › US-27 详情首屏与逐笔 › 现货 / A 股（能连永续时再加永续）打开详情即加载 K 线；Binance 逐笔有成交 (10.4s)
+  ok 57 [main] › e2e\packages\watchlist\28-nav-group-switch.spec.ts:39:3 › US-28 导航自选浮层切组 › 悬停列出分组与计数，点一行切组，再点「全部」回来 (9.7s)
+  ok 58 [main] › e2e\packages\watchlist\29-ai-columns.spec.ts:241:3 › US-29 自选 AI 列 › 两指标一列两行;表头带标签;设置行显示状态 (14.2s)
+  ok 59 [main] › e2e\packages\watchlist\29-ai-columns.spec.ts:256:3 › US-29 自选 AI 列 › 表头刷新只打一列;旧值换成新值 (16.0s)
+  ok 60 [main] › e2e\packages\watchlist\29-ai-columns.spec.ts:267:3 › US-29 自选 AI 列 › 表头排序:数值列可排序;文本列点了不动 (14.4s)
+  ok 61 [main] › e2e\packages\watchlist\29-ai-columns.spec.ts:285:3 › US-29 自选 AI 列 › 部分失败:表头红点在 canvas 里,设置行给可断言的文字 (13.6s)
+  ok 62 [main] › e2e\packages\watchlist\29-ai-columns.spec.ts:296:5 › US-29 自选 AI 列 › 搜索创建 › 匹配到现有列也能预填，添加第二个指标后可放弃并保留搜索 (14.8s)
+  ok 63 [main] › e2e\packages\watchlist\29-ai-columns.spec.ts:335:3 › US-29 自选 AI 列 › 新建一列表:保存并刷新后出现在表头,删除后消失 (15.8s)
+  ok 64 [main] › e2e\packages\watchlist\29-ai-columns.spec.ts:369:3 › US-29 自选 AI 列 › 上限 20 列:新建禁用 (13.8s)
+  ok 65 [main] › e2e\packages\watchlist\29-ai-columns.spec.ts:384:3 › US-29 自选 AI 列 › 「全部」视图不显示 AI 列;切回分组恢复 (12.9s)
+  ok 66 [main] › e2e\packages\watchlist\29-ai-columns.spec.ts:395:3 › US-29 自选 AI 列 › 390px:设置里的 AI 编辑器字段不溢出 (13.0s)
+  ok 67 [main] › e2e\packages\watchlist\30-a-share-tags.spec.ts:23:3 › US-30 自选第一列的 A 股标签 › 主板/创业板/科创板带 T+1，场内 ETF 只有 T+1，加密货币不带 (15.1s)
+  ok 68 [main] › e2e\packages\watchlist\31-search-watchlist-tab.spec.ts:61:3 › US-31 添加标的弹窗的自选 tab › 自选列表 tablist 收窄标的，空列表与搜索无结果各有空态 (7.4s)
+  ok 69 [main] › e2e\packages\watchlist\31-search-watchlist-tab.spec.ts:126:3 › US-31 添加标的弹窗的自选 tab › 自选为空时给出空态 (7.0s)
+  ok 70 [main] › e2e\packages\watchlist\32-quote-cards.spec.ts:5:1 › 分组下的行情卡片可横滑、排序、隐藏和独立添加 (10.2s)
+  ok 71 [main] › e2e\packages\watchlist\32-quote-cards.spec.ts:71:1 › 从自选添加加密货币，背景显示连续市场的 24 小时走势 (9.4s)
+
+  3 skipped
+  68 passed (13.6m)
+[e2e] 保留现场: dshHome=C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-24WdX6 workspace=C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-24WdX6\documents\deepseek-harness\default-workspace

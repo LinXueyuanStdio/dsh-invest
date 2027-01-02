@@ -1,0 +1,196 @@
+$ node scripts/e2e/run.mjs
+[e2e] dsh: dsh (0.4.0-rc.2)
+[e2e] 行情缓存: /Users/runner/work/dsh-invest/dsh-invest/.e2e-cache（cache + lake，lake/_state 隔离；DSH_E2E_NO_CACHE=1 关闭）
+[e2e] 缓存策略 shared-data，本次 shared-data
+[e2e] 子进程 pnpm: 11.8.0（启动本脚本的那个）
+[e2e] mock Viben: http://127.0.0.1:49258(登录 demo@viben.test / viben)
+[e2e] mock Token Plan: http://127.0.0.1:49259
+[e2e] mock TuShare: http://127.0.0.1:49260
+[e2e] mock Eastmoney trends: http://127.0.0.1:49261
+[e2e] mock Alpaca trading: http://127.0.0.1:49262; mock Kalshi: http://127.0.0.1:49263
+
+[e2e] $ dsh plugin --profile web add /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-pine /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-indicator /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tencent-finance /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-executor-context /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-binance /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ccxt /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polymarket /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fmp /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-longbridge /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tushare /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-infoway /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-yahoo /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polygon /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-twelvedata /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-alpaca /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tiingo /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-finnhub /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-massive /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-futu /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coindesk /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-theblock /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coingecko /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-eastmoney /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sse /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-szse /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-watchlist /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-asset /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cnindex /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-lixinger /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sina /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ths /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-market /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-home /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-calendar /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-me /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-schedule /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-viben /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-ai
+dsh: initialized profile web at /var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-i1Qhpj/profiles/web
+
+dependencies:
++ dsh-invest link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest
++ dsh-invest-ai link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-ai
++ dsh-invest-asset link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-asset
++ dsh-invest-calendar link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-calendar
++ dsh-invest-executor-context link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-executor-context
++ dsh-invest-home link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-home
++ dsh-invest-indicator link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-indicator
++ dsh-invest-market link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-market
++ dsh-invest-me link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-me
++ dsh-invest-pine link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-pine
++ dsh-invest-provider-alpaca link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-alpaca
++ dsh-invest-provider-binance link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-binance
++ dsh-invest-provider-ccxt link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ccxt
++ dsh-invest-provider-cnindex link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cnindex
++ dsh-invest-provider-coindesk link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coindesk
++ dsh-invest-provider-coingecko link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coingecko
++ dsh-invest-provider-eastmoney link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-eastmoney
++ dsh-invest-provider-finnhub link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-finnhub
++ dsh-invest-provider-fmp link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fmp
++ dsh-invest-provider-futu link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-futu
++ dsh-invest-provider-infoway link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-infoway
++ dsh-invest-provider-lixinger link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-lixinger
++ dsh-invest-provider-longbridge link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-longbridge
++ dsh-invest-provider-massive link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-massive
++ dsh-invest-provider-polygon link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polygon
++ dsh-invest-provider-polymarket link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polymarket
++ dsh-invest-provider-sina link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sina
++ dsh-invest-provider-sse link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sse
++ dsh-invest-provider-szse link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-szse
++ dsh-invest-provider-tencent-finance link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tencent-finance
++ dsh-invest-provider-theblock link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-theblock
++ dsh-invest-provider-ths link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ths
++ dsh-invest-provider-tiingo link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tiingo
++ dsh-invest-provider-tushare link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tushare
++ dsh-invest-provider-twelvedata link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-twelvedata
++ dsh-invest-provider-viben link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-viben
++ dsh-invest-provider-yahoo link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-yahoo
++ dsh-invest-schedule link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-schedule
++ dsh-invest-watchlist link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-watchlist
+
+Already up to date
+Done in 333ms using pnpm v11.8.0
+[e2e] CCXT mock: /Users/runner/work/dsh-invest/dsh-invest/e2e/fixtures/mock-ccxt.mjs
+
+[e2e] DSH: http://127.0.0.1:49264/?token=***
+[e2e] workspace: /var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-i1Qhpj/documents/deepseek-harness/default-workspace
+
+[e2e] $ /Users/runner/hostedtoolcache/node/24.24.0/arm64/bin/node /Users/runner/work/dsh-invest/dsh-invest/node_modules/.pnpm/@playwright+test@1.66.1/node_modules/@playwright/test/cli.js test --config /Users/runner/work/dsh-invest/dsh-invest/playwright.config.ts e2e/packages/chart
+
+Running 79 tests using 1 worker
+
+  ✓   1 [main] › e2e/packages/chart/01-tabs.spec.ts:34:3 › US 图表标签页 › 建/切/改/关/重开/导入/删除，刷新后 active 还在 (20.8s)
+  ✓   2 [main] › e2e/packages/chart/01-tabs.spec.ts:152:3 › US 图表标签页 · 其余面板操作 › 复制 / 搜索 / 关非当前 / header 按钮 / 坏图 / 关到空态 (21.0s)
+  ✓   3 [main] › e2e/packages/chart/02-layouts.spec.ts:18:3 › US 我的布局管理弹窗 › 列表 / 行尾菜单 / 详情 / 打开 / 新建与删除 (13.5s)
+data requests: [
+  'http://127.0.0.1:49264/dsh-invest/data/binance/symbol?ticker=BTC%2FUSDT&market=spot',
+  'http://127.0.0.1:49264/dsh-invest/router/history?venue=binance&ticker=BTC%2FUSDT&timeframe=1h&market=spot&type=crypto&limit=300&partial=1',
+  'http://127.0.0.1:49264/dsh-invest/router/history?venue=binance&ticker=BTC%2FUSDT&timeframe=1h&market=spot&type=crypto&limit=1000',
+  'http://127.0.0.1:49264/dsh-invest/data/tencent/symbol?ticker=600519&market=stock',
+  'http://127.0.0.1:49264/dsh-invest/router/history?venue=tencent&ticker=600519&timeframe=1h&market=stock&type=equity&limit=300&partial=1',
+  'http://127.0.0.1:49264/dsh-invest/router/history?venue=tencent&ticker=600519&timeframe=1h&market=stock&type=equity&limit=1000',
+  'http://127.0.0.1:49264/dsh-invest/router/history?venue=tencent&ticker=600519&timeframe=1h&market=stock&type=equity&to=1797560999999&limit=960',
+  'http://127.0.0.1:49264/dsh-invest/data/tencent/calendar?ticker=600519&from=1798549378577&to=1799758978577&session=regular',
+  'http://127.0.0.1:49264/dsh-invest/data/tencent/calendar?ticker=600519&from=1798549378577&to=1799758978577&session=extended',
+  'http://127.0.0.1:49264/dsh-invest/router/history?venue=tencent&ticker=600519&timeframe=1h&market=stock&type=equity&to=1796610599999&limit=924'
+]
+data responses: [
+  '200 http://127.0.0.1:49264/dsh-invest/data/binance/symbol?ticker=BTC%2FUSDT&market=spot',
+  '200 http://127.0.0.1:49264/dsh-invest/router/history?venue=binance&ticker=BTC%2FUSDT&timeframe=1h&market=spot&type=crypto&limit=300&partial=1',
+  '200 http://127.0.0.1:49264/dsh-invest/router/history?venue=binance&ticker=BTC%2FUSDT&timeframe=1h&market=spot&type=crypto&limit=1000',
+  '200 http://127.0.0.1:49264/dsh-invest/router/history?venue=tencent&ticker=600519&timeframe=1h&market=stock&type=equity&limit=300&partial=1',
+  '200 http://127.0.0.1:49264/dsh-invest/data/tencent/symbol?ticker=600519&market=stock',
+  '200 http://127.0.0.1:49264/dsh-invest/router/history?venue=tencent&ticker=600519&timeframe=1h&market=stock&type=equity&limit=1000',
+  '200 http://127.0.0.1:49264/dsh-invest/data/tencent/calendar?ticker=600519&from=1798549378577&to=1799758978577&session=regular',
+  '200 http://127.0.0.1:49264/dsh-invest/data/tencent/calendar?ticker=600519&from=1798549378577&to=1799758978577&session=extended',
+  '200 http://127.0.0.1:49264/dsh-invest/router/history?venue=tencent&ticker=600519&timeframe=1h&market=stock&type=equity&to=1797560999999&limit=960'
+]
+chart.json symbols: [
+  '.trash:unreadable',
+  'binance-btc-usdt-60:binance:BTC/USDT',
+  'binance-btc-usdt-60-2:binance:BTC/USDT',
+  'binance-btc-usdt-60-3:binance:BTC/USDT',
+  'binance-btc-usdt-60-4:binance:BTC/USDT',
+  'binance-btc-usdt-60-5:binance:BTC/USDT',
+  'binance-btc-usdt-60-6:binance:BTC/USDT',
+  'binance-btc-usdt-60-7:binance:BTC/USDT',
+  'binance-btc-usdt-60-8:binance:BTC/USDT',
+  'binance-btc-usdt-60-9:tencent:600519',
+  'e2e-broken:binance:BTC/USDT',
+  'e2e-copy:binance:BTC/USDT'
+]
+  ✓   4 [main] › e2e/packages/chart/03-symbol-search.spec.ts:42:3 › US 图表 Symbol Search › 选腾讯 A 股后图表切到它并画出 K 线 (1.1m)
+  ✓   5 [main] › e2e/packages/chart/04-mobile.spec.ts:117:3 › 图表的手机 chrome › 390 下导航翻到底部、切 Vela mobile 底栏；布局/更多/交易面板都能操作 (8.7s)
+  ✓   6 [main] › e2e/packages/chart/04-mobile.spec.ts:258:3 › 图表的手机 chrome › 390 下切换标的：行内加入自选先让位，标的名不被挤掉 (5.2s)
+  ✓   7 [main] › e2e/packages/chart/04-mobile.spec.ts:299:3 › 图表的桌面回归 › 1440 下仍是 Vela topbar；默认侧栏走底部导航，全屏侧栏才竖排到左侧 (11.1s)
+  ✓   8 [main] › e2e/packages/chart/05-nav-customize.spec.ts:91:3 › US-导航自定义（宽屏） › 长按打开导航设置弹窗；勾选/拖拽/保存后导航与 localStorage 都变了，刷新仍在 (13.7s)
+  ✓   9 [main] › e2e/packages/chart/05-nav-customize.spec.ts:204:3 › US-导航自定义（窄屏） › 长按后进入导航设置页；取消不写盘 (6.2s)
+  ✓  10 [main] › e2e/packages/chart/06-vela-language.spec.ts:18:3 › US-6 Vela 图表跟随宿主语言 › 英文 → 中文：图例、范围条与顶栏按钮都换语言 (7.5s)
+  ✓  11 [main] › e2e/packages/chart/07-drawing-tools.spec.ts:15:3 › US-7 图表页画线工具开关 › 默认收起左侧画线栏与撤销重做,铅笔按钮一起切换 (7.4s)
+  ✓  12 [main] › e2e/packages/chart/08-preferences-providers.spec.ts:14:3 › US-9 设置里的数据与交易分区 › 六个分区、交易所连接在交易账户、提供商选择器可搜索 (9.0s)
+  ✓  13 [main] › e2e/packages/chart/09-topbar-more.spec.ts:58:3 › US 图表顶栏窄档折叠 › 宽档按钮全在；窄档收进面板菜单且不越界，菜单项真能开面板/弹层 (15.4s)
+  ✓  14 [main] › e2e/packages/chart/10-update-channel.spec.ts:36:3 › US-11 关于页的发布通道 › 通道名就是 dist-tag,切换后刷新仍在 (12.4s)
+  ✓  15 [main] › e2e/packages/chart/11-nav-chart-switch.spec.ts:18:3 › US 导航图表浮层 › 悬停/再次点击展开，选一行切图，点空白收起，换档后锚点仍贴着按钮 (11.8s)
+  ✓  16 [main] › e2e/packages/chart/12-prediction.spec.ts:97:3 › US-14 预测市场价格视图 › 切到 Polymarket 看到价格与 outcomes，再切回 crypto 恢复 (43.5s)
+  ✓  17 [main] › e2e/packages/chart/12-prediction.spec.ts:191:3 › US-14 预测市场价格视图 › 多 outcome 事件按 eventId 聚合，可切换候选 (28.2s)
+  ✓  18 [main] › e2e/packages/chart/13-candle-overlay.spec.ts:124:3 › US-15 叠加 K 线 › 面板列出现有叠加、添加/移除，并在刷新后恢复 (20.9s)
+  ✓  19 [main] › e2e/packages/chart/14-pine-editor.spec.ts:44:3 › US-15 Pine 面板 › 写策略、运行、历史、结果视图、新建与关闭标签 (24.0s)
+  ✓  20 [main] › e2e/packages/chart/14-pine-editor.spec.ts:314:3 › US-15 Pine 面板 · 手机 › 390 下打开面板,页面不横向溢出 (5.2s)
+  ✓  21 [main] › e2e/packages/chart/14-pine-editor.spec.ts:326:3 › US-15 Pine 面板 · 手机 › 320 下不横向溢出 (6.0s)
+  -  22 [main] › e2e/packages/chart/15-prediction-live.spec.ts:15:3 › US-16 预测市场真实数据 › 搜索 Presidential 事件并选候选，看到真实价格与叠加
+  ✓  23 [main] › e2e/packages/chart/16-intraday-vela.spec.ts:57:3 › US-31 Vela 原生分时 · 真实联网（新浪） › 点分时 → priceStyle/1m，K线动作出现 (14.3s)
+  ✓  24 [main] › e2e/packages/chart/16-intraday-vela.spec.ts:129:3 › US-31 Vela 原生分时 · 真实联网（新浪） › 文档已记分时(宿主动作写的)→ 打开图表就是分时 (8.7s)
+  ✓  25 [main] › e2e/packages/chart/17-polymarket-search.spec.ts:50:3 › US-15 预测市场 Symbol Search › 搜索事件并选 outcome 后图表切到 Polymarket (17.5s)
+  ✓  26 [main] › e2e/packages/chart/18-outbox.spec.ts:14:3 › US-94 图表页提醒入口 › 顶栏铃铛把消息页压进宿主页面栈,返回键关掉 (7.2s)
+  ✓  27 [main] › e2e/packages/chart/20-indicator-picker.spec.ts:21:3 › US 指标选择器 › 热门、全部与来源分组、搜索、添加与移除、指标库管理 (23.8s)
+  ✓  28 [main] › e2e/packages/chart/20-indicator-picker.spec.ts:219:3 › US 指标选择器 › 390 窄屏走页面栈，5 个视图与来源下拉不出横向溢出 (6.5s)
+  ✓  29 [main] › e2e/packages/chart/20-indicator-picker.spec.ts:254:3 › US 指标选择器 › 768 平板与 844 横屏都能打开且不裁切 (6.3s)
+  ✓  30 [main] › e2e/packages/chart/20-indicator-picker.spec.ts:277:3 › US 指标选择器 › 320 窄屏仍保留 5 个视图与来源行 (6.4s)
+  ✓  31 [main] › e2e/packages/chart/20-indicator-picker.spec.ts:304:1 › 指标库读取失败时原生仍可用，重试后恢复 (5.5s)
+  ✓  32 [main] › e2e/packages/chart/20-indicator-picker.spec.ts:324:3 › 深色主题 › 指标选择器在深色下仍可读 (5.9s)
+  ✓  33 [main] › e2e/packages/chart/21-active-tab.spec.ts:137:3 › US 图表标签条 · 选中态（亮色） › 选中标签与画布连成一张面，分隔线在它脚下断开 (6.5s)
+  ✓  34 [main] › e2e/packages/chart/21-active-tab.spec.ts:145:3 › US 图表标签条 · 选中态（深色） › 深色下同一条契约成立 (6.0s)
+  ✓  35 [main] › e2e/packages/chart/21-indicator-host-actions.spec.ts:11:1 › 指标库宿主动作：search 与 get (27ms)
+  ✓  36 [main] › e2e/packages/chart/22-detail-indicator-picker.spec.ts:5:1 › 详情页图表顶栏使用同一个指标动作 (8.5s)
+  ✓  37 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:238:3 › Pine 回测面板用例 › 无输入策略:运行、历史、结果四个标签 (10.1s)
+  ✓  38 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:262:3 › Pine 回测面板用例 › 输入参数修改后两次运行:历史各留一条,结果快照区分 (10.0s)
+  ✓  39 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:298:3 › Pine 回测面板用例 › 指标脚本:运行记录与无账本结果 (8.0s)
+  ✓  40 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:315:3 › Pine 回测面板用例 › Pine 图表保留布尔标记，脚本改错后保留上一次成功结果 (9.4s)
+  ✓  41 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:343:3 › Pine 回测面板用例 › Binance 真实逐笔驱动 footprint 回测，成交方向和数量匹配主动买卖差 (13.7s)
+  ✓  42 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:393:3 › Pine 回测面板用例 › 永续默认 K 线模拟，逐笔全仓自动填写参数且不回退 (7.9s)
+  ✓  43 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:434:5 › Pine 回测面板用例 › Binance 模板菜单逐个直接运行 spot (19.4s)
+  ✓  44 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:505:5 › Pine 回测面板用例 › Binance 双均线默认参数与最近 1000 根已收盘小时线 spot (10.4s)
+[e2e] 公开服务不可达 linearData (fapi.binance.com) HTTP 451
+  ✓  45 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:434:5 › Pine 回测面板用例 › Binance 模板菜单逐个直接运行 linear-usdt (242ms)
+[e2e] 公开服务不可达 linearData (fapi.binance.com) HTTP 451
+  ✓  46 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:505:5 › Pine 回测面板用例 › Binance 双均线默认参数与最近 1000 根已收盘小时线 linear-usdt (233ms)
+[e2e] 公开服务不可达 inverseData (dapi.binance.com) HTTP 451
+  ✓  47 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:434:5 › Pine 回测面板用例 › Binance 模板菜单逐个直接运行 inverse-btc (590ms)
+[e2e] 公开服务不可达 inverseData (dapi.binance.com) HTTP 451
+  ✓  48 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:505:5 › Pine 回测面板用例 › Binance 双均线默认参数与最近 1000 根已收盘小时线 inverse-btc (221ms)
+[e2e] 公开服务不可达 linearData (fapi.binance.com) HTTP 451
+  ✓  49 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:548:3 › Pine 回测面板用例 › 中文策略模板保留旧草稿和逐笔设置，独立使用默认参数 (223ms)
+  ✓  50 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:585:3 › Pine 回测面板用例 › Binance 数值选项、布尔值和价格源保留 Pine 类型，提交值与成交一致 (8.9s)
+[e2e] 公开服务不可达 linearData (fapi.binance.com) HTTP 451
+  ✓  51 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:626:5 › Pine 回测面板用例 › Binance USD-M 合约逐笔撮合限价、止盈止损、条件入场和立即平仓 (634ms)
+[e2e] 公开服务不可达 inverseData (dapi.binance.com) HTTP 451
+  ✓  52 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:626:5 › Pine 回测面板用例 › Binance COIN-M 合约逐笔撮合限价、止盈止损、条件入场和立即平仓 (781ms)
+[e2e] 公开服务不可达 inverseData (dapi.binance.com) HTTP 451
+  ✓  53 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:737:3 › Pine 回测面板用例 › Binance 反向合约触及维持保证金时按标记价格停止，无虚构成交 (293ms)
+  ✓  54 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:802:5 › Pine 回测面板用例 › Binance 跨日逐笔归档从行情湖回放，四次订单流交易与官方分钟线一致 (18.8s)
+[e2e] 公开服务不可达 linearData (fapi.binance.com) HTTP 451
+  ✓  55 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:802:5 › Pine 回测面板用例 › Binance U 本位跨日逐笔归档从行情湖回放，四次订单流交易与官方分钟线一致 (304ms)
+[e2e] 公开服务不可达 inverseData (dapi.binance.com) HTTP 451
+  ✓  56 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:802:5 › Pine 回测面板用例 › Binance 币本位跨日逐笔归档从行情湖回放，四次订单流交易与官方分钟线一致 (265ms)
+  ✓  57 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:996:3 › Pine 回测面板用例 › 回测区间:选择预设后结果设置记录区间 (9.1s)
+  ✓  58 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:1015:3 › Pine 回测面板用例 › 全部策略历史:切到全部后能看到其他脚本的回测 (9.6s)
+  ✓  59 [main] › e2e/packages/chart/23-pine-backtest-cases.spec.ts:1034:3 › Pine 回测面板用例 › 语法错误:状态报错、Run 禁用、不产生历史 (7.5s)
+  ✓  60 [main] › e2e/packages/chart/24-layout-rename.spec.ts:32:3 › US 布局菜单改名 › 重命名：菜单收起点开弹窗、留空跟随标的、保存与清空 (9.9s)
+  ✓  61 [main] › e2e/packages/chart/24-layout-rename.spec.ts:132:3 › US 布局菜单改名 · 深色 › 深色下改名弹窗、留空提示与保存按钮仍可读 (7.1s)
+  ✓  62 [main] › e2e/packages/chart/25-order-panel.spec.ts:69:3 › US 图表交易面板 › 腾讯 A 股图恢复「交易」面板时正文是执行器票据 (14.5s)
+  ✓  63 [main] › e2e/packages/chart/26-chart-live-account.spec.ts:77:3 › US 图表交易面板的实盘账户 › 实盘账户不新建会话：说明怎么启动，并可切到模拟账户下单 (7.7s)
+  ✓  64 [main] › e2e/packages/chart/27-intraday-detail.spec.ts:97:3 › US 分时自动打开标的详情 › 宽屏点分时出现详情；退出分时不强行关 (7.7s)
+  ✓  65 [main] › e2e/packages/chart/27-intraday-detail.spec.ts:129:3 › US 分时自动打开标的详情 › 中等宽度点分时不开详情 (7.4s)
+  ✓  66 [main] › e2e/packages/chart/27-intraday-detail.spec.ts:155:3 › US 分时自动打开标的详情 › 窄屏点分时不开详情 (7.2s)
+  ✓  67 [main] › e2e/packages/chart/27-intraday-detail.spec.ts:185:3 › US 分时自动打开标的详情 › 画法菜单进入分时（与 chart.open_intraday 同一事件路径）也自动打开详情 (7.6s)
+  ✓  68 [main] › e2e/packages/chart/28-intraday-five-day.spec.ts:22:3 › US-32 Vela 分时 · 5 日与副图指标 › 5日 → 已有指标入口加 MACD 副图 → 分时 → K线 (8.9s)
+  ✓  69 [main] › e2e/packages/chart/28-intraday-five-day.spec.ts:87:3 › US-32 Vela 分时 · 5 日与副图指标 › 折线 → 分时 → 五日 → 15 分钟 → 分时 → K 线样式，周期与交互锁跟随最后选择 (8.5s)
+  ✓  70 [main] › e2e/packages/chart/28-intraday-five-day.spec.ts:131:3 › US-32 Vela 分时 · 5 日与副图指标 › 文档已记 5 日分时 → 重开按最近 5 场恢复 (6.5s)
+  ✓  71 [main] › e2e/packages/chart/29-intraday-switch.spec.ts:77:3 › 主图 连续切换期间历史请求乱序落地（种子 20261226） (17.6s)
+  ✓  72 [main] › e2e/packages/chart/29-intraday-switch.spec.ts:77:3 › 详情图 连续切换期间历史请求乱序落地（种子 20261226） (18.3s)
+  ✓  73 [main] › e2e/packages/chart/29-intraday-switch.spec.ts:199:3 › 主图 首屏历史还在加载时可以连续切换分时 (5.9s)
+  ✓  74 [main] › e2e/packages/chart/29-intraday-switch.spec.ts:199:3 › 详情图 首屏历史还在加载时可以连续切换分时 (11.0s)
+  ✓  75 [main] › e2e/packages/chart/30-pine-host.spec.ts:25:1 › Pine 宿主按名称选取布尔输出并按需返回变量、告警和绘图 (891ms)
+  ✓  76 [main] › e2e/packages/chart/30-pine-host.spec.ts:46:1 › Pine 策略属性从上图、文档到原生回测账本保持一致 (380ms)
+  ✓  77 [main] › e2e/packages/chart/30-pine-host.spec.ts:59:1 › Pine 在 BTC 小时图上读取 ETH 四小时行情并按收盘周期对齐 (335ms)
+  ✓  78 [main] › e2e/packages/chart/30-pine-host.spec.ts:81:1 › Pine 跨标的高周期行情不可用时禁止上图和生成回测报告 (135ms)
+  ✓  79 [main] › e2e/packages/chart/30-pine-host.spec.ts:98:1 › Pine 历史逐笔缺失时阻止 footprint 策略回测 (176ms)
+
+  1 skipped
+  78 passed (13.0m)
+[e2e] 保留现场: dshHome=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-i1Qhpj workspace=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-i1Qhpj/documents/deepseek-harness/default-workspace

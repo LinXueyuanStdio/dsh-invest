@@ -1,0 +1,69 @@
+$ node scripts/e2e/run.mjs
+[e2e] dsh: dsh (0.4.0-rc.2)
+[e2e] 缓存策略 cold，本次 cold
+[e2e] mock Viben: http://127.0.0.1:60749(登录 demo@viben.test / viben)
+[e2e] mock Token Plan: http://127.0.0.1:60750
+[e2e] mock TuShare: http://127.0.0.1:60751
+[e2e] mock Eastmoney trends: http://127.0.0.1:60752
+[e2e] mock Alpaca trading: http://127.0.0.1:60753; mock Kalshi: http://127.0.0.1:60754
+(node:7668) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+[e2e] 打成正式包：dsh-invest-workbench@1.1.1 + dsh-invest@1.0.1
+
+[e2e] $ dsh plugin --profile web add D:\a\dsh-invest\dsh-invest\.tmp\e2e-versioned\dsh-invest-workbench-1.1.1.tgz
+dsh: initialized profile web at C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-lp1lQC\profiles\web
+.../profiles/web                         | Progress: resolved 0, reused 0, downloaded 1, added 0
+.../profiles/web                         | Progress: resolved 60, reused 0, downloaded 60, added 0
+.../profiles/web                         | Progress: resolved 85, reused 0, downloaded 85, added 0
+.../profiles/web                         | Progress: resolved 151, reused 0, downloaded 100, added 0
+[WARN] 2 deprecated subdependencies found: @opentelemetry/sdk-trace-base@2.12.0, @opentelemetry/sdk-trace-node@2.12.0
+[WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+
+dependencies:
++ dsh-invest-workbench file:D:/a/dsh-invest/dsh-invest/.tmp/e2e-versioned/dsh-invest-workbench-1.1.1.tgz
+
+.../profiles/web                         | +173 +++++++++++++++++
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 110, added 4
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 118, added 4
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 120, added 4
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 121, added 4
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 122, added 4
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 145, added 7
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 146, added 7
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 148, added 7
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 149, added 7
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 151, added 7
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 155, added 7
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 168, added 8
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 169, added 8
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 172, added 45
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 172, added 110
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 172, added 127
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 172, added 146
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 172, added 147
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 172, added 151
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 172, added 159
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 172, added 160
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 172, added 163
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 172, added 165
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 172, added 166
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 172, added 171
+.../profiles/web                         | Progress: resolved 176, reused 0, downloaded 172, added 173, done
+Done in 33.7s using pnpm v11.8.0
+[e2e] 装出来的核心版本：1.0.1
+[e2e] CCXT mock: D:\a\dsh-invest\dsh-invest\e2e\fixtures\mock-ccxt.mjs
+
+[e2e] DSH: http://127.0.0.1:60849/?token=***
+[e2e] workspace: C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-lp1lQC\documents\deepseek-harness\default-workspace
+
+[e2e] $ C:\hostedtoolcache\windows\node\24.24.0\x64\node.exe D:\a\dsh-invest\dsh-invest\node_modules\.pnpm\@playwright+test@1.66.1\node_modules\@playwright\test\cli.js test --config D:\a\dsh-invest\dsh-invest\playwright.config.ts e2e/install/upgrade
+
+Running 1 test using 1 worker
+
+[versioned-install] workbench=1.1.1 core=1.0.1
+(node:2388) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+  ok 1 [main] › e2e\install\upgrade\01-workbench-install.spec.ts:30:3 › US-118 工作台版本安装 › 当前工作台打成下一补丁版本，能正式安装并加载 (19.5s)
+
+  1 passed (20.8s)
+[e2e] 保留现场: dshHome=C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-lp1lQC workspace=C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-lp1lQC\documents\deepseek-harness\default-workspace

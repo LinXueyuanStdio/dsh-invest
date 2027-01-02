@@ -1,0 +1,27 @@
+{
+  "artifacts": {
+    "markdown": {
+      "pattern": "https://docs.dsh-invest.com/{route}.md"
+    },
+    "api": {
+      "openapi": "https://docs.dsh-invest.com/openapi.json",
+      "pages": "https://docs.dsh-invest.com/api/docs/pages.json"
+    },
+    "llmsFullTxt": "https://docs.dsh-invest.com/llms-full.txt",
+    "llmsTxt": "https://docs.dsh-invest.com/llms.txt",
+    "aiCatalog": "https://docs.dsh-invest.com/.well-known/ai-catalog.json",
+    "apiCatalog": "https://docs.dsh-invest.com/.well-known/api-catalog",
+    "agentSkills": "https://docs.dsh-invest.com/.well-known/agent-skills/index.json",
+    "sitemap": "https://docs.dsh-invest.com/sitemap.xml"
+  },
+  "description": "在 DeepSeek Harness 中查看行情、管理自选、设置预警、回测策略，或开发自己的投资插件。",
+  "generator": "blume@2.3.2",
+  "name": "dsh-invest 文档",
+  "site": "https://docs.dsh-invest.com",
+  "contentUsage": {
+    "search": true,
+    "ai-input": true,
+    "ai-train": true
+  },
+  "repository": "https://github.com/LinXueyuanStdio/dsh-invest"
+}

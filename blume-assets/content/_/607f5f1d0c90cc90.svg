@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="dsh-invest-provider-jpx" viewBox="0 0 100 100" width="128" height="128">
+<rect width="100" height="100" rx="22" fill="#fff"/>
+<g fill="none"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#ec0015"/><stop offset="1" stop-color="#6f0610"/></linearGradient></defs><g transform="translate(15 22)"><path fill="url(#g)" fill-rule="evenodd" d="M0 0 13 7V65L0 58Z"/><path fill="#e50012" fill-rule="evenodd" d="M0 45 13 27V43L0 55Z"/></g><g transform="translate(33 18)"><path fill="url(#g)" fill-rule="evenodd" d="M0 0 13 7V65L0 58Z"/><path fill="#e50012" fill-rule="evenodd" d="M0 45 13 27V43L0 55Z"/></g><g transform="translate(51 14)"><path fill="url(#g)" fill-rule="evenodd" d="M0 0 13 7V65L0 58Z"/><path fill="#e50012" fill-rule="evenodd" d="M0 45 13 27V43L0 55Z"/></g><g transform="translate(69 10)"><path fill="url(#g)" fill-rule="evenodd" d="M0 0 13 7V65L0 58Z"/><path fill="#e50012" fill-rule="evenodd" d="M0 45 13 27V43L0 55Z"/></g></g>
+<rect x=".5" y=".5" width="99" height="99" rx="21.5" fill="none" stroke="#152349" stroke-opacity=".08"/>
+</svg>

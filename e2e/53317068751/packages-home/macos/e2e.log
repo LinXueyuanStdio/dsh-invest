@@ -1,0 +1,142 @@
+$ node scripts/e2e/run.mjs
+[e2e] dsh: dsh (0.4.0-rc.2)
+[e2e] 行情缓存: /Users/runner/work/dsh-invest/dsh-invest/.e2e-cache（cache + lake，lake/_state 隔离；DSH_E2E_NO_CACHE=1 关闭）
+[e2e] 缓存策略 shared-data，本次 shared-data
+[e2e] 子进程 pnpm: 11.8.0（启动本脚本的那个）
+[e2e] mock Viben: http://127.0.0.1:49262(登录 demo@viben.test / viben)
+[e2e] mock Token Plan: http://127.0.0.1:49263
+[e2e] mock TuShare: http://127.0.0.1:49264
+[e2e] mock Eastmoney trends: http://127.0.0.1:49265
+[e2e] mock Alpaca trading: http://127.0.0.1:49266; mock Kalshi: http://127.0.0.1:49267
+
+[e2e] $ dsh plugin --profile web add /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-pine /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-indicator /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tencent-finance /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-executor-context /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-binance /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ccxt /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polymarket /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fmp /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-longbridge /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tushare /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-infoway /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-yahoo /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polygon /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-twelvedata /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-alpaca /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tiingo /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-finnhub /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-massive /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-futu /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coindesk /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-theblock /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coingecko /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-eastmoney /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sse /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-szse /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-watchlist /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-asset /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cnindex /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-lixinger /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sina /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ths /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-market /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-home /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-calendar /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-me /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-schedule /Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-viben /Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-ai
+dsh: initialized profile web at /var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-6DxUzl/profiles/web
+
+dependencies:
++ dsh-invest link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest
++ dsh-invest-ai link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-ai
++ dsh-invest-asset link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-asset
++ dsh-invest-calendar link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-calendar
++ dsh-invest-executor-context link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-executor-context
++ dsh-invest-home link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-home
++ dsh-invest-indicator link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-indicator
++ dsh-invest-market link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-market
++ dsh-invest-me link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-me
++ dsh-invest-pine link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-pine
++ dsh-invest-provider-alpaca link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-alpaca
++ dsh-invest-provider-binance link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-binance
++ dsh-invest-provider-ccxt link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ccxt
++ dsh-invest-provider-cnindex link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cnindex
++ dsh-invest-provider-coindesk link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coindesk
++ dsh-invest-provider-coingecko link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coingecko
++ dsh-invest-provider-eastmoney link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-eastmoney
++ dsh-invest-provider-finnhub link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-finnhub
++ dsh-invest-provider-fmp link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fmp
++ dsh-invest-provider-futu link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-futu
++ dsh-invest-provider-infoway link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-infoway
++ dsh-invest-provider-lixinger link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-lixinger
++ dsh-invest-provider-longbridge link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-longbridge
++ dsh-invest-provider-massive link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-massive
++ dsh-invest-provider-polygon link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polygon
++ dsh-invest-provider-polymarket link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polymarket
++ dsh-invest-provider-sina link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sina
++ dsh-invest-provider-sse link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sse
++ dsh-invest-provider-szse link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-szse
++ dsh-invest-provider-tencent-finance link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tencent-finance
++ dsh-invest-provider-theblock link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-theblock
++ dsh-invest-provider-ths link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ths
++ dsh-invest-provider-tiingo link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tiingo
++ dsh-invest-provider-tushare link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tushare
++ dsh-invest-provider-twelvedata link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-twelvedata
++ dsh-invest-provider-viben link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-viben
++ dsh-invest-provider-yahoo link:/Users/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-yahoo
++ dsh-invest-schedule link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-schedule
++ dsh-invest-watchlist link:/Users/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-watchlist
+
+Already up to date
+Done in 667ms using pnpm v11.8.0
+[e2e] CCXT mock: /Users/runner/work/dsh-invest/dsh-invest/e2e/fixtures/mock-ccxt.mjs
+
+[e2e] DSH: http://127.0.0.1:49268/?token=***
+[e2e] workspace: /var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-6DxUzl/documents/deepseek-harness/default-workspace
+
+[e2e] $ /Users/runner/hostedtoolcache/node/24.24.0/arm64/bin/node /Users/runner/work/dsh-invest/dsh-invest/node_modules/.pnpm/@playwright+test@1.66.1/node_modules/@playwright/test/cli.js test --config /Users/runner/work/dsh-invest/dsh-invest/playwright.config.ts e2e/packages/home
+
+Running 70 tests using 1 worker
+
+  ✓   1 [main] › e2e/packages/home/01-home.spec.ts:23:3 › US-1 首页 › 头像 / 搜索 / 消息、七个 tab、滑动、粘滞视差、登录 (1.4m)
+  ✓   2 [main] › e2e/packages/home/02-discover.spec.ts:166:3 › US-2 首页发现卡片 › 卡片网格、详情栈与自定义布局(保存/刷新/恢复) (44.2s)
+  ✓   3 [main] › e2e/packages/home/02-discover.spec.ts:510:3 › US-2 首页发现卡片 › 数据中心:静态入口卡分别打开首页资讯和行情页 (16.1s)
+  ✓   4 [main] › e2e/packages/home/02-discover.spec.ts:606:3 › US-2 首页发现卡片 › symbol search 弹窗:打开、输入、落到可断言的状态、Esc 关闭 (16.7s)
+  ✓   5 [main] › e2e/packages/home/02-discover.spec.ts:684:3 › US-2 首页发现卡片 › 空态、深色与窄容器 (23.1s)
+  ✓   6 [main] › e2e/packages/home/03-page-stack.spec.ts:5:1 › US-2 页面栈：卡详情整页、back、窄/宽标的详情 (8.2s)
+  ✓   7 [main] › e2e/packages/home/04-ranking-ui.spec.ts:6:1 › 可转债坏帧提示失败，恢复后保留旧行，真实空榜清空 @ui (9.5s)
+  ✓   8 [main] › e2e/packages/home/04-ranking-ui.spec.ts:43:1 › 类目/榜单/自动加载/深色/窄屏 @ui (22.3s)
+  ✓   9 [main] › e2e/packages/home/04-ranking.spec.ts:55:3 › US-4 热榜 › 人气榜仅有代码和名次时仍能请求对应的详情行情 @live (17.7s)
+  ✓  10 [main] › e2e/packages/home/04-ranking.spec.ts:80:3 › US-4 热榜 › 人气榜真实订阅出数或在上游受限时允许重试 @live (11.6s)
+  ✓  11 [main] › e2e/packages/home/04-ranking.spec.ts:103:3 › US-4 热榜 › 真实可转债涨幅与成交额榜出数并加载全部 @live (12.6s)
+  ✓  12 [main] › e2e/packages/home/05-card-details.spec.ts:70:3 › US-5 每张卡的详情 › 按发现页顺序点开全部卡片,每页详情截图 (52.0s)
+  ✓  13 [main] › e2e/packages/home/06-update.spec.ts:24:3 › US-6 插件更新按钮 › 有新版本 → 确认弹窗 → 重挂后的一次性提示 → 窄容器降级 (32.2s)
+  ✓  14 [main] › e2e/packages/home/07-wide.spec.ts:80:3 › US-7 宽屏发现页 › 2 列 → 全屏 4 列 → 6 列 → 8 列,卡片不重叠 (10.2s)
+  ✓  15 [main] › e2e/packages/home/08-ranking-wide.spec.ts:11:3 › US-8 宽屏热榜 › 类目条与列表不溢出；宽屏多列指标可见 (9.6s)
+  ✓  16 [main] › e2e/packages/home/09-search-page.spec.ts:13:1 › US-1 窄屏搜索:输入框在页头,市场 tab 单行横滑,venue 单选 (10.7s)
+  ✓  17 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:eastmoney.a-share-gainers ← sina:a-share-movers (15.8s)
+  ✓  18 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:dsh-invest-home.ths-hot ← eastmoney:hot-rank (16.1s)
+  ✓  19 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:eastmoney.a-share-losers ← sina:a-share-losers (14.0s)
+  ✓  20 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:eastmoney.a-share-main-inflow ← sina:a-share-inflow (14.2s)
+  ✓  21 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:eastmoney.a-share-net-outflow ← sina:a-share-outflow (16.8s)
+  ✓  22 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:eastmoney.a-share-limit-up ← ths:limit-up (15.8s)
+  -  23 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:eastmoney.a-share-limit-up ← ths:api-limit-up
+  ✓  24 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:eastmoney.a-share-lhb ← tushare:top-list (17.7s)
+  ✓  25 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:eastmoney.sector-gainers ← sina:sector-boards (16.6s)
+  ✓  26 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:eastmoney.sector-industry ← sina:sector-boards (14.6s)
+  ✓  27 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:eastmoney.sector-concept ← sina:concept-boards (16.4s)
+  ✓  28 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:eastmoney.hk-gainers ← sina:hk-gainers (17.6s)
+  ✓  29 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:eastmoney.hk-losers ← sina:hk-losers (17.3s)
+  ✓  30 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:dsh-invest-home.futures-cffex ← sina:futures-movers (14.5s)
+  ✓  31 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:dsh-invest-home.futures-shfe ← sina:futures-movers (14.2s)
+  ✓  32 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:dsh-invest-home.futures-czce ← sina:futures-movers (13.4s)
+  ✓  33 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:dsh-invest-home.futures-ine ← sina:futures-movers (13.3s)
+  ✓  34 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:eastmoney.etf-amount ← sina:etf-quotes (14.5s)
+  ✓  35 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:eastmoney.etf-gainers ← sina:etf-quotes (15.9s)
+  ✓  36 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:eastmoney.etf-losers ← sina:etf-quotes (15.3s)
+  ✓  37 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:sina.convertible-gainers ← eastmoney:convertible-quotes (4.2m)
+  ✓  38 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:sina.convertible-amount ← eastmoney:convertible-quotes (4.2m)
+  ✓  39 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:sina.convertible-losers ← eastmoney:convertible-quotes (12.5s)
+  ✓  40 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:eastmoney.us-gainers ← fmp:movers (15.0s)
+  ✓  41 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:eastmoney.us-losers ← fmp:movers (13.8s)
+  ✓  42 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:eastmoney.index-quotes ← tencent:index-quotes (14.4s)
+  ✓  43 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:dsh-invest-home.crypto-volume ← binance:top-tickers (12.0s)
+  ✓  44 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:dsh-invest-home.crypto-gainers ← binance:top-tickers (16.4s)
+  ✓  45 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:sina.metals ← infoway:metals (15.6s)
+  ✓  46 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:335:3 › US-20 第二源出数：home:ranking:sina.world-indices ← eastmoney:world-indices (12.1s)
+  ✓  47 [main] › e2e/packages/home/10-scene-second-sources.spec.ts:442:1 › US-20 第二源出数：market:breadth ← tushare:market-breadth (12.0s)
+  ✓  48 [main] › e2e/packages/home/11-ranking-layout.spec.ts:11:3 › US-4 热榜布局 › 类目完整、类目条居中、8px 内边距 (9.4s)
+  ✓  49 [main] › e2e/packages/home/12-page-stack-gesture.spec.ts:53:1 › US-2 页面栈：左缘右滑跟手，松手退栈 (11.2s)
+  ✓  50 [main] › e2e/packages/home/12-page-stack-gesture.spec.ts:74:1 › US-2 页面栈：浏览器后退退栈，非左缘起手不误触 (10.0s)
+  ✓  51 [main] › e2e/packages/home/13-search-tabs.spec.ts:12:1 › US-14 symbol search 的市场分类：港股/美股各一席，没有港美股与股票兜底 (8.9s)
+  ✓  52 [main] › e2e/packages/home/13-search-tabs.spec.ts:53:1 › US-15 默认列表按市值降级链：A 股首屏按总市值从大到小 (10.4s)
+  ✓  53 [main] › e2e/packages/home/14-login-narrow.spec.ts:50:3 › US-14 手机上的头像账号弹窗 › 登录/注册表单铺满窄屏,登录与退出都能完成 (14.9s)
+  ✓  54 [main] › e2e/packages/home/15-guide.spec.ts:14:3 › US-15 引导页 › 三步、示例提示词、复制、深色/窄屏、在创造模式里新建任务 (11.6s)
+  ✓  55 [main] › e2e/packages/home/16-news-live.spec.ts:5:1 › 真实资讯订阅返回快讯、摘要和要闻 @live (11.3s)
+  -  56 [main] › e2e/packages/home/16-news-live.spec.ts:16:1 › 真实加密频道同时收到两家公开 RSS @live
+  ✓  57 [main] › e2e/packages/home/16-news.spec.ts:28:1 › 分类快讯滚动到下一页，切换频道后只刷新当前游标 @ui (12.7s)
+  ✓  58 [main] › e2e/packages/home/16-news.spec.ts:44:1 › 首页快讯重开保留旧帧和原时间，收到新帧后移除旧值提示 @ui (13.0s)
+  ✓  59 [main] › e2e/packages/home/16-news.spec.ts:81:1 › 首页资讯加密频道合并两个来源，窄屏可按来源搜索 @ui (10.0s)
+  ✓  60 [main] › e2e/packages/home/16-news.spec.ts:105:1 › 首页资讯随面板切换单双栏，搜索和摘要在窄屏仍可用 @ui (11.6s)
+  ✓  61 [main] › e2e/packages/home/17-narrow-tabs.spec.ts:8:1 › 首页窄屏标签在热榜和资讯内横滑，不切换主页面 (17.8s)
+  ✓  62 [main] › e2e/packages/home/18-card-interaction.spec.ts:24:1 › 全球机会点资产直接进标的，点标题进汇总表后仍可打开标的 (12.3s)
+  ✓  63 [main] › e2e/packages/home/18-card-interaction.spec.ts:56:1 › 发现卡片同排拖动不挤开相邻卡片，取消后能用键盘定位设置行 (10.5s)
+  ✓  64 [main] › e2e/packages/home/18-card-interaction.spec.ts:99:3 › 发现页触屏 › 全球机会暂无报价的资产也能轻触打开 (11.7s)
+  ✓  65 [main] › e2e/packages/home/18-card-interaction.spec.ts:112:3 › 发现页触屏 › 窄屏把手可直接轻触并定位自定义行 (8.6s)
+  ✓  66 [main] › e2e/packages/home/19-turnover.spec.ts:9:1 › 发现页成交趋势选日不打开详情，标题进详情后图表与列表联动 (24.9s)
+  ✓  67 [main] › e2e/packages/home/20-source-menu.spec.ts:9:1 › 发现页选源支持点击、右键和触摸长按，缺凭据时预选提供商 @ui (16.0s)
+  ✓  68 [main] › e2e/packages/home/20-source-menu.spec.ts:91:3 › 发现页悬停操作 › 发现页选源始终可点，悬停重试覆盖标题，窄屏首行不跳动 @ui (12.1s)
+  ✓  69 [main] › e2e/packages/home/21-tab-sources.spec.ts:35:1 › 首页标签选源按子榜、资讯分栏和日历事件独立切换 @ui (16.7s)
+  ✓  70 [main] › e2e/packages/home/21-tab-sources.spec.ts:104:3 › 首页标签悬停 › 首页标签选源悬停重试覆盖标题，来源始终可点，恢复后移除状态 @ui (15.9s)
+
+  Slow test file: [main] › e2e/packages/home/10-scene-second-sources.spec.ts (15.4m)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  2 skipped
+  68 passed (26.6m)
+[e2e] 保留现场: dshHome=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-6DxUzl workspace=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/dsh-invest-e2e-home-6DxUzl/documents/deepseek-harness/default-workspace

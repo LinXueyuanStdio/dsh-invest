@@ -1,0 +1,151 @@
+$ node scripts/e2e/run.mjs
+[e2e] dsh: dsh (0.4.0-rc.2)
+[e2e] 行情缓存: /home/runner/work/dsh-invest/dsh-invest/.e2e-cache（cache + lake，lake/_state 隔离；DSH_E2E_NO_CACHE=1 关闭）
+[e2e] 缓存策略 shared-data，本次 shared-data
+[e2e] 子进程 pnpm: 11.8.0（启动本脚本的那个）
+[e2e] mock Viben: http://127.0.0.1:37515(登录 demo@viben.test / viben)
+[e2e] mock Token Plan: http://127.0.0.1:39849
+[e2e] mock TuShare: http://127.0.0.1:38143
+[e2e] mock Eastmoney trends: http://127.0.0.1:41217
+[e2e] mock Alpaca trading: http://127.0.0.1:41841; mock Kalshi: http://127.0.0.1:42301
+
+[e2e] $ dsh plugin --profile web add /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-pine /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-indicator /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tencent-finance /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-executor-context /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-kalshi /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cffex /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-shfe /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ine /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-czce /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-gfex /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fortytwo /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cboe /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-chinabond /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-federal-reserve /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ecb /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-chinamoney /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-hkex /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-binance /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ccxt /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polymarket /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fmp /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-longbridge /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tushare /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-infoway /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-yahoo /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polygon /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-twelvedata /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-alpaca /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tiingo /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-finnhub /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-massive /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-futu /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coindesk /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-theblock /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coingecko /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-eastmoney /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sse /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-szse /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-watchlist /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-asset /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cnindex /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-lixinger /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sina /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ths /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-market /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-home /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-calendar /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-me /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-schedule /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-viben /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-ai
+dsh: initialized profile web at /tmp/dsh-invest-e2e-home-5nQpjk/profiles/web
+
+dependencies:
++ dsh-invest link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest
++ dsh-invest-ai link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-ai
++ dsh-invest-asset link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-asset
++ dsh-invest-calendar link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-calendar
++ dsh-invest-executor-context link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-executor-context
++ dsh-invest-home link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-home
++ dsh-invest-indicator link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-indicator
++ dsh-invest-market link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-market
++ dsh-invest-me link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-me
++ dsh-invest-pine link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-pine
++ dsh-invest-provider-alpaca link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-alpaca
++ dsh-invest-provider-binance link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-binance
++ dsh-invest-provider-cboe link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cboe
++ dsh-invest-provider-ccxt link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ccxt
++ dsh-invest-provider-cffex link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cffex
++ dsh-invest-provider-chinabond link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-chinabond
++ dsh-invest-provider-chinamoney link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-chinamoney
++ dsh-invest-provider-cnindex link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cnindex
++ dsh-invest-provider-coindesk link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coindesk
++ dsh-invest-provider-coingecko link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coingecko
++ dsh-invest-provider-czce link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-czce
++ dsh-invest-provider-eastmoney link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-eastmoney
++ dsh-invest-provider-ecb link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ecb
++ dsh-invest-provider-federal-reserve link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-federal-reserve
++ dsh-invest-provider-finnhub link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-finnhub
++ dsh-invest-provider-fmp link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fmp
++ dsh-invest-provider-fortytwo link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fortytwo
++ dsh-invest-provider-futu link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-futu
++ dsh-invest-provider-gfex link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-gfex
++ dsh-invest-provider-hkex link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-hkex
++ dsh-invest-provider-ine link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ine
++ dsh-invest-provider-infoway link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-infoway
++ dsh-invest-provider-kalshi link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-kalshi
++ dsh-invest-provider-lixinger link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-lixinger
++ dsh-invest-provider-longbridge link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-longbridge
++ dsh-invest-provider-massive link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-massive
++ dsh-invest-provider-polygon link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polygon
++ dsh-invest-provider-polymarket link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polymarket
++ dsh-invest-provider-shfe link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-shfe
++ dsh-invest-provider-sina link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sina
++ dsh-invest-provider-sse link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sse
++ dsh-invest-provider-szse link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-szse
++ dsh-invest-provider-tencent-finance link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tencent-finance
++ dsh-invest-provider-theblock link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-theblock
++ dsh-invest-provider-ths link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ths
++ dsh-invest-provider-tiingo link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tiingo
++ dsh-invest-provider-tushare link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tushare
++ dsh-invest-provider-twelvedata link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-twelvedata
++ dsh-invest-provider-viben link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-viben
++ dsh-invest-provider-yahoo link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-yahoo
++ dsh-invest-schedule link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-schedule
++ dsh-invest-watchlist link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-watchlist
+
+Already up to date
+Done in 583ms using pnpm v11.8.0
+[e2e] CCXT mock: /home/runner/work/dsh-invest/dsh-invest/e2e/fixtures/mock-ccxt.mjs
+
+[e2e] DSH: http://127.0.0.1:46683/?token=***
+[e2e] workspace: /tmp/dsh-invest-e2e-home-5nQpjk/documents/deepseek-harness/default-workspace
+
+[e2e] $ /opt/hostedtoolcache/node/24.24.0/x64/bin/node /home/runner/work/dsh-invest/dsh-invest/node_modules/.pnpm/@playwright+test@1.66.1/node_modules/@playwright/test/cli.js test --config /home/runner/work/dsh-invest/dsh-invest/playwright.config.ts e2e/packages/market
+
+Running 66 tests using 1 worker
+
+  ✓   1 [main] › e2e/packages/market/01-market.spec.ts:25:3 › US-17 行情页的分类版式 › 十二个分类 tab，默认落在全球，三区域指数有真实报价 (50.0s)
+  ✓   2 [main] › e2e/packages/market/01-market.spec.ts:65:3 › US-17 行情页的分类版式 › A 股页：市场总览/板块研究/个股，各自的分区与数据都可断言 (16.9s)
+  ✓   3 [main] › e2e/packages/market/01-market.spec.ts:172:3 › US-17 行情页的分类版式 › 滑动手势：拖拽 / 触控板 / 键盘都能翻页 (10.6s)
+  ✓   4 [main] › e2e/packages/market/01-market.spec.ts:206:3 › US-17 行情页的分类版式 › 滚动后分类条粘在顶部，页头位移并淡出（视差） (8.9s)
+  ✓   5 [main] › e2e/packages/market/01-market.spec.ts:259:5 › US-17b 其余分类与缺口 › 分类报价板展示真实行情 hk (8.8s)
+  ✓   6 [main] › e2e/packages/market/01-market.spec.ts:259:5 › US-17b 其余分类与缺口 › 分类报价板展示真实行情 us (8.3s)
+  ✓   7 [main] › e2e/packages/market/01-market.spec.ts:259:5 › US-17b 其余分类与缺口 › 分类报价板展示真实行情 futures (16.3s)
+  ✓   8 [main] › e2e/packages/market/01-market.spec.ts:259:5 › US-17b 其余分类与缺口 › 分类报价板展示真实行情 gold (18.0s)
+  ✓   9 [main] › e2e/packages/market/01-market.spec.ts:277:3 › US-17b 其余分类与缺口 › ETF / 可转债 / 加密货币：榜单各有真实行 (30.5s)
+  ✓  10 [main] › e2e/packages/market/01-market.spec.ts:304:3 › US-17b 其余分类与缺口 › ETF 榜单点行打开行情页自带的 ETF 详情：持仓优先、K 线可用 (11.1s)
+  ✓  11 [main] › e2e/packages/market/01-market.spec.ts:342:3 › US-17b 其余分类与缺口 › 加密货币点行打开 Binance 详情，K 线能出数 (9.6s)
+  ✓  12 [main] › e2e/packages/market/01-market.spec.ts:357:3 › US-17b 其余分类与缺口 › 行情页详情页的盘口 tab：与面板同一套五档 + 逐笔 (9.8s)
+  ✓  13 [main] › e2e/packages/market/01-market.spec.ts:378:3 › US-17b 其余分类与缺口 › 行情设置：隐藏模块后不画，刷新后仍生效，恢复默认可逆 (13.7s)
+  ✓  14 [main] › e2e/packages/market/01-market.spec.ts:406:3 › US-17b 其余分类与缺口 › 全球指数详情：恒生与日经都有 K 线 (11.4s)
+  ✓  15 [main] › e2e/packages/market/01-market.spec.ts:439:3 › US-17b 其余分类与缺口 › 全部分类：十二行索引、覆盖度徽标，点一行切过去 (8.5s)
+  ✓  16 [main] › e2e/packages/market/01-market.spec.ts:456:3 › US-17c 详情与重开 › A 股点指数卡进详情：面板内整页，返回仍停在 A 股 (9.8s)
+  ✓  17 [main] › e2e/packages/market/01-market.spec.ts:484:3 › US-17c 详情与重开 › 整页刷新后再开 A 股：第一帧先画缓存，不闪骨架 (12.2s)
+  ✓  18 [main] › e2e/packages/market/01-market.spec.ts:514:3 › US-17c 详情与重开 › 指数卡 → 相关 ETF tab（需要 LIXINGER_TOKEN） (10.3s)
+  ✓  19 [main] › e2e/packages/market/01-market.spec.ts:533:3 › US-17d 深色与窄栏 › 深色主题下全球页与 A 股页都还分得清 (16.1s)
+  ✓  20 [main] › e2e/packages/market/01-market.spec.ts:550:3 › US-17d 深色与窄栏 › 页头：头像、搜索与交易时段、消息；分类页底部一个「自定义布局」 (13.4s)
+  ✓  21 [main] › e2e/packages/market/01-market.spec.ts:613:3 › US-17d 深色与窄栏 › 窄栏（720px、390px）：分类条可横滑，搜索按钮在视口内 (18.3s)
+  ✓  22 [main] › e2e/packages/market/02-scenes.spec.ts:52:3 › US-17e 场景选择诊断 › 场景账本可读；排除 A 股指数主源后 next 换人 (7.7s)
+  ✓  23 [main] › e2e/packages/market/04-global-width.spec.ts:121:3 › US-17h 全球指数的宽度 › 侧栏与手机三格一行铺满，指数卡片足够宽时三区域并排 (22.1s)
+  ✓  24 [main] › e2e/packages/market/05-detail-wide.spec.ts:36:3 › US-17i 标的详情的宽屏状态 › 全屏宽度：左图右 tab、可拖分隔条、header 收紧；缩窄回到单列 (15.6s)
+  ✓  25 [main] › e2e/packages/market/05-detail-wide.spec.ts:138:3 › US-17i 标的详情的宽屏状态 › 行情插件的指数模板也走同一套宽屏两栏 (12.4s)
+  ✓  26 [main] › e2e/packages/market/06-etf-flow.spec.ts:13:1 › 未打开 ETF 时后台已回填，真实份额缺失时提供重试 (57.5s)
+  ✓  27 [main] › e2e/packages/market/06-etf-flow.spec.ts:100:1 › ETF 资金流趋势、下钻和导出共享披露日期 (13.6s)
+  ✓  28 [main] › e2e/packages/market/06-etf-flow.spec.ts:165:3 › 行情窄屏标签 › 基金、ETF 周期与资产分类、期货分段各自横滑 (19.3s)
+  ✓  29 [main] › e2e/packages/market/07-prediction.spec.ts:32:1 › 预测市场通过独立场景展示主动成交并缓存来源 (8.2s)
+  ✓  30 [main] › e2e/packages/market/07-prediction.spec.ts:49:1 › 预测市场按平台浏览、切换排序并打开结果详情 (16.7s)
+  ✓  31 [main] › e2e/packages/market/07-prediction.spec.ts:153:1 › 预测市场滚动预取续页、跨页去重并从合约返回原位 (10.0s)
+  ✓  32 [main] › e2e/packages/market/08-responsive.spec.ts:4:1 › 切换行情分类和容器宽度，报价与榜单保持可读和可操作 (1.4m)
+  ✓  33 [main] › e2e/packages/market/08-responsive.spec.ts:83:1 › A 股分段卡片按容器宽度重排，加载和切换后各卡不重叠 (21.2s)
+  ✓  34 [main] › e2e/packages/market/09-bond-curves.spec.ts:5:1 › 债券曲线图表联动，悬停预览、点选固定和按日比较 (10.8s)
+  ✓  35 [main] › e2e/packages/market/09-bond-curves.spec.ts:74:1 › 债券同时展示转债榜和中债曲线，选择期限并查看历史 (8.5s)
+  ✓  36 [main] › e2e/packages/market/10-prediction-detail.spec.ts:6:3 › 预测市场 · polymarket 点开事件结果即显示简况与行情 (24.9s)
+  ✓  37 [main] › e2e/packages/market/10-prediction-detail.spec.ts:6:3 › 预测市场 · kalshi 点开事件结果即显示简况与行情 (9.5s)
+  ✓  38 [main] › e2e/packages/market/10-prediction-detail.spec.ts:6:3 › 预测市场 · fortytwo 点开事件结果即显示简况与行情 (9.5s)
+  ✓  39 [main] › e2e/packages/market/11-prediction-vela.spec.ts:7:1 › 预测详情 · 事件标题、面板、周期与图例跟随目录候选 (16.8s)
+  -  40 [main] › e2e/packages/market/12-live-supply.spec.ts:230:1 › 行情每个分类、卡片订阅和候选数据集均走真实上游
+  -  41 [main] › e2e/packages/market/13-offline-supply.spec.ts:21:1 › 东财冷启动从全球切入 A 股，四张概览卡在首轮读取成功
+  ✓  42 [main] › e2e/packages/market/14-activity.spec.ts:7:1 › A 股大盘按交易时段标注题材，切换资金和板块 (35.1s)
+  -  43 [main] › e2e/packages/market/14-activity.spec.ts:142:3 › 手机行情 › 休市日实盘的停板异动与上证分时对齐最近交易日
+  ✓  44 [main] › e2e/packages/market/15-comparisons.spec.ts:17:1 › 行情对比卡按市场展示，分组筛选与日内区间在窄栏仍可操作 (31.0s)
+  ✓  45 [main] › e2e/packages/market/15-futures.spec.ts:13:1 › 主力合约排行点价格或按回车打开对应主连 (12.9s)
+  ✓  46 [main] › e2e/packages/market/15-futures.spec.ts:35:1 › 期货按交易所和板块展开，切换宽度后仍能查看合约 (1.3m)
+  ✓  47 [main] › e2e/packages/market/16-a-share-signals.spec.ts:6:1 › A 股大盘切换资金、情绪、股指期货、利率、估值与国债 (32.0s)
+  -  48 [main] › e2e/packages/market/16-a-share-signals.spec.ts:135:3 › 手机实盘 › A 股大盘分钟行情经真实场景返回最近交易时段
+  -  49 [main] › e2e/packages/market/16-a-share-signals.spec.ts:209:3 › 手机实盘 › 板块领涨切换分组，进入研究并点开热力格和热点
+  ✓  50 [main] › e2e/packages/market/16-source-menu.spec.ts:9:1 › 卡片选源支持点击、右键、触摸长按及直达缺 Key 的提供方 @ui (13.4s)
+  ✓  51 [main] › e2e/packages/market/17-global-details.spec.ts:5:1 › 全球行情补充源返回真实报价，汇率进入同一标的的详情 (14.9s)
+  ✓  52 [main] › e2e/packages/market/17-world-quotes.spec.ts:6:1 › 全球页跨资产直达图表、交易时钟与紧凑的指数热力图 (19.9s)
+  -  53 [main] › e2e/packages/market/18-global-insights.spec.ts:6:1 › 全球分析卡片真实供数、周期切换、详情和财经日历
+  -  54 [main] › e2e/packages/market/18-global-insights.spec.ts:232:5 › 桌面 › 全球默认布局按方案 A 排列，首屏与日历不溢出
+  -  55 [main] › e2e/packages/market/18-global-insights.spec.ts:232:5 › 触屏 › 全球默认布局按方案 A 排列，首屏与日历不溢出
+  ✓  56 [main] › e2e/packages/market/19-card-drag.spec.ts:4:1 › 行情卡片拖放保存顺序，窄栏可从把手打开布局 (16.2s)
+  ✓  57 [main] › e2e/packages/market/19-card-drag.spec.ts:62:3 › 触屏 › 同排横拖只调整榜单，不切换行情分类 (10.3s)
+  ✓  58 [main] › e2e/packages/market/20-preferred-market.spec.ts:7:1 › 引导先选 A 股再选美股，首次打开行情落在 A 股 (9.0s)
+  ✓  59 [main] › e2e/packages/market/21-layout-settings.spec.ts:6:1 › 行情设置整理长列表，切换窄屏后仍能找到隐藏卡片 (10.8s)
+  ✓  60 [main] › e2e/packages/market/21-layout-settings.spec.ts:46:1 › A 股涨跌家数与成交额独立排序和显隐 (11.6s)
+  ✓  61 [main] › e2e/packages/market/21-layout-settings.spec.ts:87:1 › 全球与港美股的榜单、指数估值和分析卡可分别编排 (27.9s)
+  ✓  62 [main] › e2e/packages/market/21-layout-settings.spec.ts:165:3 › 触屏 › 行情设置从卡片直接定位，关闭全部 ETF 榜单后仍能恢复 (20.4s)
+  ✓  63 [main] › e2e/packages/market/22-turnover.spec.ts:9:1 › 两市成交额可预览、固定和触屏拖动，切区间不重订 (20.4s)
+  ✓  64 [main] › e2e/packages/market/23-card-frames.spec.ts:28:1 › 全球与 ETF 卡片只保留分区外框，正文与标题对齐 (26.6s)
+  ✓  65 [main] › e2e/packages/market/24-detail-sources.spec.ts:5:1 › 行情详情选源随帧更新，窄屏悬停重试不改变首行布局 (10.4s)
+  ✓  66 [main] › e2e/packages/market/24-detail-sources.spec.ts:108:1 › 行情详情选源显示指数报价区和活动页签的场景 (9.3s)
+
+  Slow test file: [main] › e2e/packages/market/01-market.spec.ts (5.2m)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  8 skipped
+  58 passed (18.3m)
+[e2e] 保留现场: dshHome=/tmp/dsh-invest-e2e-home-5nQpjk workspace=/tmp/dsh-invest-e2e-home-5nQpjk/documents/deepseek-harness/default-workspace

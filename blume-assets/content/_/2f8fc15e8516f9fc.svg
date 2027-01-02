@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="dsh-invest-provider-sws" viewBox="0 0 100 100" width="128" height="128">
+<rect width="100" height="100" rx="22" fill="#fff"/>
+<g fill="none"><defs><linearGradient id="a" x2="0" y2="1"><stop offset="0.4" stop-color="#00afec"/><stop offset="1" stop-color="#005196"/></linearGradient><linearGradient id="b" x2="0" y2="1"><stop offset="0" stop-color="#004a97"/><stop offset="0.55" stop-color="#00abeb"/></linearGradient></defs><path fill="url(#a)" d="M19 20A43 43 0 1 1 20 81H65V77H15L12 72H64V67H10L8.5 62H36V57H7.5L7 52H36V47H7L7.5 42H36V37H9L11 32H47V28H13L16 24H54V20Z"/><path fill="url(#b)" d="M36 36C42 12 75 8 88 30A43 43 0 0 1 20 81C37 89 60 81 64 65V36Z"/><rect x="36" y="36" width="28" height="28" fill="#fff"/></g>
+<rect x=".5" y=".5" width="99" height="99" rx="21.5" fill="none" stroke="#152349" stroke-opacity=".08"/>
+</svg>

@@ -1,0 +1,92 @@
+$ node scripts/e2e/run.mjs
+[e2e] dsh: dsh (0.4.0-rc.2)
+[e2e] 行情缓存: /home/runner/work/dsh-invest/dsh-invest/.e2e-cache（cache + lake，lake/_state 隔离；DSH_E2E_NO_CACHE=1 关闭）
+[e2e] 缓存策略 shared-data，本次 shared-data
+[e2e] 子进程 pnpm: 11.8.0（启动本脚本的那个）
+[e2e] mock Viben: http://127.0.0.1:44223(登录 demo@viben.test / viben)
+[e2e] mock Token Plan: http://127.0.0.1:44379
+[e2e] mock TuShare: http://127.0.0.1:42355
+[e2e] mock Eastmoney trends: http://127.0.0.1:43051
+[e2e] mock Alpaca trading: http://127.0.0.1:43433; mock Kalshi: http://127.0.0.1:39411
+
+[e2e] $ dsh plugin --profile web add /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-pine /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-indicator /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tencent-finance /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-executor-context /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-binance /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ccxt /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polymarket /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fmp /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-longbridge /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tushare /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-infoway /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-yahoo /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polygon /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-twelvedata /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-alpaca /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tiingo /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-finnhub /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-massive /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-futu /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coindesk /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-theblock /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coingecko /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-eastmoney /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sse /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-szse /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-watchlist /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-asset /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cnindex /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-lixinger /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sina /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ths /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-market /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-home /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-calendar /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-me /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-schedule /home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-viben /home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-ai
+dsh: initialized profile web at /tmp/dsh-invest-e2e-home-35Wpav/profiles/web
+
+dependencies:
++ dsh-invest link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest
++ dsh-invest-ai link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-ai
++ dsh-invest-asset link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-asset
++ dsh-invest-calendar link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-calendar
++ dsh-invest-executor-context link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-executor-context
++ dsh-invest-home link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-home
++ dsh-invest-indicator link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-indicator
++ dsh-invest-market link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-market
++ dsh-invest-me link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-me
++ dsh-invest-pine link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-pine
++ dsh-invest-provider-alpaca link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-alpaca
++ dsh-invest-provider-binance link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-binance
++ dsh-invest-provider-ccxt link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ccxt
++ dsh-invest-provider-cnindex link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cnindex
++ dsh-invest-provider-coindesk link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coindesk
++ dsh-invest-provider-coingecko link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coingecko
++ dsh-invest-provider-eastmoney link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-eastmoney
++ dsh-invest-provider-finnhub link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-finnhub
++ dsh-invest-provider-fmp link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fmp
++ dsh-invest-provider-futu link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-futu
++ dsh-invest-provider-infoway link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-infoway
++ dsh-invest-provider-lixinger link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-lixinger
++ dsh-invest-provider-longbridge link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-longbridge
++ dsh-invest-provider-massive link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-massive
++ dsh-invest-provider-polygon link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polygon
++ dsh-invest-provider-polymarket link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polymarket
++ dsh-invest-provider-sina link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sina
++ dsh-invest-provider-sse link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sse
++ dsh-invest-provider-szse link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-szse
++ dsh-invest-provider-tencent-finance link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tencent-finance
++ dsh-invest-provider-theblock link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-theblock
++ dsh-invest-provider-ths link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ths
++ dsh-invest-provider-tiingo link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tiingo
++ dsh-invest-provider-tushare link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tushare
++ dsh-invest-provider-twelvedata link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-twelvedata
++ dsh-invest-provider-viben link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-viben
++ dsh-invest-provider-yahoo link:/home/runner/work/dsh-invest/dsh-invest/integrations/dsh-invest-provider-yahoo
++ dsh-invest-schedule link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-schedule
++ dsh-invest-watchlist link:/home/runner/work/dsh-invest/dsh-invest/packages/dsh-invest-watchlist
+
+Already up to date
+Done in 578ms using pnpm v11.8.0
+[e2e] CCXT mock: /home/runner/work/dsh-invest/dsh-invest/e2e/fixtures/mock-ccxt.mjs
+
+[e2e] DSH: http://127.0.0.1:44287/?token=***
+[e2e] workspace: /tmp/dsh-invest-e2e-home-35Wpav/documents/deepseek-harness/default-workspace
+
+[e2e] $ /opt/hostedtoolcache/node/24.24.0/x64/bin/node /home/runner/work/dsh-invest/dsh-invest/node_modules/.pnpm/@playwright+test@1.66.1/node_modules/@playwright/test/cli.js test --config /home/runner/work/dsh-invest/dsh-invest/playwright.config.ts e2e/packages/stock-detail
+
+Running 22 tests using 1 worker
+
+  ✓   1 [stock-detail] › e2e/packages/stock-detail/01-open.spec.ts:10:3 › US 标的详情 · 打开 › 点顶栏面板按钮 → tab 集合跟页面一致 → 资讯/简况/盘口 (27.4s)
+  ✓   2 [stock-detail] › e2e/packages/stock-detail/02-news.spec.ts:8:3 › US 标的详情 · 资讯 › 第一页 2 条 → 加载更多 → 3 条 (9.4s)
+  ✓   3 [stock-detail] › e2e/packages/stock-detail/03-profile.spec.ts:8:3 › US 标的详情 · 简况 › 15 段、折叠、全部展开、warning (13.5s)
+  ✓   4 [stock-detail] › e2e/packages/stock-detail/04-states.spec.ts:8:3 › US 标的详情 · 状态 › not-covered → 空态 (8.9s)
+  ✓   5 [stock-detail] › e2e/packages/stock-detail/04-states.spec.ts:18:3 › US 标的详情 · 状态 › 502 → 错误卡 + 重试成功 (8.9s)
+  ✓   6 [stock-detail] › e2e/packages/stock-detail/05-persist-switch.spec.ts:8:3 › US 标的详情 · 持久化与切标的 › 简况 → reload 仍简况；切 000001 后仍简况 (20.4s)
+  ✓   7 [stock-detail] › e2e/packages/stock-detail/06-narrow.spec.ts:8:3 › US 标的详情 · 窄面板 › 560px 下仍可读、无横向滚动 (12.5s)
+  -   8 [stock-detail] › e2e/packages/stock-detail/07-real-provider.spec.ts:9:3 › US 标的详情 · 真实 provider › 真实 600519 三 tab
+  ✓   9 [stock-detail] › e2e/packages/stock-detail/09-longbridge.spec.ts:34:3 › US 标的详情 · 长桥 美股 › 美股简况 ready 并截图 (12.6s)
+  ✓  10 [stock-detail] › e2e/packages/stock-detail/10-fmp.spec.ts:45:3 › US 标的详情 · FMP 美股 › 订阅不含个股新闻时明确提示 HTTP 402 (12.9s)
+  ✓  11 [stock-detail] › e2e/packages/stock-detail/10-fmp.spec.ts:56:3 › US 标的详情 · FMP 美股 › 真实 AAPL 简况与资讯 (8.8s)
+  ✓  12 [stock-detail] › e2e/packages/stock-detail/11-binance.spec.ts:60:3 › US 标的详情 · Binance 加密盘口 › BTCUSDT 盘口 ready；provider 不可用时简况是空态 (13.3s)
+  ✓  13 [stock-detail] › e2e/packages/stock-detail/11-binance.spec.ts:98:3 › US 标的详情 · Binance 加密盘口 › BTCUSDT 币种资料与 Binance 公告 (9.2s)
+  ✓  14 [stock-detail] › e2e/packages/stock-detail/12-ccxt.spec.ts:54:3 › US 标的详情 · CCXT 长尾盘口 › GATE:BTC/USDT 的盘口由 mock ccxt 提供 (11.6s)
+  -  15 [stock-detail] › e2e/packages/stock-detail/13-crypto-info.spec.ts:13:3 › US 标的详情 · 加密通用资讯/资料 › 真实 BTCUSDT：资讯 + 币种资料
+  -  16 [stock-detail] › e2e/packages/stock-detail/14-binance-live.spec.ts:9:3 › US 标的详情 · Binance 实时盘口 › BTCUSDT 盘口由 WS 持续更新
+  ✓  17 [stock-detail] › e2e/packages/stock-detail/15-narrow-sheet.spec.ts:111:3 › US 标的详情 · 窄档底部抽屉 › 窄容器贴底、宽容器回右栏，header 按控制条收高 (22.8s)
+  ✓  18 [stock-detail] › e2e/packages/stock-detail/16-intraday.spec.ts:27:3 › US-18 标的详情 · 分时 › 点「分时」→ 昨收居中、240 个点、量柱与时间刻度都在 (9.6s)
+  ✓  19 [stock-detail] › e2e/packages/stock-detail/17-nav-above-drawer.spec.ts:55:3 › US-19 图表页导航不被抽屉盖住 › 中等宽度下揭示左侧竖栏，抽屉让位 (12.2s)
+  ✓  20 [stock-detail] › e2e/packages/stock-detail/18-tab-preload.spec.ts:18:3 › US 标的详情 · 相邻 tab 预加载 › 停留后预热左右 tab；切过去带方向动画 (9.4s)
+  ✓  21 [stock-detail] › e2e/packages/stock-detail/18-tab-preload.spec.ts:60:3 › US 标的详情 · 减少动效 › 关掉动效后切 tab 没有位移 (8.9s)
+  ✓  22 [stock-etf] › e2e/packages/stock-detail/08-etf.spec.ts:22:3 › US 标的详情 · ETF › 基金简况四段 (14.0s)
+
+  3 skipped
+  19 passed (4.1m)
+[e2e] 保留现场: dshHome=/tmp/dsh-invest-e2e-home-35Wpav workspace=/tmp/dsh-invest-e2e-home-35Wpav/documents/deepseek-harness/default-workspace
