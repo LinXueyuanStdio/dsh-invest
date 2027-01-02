@@ -6,7 +6,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { addSymbol, clickRow, gridRows, openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
+import { addSymbol, clickRow, grid, gridRows, openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
 
 test.describe('US-2 管理自选', () => {
   test.beforeEach(async ({ page }) => {
@@ -52,6 +52,8 @@ test.describe('US-2 管理自选', () => {
     await expect(gridRows(page)).toHaveCount(1);
 
     await clickRow(page, 'BTCUSDT');
+    // 点行会打开标的详情，焦点跟着详情走；键盘删除前先把焦点放回网格。
+    await grid(page).focus();
     await page.keyboard.press('Delete');
     const confirm = page.getByTestId('confirm-overlay');
     await expect(confirm).toBeVisible();
@@ -65,6 +67,7 @@ test.describe('US-2 管理自选', () => {
     await confirm.getByTestId('confirm-cancel').click();
     await expect(gridRows(page)).toHaveCount(1);
 
+    await grid(page).focus();
     await page.keyboard.press('Delete');
     await expect(confirm).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us2-remove-confirm.png'), animations: 'disabled' });
