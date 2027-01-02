@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { readHistory, recordHistory } from './history.mjs';
 import { collect, saveReport } from './local-report.mjs';
 import { attachMarketCache } from './market-cache.mjs';
 import { emptyCounts } from './policy.mjs';
@@ -105,4 +106,33 @@ test('增量总表保留遗漏和故障，核对文件归属与计数，HTML 转
   assert.deepEqual(report.counts, { ...emptyCounts(), total: 2, restricted: 2 });
   assert.doesNotMatch(await readFile(join(dir, 'index.html'), 'utf8'), /<div>|private/);
   assert.doesNotMatch(await readFile(join(dir, 'summary.json'), 'utf8'), /private/);
+});
+
+test('耗时历史按文件、项目和完整标题独立，跳过不入样本，失败后跳过保留第一次失败', async t => {
+  const dir = await temp(t);
+  const run = async (outcome, ms, statuses, cacheMode = 'cold', project = 'main', group = '列表') => {
+    const item = { file: 'page.spec.ts', project, title: '翻页', titlePath: ['', project, 'page.spec.ts', group, '翻页'],
+      outcome, durationMs: ms, errors: ['secret'], attemptDetails: statuses.map(status => ({ status, durationMs: 1 })) };
+    await recordHistory(dir, { tests: [item], startedAt: new Date().toISOString(), cacheMode });
+    return item.history;
+  };
+  assert.equal(await run('skipped', 0, ['skipped']), undefined);
+  await run('passed', 100, ['passed']);
+  await run('passed', 200, ['passed']);
+  await run('restricted', 1, ['passed']);
+  await run('passed', 50, ['passed'], 'shared-data');
+  await run('skipped', 300, ['timedOut', 'skipped']);
+  assert.deepEqual(await run('flaky', 310, ['failed', 'passed']), {
+    runs: 6, firstFailures: 2, flaky: 1, previousMedianMs: 150, lastMs: 310,
+  });
+  assert.equal((await run('failed', 22, ['interrupted'], 'cold', 'other')).runs, 1);
+  for (let i = 0; i < 23; i++) await run('passed', i, ['passed'], 'cold', 'main', '详情');
+  const rows = await readHistory(dir);
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].flaky, 1);
+  assert.equal(rows[2].runs, 20);
+  assert.equal(rows[2].previousMedianMs, 12);
+  assert.doesNotMatch(JSON.stringify(rows), /secret/);
+  await saveReport(dir, [{ id: 'ui', status: 'completed', history: rows }], 'now');
+  assert.match(await readFile(join(dir, 'index.html'), 'utf8'), /1 条曾重试通过/);
 });

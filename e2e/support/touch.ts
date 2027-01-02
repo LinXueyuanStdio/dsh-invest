@@ -64,3 +64,20 @@ export async function selectAcross(page: Page, target: Locator): Promise<string>
   await page.mouse.up();
   return selected;
 }
+
+/** 真触摸长按，持续时间跨过宿主的手势阈值。 */
+export async function longPress(target: Locator): Promise<void> {
+  const page = target.page();
+  await target.scrollIntoViewIfNeeded();
+  const box = await target.boundingBox();
+  if (!box) throw new Error('长按目标不可见');
+  const client = await page.context().newCDPSession(page);
+  try {
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart',
+      touchPoints: [{ x: box.x + Math.min(8, box.width / 2), y: box.y + box.height / 2 }] });
+    await page.waitForTimeout(650);
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally {
+    await client.detach();
+  }
+}

@@ -696,7 +696,7 @@ async function main() {
     // 只会让退出码与信号更难拿；`playwright.config.ts` 也从仓库根解析，行为一致。
     const playwrightCli = createRequire(join(ROOT, 'package.json')).resolve('@playwright/test/cli');
     const playwrightArgs = [playwrightCli, 'test', '--config', join(ROOT, 'playwright.config.ts')];
-    if (marketIsolated) playwrightArgs.push('--retries=0', '--trace=off', '--reporter=list');
+    if (marketIsolated) playwrightArgs.push('--retries=0', '--trace=off');
     // 只跑某个目录（CI 的 watchlist workflow 用），不传则跑 e2e/ 下全部故事。
     if (process.env.DSH_E2E_PATH !== undefined && process.env.DSH_E2E_PATH !== '') {
       playwrightArgs.push(...process.env.DSH_E2E_PATH.split(',').map((entry) => entry.trim()).filter(Boolean));

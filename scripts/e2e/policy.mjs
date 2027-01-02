@@ -18,7 +18,7 @@ allow(['packages/market/16-a-share-signals'], '需要 DSH_E2E_SIGNAL_LIVE=1', 'D
 allow(['packages/market/13-offline-supply'], '仅隔离的离线行情宿主提供这组东财响应', 'DSH_E2E_MARKET_OFFLINE');
 allow(['07-real-provider', '13-crypto-info', '14-binance-live'].map(name => 'packages/stock-detail/' + name),
   '需要 DSH_E2E_REAL_DETAIL=1 与公网', 'DSH_E2E_REAL_DETAIL');
-allow(['packages/home/16-news'], '需要访问两家公开 RSS', 'DSH_E2E_REAL_DETAIL');
+allow(['packages/home/16-news-live'], '需要访问两家公开 RSS', 'DSH_E2E_REAL_DETAIL');
 allow(['packages/watchlist/12-dynamic-model-cycle', 'packages/watchlist/13-dynamic-prompt-cases'],
   '需要真实模型凭据;设置 DSH_E2E_REAL_MODEL=1', 'DSH_E2E_REAL_MODEL');
 allow(['packages/watchlist/14-dynamic-web-tools'], '需要真实模型与 web 凭据;设置 DSH_E2E_REAL_MODEL=1', 'DSH_E2E_REAL_MODEL');

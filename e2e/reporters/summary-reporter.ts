@@ -4,6 +4,7 @@
  *
  * 不抄 trace / 截图正文；那部分已经由 HTML 报告和 artifact 承载。
  */
+import { historyDir, recordHistory } from '../../scripts/e2e/history.mjs';
 import { redactToken } from '../../scripts/e2e/redact.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
@@ -18,6 +19,7 @@ import type {
 
 interface Options {
   outputFile?: string;
+  historyDirectory?: string;
 }
 
 interface SummaryTest {
@@ -30,6 +32,9 @@ interface SummaryTest {
   skipReason?: string;
   restrictions?: string[];
   attempts: number;
+  attemptDetails: { status: string; durationMs: number }[];
+  firstFailure?: { status: string; durationMs: number; error?: string };
+  history?: { runs: number; firstFailures: number; flaky: number; previousMedianMs?: number; lastMs: number };
   durationMs: number;
   errors: string[];
 }
@@ -50,11 +55,13 @@ function errorText(error: TestError): string {
 
 export default class SummaryReporter implements Reporter {
   private readonly outputFile: string;
+  private readonly historyDirectory?: string;
   private rootDir = process.cwd();
   private suite: Suite | undefined;
   private readonly fatalErrors: string[] = [];
 
   constructor(options: Options = {}) {
+    this.historyDirectory = options.historyDirectory ?? (process.env.DSH_E2E_RUN_ID ? historyDir : undefined);
     this.outputFile = resolve(options.outputFile ?? 'artifacts/e2e/summary.json');
   }
 
@@ -87,12 +94,21 @@ export default class SummaryReporter implements Reporter {
       tests,
       errors: this.fatalErrors,
     };
+    if (this.historyDirectory && tests.some(test => test.attempts)) {
+      try {
+        await recordHistory(this.historyDirectory, summary);
+      } catch (error) {
+        // 历史目录不可写时仍要保住本轮的错误和计数。
+        console.warn('[e2e] 无法写入耗时历史', error);
+      }
+    }
     await mkdir(dirname(this.outputFile), { recursive: true });
     await writeFile(this.outputFile, `${redactToken(JSON.stringify(summary, null, 2))}\n`, 'utf8');
   }
 
   private reportTest(test: TestCase): SummaryTest {
     const outcome = test.outcome();
+    const first = test.results[0];
     // Playwright 也会把 failed → skipped 归入 flaky。只有末次确实通过才算重试通过。
     const last = test.results.at(-1);
     const annotations = [...test.annotations, ...(last?.annotations ?? [])];
@@ -116,6 +132,12 @@ export default class SummaryReporter implements Reporter {
         ? annotations.findLast(item => item.type === 'skip')?.description
         : undefined,
       attempts: test.results.length,
+      attemptDetails: test.results.map(({ status, duration }) => ({ status, durationMs: duration })),
+      firstFailure: first && first.status !== 'passed' && first.status !== 'skipped' ? {
+        status: first.status,
+        durationMs: first.duration,
+        error: errorText(first.errors[0] ?? first.error ?? {}),
+      } : undefined,
       durationMs: test.results.reduce((sum, result) => sum + result.duration, 0),
       errors: test.results.flatMap((result) =>
         (result.errors.length > 0 ? result.errors : result.error === undefined ? [] : [result.error])

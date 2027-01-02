@@ -31,6 +31,7 @@
 | US-17d | 深色主题 | 全球页与 A 股页都还分得清 | `market-dark-global.png`、`market-dark-a-share.png`、`market-dark-turnover.png` |
 | US-17d | 720px / 390px | 分类条横滑（390 时 `scrollWidth>clientWidth`）；页面不被撑宽；搜索按钮在视口内 | `market-narrow.png`、`market-phone.png` |
 | US-17e | 打开行情页后读 `/dsh-invest/scenes`；排除 A 股指数主源再读 | 场景包含 `market:global` / `market:a-share-indices` / `detail:news:stock:cn` / `detail:news:crypto:spot` / `bars:history*`；`mode=auto`；排除后该候选 `excluded=true` 且 `next` 换人；结束时还原 | — |
+| `16-source-menu` · `@ui` | 卡片进入订阅视口后点击、右键、长按选源 | 核对当前场景、恢复自动与缺 Key 入口 | `source-menu.png`、`source-menu-mobile.png`、`source-provider.png` |
 | `06-etf-flow` | 后台回填、重试、趋势下钻与导出 | 真实份额缺失时有重试入口，各处披露日期一致 | `etf-market.png`、`etf-flow.png`、`etf-hover.png`、`etf-mobile-chart.png`、`etf-compact.png` |
 | `14-activity` | A 股大盘点选封板题材、展开个股、切换资金与板块 | 固定场景帧核对上下午时间、三张卡片宽度及跳转 | `timeline-390.png`、`activity-390.png`、`leaders-390.png`、`flows.png` |
 | `08-responsive` | 切分类、A 股分段和容器宽度 | 报价可读，加载及切换后卡片不重叠 | `<category>-<width>.png`、`a-share-<segment>.png` |

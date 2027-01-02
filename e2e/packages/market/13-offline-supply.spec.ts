@@ -7,7 +7,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { readSceneSnapshot, routeDataset } from '../../support/dataset-fixture.ts';
+import { readSceneSnapshot, routeDataset, waitForSceneSnapshot } from '../../support/dataset-fixture.ts';
 import { openMarket, openMarketTab } from '../../support/market.ts';
 
 const limited = process.env.DSH_E2E_MARKET_OFFLINE === '429';
@@ -52,7 +52,7 @@ test(limited ? '东财涨跌家数 429 后手动重试恢复，切换分类和�
   if (limited) expect(calls[1]!.at - calls[0]!.at).toBeGreaterThanOrEqual(10_000);
   await card.screenshot({ path: info.outputPath(limited ? 'breadth-recovered.png' : 'breadth-cold.png') });
   const saved = () => readSceneSnapshot(page, 'market:breadth');
-  await expect.poll(saved).toMatchObject({
+  await waitForSceneSnapshot(page, 'market:breadth', {
     source: 'eastmoney:breadth',
     data: { rising: 2671, falling: 2140, flat: 85 },
   });
@@ -65,14 +65,14 @@ test(limited ? '东财涨跌家数 429 后手动重试恢复，切换分类和�
     await expect(panel.locator('.dsh-invest-market-size-price')).toHaveText([/4,?100/, /4,?101/, /4,?102/, /4,?103/]);
   };
   await checkQuotes();
-  await expect.poll(() => readSceneSnapshot(page, 'market:a-share-distribution')).toMatchObject({
+  await waitForSceneSnapshot(page, 'market:a-share-distribution', {
     source: 'eastmoney:distribution', data: { total: 14, rising: 7, falling: 6, flat: 1 },
   });
   await panel.locator('.dsh-invest-market-distribution').screenshot({ path: info.outputPath('distribution.png') });
-  await expect.poll(() => readSceneSnapshot(page, 'market:a-share-indices')).toMatchObject({
+  await waitForSceneSnapshot(page, 'market:a-share-indices', {
     source: 'eastmoney:index-quotes', data: { quotes: expect.arrayContaining([expect.objectContaining({ price: 3200 })]) },
   });
-  await expect.poll(() => readSceneSnapshot(page, 'market:a-share-size')).toMatchObject({
+  await waitForSceneSnapshot(page, 'market:a-share-size', {
     source: 'eastmoney:size-style', data: { quotes: expect.arrayContaining([expect.objectContaining({ price: 4100 })]) },
   });
 

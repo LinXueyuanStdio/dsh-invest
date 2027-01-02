@@ -36,6 +36,10 @@ test('豁免同时限定文件、原因、当前平台与可选配置，必需�
   assert.equal(blocked.unexpected, 6);
   assert.deepEqual(blocked.skipped.map(row => row.category),
     ['未列入白名单', '未说明', '上游异常', '缺少必需凭据', '上游异常', '未列入白名单']);
+  const rss = skipped('packages/home/16-news-live.spec.ts', '需要访问两家公开 RSS');
+  assert.equal(evaluate(report(rss), {}).unexpected, 0);
+  assert.equal(evaluate(report(rss), { DSH_E2E_REAL_DETAIL: '1' }).unexpected, 1);
+  assert.equal(evaluate(report({ ...rss, file: 'packages/home/16-news.spec.ts' }), {}).unexpected, 1);
   const ths = skipped('packages/home/10-scene-second-sources.spec.ts', '同花顺官方涨停池需要 API Key');
   assert.equal(evaluate(report(ths, { ...ths, title: '第二源 ← ths:api-limit-up' }), cloud).unexpected, 1);
 });
@@ -53,7 +57,7 @@ test('报告区分重试通过与重试跳过，正式门禁写完摘要后退�
   const dir = await mkdtemp(join(tmpdir(), 'dsh-gate-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const outputFile = join(dir, 'summary.json');
-  const reporter = new Reporter({ outputFile });
+  const reporter = new Reporter({ outputFile, historyDirectory: join(dir, "history") });
   const skip = { type: 'skip', description: liveReason };
   const failed = { status: 'failed', duration: 1, errors: [{ message: '首次错误 ?token=private' }], annotations: [] };
   const pass = { status: 'passed', duration: 1, errors: [], annotations: [] };
@@ -70,6 +74,13 @@ test('报告区分重试通过与重试跳过，正式门禁写完摘要后退�
   const summary = JSON.parse(await readFile(outputFile, 'utf8'));
   assert.deepEqual(summary.counts, { total: 3, passed: 0, restricted: 0, failed: 0, skipped: 2, flaky: 1 });
   assert.equal(evaluate(summary, {}).unexpected, 1);
+  const retried = summary.tests[2];
+  assert.equal(retried.firstFailure.status, 'failed');
+  assert.equal(retried.firstFailure.error, '首次错误 ?token=***');
+  assert.deepEqual(retried.attemptDetails.map(a => a.status), ['failed', 'passed']);
+  assert.equal(retried.history.flaky, 1);
+  assert.equal(summary.tests[1].history.flaky, 0);
+  assert.equal(summary.tests[0].history, undefined);
   const run = strict => spawnSync(process.execPath, ['scripts/e2e/summary.mjs'], {
     encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '', E2E_LOG: join(dir, 'absent.log'),
       E2E_SUMMARY_PATH: outputFile, E2E_REQUIRE_FULL: String(strict), DSH_E2E_MARKET_LIVE: '' },
@@ -79,6 +90,7 @@ test('报告区分重试通过与重试跳过，正式门禁写完摘要后退�
   assert.match(result.stdout, /非预期跳过 1、重试后通过 1/);
   assert.match(result.stdout, /执行异常后跳过/);
   assert.match(result.stdout, /首次错误/);
+  assert.match(result.stdout, /首轮失败 \/ 执行/);
   assert.doesNotMatch(result.stdout, /private/);
   assert.equal(run(false).status, 0);
   const flakyOnly = { ...summary, tests: [summary.tests[2]], counts: { ...summary.counts, total: 1, skipped: 0 } };
@@ -94,7 +106,7 @@ test('受限与首次通过互斥，标记不能覆盖失败或重试，缺证�
   const dir = await mkdtemp(join(tmpdir(), 'dsh-restricted-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const outputFile = join(dir, 'summary.json');
-  const reporter = new Reporter({ outputFile });
+  const reporter = new Reporter({ outputFile, historyDirectory: join(dir, "history") });
   const base = { title: '报价', titlePath: () => [], parent: { project: () => undefined },
     location: { file: join(dir, live), line: 1 }, outcome: () => 'expected', annotations: [] };
   const pass = { status: 'passed', errors: [], duration: 1, annotations: [] };

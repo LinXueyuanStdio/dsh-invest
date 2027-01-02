@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 interface SceneSnapshot<T> {
   source?: string;
@@ -38,6 +38,19 @@ export async function readSceneSnapshot<T>(
       db.close();
     }
   }, { scene, params });
+}
+
+/** 在同一次读取中核对订阅写入的帧和时间，避免断言后重读拿到下一帧。 */
+export async function waitForSceneSnapshot(
+  page: Page, scene: string, expected: Partial<SceneSnapshot<unknown>>,
+  params: Record<string, string | number> = {},
+): Promise<SceneSnapshot<unknown>> {
+  let frame: SceneSnapshot<unknown> | undefined;
+  await expect.poll(async () => {
+    frame = await readSceneSnapshot(page, scene, params);
+    return frame;
+  }, { message: `等待 ${scene} 的订阅快照写入 IndexedDB` }).toMatchObject(expected);
+  return frame!;
 }
 
 /** 只替换命中的 dataset 订阅，其他消息交给真实宿主。返回 Promise 可延迟首帧，push 可模拟换源后的推送。 */

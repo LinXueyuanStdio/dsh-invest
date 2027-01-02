@@ -1,3 +1,5 @@
+import { chooseSource, openSourceMenu } from '../../support/source-menu.ts';
+import { fullscreen, phone } from '../../support/viewport.ts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { routeDataset } from '../../support/dataset-fixture.ts';
 import { openRanking } from '../../support/home.ts';
@@ -30,29 +32,19 @@ async function routeTabs(page: Page) {
   return markStale;
 }
 
-test('首页标签选源按子榜、资讯分栏和日历事件独立切换', async ({ page }, info) => {
+test('首页标签选源按子榜、资讯分栏和日历事件独立切换', { tag: '@ui' }, async ({ page }, info) => {
   test.setTimeout(105_000);
   await routeTabs(page);
   const { root, ranking } = await openRanking(page);
-  await page.locator('[data-sidebar-right-mode="fullscreen"]').first().click();
+  await fullscreen(page);
   const badge = (scene: string) => (scene.startsWith('market:') ? root.getByTestId('home-news') : root)
     .locator('button[data-scene="' + scene + '"]:visible');
   const change = async (scene: string, option: RegExp, source: string, query: Record<string, unknown>, context?: Locator) => {
-    const path = '/scenes/' + encodeURIComponent(scene);
-    const choices = page.waitForRequest(req => req.url().endsWith(path + '/choices'));
-    if (context) await context.click({ button: 'right' });
-    else await badge(scene).click();
-    expect((await choices).postDataJSON()).toMatchObject({ queries: [query] });
-    const auto = page.getByRole('menuitem', { name: /自动选择|Automatic/ });
-    await expect(auto).toBeVisible();
-    const pin = () => page.waitForResponse(r => r.url().endsWith(path + '/pin') && r.ok());
-    const [saved] = await Promise.all([pin(), page.getByRole('menuitem', { name: option }).click()]);
-    expect(saved.request().postDataJSON()).toEqual({ source });
-    await expect(auto).toBeHidden();
-    await badge(scene).click();
-    const [cleared] = await Promise.all([pin(), auto.click()]);
-    expect(cleared.request().postDataJSON()).toEqual({ source: null });
-    await expect(auto).toBeHidden();
+    const body = await openSourceMenu(context ?? badge(scene), scene, context ? 'right' : 'click');
+    expect(body).toMatchObject({ queries: [query] });
+    await chooseSource(page, scene, { name: option, source });
+    await openSourceMenu(badge(scene), scene);
+    await chooseSource(page, scene, null);
   };
   await ranking.getByRole('button', { name: /^(跌幅|Losers)$/ }).click();
   await expect(badge(rankingScene)).toHaveText(/东方财富|Eastmoney/i);
@@ -72,7 +64,7 @@ test('首页标签选源按子榜、资讯分栏和日历事件独立切换', as
   const calendar = root.locator('.dsh-invest-calendar');
   await expect(calendar.locator('.dsh-invest-cal-note').filter({ hasText: /财经|Macro/ })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('calendar-sources.png') });
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(phone);
   await expect.poll(() => calendar.evaluate(el => {
     const box = el.getBoundingClientRect();
     return el.contains(document.elementFromPoint(box.left + 8, box.top + 24));
@@ -97,9 +89,8 @@ test('首页标签选源按子榜、资讯分栏和日历事件独立切换', as
   await news.locator('[data-news-channel="crypto"]').tap();
   await expect(badge('home:crypto-news:coindesk')).toHaveText('CoinDesk');
   await expect(badge('home:crypto-news:theblock')).toHaveText('The Block');
-  const selected = page.waitForRequest(req => req.url().endsWith('theblock/choices'));
-  await badge('home:crypto-news:theblock').tap();
-  expect((await selected).postDataJSON()).toEqual({ queries: [{}] });
+  const scene = 'home:crypto-news:theblock';
+  expect(await openSourceMenu(badge(scene), scene, 'tap')).toEqual({ queries: [{}] });
   await page.keyboard.press('Escape');
   await root.getByRole('tab', { name: /^(热榜|Hot list)$/ }).tap();
   await expect(badge(rankingScene)).toBeInViewport({ ratio: 1 });
@@ -110,12 +101,12 @@ test('首页标签选源按子榜、资讯分栏和日历事件独立切换', as
 test.describe('首页标签悬停', () => {
   test.use({ hasTouch: false });
 
-  test('首页标签选源悬停重试覆盖标题，来源始终可点，恢复后移除状态', async ({ page }, info) => {
+  test('首页标签选源悬停重试覆盖标题，来源始终可点，恢复后移除状态', { tag: '@ui' }, async ({ page }, info) => {
     test.setTimeout(75_000);
     const stale = await routeTabs(page);
     const { root, ranking } = await openRanking(page);
-    await page.locator('[data-sidebar-right-mode="fullscreen"]').first().click();
-    await page.setViewportSize({ width: 390, height: 844 });
+    await fullscreen(page);
+    await page.setViewportSize(phone);
 
     async function check(scene: string, header: Locator, name: string) {
       const source = header.locator('button[data-scene="' + scene + '"]');

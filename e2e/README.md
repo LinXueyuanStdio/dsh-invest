@@ -231,6 +231,23 @@ pnpm run e2e:all --no-build --suites 'packages-calendar,integrations-dsh-invest-
 - 打开本轮 `artifacts/e2e/full-local-*/index.html` 或读取同目录 `summary.json`。每套有独立的 `run.log`、`summary.json`、`html/` 和 `results-*/`。本地批跑不会改写文档站配图。要更新配图，单跑 `e2e/docs`。
 - 五类用例互斥。首次受限单列 `restricted` 并保留原因，失败后重试通过记 `flaky`。原生 Playwright 通过数含已确认的受限路径。缺前提的套件单列 `omitted`，不计入已收集的用例。批跑遇到整套缺席、漏文件、无效报告、进程或测试失败、非预期跳过、重试通过时退出非零。`completed` 仍可能含受限与合规跳过。
 
+### 分开验证 UI 与真实供数
+
+对已拆分的故事，`@ui` 表示关键断言使用固定帧或仅依赖本地状态，`@live` 表示保留真实取数链路。UI 仍使用真实宿主，未命中的背景订阅可访问网络。首批覆盖首页热榜、资讯、首页与行情选源及同花顺研究。旧故事未全部分类，完整验收不加标签过滤。
+
+```sh
+DSH_E2E_PATH=e2e/packages/home DSH_E2E_GREP='@ui' pnpm run e2e:run
+DSH_E2E_PATH=e2e/packages/home DSH_E2E_GREP='@live' pnpm run e2e:run
+```
+
+### 用例历史
+
+`pnpm run e2e:history` 列出本机最近 20 次实际执行中出现过重试通过、首轮失败的用例，按重试和失败次数降序，再按最近耗时排序，最多 30 条。本地批跑总表和 CI 摘要也会显示本轮结果和历史。只查看记录，不启动 DSH。
+
+- `summary.json` 中的 `attemptDetails` 按顺序保存各次尝试的状态和毫秒数，`firstFailure` 保存首轮失败信息。首轮失败后跳过仍受原门禁约束。
+- `artifacts/e2e/history/<平台>/` 按项目、相对文件和完整用例标题记录时间、缓存模式、结果和逐次耗时。移动文件或改标题会开始新序列。纯跳过与仅列举用例不写入。历史中位数只取本轮之前同缓存模式、首次完整通过的样本，耗时变化仅供诊断。
+- 常规运行器自动写历史。CI 按套件和平台缓存，缓存失效会重新积累样本。详细报错和附件留在单次报告，历史不保存错误正文。行情专项关闭 HTML、重试和 trace，仍写 JSON 和历史。
+
 ### 本机代理
 
 `e2e`、`e2e:run` 和 `e2e:lake` 在本机默认检测静态 HTTP 代理。启动日志只显示配置来源。代理用于本次测试的 Node 网络请求和隔离 DSH 的行情设置，不修改系统代理或日常工作区。

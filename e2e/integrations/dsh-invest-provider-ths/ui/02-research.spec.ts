@@ -1,3 +1,4 @@
+import { expectFits, phone, scrollToPage } from '../../../support/viewport.ts';
 import { openNews } from '../../../support/home.ts';
 import { expect, test, type Locator } from '@playwright/test';
 import { openMarket, openMarketTab } from '../../../support/market.ts';
@@ -20,7 +21,7 @@ async function ready(panel: Locator, view: string) {
   return body;
 }
 
-test('竞价机会与基金研究按需选源，切换后可恢复', async ({ page }, info) => {
+test('竞价机会与基金研究按需选源，切换后可恢复', { tag: '@live' }, async ({ page }, info) => {
   await openMarket(page);
   const stocks = await openMarketTab(page, 'a-share');
   await select(stocks, 'review');
@@ -38,7 +39,7 @@ test('竞价机会与基金研究按需选源，切换后可恢复', async ({ pa
   expect(previous < selected).toBe(true);
   await expect(board).toContainText(previous, { timeout });
   await expect(board.locator('dd').first()).toHaveText(/\d/, { timeout });
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(phone);
   const fund = await openMarketTab(page, 'etf');
   await select(fund, 'performance');
   await select(fund, 'rsi');
@@ -65,7 +66,7 @@ test('竞价机会与基金研究按需选源，切换后可恢复', async ({ pa
   await expect(line.locator('svg').first()).toBeVisible({ timeout });
 });
 
-test('复盘的连板、人气和监控，港股递表', async ({ page }) => {
+test('复盘的连板、人气和监控，港股递表', { tag: '@live' }, async ({ page }) => {
   await openMarket(page);
   const stocks = await openMarketTab(page, 'a-share');
   await select(stocks, 'review');
@@ -81,7 +82,7 @@ test('复盘的连板、人气和监控，港股递表', async ({ page }) => {
   await expect((await ready(hk, 'hkFilings')).locator('strong').first()).toBeVisible();
 });
 
-test('首页资讯打开专题、分类快讯和正文，滚动加载历史', async ({ page }, info) => {
+test('首页资讯打开专题、分类快讯和正文，滚动加载历史', { tag: '@live' }, async ({ page }, info) => {
   const news = await openNews(page);
   await news.locator('[data-news-section="topics"]').click();
   const topics = news.locator('[data-news-feed="topics"]');
@@ -97,14 +98,7 @@ test('首页资讯打开专题、分类快讯和正文，滚动加载历史', as
   await page.screenshot({ path: info.outputPath('ths-article.png') });
   await first.click();
   await expect(article).toHaveCount(0);
-  const items = feed.locator('li');
-  await expect.poll(async () => {
-    // 历史分页由列表后的「更多」按钮进入视口触发，末行可见时按钮仍可能在屏外。
-    await feed.locator('.dsh-invest-home-news-more').evaluateAll(nodes => {
-      nodes[0]?.scrollIntoView({ block: 'center' });
-    });
-    return items.count();
-  }, { timeout }).toBeGreaterThan(20);
+  await scrollToPage(feed.locator('.dsh-invest-home-news-more'), feed.locator('li').nth(20), timeout);
   await news.locator('[data-news-channel="hk"]').click();
   await expect(first).toBeVisible({ timeout });
   const refresh = feed.getByRole('button', { name: /^(刷新|Refresh)$/ });
@@ -112,8 +106,8 @@ test('首页资讯打开专题、分类快讯和正文，滚动加载历史', as
   await expect(refresh).toBeEnabled({ timeout });
 });
 
-test('基金从经理资料进入业绩、持仓报告和财务数据', async ({ page }, info) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test('基金从经理资料进入业绩、持仓报告和财务数据', { tag: '@live' }, async ({ page }, info) => {
+  await page.setViewportSize(phone);
   const headers: Record<string, string> = {};
   page.on('request', request => {
     for (const field of ['x-dsh-invest-session', 'x-dsh-invest-workspace']) {
@@ -163,7 +157,7 @@ test('基金从经理资料进入业绩、持仓报告和财务数据', async ({
   await ready(fund, 'allocation');
   await select(fund, 'industries');
   await expect((await ready(fund, 'industries')).locator('dd').first()).toHaveText(/%/);
-  expect(await fund.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await expectFits(fund);
   await page.screenshot({ path: info.outputPath('ths-fund-sectors.png') });
   await select(fund, 'stockDates');
   await (await ready(fund, 'stockDates')).locator('.dsh-invest-market-drill').first().click({ timeout });
@@ -176,7 +170,7 @@ test('基金从经理资料进入业绩、持仓报告和财务数据', async ({
   await expect((await ready(fund, 'quota')).locator('dd').first()).toHaveText(/\d/);
 });
 
-test('由期货和期权目录打开同一合约的资料、日行情与交易时段', async ({ page }) => {
+test('由期货和期权目录打开同一合约的资料、日行情与交易时段', { tag: '@live' }, async ({ page }) => {
   await openMarket(page);
   const futures = await openMarketTab(page, 'futures');
   await select(futures, 'catalog');

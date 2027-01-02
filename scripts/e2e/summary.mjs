@@ -5,6 +5,7 @@
  * artifact 里的 HTML 报告提供。summary 缺失时回退到运行日志，保证红灯也有说明。
  */
 import { appendFile, readFile } from 'node:fs/promises';
+import { historyRows } from './history.mjs';
 import { evaluate } from './policy.mjs';
 import { redactToken } from './redact.mjs';
 
@@ -116,6 +117,15 @@ if (gate.invalid) {
     lines.push(`${link('打开静态报告', staticUrl)}（截图已压缩，trace 留在 Actions artifact）`, '');
   }
 
+  const history = historyRows(tests);
+  if (history.length) {
+    lines.push('### 最近 20 次执行记录（优先展示曾重试通过的用例，最多 10 条）', '',
+      '| 用例 | 本轮 | 此前首次通过中位耗时 | 首轮失败 / 执行 | 重试通过 |', '|---|---:|---:|---:|---:|');
+    for (const row of history.slice(0, 10)) {
+      lines.push(`| ${inline(row.title)} | ${duration(row.lastMs)} | ${duration(row.previousMedianMs)} | ${row.firstFailures} / ${row.runs} | ${row.flaky} |`);
+    }
+    lines.push('');
+  }
   if (restricted.length) {
     lines.push(`### 受限明细（${restricted.length}）`, '');
     for (const test of restricted) {

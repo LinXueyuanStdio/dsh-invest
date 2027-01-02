@@ -135,9 +135,11 @@ createElement('div', { className: 'dsh-invest-my-dialog', 'data-testid': 'my-dia
 | `support/detail.ts` | 标的详情 | `openDetail`、`seedTencentSymbol`、`envelope`、`mockDetail` |
 | `support/shot.ts` | 截图并 attach 到报告 | `shot` |
 | `support/provider-story.ts` | 每个 provider 一条「搜到 → 点中 → 画出 K 线」 | `runProviderStory`、`ProviderStory` |
-| `support/touch.ts` | 触摸手势 | `touchDrag`、`selectAcross` |
+| `support/touch.ts` | 触摸手势 | `touchDrag`、`selectAcross`、`longPress` |
+| [viewport.ts](../../../e2e/support/viewport.ts) | 真实全屏入口、390×844、面板不溢出、滚动触发订阅与翻页 | `fullscreen`、`phone`、`expectFits`、`revealSubscription`、`scrollToPage` |
+| [source-menu.ts](../../../e2e/support/source-menu.ts) | 点击、右键、轻触或长按，按场景核对候选与保存 | `openSourceMenu`、`chooseSource` |
 | `support/vela-panels.ts` | Vela 面板 | `openVelaPanel`、`closeVelaPanel` |
-| `support/dataset-fixture.ts` | 控制场景帧与读缓存 | `routeDataset`、`readSceneSnapshot` |
+| `support/dataset-fixture.ts` | 控制场景帧与读缓存 | `routeDataset`、`readSceneSnapshot`、`waitForSceneSnapshot` |
 | `support/upstream.ts` | 服务可用性与上游证据 | `requireServices`、`missingServices`、`expectUnavailable`、`restriction`、`upstreamEvidence` |
 | `support/world.ts` | 世界应用与地球交互 | `openWorld`、`waitForWorldData`、`canvasChecksum` |
 | `support/session-panel.ts` | 宿主聊天与右侧栏 | `newChat`、`sendMessage`、`openSessionPanel` |
@@ -259,10 +261,17 @@ test.afterEach(async ({ page }) => {
 | 加载、缓存、乱序、限流恢复 | 在导航前按需替换目标帧，主动控制到达顺序。分开报告替身验证和真实供数结果 |
 | 性能预算 | 等默认布局、报价首帧、订阅或 HTTP 回退完成再记基线，区分首次加载和重复挂载。见 [会话面板](../../../e2e/performance/05-session-panel-remount-budget.spec.ts) |
 
+### 分开写 UI 和真实订阅
+
+- 可独立完成的布局、分页、选源和交互用例标 `{ tag: '@ui' }`。真实上游单独一条 `@live`，保留原本的市场、身份、行数、重试和错误证据。两条独立开页，避免在同一个 test 里遇到上游限制就提前退出，漏掉后面的布局断言。对照 [热榜 UI](../../../e2e/packages/home/04-ranking-ui.spec.ts)、[真实热榜](../../../e2e/packages/home/04-ranking.spec.ts) 和 [真实资讯](../../../e2e/packages/home/16-news-live.spec.ts)。
+- `@ui` 仍走真实宿主。替换目标订阅前先看消费方的行标识、游标、参数和时间单位。可转债按 `code` 取行，快讯按频道和 `before` 分页。截图前等下一页特有记录或完整行数。`scrollToPage(sentinel, loaded)` 接收真正的翻页哨兵和业务结果，兼容预取已完成。
+- 可见后才订阅的卡片先 `revealSubscription(card, ready)`。`openSourceMenu(trigger, scene, 'right')` 返回该场景的查询体，用例再核对参数。`chooseSource(page, scene, { name, source })` 验证具体 PUT 与菜单关闭，传 `null` 恢复自动。切源后的实际推帧仍须单独核对。
+- 已标注的故事可按文件或套件设置 `DSH_E2E_GREP='@ui'` 或 `'@live'`。未标注的历史用例不会被选中，完整验收不要留过滤条件。
+
 ### 场景与缓存
 
 - [`routeDataset`](../../../e2e/support/dataset-fixture.ts) 接收 mux 的 dataset id 和 params。只对命中项返回业务 payload 或等待中的 Promise，其他请求**同步返回 `undefined`** 交还宿主。别把整个 lookup 写成 `async`，否则未命中也会被当成 Promise 拦截。检查哨兵预取的 `limit`、翻页、刷新和同源其他分类。
-- 验证重开时用 `readSceneSnapshot(page, scene, params)` 等当前参数的记录写入 IndexedDB，核对 `source`、`asOf` 与业务字段。在同一浏览器上下文里重开。若新建 Page，要在导航前重新注册路由。先扣住新帧，检查旧内容、原时间和**目标分类**的旧值提示，再放行并确认替换及提示消失。参考 [日历](../../../e2e/packages/calendar/01-agenda.spec.ts) 和 [快讯](../../../e2e/packages/home/16-news.spec.ts)。
+- 验证重开时用 `waitForSceneSnapshot(page, scene, expected, params)` 等当前参数的记录写入 IndexedDB，核对 `source` 与业务字段，直接从返回的同一帧读取 `asOf`。检查某一刻未落盘时用 `readSceneSnapshot`。在同一浏览器上下文里重开。若新建 Page，要在导航前重新注册路由。先扣住新帧，检查旧内容、原时间和**目标分类**的旧值提示，再放行并确认替换及提示消失。参考 [日历](../../../e2e/packages/calendar/01-agenda.spec.ts) 和 [快讯](../../../e2e/packages/home/16-news.spec.ts)。
 - 验证竞态时先注册监听再触发动作。按 method、路径、会话或 slug、venue、ticker、周期等定位本次请求。主图预热可能抢先命中详情图，必要时用不同标的。让先选的结果后到，验证最后选择仍有效。持久化要等对应写入成功或重开复读，不能只看乐观更新。
 
 ### 真实行情失败时怎么判断
@@ -318,6 +327,10 @@ pnpm run e2e:all --no-build --suites 'packages-calendar,packages-valuation'
 | Failed | 末次执行失败或超时。受限标记不能盖掉后续断言失败 |
 
 五项互斥，合计等于本轮用例数。缺必需前提的整套单列 `omitted`，不虚构用例数。先查总表的运行状态与问题，再看明细。缺报告、漏文件、进程异常、非预期跳过和 flaky 都要处理。`completed` 可能包含受限与合规跳过，逐项写清数量和影响，不能用 Playwright 原生的 passed 数代替。
+
+### 排查偶发问题与耗时
+
+`pnpm run e2e:history` 查最近 20 次实际执行。先看同一条的首轮失败和重试通过次数，再对照 `summary.json` 的 `firstFailure`、`attemptDetails` 和首次 trace。失败后跳过也算首轮失败，纯跳过不写历史。最近耗时包含重试，基线只取此前同缓存模式首次完整通过的中位数。文件、项目或用例标题改变会开始新记录。不要拿受限路径的短耗时证明性能改善。
 
 ### 按文件调试
 
@@ -395,7 +408,7 @@ env -u LIXINGER_TOKEN -u TUSHARE_TOKEN DSH_E2E_DISABLE_DOTENV=1 DSH_E2E_PATH=e2e
 - [行情缓存](../../../scripts/e2e/market-cache.mjs) 默认在 `.tmp/e2e-cache`。另一个进程持锁时，本次自动冷启动。先看启动日志，不要手删活动锁。独立对照用 `DSH_E2E_CACHE_DIR`，要验证冷启动用 `DSH_E2E_NO_CACHE=1`。这个开关不清当前浏览器的 IndexedDB。
 - 清单每套必填 `cache`。`cold` 不挂跨次行情缓存，适合首装、无凭据和资源基线。`fresh-lake` 只复用 `invest/cache`，下载与执行会话要独立建湖。`shared-data` 还可读取共享湖里已有的数据子目录。所有套件的 `lake/_state`、锁、凭据、自选、设置与工作区都独立。多路径按最严格策略处理。报告里的 `cacheMode` 是实际生效值。
 - 临时 HOME 按套件创建，同套故事和重试仍可共享业务状态。用唯一业务标识限定断言，显式准备和恢复本条所需状态。验证空工作区、首次下载或冷启动要另起隔离运行，勿清理别人正在使用的缓存。
-- 行情专项运行二选一。`DSH_E2E_MARKET_LIVE=1` 走 [真实供数](../../../e2e/packages/market/12-live-supply.spec.ts)，`DSH_E2E_MARKET_OFFLINE=1` 或 `429` 走 [离线供数或限流重试](../../../e2e/packages/market/13-offline-supply.spec.ts)。运行器会指定文件与 `main`，不重试、不开 trace、只用 list reporter。不要拿上次的 HTML 或 summary 当本次结果。
+- 行情专项运行二选一。`DSH_E2E_MARKET_LIVE=1` 走 [真实供数](../../../e2e/packages/market/12-live-supply.spec.ts)，`DSH_E2E_MARKET_OFFLINE=1` 或 `429` 走 [离线供数或限流重试](../../../e2e/packages/market/13-offline-supply.spec.ts)。运行器会指定文件与 `main`，不重试、不开 trace，保留本轮 JSON 和耗时历史。不会生成 HTML。
 
 ## 4. 找到本次的图，然后亲眼看
 

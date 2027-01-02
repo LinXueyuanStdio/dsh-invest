@@ -1,10 +1,12 @@
+import { chooseSource, openSourceMenu } from '../../support/source-menu.ts';
+import { fullscreen, phone, revealSubscription } from '../../support/viewport.ts';
 import { expect, test } from '@playwright/test';
 import { routeDataset } from '../../support/dataset-fixture.ts';
 import { openDiscover } from '../../support/home.ts';
 
 test.use({ hasTouch: true });
 
-test('发现页选源支持点击、右键和触摸长按，缺凭据时预选提供商', async ({ page }, info) => {
+test('发现页选源支持点击、右键和触摸长按，缺凭据时预选提供商', { tag: '@ui' }, async ({ page }, info) => {
   test.setTimeout(100_000);
   const points = [{ date: '2026-12-31', amount: 13500e8 }];
   let pushTurnover: (source: string) => void;
@@ -25,64 +27,45 @@ test('发现页选源支持点击、右键和触摸长按，缺凭据时预选�
     await route.fulfill({ response, json });
   });
   const home = await openDiscover(page);
-  await page.locator('[data-sidebar-right-mode="fullscreen"]').first().click();
+  await fullscreen(page);
   const card = home.locator('article[data-card-local="turnover"]');
   const title = card.locator('.dsh-invest-home-card-title');
   const source = card.locator('button.dsh-invest-home-card-source');
-  const auto = page.getByRole('menuitem', { name: /自动选择|Automatic/ });
-  const pin = () => page.waitForResponse(res => res.url().endsWith('turnover/pin') && res.ok());
-  await card.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  const scene = 'home:turnover';
+  const eastmoney = { name: /东方财富|East ?money/i, source: 'eastmoney:turnover' };
+  await revealSubscription(card, source);
   await expect(source).toHaveText(/腾讯财经|Tencent Finance/);
   await expect(card).toHaveAttribute('data-cached', 'false');
   await expect(card.locator('.dsh-invest-home-card-chip, .dsh-invest-home-card-dot')).toHaveCount(0);
-  await source.click();
-  await expect(auto).toBeVisible();
+  await openSourceMenu(source, scene);
   await page.screenshot({ path: info.outputPath('discover-menu.png') });
-  const [saved] = await Promise.all([pin(), page.getByRole('menuitem', { name: /东方财富|East ?money/i }).click()]);
-  expect(saved.request().postDataJSON()).toEqual({ source: 'eastmoney:turnover' });
-  await expect(auto).toBeHidden();
-  await title.click({ button: 'right' });
-  const [cleared] = await Promise.all([pin(), auto.click()]);
-  expect(cleared.request().postDataJSON()).toEqual({ source: null });
-  await expect(auto).toBeHidden();
+  await chooseSource(page, scene, eastmoney);
+  await openSourceMenu(title, scene, 'right');
+  await chooseSource(page, scene, null);
 
   await title.click();
   const detail = page.locator('.dsh-invest-home-detail[data-card-id="dsh-invest-home:turnover"]');
   const detailSource = detail.locator('.dsh-invest-page-actions button.dsh-invest-home-card-source');
   await expect(detailSource).toHaveText(/腾讯财经|Tencent Finance/);
-  const choices = page.waitForRequest(req => req.url().endsWith('turnover/choices'));
-  await detailSource.click();
-  expect((await choices).postDataJSON()).toEqual({ queries: [{ limit: 60 }] });
-  await expect(auto).toBeVisible();
+  expect(await openSourceMenu(detailSource, scene)).toEqual({ queries: [{ limit: 60 }] });
   await page.screenshot({ path: info.outputPath('detail-menu.png') });
-  const [selected] = await Promise.all([pin(), page.getByRole('menuitem', { name: /东方财富|East ?money/i }).click()]);
-  expect(selected.request().postDataJSON()).toEqual({ source: 'eastmoney:turnover' });
-  await expect(auto).toBeHidden();
+  await chooseSource(page, scene, eastmoney);
   pushTurnover!('eastmoney:turnover');
   await expect(detailSource).toHaveText(/东方财富|East ?money/i);
   await expect(detail.locator('.dsh-invest-home-card-chip')).toHaveCount(0);
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(phone);
   await expect(detailSource).toBeInViewport();
   await expect.poll(() => detailSource.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await detail.locator('.dsh-invest-page-title').click({ button: 'right' });
-  await expect(auto).toBeVisible();
+  await openSourceMenu(detail.locator('.dsh-invest-page-title'), scene, 'right');
   await page.screenshot({ path: info.outputPath('detail-mobile.png') });
-  const [reset] = await Promise.all([pin(), auto.click()]);
-  expect(reset.request().postDataJSON()).toEqual({ source: null });
+  await chooseSource(page, scene, null);
   pushTurnover!('tencent:turnover');
   await expect(detailSource).toHaveText(/腾讯财经|Tencent Finance/);
   await detail.locator('.dsh-invest-page-back').tap();
   await expect(detail).toBeHidden();
 
-  await card.evaluate(el => el.scrollIntoView({ block: 'center' }));
-  await title.scrollIntoViewIfNeeded();
-  const box = (await title.boundingBox())!;
-  const client = await page.context().newCDPSession(page);
-  await client.send('Input.dispatchTouchEvent', { type: 'touchStart',
-    touchPoints: [{ x: box.x + 8, y: box.y + box.height / 2 }] });
-  await page.waitForTimeout(650);
-  await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await expect(auto).toBeVisible();
+  await revealSubscription(card, source);
+  await openSourceMenu(title, scene, 'hold');
   await expect(page.locator('[data-home-card-detail="turnover"]')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('discover-touch.png') });
   await page.getByRole('menuitem', { name: /自定义布局|Customize layout/ }).tap();
@@ -105,7 +88,7 @@ test('发现页选源支持点击、右键和触摸长按，缺凭据时预选�
 test.describe('发现页悬停操作', () => {
   test.use({ hasTouch: false });
 
-  test('发现页选源始终可点，悬停重试覆盖标题，窄屏首行不跳动', async ({ page }, info) => {
+  test('发现页选源始终可点，悬停重试覆盖标题，窄屏首行不跳动', { tag: '@ui' }, async ({ page }, info) => {
     test.setTimeout(65_000);
     const points = [{ date: '2026-12-31', amount: 13500e8 }];
     let markStale: () => void;
@@ -116,7 +99,7 @@ test.describe('发现页悬停操作', () => {
     }, { 'home:turnover': 'tencent:turnover' });
 
     const home = await openDiscover(page);
-    await page.locator('[data-sidebar-right-mode="fullscreen"]').first().click();
+    await fullscreen(page);
     const card = home.locator('article[data-card-local="turnover"]');
     const head = card.locator('.dsh-invest-home-card-head');
     const title = head.locator('.dsh-invest-home-card-title');

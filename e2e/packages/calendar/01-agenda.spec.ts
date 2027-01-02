@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { readSceneSnapshot, routeDataset } from '../../support/dataset-fixture.ts';
+import { waitForSceneSnapshot, routeDataset } from '../../support/dataset-fixture.ts';
 import { openDiscover, openHome } from '../../support/home.ts';
 
 function date(offset: number) {
@@ -26,11 +26,9 @@ test('日历重开从 IndexedDB 恢复旧值，首帧到达后替换', async ({ 
   };
   const first = await open();
   await expect(first.getByText(old)).toBeVisible();
-  const savedTitle = async () => {
-    const snapshot = await readSceneSnapshot<{ rows: { event: string }[] }>(page, 'calendar:macro', { from: today });
-    return snapshot?.data.rows[0]?.event;
-  };
-  await expect.poll(savedTitle).toBe(old);
+  const savedTitle = (event: string) =>
+    waitForSceneSnapshot(page, 'calendar:macro', { data: { rows: [{ event }] } }, { from: today });
+  await savedTitle(old);
 
   // 销毁页面内存，同时扣住下一次订阅的上游帧，排除内存命中和宿主回放。
   replay = true;
@@ -50,7 +48,7 @@ test('日历重开从 IndexedDB 恢复旧值，首帧到达后替换', async ({ 
   await expect(second.getByText(fresh)).toBeVisible();
   await expect(second.getByText(old)).toHaveCount(0);
   await expect(stale).toHaveCount(0);
-  await expect.poll(savedTitle).toBe(fresh);
+  await savedTitle(fresh);
   await second.screenshot({ path: testInfo.outputPath('calendar-recovered.png') });
 });
 

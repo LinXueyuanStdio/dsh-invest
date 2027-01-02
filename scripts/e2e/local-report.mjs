@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { historyRows } from './history.mjs';
 import { emptyCounts, evaluate } from './policy.mjs';
 import { redactToken } from './redact.mjs';
 
@@ -21,10 +22,11 @@ export async function collect(dir, files, exit, env) {
   for (const file of actual) if (!files.includes(file)) issues.push('意外文件 ' + file);
   const details = summary.tests.filter(test => test.outcome !== 'passed').map(test => ({
     file: test.file, line: test.line, title: test.title, outcome: test.outcome, attempts: test.attempts,
+    firstFailure: test.firstFailure, attemptDetails: test.attemptDetails,
     reason: [test.skipReason, ...(test.restrictions ?? []), test.errors[0]?.slice(0, 500)].filter(Boolean).join(' · '),
   }));
   return { ...row, status: issues.length ? 'failed' : 'completed', counts: gate.counts,
-    cacheMode: summary.cacheMode, durationMs: summary.durationMs, details };
+    cacheMode: summary.cacheMode, durationMs: summary.durationMs, details, history: historyRows(summary.tests) };
 }
 
 const escape = text => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -44,8 +46,10 @@ export async function saveReport(dir, suites, startedAt) {
     const links = ['html/index.html', 'summary.json', 'run.log'].filter(file => existsSync(join(dir, s.id, file)))
       .map(file => `<a href="${encodeURIComponent(s.id)}/${file}">${file === 'html/index.html' ? 'Playwright' : file}</a>`);
     const details = (s.details ?? []).map(test => `<li>${escape(test.outcome)} · ${escape(test.file)}:${escape(test.line)} · ${escape(test.title)} · ${escape(test.reason)}</li>`);
+    const timings = (s.history ?? []).map(row => `<li>${escape(row.title)} · ${row.lastMs}ms · 此前中位 ${row.previousMedianMs ?? '—'}ms · 近 ${row.runs} 次首轮失败 ${row.firstFailures} 次，重试通过 ${row.flaky} 次</li>`);
     return `<tr><td>${escape(s.id)}<br>${links.join(' · ')}</td><td>${s.status}</td><td>${escape(s.cacheMode ?? s.cache)}</td>${cells(s.counts)}</tr>
       ${s.issues?.length ? `<tr><td colspan="9" class="error">${escape(s.issues.join('、'))}</td></tr>` : ''}
+      ${timings.length ? `<tr><td colspan="9"><details><summary>耗时与历史 · ${s.history.filter(row => row.flaky).length} 条曾重试通过</summary><ol>${timings.join('')}</ol></details></td></tr>` : ''}
       ${details.length ? `<tr><td colspan="9"><details><summary>查看 ${details.length} 条非首次通过记录</summary><ul>${details.join('')}</ul></details></td></tr>` : ''}`;
   });
   const html = `<!doctype html><html lang="zh"><meta charset="utf-8"><title>E2E · ${status}</title>
