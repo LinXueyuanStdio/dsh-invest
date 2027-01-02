@@ -56,8 +56,15 @@ test('无 Token 时显示官方兜底卡片；配 TuShare 后换成富字段', a
     const valuationPinned = pinned.locator('section[data-section="valuation"]');
     await valuationPinned.scrollIntoViewIfNeeded({ timeout: 60_000 });
     const setup = valuationPinned.locator('.dsh-invest-market-source-setup');
-    await expect(setup).toHaveCount(1, { timeout: 20_000 });
-    await expect(valuationPinned.locator('.dsh-invest-market-valuation dd')).toHaveCount(0);
+    // 三张卡各自到达 unconfigured；数量随到达顺序在 1～3 之间变化，等它们全部落定。
+    await expect.poll(async () => {
+      const [setups, data, loading] = await Promise.all([
+        setup.count(),
+        valuationPinned.locator('.dsh-invest-market-valuation dd').count(),
+        valuationPinned.locator('.dsh-invest-market-loading').count(),
+      ]);
+      return setups > 0 && data === 0 && loading === 0 ? 'settled' : `${setups}/${data}/${loading}`;
+    }, { timeout: 60_000 }).toBe('settled');
     // 窄屏下两张指数卡都会挂「Set up TuShare」，点第一张的入口即可。
     const configure = setup.getByRole('button', { name: /TuShare/i }).first();
     await expect(configure).toBeVisible();
