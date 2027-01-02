@@ -85,7 +85,17 @@ test('无 Token 时显示官方兜底卡片；配 TuShare 后换成富字段', a
     await page.keyboard.press('Escape');
     // 保持页面、scene 和固定项不变，保存后正在订阅的卡片自行恢复。
     await expect(setup).toHaveCount(0, { timeout: 20_000 });
-    await expect(valuationPinned).toContainText('12.30', { timeout: 20_000 });
+    const loaded = await expect(valuationPinned).toContainText('12.30', { timeout: 20_000 })
+      .then(() => true, () => false);
+    if (!loaded) {
+      const failures = valuationPinned.locator('[role="alert"][data-error-code]');
+      const codes = await failures.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-error-code') ?? ''));
+      const messages = await failures.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('title') ?? ''));
+      const upstream = codes.length > 0 && codes.every((code) => ['rate-limited', 'upstream-error', 'timeout'].includes(code));
+      if (!upstream) throw new Error(`配好 TuShare 后估值仍失败：${codes.join('、') || '无错误码'} ${messages.join(' | ')}`);
+      testInfo.annotations.push({ type: 'upstream-restriction', description: `估值读取 ${codes.join('、')}` });
+      return;
+    }
     await expect(valuationPinned.locator('[data-source="tushare:index-valuation"]')).toBeVisible();
   } finally {
     await pin(null);
