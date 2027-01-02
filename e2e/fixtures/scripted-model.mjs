@@ -463,12 +463,23 @@ export async function startScriptedModel(options = {}) {
       const exhausted = templateOf(body.messages) === 'paper' && failedCalls(body.messages).size >= 3;
       const call = options.respond ? options.respond(body.messages, body.tools) : exhausted ? undefined : callFor(body.messages);
       log(`[scripted-model] #${String(count)} calls=${String(calls.length)} → ${call?.action ?? '(final text)'}`);
-      response.writeHead(200, {
-        'content-type': 'text/event-stream',
-        'cache-control': 'no-cache',
-        connection: 'keep-alive',
-      });
-      response.end(streamFor(call, { toolUseId: `call_${String(calls.length + 1)}` }, options.respond ? 'Done' : exhausted ? '纸面盘脚本连续失败，已停止重试。' : finalTextOf(body.messages)));
+      const send = () => {
+        if (response.destroyed) return;
+        response.writeHead(200, {
+          'content-type': 'text/event-stream',
+          'cache-control': 'no-cache',
+          connection: 'keep-alive',
+        });
+        response.end(streamFor(call, { toolUseId: `call_${String(calls.length + 1)}` }, options.respond ? 'Done' : exhausted ? '纸面盘脚本连续失败，已停止重试。' : finalTextOf(body.messages)));
+      };
+      /*
+       * 模板三的图表动作（BB → MACD → read_bars → 画线）是连续写同一份文档。
+       * 假模型零延迟连发，比真实模型快一个量级，会落进页面 150ms 防抖写回的
+       * 窗口里；按真实模型的往返节奏隔开，页面才来得及确认每一步。
+       */
+      const pace = !options.respond && call !== undefined && templateOf(body.messages) === 'chart'
+        && calls.length >= 1 ? 1_000 : 0;
+      if (pace > 0) setTimeout(send, pace); else send();
     });
   });
   await new Promise((resolve, reject) => {
