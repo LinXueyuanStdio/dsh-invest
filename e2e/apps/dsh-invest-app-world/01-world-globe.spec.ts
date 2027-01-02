@@ -226,6 +226,9 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
       intervals: [500, 800],
     }).not.toBe(turning);
 
+    // 选国后镜头会飞到中国；先停掉自转，避免等待定位的慢拍把其它国家转到球心。
+    await autoRotate.click();
+    await expect(autoRotate).toHaveAttribute('aria-pressed', 'false');
     await selectWorldCountry(root, 'China', 'CHN');
     await expect(root.getByTestId('world-dossier')).toContainText(/中国|China/);
     // 让定位动画落定，随后把指针放到球心（中国）—— 这同时暂停自转。
