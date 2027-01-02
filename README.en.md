@@ -110,7 +110,9 @@ We hope 大烧货投资 helps you keep iterating on your own trading strategy, s
 - **Trajectory**: actions, quotes, risk and reconciliation are all searchable.
 - **Orders**: a persistent panel, one ticket with the book and funding rate beside it.
 
-## 📋 Feature list
+<a id="-feature-list"></a>
+
+## Feature list
 
 | Capability | How you use it |
 |---|---|
@@ -145,7 +147,37 @@ dsh plugin --profile web add dsh-invest-workbench
 
 Restart the DSH service and refresh your browser.
 
-In either version, open **Invest** in the right sidebar. By default, the left sidebar also opens the full-page workbench (`pinToSidebar`). Use Invest settings to configure data sources, proxies, accounts and preferences.
+In either version, open **Invest** in the right sidebar. By default, the left sidebar also opens the full-page workbench (`pinToSidebar`).
+
+## Examples for charts, watchlists and ETF screening
+
+### Open a daily chart with public data
+
+This example uses the bundled Tencent feed. You can follow it without a market data key, a trading account or an AI model.
+
+1. Open **Invest → Chart**, click the symbol at the top, enter `TENCENT:600519` and select Kweichow Moutai.
+2. Switch to daily candles. Hover over the latest candle to check its date, open and close. When the market is closed, look for the last trading day.
+3. Open **Watchlist**, select a manual group and click **+** to add a symbol. Search for `600519`, choose the same provider and add the stock. Click its row to open the details.
+
+### Screen ETFs with a single prompt
+
+In **Watchlist**, open the group menu, choose **New dynamic group**, pick an available model and enter the following prompt.
+
+> Find ETFs up more than 2% today. Rank them by trading value, highest first, and show the top 20.
+
+Click **Create dynamic group**. Check why each ETF matched and when the list last updated. Refreshing reruns the screen. To keep tracking an ETF even if it drops off the list, add it to a manual group.
+
+## Configure data providers, a proxy and trading accounts
+
+Open **Settings** in the upper-right corner of **Chart**. You can skip these settings for the public data example above.
+
+| Task | Steps |
+| --- | --- |
+| Use a feed that requires credentials | In **Provider settings**, find the service, fill in the form and save. Open a chart for a symbol from that provider to verify access. Only services with a configuration form appear here. |
+| Set up a proxy | In **Proxy**, enter an address starting with `http://`, enable it and click **Test proxy**. Retry the data source. On a remote deployment, `127.0.0.1` refers to the machine running DSH. |
+| Connect a trading account | Set up the broker or exchange separately under **Trading accounts**. You can view quotes without granting trading permissions. |
+
+Keep credentials out of chats, logs and screenshots. For blank charts or missing credentials, see the [data source guide in Chinese](https://docs.dsh-invest.com/data-sources).
 
 ## Choose individual plugins (optional)
 
