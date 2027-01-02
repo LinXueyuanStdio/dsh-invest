@@ -40,4 +40,20 @@ describe('解压', () => {
   it('空 zip：upstream-error', () => {
     expect(codeOf(() => unzip(makeZip([])))).toBe('upstream-error');
   });
+
+  it('限制整包解压量，并校验压缩条目实际长度', () => {
+    const zip = makeZip([
+      { name: 'a', data: encoder.encode('12345'), method: 0 },
+      { name: 'b', data: encoder.encode('67890') },
+    ]);
+    expect(unzip(zip, 10).size).toBe(2);
+    expect(codeOf(() => unzip(zip, 9))).toBe('upstream-error');
+    const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+    const directory = view.getUint32(zip.length - 22 + 16, true);
+    const second = directory + 46 + 1;
+    view.setUint32(second + 24, 4, true);
+    expect(codeOf(() => unzip(zip))).toBe('upstream-error');
+    view.setUint32(second + 24, 6, true);
+    expect(codeOf(() => unzip(zip))).toBe('upstream-error');
+  });
 });

@@ -21,11 +21,11 @@ jobs:
         run: |
           npm install --prefix "$env:RUNNER_TEMP/manager" --no-audit --no-fund pnpm@11.28.5
           "$env:RUNNER_TEMP/manager/node_modules/.bin" >> $env:GITHUB_PATH
-      - name: e2e/install
+      - name: e2e/install/core
         env:
           DSH_E2E_HOME: ${{ runner.temp }}
-          DSH_E2E_PATH: e2e/install
-        run: node node_modules/@playwright/test/cli.js test e2e/install/03-industry-chain.spec.ts --reporter=list
+          DSH_E2E_PATH: e2e/install/core
+        run: node node_modules/@playwright/test/cli.js test e2e/install/core/03-industry-chain.spec.ts --reporter=list
       - uses: actions/upload-artifact@v4
         if: always()
         with:

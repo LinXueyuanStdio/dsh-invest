@@ -9,7 +9,7 @@
 
 import { withSessionHeader } from './session.ts';
 import type { FetchLike, FetchResponseLike } from './shell.ts';
-import type { SceneCandidateReport, SceneReport, SceneSelectionMode } from '../shared/invest/scene.ts';
+import type { SceneCandidateReport, SceneChoices, SceneReport, SceneSelectionMode } from '../shared/invest/scene.ts';
 
 const DEFAULT_TIMEOUT_MS = 8_000;
 
@@ -27,6 +27,21 @@ export interface ScenesApi {
   setExcluded(scene: string, source: string, excluded: boolean): Promise<void>;
   /** 手动指定/取消某个候选（`null` = 回到自动调度）。 */
   setPinned(scene: string, source: string | null): Promise<void>;
+}
+
+/** 卡片选源与诊断页共用工作区固定项。 */
+export interface SceneSelectionApi extends Pick<ScenesApi, 'setPinned'> {
+  choices(scene: string, queries: readonly unknown[]): Promise<SceneChoices>;
+}
+
+function isChoices(data: unknown): data is SceneChoices {
+  const value = data as Partial<SceneChoices> | null;
+  return (value?.mode === 'auto' || value?.mode === 'declared')
+    && (value.pinned === null || typeof value.pinned === 'string')
+    && Array.isArray(value.candidates) && value.candidates.every(candidate =>
+      typeof candidate?.source === 'string' && candidate.source !== ''
+      && ['available', 'unconfigured', 'unsupported', 'excluded', 'blocked'].includes(candidate.status)
+      && (candidate.providerId === undefined || typeof candidate.providerId === 'string'));
 }
 
 /** 构造参数。 */
@@ -120,10 +135,23 @@ export function sceneReportOf(value: unknown): SceneReport | undefined {
  * @param options - 注入的 fetch 与超时。
  * @returns 客户端。
  */
-export function createScenesApi(options: ScenesApiOptions = {}): ScenesApi {
+export function createScenesApi(options: ScenesApiOptions = {}): ScenesApi & SceneSelectionApi {
   const doFetch: FetchLike = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   return {
+    async choices(scene, queries) {
+      const response = await doFetch(`/dsh-invest/scenes/${encodeURIComponent(scene)}/choices`, {
+        method: 'POST',
+        headers: withSessionHeader({ 'content-type': 'application/json' }),
+        body: JSON.stringify({ queries }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const body = await jsonOf(response);
+      const data = body?.['data'];
+      if (!response.ok || !isChoices(data)) throw new Error(messageOf(body) ?? '读取场景候选失败');
+      return data;
+    },
+
     async list() {
       const response = await doFetch('/dsh-invest/scenes', {
         method: 'GET',

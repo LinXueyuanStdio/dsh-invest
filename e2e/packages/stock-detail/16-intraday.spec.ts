@@ -10,6 +10,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { TREND_FIXTURE } from '../../fixtures/mock-eastmoney.mjs';
+import { readSceneSnapshot } from '../../support/dataset-fixture.ts';
 import { openDetail, seedTencentSymbol, shot } from '../../support/detail.ts';
 
 /** 分时 tab 的 id；testid 是核心按 id 拼的。 */
@@ -59,6 +60,17 @@ test.describe('US-18 标的详情 · 分时', () => {
     const points = await body.locator('.dsh-invest-eastmoney-trend-price').getAttribute('points');
     expect(points?.trim().split(/\s+/)).toHaveLength(TREND_FIXTURE.points);
     await expect(body.locator('.dsh-invest-eastmoney-trend-volume')).toHaveCount(TREND_FIXTURE.points);
+    await expect.poll(async () => {
+      const snapshot = await readSceneSnapshot<{ ticker: string; points: unknown[] }>(
+        page, 'instrument:intraday-trends', { ticker: '600519' },
+      );
+      return snapshot && {
+        source: snapshot.source,
+        timestamp: snapshot.asOf > 0,
+        ticker: snapshot.data.ticker,
+        count: snapshot.data.points.length,
+      };
+    }).toEqual({ source: 'eastmoney:symbol-trends', timestamp: true, ticker: '600519', count: TREND_FIXTURE.points });
 
     /*
      * Vela 的「实时不可用」提示（腾讯没有私有推送）会浮在图的下沿上，先按它自己的

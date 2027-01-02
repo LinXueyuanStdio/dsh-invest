@@ -1,6 +1,6 @@
 /** provider 故事：Massive 五个 venue 与几个 dataset（需要 MASSIVE_API_KEY，否则跳过）。 */
 import { expect, test, type Page } from '@playwright/test';
-import { checkUnavailable } from '../../../support/upstream.ts';
+import { expectUnavailable } from '../../../support/upstream.ts';
 
 function dataset(id: string, params: Record<string, unknown> = {}): string {
   return `/dsh-invest/datasets/${encodeURIComponent('massive:' + id)}?params=${encodeURIComponent(JSON.stringify(params))}`;
@@ -52,7 +52,22 @@ test.describe('provider / massive', () => {
         const response = await fetch(path);
         return { status: response.status, body: await response.json().catch(() => ({})) };
       }, url);
-      if (status !== 200) checkUnavailable('Massive ' + name, status, body.error ?? body);
+      if (status !== 200) {
+        // 套餐按端点授权。只认可本端点的 403 映射，缺失路由或无效 Key 仍需报错。
+        if (name === 'conversion' && status === 404 && body.error?.code === 'not-covered') {
+          expect(body).toMatchObject({
+            ok: false,
+            error: {
+              providerId: 'massive:fx-conversion', retryable: false,
+              message: expect.stringMatching(/权限.*HTTP 403/),
+            },
+          });
+          test.info().annotations.push({ type: 'upstream-restriction', description: 'Massive fx-conversion 套餐未授权（HTTP 403）' });
+          continue;
+        }
+        expectUnavailable('Massive ' + name, status, body.error ?? body);
+        continue;
+      }
       expect(status, name).toBe(200);
       expect(body.ok, name).toBe(true);
     }

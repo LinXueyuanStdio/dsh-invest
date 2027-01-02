@@ -7,7 +7,7 @@
  *   名义 = `|张数| × contractSize`（USD），占用的保证金与盈亏结算在**币**上。
  * - 现金是币（BTC），不是 USDT；手续费、资金费都按「USD 名义 / 价格」折成币。
  * - 盈亏是反向合约公式：`张数 × contractSize × (1/开仓价 − 1/平仓价)`；
- *   多头在价格下跌时亏、上涨时赚，和线性永续正好反过来。
+ *   多头在价格下跌时亏、上涨时赚，盈亏以结算币计。
  *
  * 价格/资金费仍只读本地湖；没有数据就报 `history-not-installed` 或不结算。
  * 限价/条件单可以挂着等价格，手续费按 maker/taker 分档。
@@ -15,7 +15,7 @@
  * @module dsh-invest-provider-binance/host/binance-coinm-paper
  */
 
-import { readDepthState, restoreDepthState } from 'dsh-invest-executor-paper';
+import { readDepthState, restoreDepthState, initialMargin, perpTrade, settleLiquidations, type PerpPosition } from 'dsh-invest-executor-paper';
 import type {
   ExecutorScope,
   HoldingView,
@@ -27,7 +27,6 @@ import type {
   PaperBar,
   PaperFundingRecord,
   PaperInstrument,
-  PaperLeverageBracket,
   PaperMarketData,
   RestingOrder,
   TradingAccount,
@@ -36,11 +35,12 @@ import type {
 } from 'dsh-invest';
 import { INVERSE_MARKET, binanceCoinmInstrument, binanceCoinmSymbol, canonicalTradingTicker } from '../shared/market.ts';
 import {
-  paperCanFillWithoutBar, paperInitialMargin, paperInstrumentOfFilters, paperMarginOf, paperPriceOf, paperRoundPrice, paperSizeOrder,
+  paperCanFillWithoutBar, binanceRisk, paperInstrumentOfFilters, paperPriceOf, paperRoundPrice, paperSizeOrder,
   type PaperMargin,
 } from './binance-paper-shared.ts';
 import { paperProtection } from './paper-protection.ts';
 import { createPaperMarks } from './binance-paper-marks.ts';
+import { paperBrackets } from './leverage.ts';
 import type { BinancePaperPublic } from './binance-paper-public.ts';
 import {
   accumulateFill,
@@ -73,13 +73,7 @@ const MAX_LEVERAGE = 125;
 const FUNDING_INTERVAL_MS = 8 * 3_600_000;
 
 /** 一个反向持仓；`qty` 是带符号的**张数**（负=空）。 */
-interface ContractPositionState {
-  qty: number;
-  avgPrice: number;
-  leverage: number;
-  /** 这笔持仓建立/反手时的账本序号；强平 effectId 用它保持稳定。 */
-  openedSeq: number;
-}
+type ContractPositionState = PerpPosition;
 
 /** 一条 Executor Session 的反向模拟账；现金/费用/资金费都以币计。 */
 interface CoinmExecutorSessionBook extends PaperOrderBook {
@@ -167,7 +161,7 @@ function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-function parseState(raw: unknown): { book: CoinmExecutorSessionBook; marks: Map<string, number> } {
+function parseState(raw: unknown, defaultRate: number): { book: CoinmExecutorSessionBook; marks: Map<string, number> } {
   const fail = (): never => { throw executionError('venue-error', 'binance-paper-state-corrupt'); };
   if (typeof raw !== 'object' || raw === null) return fail();
   const value = raw as Record<string, unknown>;
@@ -192,6 +186,9 @@ function parseState(raw: unknown): { book: CoinmExecutorSessionBook; marks: Map<
       qty,
       avgPrice,
       leverage: finite(position['leverage']) && position['leverage'] > 0 ? position['leverage'] : 1,
+      marginMode: position['marginMode'] === 'isolated' ? 'isolated' : 'cross',
+      isolatedFunding: finite(position['isolatedFunding']) ? position['isolatedFunding'] : 0,
+      maintenanceRate: finite(position['maintenanceRate']) && position['maintenanceRate'] >= 0 ? position['maintenanceRate'] : defaultRate,
       openedSeq: finite(position['openedSeq']) ? position['openedSeq'] : 0,
     };
     if (finite(position['markPrice']) && position['markPrice'] > 0) marks.set(symbol, position['markPrice']);
@@ -264,6 +261,7 @@ export interface BinanceCoinmPaperExecutor extends TradingExecutor {
 
 /** 一次账户快照；金额单位是**币**。 */
 export interface CoinmSnapshot extends PaperMargin {
+  readonly maintenanceMargin: number;
   readonly cash: number;
   readonly positions: readonly HoldingView[];
   readonly equity: number;
@@ -289,7 +287,8 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     takerBps: options.fees?.takerBps ?? DEFAULT_FEES.takerBps,
   };
   const feeRates = new Map<string, PaperAccountFees>();
-  const brackets = new Map<string, PaperLeverageBracket>();
+  const { cache: brackets, load: loadBracket } = paperBrackets(options);
+  const maintenanceRate = (symbol: string) => (brackets.get(symbol)?.maintenanceMarginBps ?? maintenanceMarginBps) / 10_000;
   const books = new Map<string, CoinmExecutorSessionBook>();
   const marks = createPaperMarks(now, options.publicData, lastBar);
   /** 每个标的只提醒一次：有持仓、跨过结算点，却拿不到任何资金费记录。 */
@@ -308,7 +307,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     if (options.timeframe) return undefined;
     return matchOnlineOrder(book, order, data,
       { venue: dataVenue, marketType: INVERSE_MARKET, exchange: 'binance', ticker: order.symbol },
-      (pending, price, maker, qty) => applyFill(book, pending, price, now(), maker, account.leverage, qty),
+      (pending, price, maker, qty) => applyFill(book, pending, price, now(), maker, account, qty),
       now, { bar, mark, immediate, prepare: () => settleFunding(book, now()), contractSize: book.contractSize });
   }
 
@@ -461,6 +460,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         const amountInCoin = (position.qty * book.contractSize * record.rate) / mark;
         if (Number.isFinite(amountInCoin) && amountInCoin !== 0) {
           book.cash -= amountInCoin;
+          if (position.marginMode === 'isolated') position.isolatedFunding += amountInCoin;
           book.funding += amountInCoin;
         }
         lastSettled = record.at;
@@ -478,12 +478,6 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     return (notional * (bps / 10_000)) / price;
   }
 
-  /** 反向合约的未实现盈亏（币）：`张数 × contractSize × (1/开仓 − 1/标记)`。 */
-  function pnlOf(qty: number, entry: number, mark: number, size: number): number {
-    if (!(entry > 0) || !(mark > 0)) return 0;
-    return qty * size * (1 / entry - 1 / mark);
-  }
-
   function fillOf(book: CoinmExecutorSessionBook, order: PaperOrderState): OrderFill {
     return {
       clientOrderId: order.clientOrderId,
@@ -499,13 +493,27 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     };
   }
 
+  function riskOf(book: CoinmExecutorSessionBook, account: TradingAccount, fill?: { id: string; symbol: string; qty: number; price: number }) {
+    return binanceRisk(book, account.leverage, symbol => brackets.get(symbol)?.maxLeverage ?? MAX_LEVERAGE,
+      symbol => fill?.symbol === symbol ? fill.price : marks.peek(symbol), fill);
+  }
+
+  function instrumentFor(symbol: string): PaperInstrumentRef {
+    return { venue: options.venue, ticker: binanceCoinmInstrument(symbol), market: INVERSE_MARKET };
+  }
+
+  async function markedRisk(book: CoinmExecutorSessionBook, account: TradingAccount) {
+    for (const [symbol, position] of Object.entries(book.positions)) await marks.priceOf(symbol, position.avgPrice);
+    return riskOf(book, account);
+  }
+
   function applyFill(
     book: CoinmExecutorSessionBook,
     order: PaperOrderState,
     price: number,
     at: number,
     maker: boolean,
-    fallbackLeverage?: number,
+    account: TradingAccount,
     qty = order.qty,
   ): OrderFill {
     const size = book.contractSize;
@@ -515,7 +523,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     const held = current?.qty ?? 0;
     const signed = order.side === 'buy' ? qty : -qty;
     const maxLeverage = brackets.get(symbol)?.maxLeverage ?? MAX_LEVERAGE;
-    const leverage = Math.min(maxLeverage, Math.max(1, order.leverage ?? fallbackLeverage ?? 1));
+    const leverage = Math.min(maxLeverage, Math.max(1, order.leverage ?? current?.leverage ?? account.leverage ?? 1));
     const notional = Math.abs(signed) * size;
     const fee = feeOf(symbol, notional, price, maker);
     if (order.reduceOnly) {
@@ -527,55 +535,26 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     if (!sameDirection && (order.protection?.takeProfit || order.protection?.stopLoss)) {
       throw executionError('rejected', 'protection-requires-open');
     }
-    if (sameDirection) {
-      // 开仓/加仓：只占保证金（以币计），名义本金不进现金。
-      const unrealized = held === 0 ? 0 : pnlOf(held, current?.avgPrice ?? price, price, size);
-      const marginUsed = (Math.abs(held) * size) / (current?.avgPrice ?? price) / (current?.leverage ?? leverage);
-      const newMargin = notional / price / leverage;
-      if (newMargin + fee > book.cash + unrealized - marginUsed) throw paperExecutionError('insufficient-margin');
-      book.cash -= fee;
-      const nextQty = held + signed;
-      const avgPrice = held === 0
-        ? price
-        : Math.abs(nextQty) / (Math.abs(held) / (current?.avgPrice ?? price) + Math.abs(signed) / price);
-      book.positions[symbol] = {
-        qty: nextQty,
-        avgPrice,
-        leverage,
-        openedSeq: held === 0 ? book.seq + 1 : (current?.openedSeq ?? book.seq + 1),
-      };
-      book.fundingAt[symbol] ??= at;
-    } else {
-      /*
-       * 减仓/平仓/反手：反手剩下的那一半是新仓，保证金不足时必须整张单被拒 ——
-       * 先判再落账。
-       */
-      const closeQty = Math.min(Math.abs(signed), Math.abs(held));
-      // 反向：平仓盈亏 = 张数 × contractSize × (1/开仓 − 1/平仓)，方向由 held 的符号带。
-      const realized = closeQty * size * (1 / (current?.avgPrice ?? price) - 1 / price) * Math.sign(held);
-      const nextQty = held + signed;
-      const flipping = nextQty !== 0 && Math.sign(nextQty) !== Math.sign(held);
-      if (flipping && (Math.abs(nextQty) * size) / price / leverage > book.cash + realized - fee) {
-        throw paperExecutionError('insufficient-margin');
-      }
-      book.realizedPnl += realized;
-      book.cash += realized - fee;
-      if (nextQty === 0) {
-        delete book.positions[symbol];
-        delete book.fundingAt[symbol];
-        delete book.checkedAt[symbol];
-      } else if (flipping) {
-        book.positions[symbol] = { qty: nextQty, avgPrice: price, leverage, openedSeq: book.seq + 1 };
+    const trade = perpTrade({
+      risk: riskOf(book, account, { id: order.clientOrderId, symbol, qty, price }), symbol, signed,
+      market: { inverse: true, size: book.contractSize, mark: price }, leverage, fee, seq: book.seq + 1,
+      marginMode: account.marginMode ?? 'cross', maintenanceRate: maintenanceRate(symbol),
+    });
+    if (!trade) throw paperExecutionError('insufficient-margin');
+    const { next, realized, debt } = trade;
+    book.cash += realized - fee + debt;
+    book.realizedPnl += realized;
+    book.badDebt += debt;
+    if (next) {
+      book.positions[symbol] = next;
+      if (trade.fresh) {
         book.fundingAt[symbol] = at;
-        book.checkedAt[symbol] = at;
-      } else {
-        book.positions[symbol] = {
-          qty: nextQty,
-          avgPrice: current?.avgPrice ?? price,
-          leverage: current?.leverage ?? leverage,
-          openedSeq: current?.openedSeq ?? book.seq,
-        };
+        delete book.checkedAt[symbol];
       }
+    } else {
+      delete book.positions[symbol];
+      delete book.fundingAt[symbol];
+      delete book.checkedAt[symbol];
     }
     book.fees += fee;
     book.seq += 1;
@@ -587,52 +566,15 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
 
   async function snapshotOfBook(book: CoinmExecutorSessionBook, account: TradingAccount): Promise<CoinmSnapshot> {
     await settleFunding(book, now());
-    let unrealized = 0;
-    const positions: HoldingView[] = [];
-    for (const [symbol, position] of Object.entries(book.positions)) {
-      if (position.qty === 0) continue;
-      const mark = await marks.priceOf(symbol, position.avgPrice);
-      unrealized += pnlOf(position.qty, position.avgPrice, mark, book.contractSize);
-      positions.push({
-        instrument: {
-          venue: options.venue,
-          ticker: binanceCoinmInstrument(symbol),
-          market: INVERSE_MARKET,
-        },
-        qty: position.qty,
-        avgPrice: position.avgPrice,
-        markPrice: mark,
-        // 反向合约的名义是 USD：张数 × 每张 USD 面值。
-        notional: Math.abs(position.qty) * book.contractSize,
-        leverage: position.leverage,
-        margin: paperInitialMargin(position.qty, position.avgPrice, position.leverage, book.contractSize),
-      });
-    }
-    /*
-     * 反向合约的权益/维持保证金都以币计。解 equity = maintenance：
-     *   cash + qty×C×(1/avg − 1/p) = |qty|×C×m/p
-     *   p = C×(qty + |qty|×m) / (cash + qty×C/avg)
-     */
-    const only = positions.length === 1 ? positions[0] : undefined;
-    if (only !== undefined) {
-      const qty = only.qty;
-      const denominator = book.cash + qty * book.contractSize / only.avgPrice;
-      const price = denominator === 0
-        ? undefined
-        : book.contractSize * (qty + Math.abs(qty) * (maintenanceMarginBps / 10_000)) / denominator;
-      if (price !== undefined && Number.isFinite(price) && price > 0) {
-        positions[0] = { ...only, liquidationPrice: price };
-      }
-    }
-    const equity = book.cash + unrealized;
+    const risk = await markedRisk(book, account);
     return {
-      cash: book.cash,
-      positions,
-      equity,
-      ...paperMarginOf(book, equity, account.leverage, symbol => brackets.get(symbol)?.maxLeverage ?? MAX_LEVERAGE),
-      realizedPnl: book.realizedPnl,
-      fees: book.fees,
-      funding: book.funding,
+      cash: book.cash, ...risk.balance,
+      positions: risk.rows.map(({ symbol, position, market, notional, deposit, liquidationPrice }) => ({
+        instrument: instrumentFor(symbol), qty: position.qty, avgPrice: position.avgPrice,
+        markPrice: market.mark, notional, leverage: position.leverage, marginMode: position.marginMode,
+        margin: Math.max(0, deposit), ...(liquidationPrice === undefined ? {} : { liquidationPrice }),
+      })),
+      realizedPnl: book.realizedPnl, fees: book.fees, funding: book.funding,
     };
   }
 
@@ -673,7 +615,10 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     postOnly: true,
     selectable: true,
 
-    /* paper 不向交易所写保证金/持仓模式；由 account/config 事件记录，票据和视图立即生效。 */
+    async configureAccount(_account, settings) {
+      // 适配器把新模式传给以后的开仓，现有仓位及其抵押金保持原样。
+      if (settings.positionMode === 'hedge') throw paperExecutionError('unsupported-position-mode');
+    },
 
     async riskNotional(ticker, _side, qty) {
       return coinmNotional(qty, (await contractFilters(binanceCoinmSymbol(ticker))).contractSize);
@@ -690,14 +635,9 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     async orderForm(input) {
       const symbol = binanceCoinmSymbol(input.ticker);
       const filters = await contractFilters(symbol);
-      let leverageMax = MAX_LEVERAGE;
-      try {
-        const bracket = await options.accountData?.leverageBracket(symbol);
-        if (bracket?.maxLeverage !== undefined && bracket.maxLeverage > 0) leverageMax = bracket.maxLeverage;
-      } catch {
-        // 杠杆档位读不到：表单给执行器的上限，具体上限由下单时的交易所校验兜底。
-      }
-      return binanceOrderFormOf({
+      const cap = await loadBracket(symbol);
+      const leverageMax = cap ?? MAX_LEVERAGE;
+      const form = binanceOrderFormOf({
         marketType: INVERSE_MARKET,
         settleCurrency: 'BTC',
         filters,
@@ -706,7 +646,11 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         postOnly: true,
         reduceOnly: true,
         leverageMax,
+        hasBracket: cap !== undefined,
       });
+      const position = latestBookOf(input.account)?.positions[symbol];
+      return { ...form, effectiveLeverage: position?.leverage ?? Math.min(input.account.leverage ?? 1, leverageMax),
+        leverageSource: position ? 'position' as const : 'order-default' as const };
     },
 
     async place(intent, account) {
@@ -732,10 +676,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         const online = await accountData.fees(ticker);
         if (online !== undefined) feeRates.set(ticker, online);
       }
-      if (accountData !== undefined && !brackets.has(ticker)) {
-        const online = await accountData.leverageBracket(ticker);
-        if (online !== undefined) brackets.set(ticker, online);
-      }
+      if (!brackets.has(ticker)) await loadBracket(ticker);
       const bar = await lastBar(ticker);
       if (bar !== undefined && (!Number.isFinite(bar.close) || bar.close <= 0)) {
         throw executionError('not-covered', 'history-not-installed');
@@ -781,6 +722,15 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         market: INVERSE_MARKET,
       });
 
+      // 未成交的开仓单也须有足额保证金。减仓不因可用额不足被拦。
+      const position = book.positions[order.symbol];
+      if ((conditional || order.type === 'limit') && !order.reduceOnly
+        && (!position || (position.qty > 0) === (order.side === 'buy'))) {
+        const leverage = Math.min(brackets.get(order.symbol)?.maxLeverage ?? MAX_LEVERAGE,
+          Math.max(1, order.leverage ?? position?.leverage ?? account.leverage ?? 1));
+        const needed = initialMargin(order.qty, order.price, leverage, { inverse: true, size: book.contractSize });
+        if (needed > riskOf(book, account).balance.availableCash + 1e-12) throw paperExecutionError('insufficient-margin');
+      }
       const mark = await triggerMark(order);
       const online = await matchOnline(book, order, account, bar, true, mark);
       if (online) return { ...online, ...attached(book, order) };
@@ -789,7 +739,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         if (match.kind === 'reject') throw paperExecutionError(match.reason);
         if (match.kind === 'fill') {
           await settleFunding(book, at);
-          return applyFill(book, order, match.price, at, match.maker, account.leverage);
+          return applyFill(book, order, match.price, at, match.maker, account);
         }
         book.orders[order.clientOrderId] = order;
         book.touchedAt = at;
@@ -811,7 +761,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       // 没有线上 bar：限价单不能拿自己的限价当成交价；市价单/平仓单仍可兜底。
       if (intent.protection?.slippage || !paperCanFillWithoutBar(intent)) throw paperExecutionError('paper-price-unavailable');
       await settleFunding(book, at);
-      return applyFill(book, order, orderPrice, at, false, account.leverage);
+      return applyFill(book, order, orderPrice, at, false, account);
     },
 
     async orderStatus(account, resting) {
@@ -844,7 +794,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         const at = now();
         await settleFunding(book, at);
         try {
-          applyFill(book, order, match.price, at, match.maker, account.leverage);
+          applyFill(book, order, match.price, at, match.maker, account);
         } catch {
           paperCloseOrder(book, order, 'rejected');
         }
@@ -877,93 +827,19 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       const book = bookOf(account, executorSessionId);
       const at = now();
       await settleFunding(book, at);
-      if (input.acknowledged.length > 0) {
-        const acknowledged = new Set(input.acknowledged);
-        book.pendingEffects = book.pendingEffects.filter((effect) => !acknowledged.has(effect.effectId));
-      }
-      if (book.liquidated) return [...book.pendingEffects];
-
-      const entries: Array<{ symbol: string; position: ContractPositionState; mark: number }> = [];
-      let equity = book.cash;
-      let maintenance = 0;
-      for (const [symbol, position] of Object.entries(book.positions)) {
-        if (position.qty === 0) continue;
-        const mark = await marks.priceOf(symbol, position.avgPrice);
-        const rate = (brackets.get(symbol)?.maintenanceMarginBps ?? maintenanceMarginBps) / 10_000;
-        equity += position.qty * book.contractSize * (1 / position.avgPrice - 1 / mark);
-        maintenance += Math.abs(position.qty) * book.contractSize * rate / mark;
-        entries.push({ symbol, position, mark });
-      }
-      if (entries.length === 0 || equity > maintenance) return [...book.pendingEffects];
-
-      const feeRate = liquidationFeeBps / 10_000;
-      const canceledOrderIds = paperOpenOrders(book).map((order) => order.clientOrderId);
-      const fees = entries.reduce(
-        (sum, entry) => sum + Math.abs(entry.position.qty) * book.contractSize * feeRate / entry.mark,
-        0,
-      );
-      const badDebt = Math.max(0, fees - equity);
-      const liquidationPriceOf = (position: ContractPositionState): number | undefined => {
-        if (entries.length !== 1) return undefined;
-        const rate = (brackets.get(entries[0]!.symbol)?.maintenanceMarginBps ?? maintenanceMarginBps) / 10_000;
-        const denominator = book.cash + position.qty * book.contractSize / position.avgPrice;
-        if (denominator === 0) return undefined;
-        const price = book.contractSize * (position.qty + Math.abs(position.qty) * rate) / denominator;
-        return Number.isFinite(price) && price > 0 ? price : undefined;
-      };
-      let realized = 0;
-      const effects: TradingEffect[] = entries.map((entry, index) => {
-        const { position, mark, symbol } = entry;
-        const instrument: PaperInstrumentRef = {
-          venue: options.venue,
-          ticker: binanceCoinmInstrument(symbol),
-          market: INVERSE_MARKET,
-        };
-        const qty = Math.abs(position.qty);
-        const notional = qty * book.contractSize;
-        realized += position.qty * book.contractSize * (1 / position.avgPrice - 1 / mark);
-        const liquidationPrice = liquidationPriceOf(position);
-        return {
-          kind: 'liquidation',
-          effectId: `liq:${options.id}:${executorSessionId}:${instrument.ticker}:${position.openedSeq}`,
-          accountId: account.id,
-          instrument,
-          side: position.qty > 0 ? 'sell' : 'buy',
-          qty,
-          price: mark,
-          notional,
-          currency: 'BTC',
-          feeNotional: notional * feeRate / mark,
-          at,
-          reason: 'maintenance-margin',
-          ...(index === 0 && canceledOrderIds.length > 0 ? { canceledOrderIds } : {}),
-          detail: {
-            markPrice: mark,
-            equity,
-            maintenanceMargin: maintenance,
-            ...(liquidationPrice === undefined ? {} : { liquidationPrice }),
-            ...(index === 0 ? { badDebt } : {}),
-          },
-        };
+      const risk = await markedRisk(book, account);
+      const effects = settleLiquidations({
+        book, positions: book.positions, risk, at, executorId: options.id, sessionId: executorSessionId,
+        accountId: account.id, currency: 'BTC', feeRate: liquidationFeeBps / 10_000,
+        acknowledged: input.acknowledged, instrument: instrumentFor,
+        cancel(matches) {
+          const canceled = paperOpenOrders(book).filter(order => matches(order.symbol));
+          for (const order of canceled) paperCloseOrder(book, order, 'canceled');
+          return canceled.map(order => order.clientOrderId);
+        },
       });
-
-      for (const entry of entries) {
-        delete book.positions[entry.symbol];
-        delete book.fundingAt[entry.symbol];
-        delete book.checkedAt[entry.symbol];
-      }
-      for (const clientOrderId of canceledOrderIds) {
-        const order = book.orders[clientOrderId];
-        if (order !== undefined) paperCloseOrder(book, order, 'canceled');
-      }
-      book.realizedPnl += realized;
-      book.fees += fees;
-      book.cash = Math.max(0, equity - fees);
-      book.badDebt = badDebt;
-      book.liquidated = true;
-      book.touchedAt = at;
-      book.pendingEffects.push(...effects);
-      return [...book.pendingEffects];
+      if (effects.length) book.touchedAt = at;
+      return effects;
     },
 
     probe: async () => ({ state: 'connected' }),
@@ -975,7 +851,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       const cash = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
         ? account.balance
         : 1;
-      return { cash, positions: [], equity: cash, availableCash: cash, margin: 0, frozenCash: 0, realizedPnl: 0, fees: 0, funding: 0 };
+      return { cash, positions: [], equity: cash, availableCash: cash, margin: 0, maintenanceMargin: 0, frozenCash: 0, realizedPnl: 0, fees: 0, funding: 0 };
     },
 
     async snapshotExecutorSession(account, executorSessionId) {
@@ -997,6 +873,9 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
           avgPrice: position.avgPrice,
           leverage: position.leverage,
           openedSeq: position.openedSeq,
+          marginMode: position.marginMode,
+          isolatedFunding: position.isolatedFunding,
+          maintenanceRate: position.maintenanceRate,
           markPrice,
           notional: Math.abs(position.qty) * book.contractSize,
         };
@@ -1035,7 +914,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     },
 
     restoreState(executorSessionId, state) {
-      const parsed = parseState(state);
+      const parsed = parseState(state, maintenanceMarginBps / 10_000);
       restoreDepthState(parsed.book, (state as CoinmStateBlob).depthState);
       books.set(executorSessionId, parsed.book);
       marks.restore(parsed.marks);

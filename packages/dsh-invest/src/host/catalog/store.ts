@@ -1432,7 +1432,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       database.exec('BEGIN');
       try {
         const revision = this.revision();
-        const { rows, total } = symbolPage(database, scope, limit, offset, query.region);
+        const { rows, total } = symbolPage(database, scope, limit, offset, query.region, query.member);
         return groupedPage(database, scope.q, limit, rows, total, revision);
       } finally {
         database.exec('COMMIT');

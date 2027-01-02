@@ -9,13 +9,22 @@
 
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Response } from '@playwright/test';
 import { dismissStartupGates } from './gates.ts';
 import { openChart, revealRailNav } from './trading.ts';
+import { upstreamEvidence } from './upstream.ts';
 
 export { revealRailNav };
 
 export { dismissStartupGates };
+
+/** 搜索面板在出结果前被关闭；图表初始化完成时控制器重挂会销毁它。 */
+export class SymbolSearchClosed extends Error {
+  constructor() {
+    super('标的搜索对话框在出结果前被关闭');
+    this.name = 'SymbolSearchClosed';
+  }
+}
 
 /**
  * 打开图表顶栏的标的搜索（自选插件的搜索面板，不是 Vela 自带的旧 picker）。
@@ -41,13 +50,21 @@ export async function pickChartSymbol(
   page: Page,
   options: { readonly query: string; readonly ticker: string; readonly venues?: readonly string[] },
 ): Promise<void> {
-  const dialog = await openChartSymbolSearch(page);
-  const input = dialog.getByTestId('batch-input');
-  await expect(input).toBeVisible({ timeout: 15_000 });
-  await input.fill(options.query);
-  const target = await findChartSymbolVenue(dialog, options.ticker, options.venues);
-  await target.click();
-  await expect(dialog).toBeHidden({ timeout: 15_000 });
+  for (let attempt = 0; ; attempt += 1) {
+    const dialog = await openChartSymbolSearch(page);
+    const input = dialog.getByTestId('batch-input');
+    await expect(input).toBeVisible({ timeout: 15_000 });
+    await input.fill(options.query);
+    try {
+      const target = await findChartSymbolVenue(dialog, options.ticker, options.venues);
+      await target.click();
+      await expect(dialog).toBeHidden({ timeout: 15_000 });
+      return;
+    } catch (error) {
+      // 面板被页面重渲染关掉就重开一次；其它失败（目录没这行）照常抛。
+      if (attempt >= 1 || !(error instanceof SymbolSearchClosed)) throw error;
+    }
+  }
 }
 
 /**
@@ -68,13 +85,15 @@ export async function findChartSymbolVenue(
   const deadline = Date.now() + 180_000;
   let target: Locator | undefined;
   while (Date.now() < deadline && target === undefined) {
+    // 图表初始化完成会把搜索面一起销毁；别对着已消失的面板等满 30s。
+    if (!await dialog.isVisible().catch(() => false)) throw new SymbolSearchClosed();
     /*
-     * 一次 evaluateAll 取完这批行的 id，不要 count() 之后再逐行 getAttribute：
-     * 搜索面板在目录 revision / sources 到达时会重建列表，count() 之后第 N 行
-     * 可能已经不存在，那个 getAttribute 会一直等到整个用例超时（之前是 5 分钟）。
+     * 不能直接在可能为空的 rows 上 evaluateAll：Playwright 会等到有元素才求值，
+     * 搜索还没回行时会一直等到整个用例超时。dialog 本身一定在，用它一次性查子节点；
+     * 索引取回后再核对一次属性，避免列表刚重建时点到别的行。
      */
-    const ids = await rows.evaluateAll((elements) =>
-      elements.map((element) => element.getAttribute('data-instrument-id') ?? ''));
+    const ids = await dialog.evaluate((element) => [...element.querySelectorAll('.dsh-invest-watchlist-add-venue[data-instrument-id]')]
+      .map((node) => node.getAttribute('data-instrument-id') ?? ''), undefined, { timeout: 2_000 }).catch(() => []);
     for (let index = 0; index < ids.length; index += 1) {
       const parts = (ids[index] ?? '').split('\u0000');
       const venue = parts[0] ?? '';
@@ -82,6 +101,8 @@ export async function findChartSymbolVenue(
       if (rowTicker !== ticker) continue;
       if (venues !== undefined && !venues.includes(venue)) continue;
       const row = rows.nth(index);
+      const current = await row.getAttribute('data-instrument-id', { timeout: 1_000 }).catch(() => null);
+      if (current !== ids[index]) continue;
       if (await row.isVisible().catch(() => false)) {
         target = row;
         break;
@@ -107,6 +128,20 @@ export function isBarsUrl(url: string): boolean {
   return /\/dsh-invest\/(?:router\/history|data\/[^/]+\/bars)(?:[?#]|$)/u.test(url);
 }
 
+/**
+ * 收起导航悬停浮层。
+ *
+ * 点一级导航后指针留在导航项上，图表快速切换浮层会继续展开并盖住页面；
+ * 后续点面板里的控件会被它拦截，而故事还没做好切走的动作。Escape 只收起
+ * 浮层，不触发 mouseenter，所以不会立刻重新打开。
+ */
+export async function dismissNavPopover(page: Page): Promise<void> {
+  const popover = page.locator('.dsh-invest-nav-popover');
+  if (!(await popover.isVisible().catch(() => false))) return;
+  await page.keyboard.press('Escape');
+  await expect(popover).toBeHidden({ timeout: 5_000 });
+}
+
 export async function openChartTabs(page: Page): Promise<Locator> {
   /*
    * 宿主偶尔会把已注册的 tab 渲染成「Nothing here can view this kind of content」
@@ -120,7 +155,10 @@ export async function openChartTabs(page: Page): Promise<Locator> {
     }
     await dismissStartupGates(page);
     const strip = page.locator('.dsh-invest-chart-tabs');
-    if (await strip.isVisible().catch(() => false)) return strip;
+    if (await strip.isVisible().catch(() => false)) {
+      await dismissNavPopover(page);
+      return strip;
+    }
     if (attempt === 0 && await page.getByText(/Nothing here can view this kind of content/).count() > 0) {
       await page.reload({ waitUntil: 'domcontentloaded' });
       continue;
@@ -129,10 +167,12 @@ export async function openChartTabs(page: Page): Promise<Locator> {
     const investTab = page.getByRole('tab', { name: /^(投资|Invest)(\s|$)/ }).first();
     if (await investTab.count()) await investTab.click().catch(() => {});
     await expect(strip).toBeVisible({ timeout: 20_000 });
+    await dismissNavPopover(page);
     return strip;
   }
   const strip = page.locator('.dsh-invest-chart-tabs');
   await expect(strip).toBeVisible({ timeout: 20_000 });
+  await dismissNavPopover(page);
   return strip;
 }
 
@@ -173,8 +213,57 @@ export async function openChartSlug(page: Page, slug: string): Promise<void> {
     : page.locator('.dsh-invest-chart-root');
   await expect(root).toHaveCount(1, { timeout: 60_000 });
   await expect(root).toHaveAttribute('data-chart-state', 'ready', { timeout: 60_000 });
-  if (await page.locator('.dsh-invest-nav-popover').isVisible().catch(() => false)) {
-    await page.keyboard.press('Escape');
+  await dismissNavPopover(page);
+}
+
+/**
+ * 打开图表并等到首屏 ready；首屏取数被上游拒绝时返回受限证据，其余失败照常抛错。
+ *
+ * 图表的行情走浏览器里的 `/dsh-invest/router/history`；监听要装在打开之前，
+ * 因为响应可能先于 `data-chart-state` 变成 unavailable 落地。
+ *
+ * @param page - 页面。
+ * @param slug - 已写盘的图表目录名。
+ * @returns 已验证的上游受限证据；undefined 表示图表 ready。
+ */
+export async function openChartSlugOrUpstream(page: Page, slug: string): Promise<string | undefined> {
+  const failures: string[] = [];
+  const onResponse = (response: Response): void => {
+    if (!response.url().includes('/dsh-invest/router/history')) return;
+    const status = response.status();
+    if (status !== 429 && status !== 502) return;
+    void response.json().then((body: { code?: string; message?: string }) => {
+      const message = body.message?.trim() ?? '';
+      const proof = upstreamEvidence(message);
+      if (proof !== undefined) failures.push(`${String(status)} ${body.code ?? 'missing'} ${proof}`);
+    }).catch(() => undefined);
+  };
+  page.on('response', onResponse);
+  try {
+    await selectChartSlug(page, slug);
+    const slugged = page.locator('.dsh-invest-chart-root[data-chart-slug]');
+    const root = await slugged.count() > 0
+      ? page.locator(`.dsh-invest-chart-root[data-chart-slug="${slug}"]`)
+      : page.locator('.dsh-invest-chart-root');
+    await expect(root).toHaveCount(1, { timeout: 60_000 });
+    const deadline = Date.now() + 60_000;
+    let state = '';
+    while (Date.now() < deadline) {
+      state = (await root.getAttribute('data-chart-state')) ?? '';
+      if (state === 'ready') break;
+      if (state === 'unavailable' && failures.length > 0) break;
+      await page.waitForTimeout(250);
+    }
+    await dismissNavPopover(page);
+    if (state === 'ready') return undefined;
+    if (state === 'unavailable' && failures.length > 0) {
+      // 受限时产品必须给可重试的空态，不能只是空白画布。
+      await expect(root.getByRole('button', { name: /重试|Retry/i }).first()).toBeVisible({ timeout: 10_000 });
+      return failures[0];
+    }
+    throw new Error(`图表未就绪 data-chart-state=${state || 'missing'}`);
+  } finally {
+    page.off('response', onResponse);
   }
 }
 

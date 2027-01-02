@@ -67,6 +67,7 @@ describe('provider config', () => {
       () => ({}),
       () => ({ credentialRef: 'MY_INFOWAY_KEY', requestIntervalMs: 1_100, catalogTtlMinutes: 360 }),
     );
+    expect(backend.fields[0]?.env).toBe('MY_INFOWAY_KEY');
     await backend.read();
     await backend.write({ apiKey: 'new-key' });
     expect(refs.length).toBeGreaterThan(0);

@@ -29,7 +29,7 @@ describe('股东、内部人与披露 dataset', () => {
   });
 
   it('内部人情绪要求日期窗口', async () => {
-    const fake = portOf(() => ({ status: 200, body: {} }));
+    const fake = portOf(() => ({ status: 200, body: { data: [] } }));
     await byId('finnhub:insider-sentiment').read(ctxOf({ ticker: 'AAPL', from: '2026-01-01', to: '2026-12-01' }, fake.port));
     expect(fake.calls[0]!.url).toContain('/stock/insider-sentiment?');
     expect(fake.calls[0]!.url).toContain('from=2026-01-01');
@@ -50,7 +50,7 @@ describe('股东、内部人与披露 dataset', () => {
   });
 
   it('全球公告搜索是 POST JSON', async () => {
-    const fake = portOf(() => ({ status: 200, body: { count: 2, filings: [{}, {}] } }));
+    const fake = portOf(() => ({ status: 200, body: { count: 2, filings: [{ filingId: 'a' }, { filingId: 'b' }] } }));
     await byId('finnhub:global-filings-search').read(ctxOf({ query: 'ai', page: '2' }, fake.port));
     expect(fake.calls[0]!.method).toBe('POST');
     expect(fake.calls[0]!.body).toBe(JSON.stringify({ query: 'ai', page: '2' }));

@@ -43,7 +43,7 @@ import {
   type ProviderGroupId,
 } from '../provider-catalog.ts';
 import { statusEntryOf, useProviderStatus, type StatusState } from '../provider-status-hook.ts';
-import { ProviderConfigEditor } from './provider-settings.tsx';
+import { ProviderConfigEditor, ProviderCredentialGuide } from './provider-settings.tsx';
 
 /** 折叠状态的存取（测试注入内存实现；浏览器用 localStorage）。 */
 export interface BoardStorage {
@@ -495,6 +495,7 @@ function renderRow(row: RowView, handlers: RowHandlers): ReactElement {
             <a className="dsh-invest-board-row-docs" href={row.entry.docs} target="_blank" rel="noreferrer">
               {t('providerPage.docs')}
             </a>
+            <ProviderCredentialGuide entry={row.entry} t={t} />
           </div>
         )
         : null}
@@ -588,6 +589,11 @@ function ProviderDialog({ t, packageName, row, status, api, panels, onClose, onS
           ].filter((one): one is string => one !== undefined).join(' · ')}
         </p>
       )}
+      <ProviderCredentialGuide
+        entry={row?.entry}
+        t={t}
+        showInstructions={state.state === 'ready' && state.views.some((view) => !(saved[view.id] ?? view).configured)}
+      />
       <div className="dsh-invest-board-dialog-fields">{body}</div>
       {row === undefined ? null : (
         <a className="dsh-invest-board-row-docs" href={row.entry.docs} target="_blank" rel="noreferrer">

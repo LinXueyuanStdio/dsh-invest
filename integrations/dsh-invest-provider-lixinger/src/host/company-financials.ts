@@ -110,7 +110,7 @@ function periodRowOf(row: Record<string, unknown>, withGrossMargin: boolean): Fi
  * @param now - 毫秒时间戳（测试注入）。
  * @returns dataset。
  */
-export function companyFinancialsDataset(token: () => Promise<string>, now: () => number): DatasetProvider {
+export function companyFinancialsDataset(token: (workspace?: string) => Promise<string>, now: () => number): DatasetProvider {
   return {
     id: COMPANY_FINANCIALS_DATASET,
     plugin: PLUGIN_NAME,
@@ -134,7 +134,7 @@ export function companyFinancialsDataset(token: () => Promise<string>, now: () =
       }
       const ticker = tickerOf(area, ctx.params['ticker']);
       if (ticker === undefined) throw new LixingerError('bad-args', tickerHintOf(area));
-      const accessToken = await token();
+      const accessToken = await token(ctx.workspace);
       const info = await fetchCompanyInfo(ctx, area, ticker, accessToken);
       const segment = fsSegmentOf(info.fsTableType);
       if (segment === undefined) {

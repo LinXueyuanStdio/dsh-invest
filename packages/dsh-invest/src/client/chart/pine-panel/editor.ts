@@ -4,6 +4,7 @@
  * @module dsh-invest/client/chart/pine-panel/editor
  */
 
+import { EditorState } from '@codemirror/state';
 import { basicSetup } from 'codemirror';
 import { StreamLanguage } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
@@ -43,39 +44,19 @@ export const pineTheme = EditorView.theme({
   '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { backgroundColor: 'rgba(41, 98, 255, 0.25)' },
 });
 
-/** 新建脚本的默认源码。 */
-export const DEFAULT_PINE = [
-  '//@version=6',
-  '// 双均线策略示例：快线上穿慢线开多，下穿平仓。',
-  '// 修改参数后点右上角 Run，脚本和参数会一起应用并生成回测。',
-  'strategy("双均线示例", overlay=true, initial_capital=100000)',
-  '',
-  'fastLength = input.int(10, "快线周期", minval=1, group="均线")',
-  'slowLength = input.int(30, "慢线周期", minval=1, group="均线")',
-  'fast = ta.sma(close, fastLength)',
-  'slow = ta.sma(close, slowLength)',
-  '',
-  'if ta.crossover(fast, slow)',
-  '    strategy.entry("L", strategy.long)',
-  'if ta.crossunder(fast, slow)',
-  '    strategy.close("L")',
-].join('\n');
-
 /**
  * 造一个代码编辑器。
- * @param parent - 挂载点。
+ * 每个标签独立持有选区与撤销历史。
  * @param source - 初始源码。
  * @param onChange - 文档变化。
- * @returns CodeMirror 视图。
+ * @returns CodeMirror 文档状态。
  */
-export function createPineEditor(
-  parent: HTMLElement,
+export function pineEditorState(
   source: string,
   onChange: () => void,
-): EditorView {
-  const view = new EditorView({
+): EditorState {
+  return EditorState.create({
     doc: source,
-    parent,
     extensions: [
       basicSetup,
       pineLanguage,
@@ -86,5 +67,4 @@ export function createPineEditor(
       }),
     ],
   });
-  return view;
 }

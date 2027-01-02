@@ -45,6 +45,9 @@ export const EASTMONEY_CSS = `.dsh-invest-eastmoney-card,
   color: var(--eastmoney-muted);
   font-size: 11px;
 }
+.dsh-invest-eastmoney-stale .dsh-invest-eastmoney-retry {
+  margin-inline-start: 8px;
+}
 .dsh-invest-eastmoney-table {
   display: grid;
   /* 列宽由父级网格定义,表头与每一行用 subgrid 共享 —— 这才是同一张表对齐的前提。 */

@@ -10,10 +10,34 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-binance/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-DSH 应用插件:把 **Binance** 接入 [`dsh-invest`](../../packages/dsh-invest) 的微内核。
+[Binance](https://www.binance.com/) 提供加密资产现货与合约交易。本包可查看公开行情、查询合约规则和运行回测，这些功能无需账户密钥。
 
-它是 [D-18 / 微内核拆分](../../docs/architecture/17-data-source-plugins.md) 的第一个落地:
-核心只保留契约与空注册表,交易所实现全部在这里。
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-binance
+```
+
+访问账户和提交订单需要一对 API Key 与 Secret。实盘请进入 [API 管理](https://www.binance.com/en/my/settings/api-management)，按[官方指引](https://www.binance.com/en-GB/support/faq/how-to-create-api-keys-on-binance-360002502072)创建系统生成的 HMAC 密钥。测试时请在[现货测试网](https://testnet.binance.vision/)或 [Demo API 管理](https://demo.binance.com/zh-CN/my/settings/api-management)中单独创建对应凭据。在「投资 → 设置 → 提供商配置」里选择 Binance 对应的环境，或在交易账户中配置相应市场的凭据。
+
+## 查询 U 本位永续合约
+
+用 `data.search_instrument` 传入 `venue: "binance"` 和 `underlyingType: "EQUITY"`，可以查到交易中的股票永续合约。将返回的 `rows[].symbol` 传给 `data.view_instrument`。以下参数查询某个合约的公开规则，并用假设的名义价值和杠杆估算保证金。
+
+```json
+{
+  "symbol": { "venue": "binance", "market": "linear-usdt", "ticker": "TSLA/USDT:USDT" },
+  "sections": ["underlying", "specification", "leverage", "margin", "funding"],
+  "notional": 180000,
+  "leverage": 10,
+  "limit": 3
+}
+```
+
+- `binance:underlyings` 和 `binance:instrument-context` 共享 [Binance 合约表](https://fapi.binance.com/fapi/v1/exchangeInfo)。表里有标的代码、资产类别和子类，未提供公司全名、行业和主题。
+- [公开风险档位](https://www.binance.com/bapi/futures/v1/friendly/future/common/brackets) 按名义价值取档，区间左开右闭。金额以报价资产计。初始保证金按名义价值除以指定杠杆估算，维持保证金按名义价值乘以该档维持保证金率，再减去速算扣除额。账户档位可能有调整。[实际强平价](https://www.binance.com/en-AE/support/faq/detail/b3c689c1f50a44cabb3a84e663b81d93) 还需要持仓和账户信息，本查询不会读取账户。
+- `funding.reference` 是标记价格接口的参考费率，`funding.settlements.items` 按结算时间倒序。`data.view_instrument` 的 `limit` 默认 10，最多 50。直接读取 `binance:instrument-context` 时默认 3，最多 1000。费率为小数，时间为 Unix 毫秒。未公布调整周期时，`funding.terms` 会注明原因。
+- 合约表、档位和费率调整表按工作区复用 60 秒，单标的上下文缓存 5 秒。各分区独立返回来源。缺失时查看 `available: false` 和 `reason`。
 
 ## 历史订单流回测
 
@@ -123,11 +147,23 @@ USDⓈ-M），图表下单不再自己拼字符串。
   按标题里的资产代码/全名过滤（如 `BTC` / `Bitcoin`）。这是**币安公告**
   （上币/产品/活动），不是通用币圈新闻；没有命中时给空列表，不拿公告冒充新闻。
 - 未挂牌/不存在的交易对由上游 `-1121 Invalid symbol` 折成 `not-covered`；
-  429/418 折成 `rate-limited` 并进入 30s 冷却，冷却期内不再打上游。
-- 所有请求只走 `ports.fetchJson`；串行 + 250ms 最小间隔，不新增依赖。
+  详情接口的 429、418 和 `-1003` 折成 `rate-limited`，交给调用方退避。
 
-本包没有浏览器半（`package.json` 没有 `./client` 导出）:图表数据经宿主 `/data/:venue/*`，浏览器不再直连交易所
-（浏览器直连的 `BinanceProvider` 已退役，见 02 §数据源插件）。
+### 公开行情 dataset
+
+浏览器半注册现货和合约交易组件。合约票据订阅 `ticket:binance-premium`，
+例如 `{"ticker":"BTCUSDT"}`。来源为 `binance:premium-index` 时，标记价和最新价
+必须同时是有效正数，任一响应缺失或合约不匹配时整帧失败。
+
+`binance:top-tickers` 一次读取全部现货交易对的 24 小时统计，在本地筛选 USDT 交易对并排序。
+例如 `{"sort":"volume","limit":10}` 返回成交额前十名。`limit` 不影响下载量。
+这条榜单的读取和出站超时均为 12 秒，轮询下限和缓存时间均为 30 秒。
+
+六个公开 dataset 按主机共享本地保护。五秒滑窗内，全市场现货榜最多两次，
+资金费率历史和调整周期合计五次，多空人数比八次，其余接口合计四十次。
+这些是为其它调用预留余量的本地限制，实际请求还受宿主出站管理约束。
+HTTP 429 或业务码 `-1003` 冷却 30 秒，HTTP 418 冷却 120 秒。冷却期不发新请求。
+测试网和生产网分别计数，多个进程共用出口时需另行协调总量。
 
 缺了这个包,界面上的表现是:图表里没有 `BINANCE`,交易账户页没有 Binance
 连接卡,行情湖里没有这一格,盘口与 Binance 公告都读不到 —— 核心本身不会因此报错。
@@ -161,14 +197,14 @@ USDⓈ-M），图表下单不再自己拼字符串。
 - **现货**：只做多、quote cash、10bps 手续费；没有保证金/杠杆/资金费。
 - **永续**：有符号持仓、`notional / leverage` 保证金检查，平仓才把已实现盈亏
   记进现金；反手时新仓保证金不足会整张拒单，不先平旧仓。
-- **维持保证金与强制平仓**：每个 tick 结算资金费后检查
-  `equity <= Σ|qty|×mark×维持保证金率`；触发时按标记价**全平**、收强平费，
-  `cash = max(0, equity − fee)`，不足部分记 `badDebt`。默认维持保证金 0.5%、
-  强平费 1.25%（模拟盘近似值，不是交易所档位表，可用执行器参数覆盖）。
-  COIN-M 的权益/维持保证金/强平费全部以**币**计；多持仓不给单仓强平价。
-- **强平后的账户**：所有 open orders 立即标记 canceled，`place` 以
-  `rejected` / `liquidated` 拒绝新单（直到新会话）；checkpoint 保留
-  `liquidated` / `badDebt` / 待确认 effect，账户快照本身只报现金与持仓。
+- **逐仓**按标的单独锁定开仓保证金。资金费计入对应仓位，减仓按比例释放。只用该仓抵押金
+  和浮动盈亏判断强平，跳空产生的缺口记入坏账。强平只撤该标的挂单，其他仓位仍能交易。
+- **全仓**使用扣除逐仓抵押金后的钱包和全仓浮动盈亏。全仓组触发时一起平仓，保留逐仓。
+  纯全仓账本强平后拒绝继续开仓。多笔全仓共享资金时不展示单一强平价。
+- **维持保证金与强平费**在每个 tick 结算资金费后按标记价计算。权益小于或等于维持保证金时，
+  按标记价平掉相应仓位。维持保证金率使用标的档位，缺省 0.5%，强平费率缺省 1.25%。
+  COIN-M 按合约面值折算到结算币。费率可配置，采用模拟全平，未模拟分档减仓和强平队列。
+  模式变更仅作用于新仓和反手，已有仓位保留开仓时的模式。
 - **强平进 journal**：一笔强平写成 `order/filled`（`source:'external'`、
   `kind:'liquidation'`、`orderType:'market'`、`reduceOnly:true`）+
   `fill/fill` + 一等事件 `risk/liquidation`（权益、维持保证金、强平价、坏账、
@@ -183,28 +219,19 @@ USDⓈ-M），图表下单不再自己拼字符串。
 核心不知道 `fundingRate`、保证金或费率这些词；它只调用执行器接口。这也是
 「微内核」在交易侧的判据：`dsh-invest` 里出现某个交易所的协议字段就是缺陷。
 
-## 安装
-
-```bash
-pnpm add dsh-invest-provider-binance
-```
-
-宿主 loader 读 `dsh.bundle.patch`,把 `cordis.patch.yml` 里的
-`dsh-invest-provider-binance` 插进 profile:
-
-```yaml
-- id: dsh-invest-provider-binance
-  name: dsh-invest-provider-binance
-```
-
 ## 凭据
 
-实盘与测试网各一组环境变量；提供商配置卡片与 `provider.list` 按会话工作区读
+提供商配置卡片与 `settings.list_providers` 按会话工作区读
 `<工作区>/.env`，读不到再退启动环境、最后退官方凭据域。账户/连接自己的凭据记录
 优先于这套默认值。
 
-- 实盘：`BINANCE_API_KEY` / `BINANCE_API_SECRET`
-- 测试网：`BINANCE_TESTNET_API_KEY` / `BINANCE_TESTNET_API_SECRET`
+执行器默认按市场和环境选择前缀，分别追加 `_API_KEY` 和 `_API_SECRET`。例如现货实盘读取 `BINANCE_API_KEY` 和 `BINANCE_API_SECRET`，现货测试网读取 `BINANCE_TESTNET_API_KEY` 和 `BINANCE_TESTNET_API_SECRET`。提供商配置中的 paper 只读项使用 `BINANCE_PAPER_API_KEY` 和 `BINANCE_PAPER_API_SECRET`。
+
+| 市场 | 实盘前缀 | 测试网前缀 |
+|---|---|---|
+| 现货 | `BINANCE` | `BINANCE_TESTNET` |
+| U 本位 | `BINANCE_FUTURES` | `BINANCE_FUTURES_TESTNET` |
+| 币本位 | `BINANCE_COINM` | `BINANCE_COINM_TESTNET` |
 
 写进面板的值存官方凭据域（不是 `.env`）；`.env` 只做读取层。
 

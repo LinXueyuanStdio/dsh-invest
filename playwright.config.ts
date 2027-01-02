@@ -1,4 +1,12 @@
-import { defineConfig } from '@playwright/test';
+import { defineConfig, type ReporterDescription } from '@playwright/test';
+
+const marketIsolated = process.env.DSH_E2E_MARKET_LIVE === '1'
+  || ['1', '429'].includes(process.env.DSH_E2E_MARKET_OFFLINE ?? '');
+const reportDir = process.env.DSH_E2E_REPORT_DIR || 'artifacts/e2e';
+
+const reporters: ReporterDescription[] = [['list']];
+if (!marketIsolated) reporters.push(['html', { outputFolder: `${reportDir}/html`, open: 'never' }]);
+reporters.push(['./e2e/reporters/summary-reporter.ts', { outputFile: `${reportDir}/summary.json` }]);
 
 /**
  * 只跑“真实 DSH 页面点击”的 E2E。单元/产物验证在 CI 的另一条 workflow 里，
@@ -33,12 +41,8 @@ export default defineConfig({
     { name: 'longbridge', testMatch: 'integrations/dsh-invest-provider-longbridge/**/*.spec.ts' },
     { name: 'ccxt', testMatch: 'integrations/dsh-invest-provider-ccxt/**/*.spec.ts' },
   ],
-  reporter: [
-    ['list'],
-    ['html', { outputFolder: 'artifacts/e2e/html', open: 'never' }],
-    ['./e2e/reporters/summary-reporter.ts', { outputFile: 'artifacts/e2e/summary.json' }],
-  ],
-  outputDir: `artifacts/e2e/results${process.env.DSH_E2E_RUN_ID ? `-${process.env.DSH_E2E_RUN_ID}` : ''}`,
+  reporter: reporters,
+  outputDir: `${reportDir}/results${process.env.DSH_E2E_RUN_ID ? `-${process.env.DSH_E2E_RUN_ID}` : ''}`,
   use: {
     // 用 runner 自带 Chrome，不下载 Playwright 浏览器。
     channel: 'chrome',

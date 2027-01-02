@@ -2,7 +2,7 @@
  * paper 的账户级只读数据：费率档位、杠杆档位、维持保证金档位。
  *
  * 这些接口需要签名（`/fapi/v1/commissionRate`、`/fapi/v1/leverageBracket`、
- * `/dapi/v1/leverageBracket`、现货 `/api/v3/account`）。paper 只在**只读**场景
+ * `/dapi/v2/leverageBracket`、现货 `/api/v3/account`）。paper 只在**只读**场景
  * 使用它们，绝不下单；没有配置只读 Key 时返回 undefined，让执行器回落到显式
  * preset。
  *
@@ -16,6 +16,7 @@ import type {
   PaperLeverageBracket,
   TradingAccount,
 } from 'dsh-invest';
+import { readLeverageBracket } from './leverage.ts';
 import { createBinanceRest, fieldNumber, type BinanceCredentials } from './binance-rest.ts';
 
 export type BinancePaperAccountKind = 'spot' | 'usdm' | 'coinm';
@@ -44,14 +45,6 @@ export interface BinancePaperAccountOptions {
   /** 读只读凭据；没有配置时 undefined。 */
   readonly credentials?: () => Promise<{ readonly apiKey: string; readonly apiSecret: string } | undefined>;
   readonly warn?: (message: string) => void;
-}
-
-/** 响应里的数组/对象统一取第一条。 */
-function firstRecord(value: unknown): Record<string, unknown> | undefined {
-  if (Array.isArray(value)) {
-    return value.find((row): row is Record<string, unknown> => typeof row === 'object' && row !== null);
-  }
-  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : undefined;
 }
 
 /** 分数字段（`0.0002`）→ 基点；现货的 `makerCommission` 本身就是基点。 */
@@ -115,19 +108,7 @@ export function createBinancePaperAccountData(options: BinancePaperAccountOption
       const credentials = await credentialsOf();
       if (credentials === undefined) return undefined;
       try {
-        const path = options.kind === 'usdm' ? '/fapi/v1/leverageBracket' : '/dapi/v1/leverageBracket';
-        const body = await rest.request(PAPER_ACCOUNT, 'GET', path, { symbol }, credentials);
-        const record = firstRecord(body);
-        const brackets = Array.isArray(record?.['brackets']) ? record!['brackets'] : [];
-        const first = brackets.find((row): row is Record<string, unknown> => typeof row === 'object' && row !== null);
-        if (first === undefined) return undefined;
-        const maxLeverage = fieldNumber(first, 'initialLeverage') ?? fieldNumber(first, 'maxLeverage');
-        const maintenanceRatio = fieldNumber(first, 'maintMarginRatio');
-        const maintenanceMarginBps = maintenanceRatio === undefined ? undefined : maintenanceRatio * 10_000;
-        return {
-          ...(maxLeverage === undefined || !(maxLeverage > 0) ? {} : { maxLeverage }),
-          ...(maintenanceMarginBps === undefined || !(maintenanceMarginBps > 0) ? {} : { maintenanceMarginBps }),
-        };
+        return await readLeverageBracket(rest, options.kind, PAPER_ACCOUNT, credentials, symbol);
       } catch (error) {
         if (!warnedBracket) {
           warnedBracket = true;

@@ -3,6 +3,7 @@ import type { ClientCtx, InvestNavEntry, PageRegistration } from 'dsh-invest/cli
 import { apply, name } from '../../src/client/index.tsx';
 import { WORLD_NAV_ID, WORLD_NAV_ORDER, WORLD_PAGE_KIND } from '../../src/shared/world.ts';
 import { worldData } from './helpers/world-data.ts';
+import { colorSchemeService } from './helpers/core-client.ts';
 
 interface FakeServices {
   locale?: unknown;
@@ -56,6 +57,7 @@ describe('client apply', () => {
       uiWorkspace: { startSession: vi.fn() },
       invest: {
         version: 'test',
+        colorScheme: colorSchemeService,
         features: ['nav', 'datasets', 'pages'],
         data: data.api,
         nav: {
@@ -90,6 +92,9 @@ describe('client apply', () => {
 
     const navElement = nav.component!({ t: () => '', locale: 'zh', seat: 'tab', workspace: '/workspace/demo' } as never);
     const surfaceProps = (navElement as { props: { askAi?: (prompt: string) => boolean } }).props;
+    expect(surfaceProps).toHaveProperty('colorScheme', colorSchemeService);
+    const pageElement = pageRegs[0]!.component({ params: { country: 'CHN' } } as never);
+    expect(pageElement).toHaveProperty('props.colorScheme', colorSchemeService);
     expect(surfaceProps.askAi?.('hello')).toBe(true);
     expect(services.uiWorkspace.startSession).toHaveBeenCalledWith('/workspace/demo', { prompt: 'hello', whenDraftExists: 'append' });
 
@@ -101,5 +106,15 @@ describe('client apply', () => {
   it('没有 invest 或 data 时不注册，也不抛', () => {
     const { ctx } = fakeCtx({ locale: localeFace('en'), uiWorkspace: { startSession: vi.fn() } });
     expect(() => apply(ctx)).not.toThrow();
+    const register = vi.fn();
+    for (const partial of [
+      { features: ['nav'], data: worldData().api },
+      { features: ['nav', 'datasets'], data: { scene: {} } },
+    ]) {
+      const injected = fakeCtx({ invest: { ...partial, nav: { register } } });
+      apply(injected.ctx);
+      injected.cleanups.forEach(cleanup => cleanup());
+    }
+    expect(register).not.toHaveBeenCalled();
   });
 });

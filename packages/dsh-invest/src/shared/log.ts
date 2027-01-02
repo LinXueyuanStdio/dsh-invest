@@ -299,15 +299,21 @@ function clip(text: string): string {
   return `${text.slice(0, MAX_RECORD_CHARS)}...`;
 }
 
-/**
- * 脱敏一个字符串里的 Bearer/Basic 头与 URL query 值。
- * @param value - 原文。
- * @returns 脱敏后的字符串(再截到单串上限)。
- */
-export function redactString(value: string): string {
-  const redacted = value
+/** 按字段名判断是否可能携带凭据。 */
+export function isSecretKey(key: string): boolean {
+  return SECRET_KEY.test(key);
+}
+
+/** 只脱敏 Bearer/Basic 头与 URL query，保留长文本。 */
+export function redactSecrets(value: string): string {
+  return value
     .replace(SECRET_BEARER, '$1 [redacted]')
     .replace(SECRET_QUERY, '$1[redacted]');
+}
+
+/** 脱敏后截到单条日志的字符串上限。 */
+export function redactString(value: string): string {
+  const redacted = redactSecrets(value);
   return redacted.length <= MAX_STRING ? redacted : `${redacted.slice(0, MAX_STRING)}...`;
 }
 
@@ -382,7 +388,7 @@ export function redactValue(
     seen.add(value);
     const out: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value as Record<string, unknown>).slice(0, MAX_ITEMS)) {
-      out[key] = SECRET_KEY.test(key) ? '[redacted]' : redactValue(item, depth + 1, seen);
+      out[key] = isSecretKey(key) ? '[redacted]' : redactValue(item, depth + 1, seen);
     }
     seen.delete(value);
     return out;

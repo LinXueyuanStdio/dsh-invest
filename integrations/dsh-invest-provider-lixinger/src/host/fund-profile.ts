@@ -23,7 +23,7 @@ const FUND_CODE = /^\d{6}$/;
  * @param token - 每次读取现解一次 Token。
  * @returns dataset。
  */
-export function fundProfileDataset(token: () => Promise<string>): DatasetProvider {
+export function fundProfileDataset(token: (workspace?: string) => Promise<string>): DatasetProvider {
   return {
     id: FUND_PROFILE_DATASET,
     plugin: PLUGIN_NAME,
@@ -45,7 +45,7 @@ export function fundProfileDataset(token: () => Promise<string>): DatasetProvide
       const data = await callLixinger(ctx, {
         path: FUND_PATH,
         body: { stockCodes: [ticker] },
-        token: await token(),
+        token: await token(ctx.workspace),
         what: '理杏仁基金资料',
       });
       if (!Array.isArray(data)) {

@@ -265,6 +265,16 @@ describe('主力资金卡', () => {
     expect(container.textContent).toContain('比亚迪');
   });
 
+  it('超过预览行数时，查看更多打开资金榜详情', () => {
+    const open = vi.fn();
+    const rows = Array.from({ length: 8 }, (_, i) => ({ ...CAPITAL_FLOW.rows[0], ticker: String(600001 + i) }));
+    const container = mount(createElement(CapitalFlowCard, props('capital-flow', { data: ready({ rows }), open })));
+    const more = container.querySelector<HTMLButtonElement>('[data-capital-flow-more]');
+    expect(more?.textContent).toBe('查看更多');
+    act(() => more!.click());
+    expect(open).toHaveBeenCalledOnce();
+  });
+
   it('详情用主力口径的表头', () => {
     const container = mount(createElement(CapitalFlowDetail, detailProps('capital-flow', {
       data: ready({ rows: [CAPITAL_FLOW.rows[0]!] }),
@@ -291,6 +301,14 @@ describe('财经日历卡', () => {
     expect(container.textContent).toContain('数据来源：华尔街见闻');
   });
 
+  it('切换至 Forex Factory 后替换日历来源脚注', () => {
+    const container = mount(createElement(CalendarCard, props('calendar', {
+      data: { status: 'ready', value: CALENDAR, asOf: 1, source: 'forex-factory:calendar' },
+    })));
+    expect(container.textContent).toContain('数据来源：Forex Factory');
+    expect(container.textContent).not.toContain('华尔街见闻');
+  });
+
   it('没有事件的行丢掉，按空态画', () => {
     const container = mount(createElement(CalendarCard, props('calendar', {
       data: ready({ rows: [{ date: '2026-11-19' }] }),
@@ -315,6 +333,37 @@ const TURNOVER = {
 };
 
 describe('成交趋势卡', () => {
+  it('默认 60 日，切到 5 日后仍用窗口外的数据计算前日变化和均额', () => {
+    const points = Array.from({ length: 60 }, (_, i) => ({
+      date: new Date(Date.UTC(2026, 8, 1 + i)).toISOString().slice(0, 10), amount: (i + 1) * 1e8,
+    }));
+    const container = mount(createElement(TurnoverDetail, detailProps('turnover', { data: ready({ points }) })));
+    expect(container.querySelectorAll('[data-turnover-bar]')).toHaveLength(60);
+    expect(container.querySelector('[aria-pressed=true]')?.textContent).toBe('60 日');
+    click(container.querySelector('button[aria-pressed]')!);
+    expect(container.querySelectorAll('[data-turnover-index]')).toHaveLength(5);
+    const chart = container.querySelector('[role=slider]')!;
+    function key(key: string) {
+      act(() => { chart.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); });
+    }
+    key('Home');
+    expect(chart.getAttribute('aria-valuetext')).toContain(points[55]!.date);
+    expect(container.querySelector('[data-turnover-delta]')?.textContent).toBe('+1.00亿 +1.82%');
+    expect(container.textContent).toContain('前 5 日均额 53.00亿');
+    expect(container.textContent).toContain('区间均额 58.00亿');
+    expect(container.querySelector('[data-turnover-index="4"][data-active=true]')?.textContent).toContain('+1.82%');
+    key('Escape');
+    expect(chart.getAttribute('aria-valuenow')).toBe('5');
+  });
+
+  it('前日为零只显示增量，历史不足五日不给均值', () => {
+    const points = [{ date: '2026-11-26', amount: 0 }, { date: '2026-11-27', amount: 1e8 }];
+    const container = mount(createElement(TurnoverCard, props('turnover', { data: ready({ points }) })));
+    expect(container.querySelector('[data-turnover-delta]')?.textContent).toBe('+1.00亿');
+    expect(container.textContent).toContain('前 5 日均额 —');
+    expect(container.querySelector('[data-turnover-bar="0"]')?.getAttribute('height')).toBe('0');
+  });
+
   it('最新值 + 日期 + 较前日变化，走势图画每个点', () => {
     const container = mount(createElement(TurnoverCard, props('turnover', { data: ready(TURNOVER) })));
     expect(container.textContent).toContain('最新');
@@ -346,6 +395,28 @@ const GLOBAL = {
 };
 
 describe('全球机会卡', () => {
+  it.each([
+    ['sse', 'tencent.index', 'sh000001', 'index', '上证指数'],
+    ['hangSeng', 'tencent.index.world', 'hkHSI', 'market:index', '恒生指数'],
+    ['nasdaq', 'tencent.index.world', 'usIXIC', 'market:index', '纳斯达克'],
+    ['kospi', 'market.world-extra', 'kospi', 'market:quote', '韩国综合'],
+    ['nikkei', 'eastmoney.index.world', 'N225', 'market:index', '日经 225'],
+    ['brent', 'sina.futures', 'oil', 'market:index', '布伦特原油'],
+    ['newYorkGold', 'sina.futures', 'gc', 'market:index', '纽约黄金'],
+  ])('卡片和明细中的 %s 都打开对应标的，快照缺报价也可查看', (id, venue, ticker, template, name) => {
+    const openInstrument = vi.fn();
+    const options = { data: ready(GLOBAL), openInstrument };
+    const card = mount(createElement(GlobalCard, props('global', options)));
+    const detail = mount(createElement(GlobalDetail, detailProps('global', options)));
+    for (const container of [card, detail]) {
+      const row = container.querySelector(`button[data-global-asset="${id}"]`);
+      expect(row).not.toBeNull();
+      click(row!.lastElementChild!);
+      expect(openInstrument).toHaveBeenCalledExactlyOnceWith({ venue, ticker }, template, name);
+      openInstrument.mockClear();
+    }
+  });
+
   it('按指数 / 商品分组，缺失的资产画「暂无行情」', () => {
     const container = mount(createElement(GlobalCard, props('global', { data: ready(GLOBAL) })));
     expect(container.textContent).toContain('全球指数');
@@ -357,18 +428,11 @@ describe('全球机会卡', () => {
     expect(container.querySelectorAll('[data-global-asset]')).toHaveLength(7);
   });
 
-  it('换源时按实际供数的 dataset 写来源', () => {
-    const container = mount(createElement(GlobalCard, props('global', {
+  it('全球行情详情正文保留时间，来源交给详情标题栏', () => {
+    const container = mount(createElement(GlobalDetail, detailProps('global', {
       data: { status: 'ready', value: GLOBAL, asOf: 1, source: 'tencent:global' },
     })));
-    expect(container.textContent).toContain('数据来源：腾讯行情');
-    expect(container.textContent).not.toContain('数据来源：新浪财经');
-  });
-
-  it('认不出源时不画来源', () => {
-    const container = mount(createElement(GlobalCard, props('global', {
-      data: { status: 'ready', value: GLOBAL, asOf: 1, source: 'acme:global' },
-    })));
+    expect(container.querySelector('[data-global-asof]')?.textContent).toContain('08:00:00');
     expect(container.textContent).not.toContain('数据来源');
   });
 

@@ -2,8 +2,12 @@ import type { DatasetProvider } from 'dsh-invest';
 import { ApiError, invalid, malformed, items, type Row, type ThsClient } from './api-client.ts';
 import { calendarDatasets } from './calendar.ts';
 import { sceneQuery } from './api-scenes.ts';
-import { validateQuery } from './params.ts';
+import { isDay, validateQuery } from './params.ts';
 import { endpoints, type Endpoint } from './endpoints.ts';
+import { validateIndicatorData } from './market-research.ts';
+
+const minuteCache = new Set(['ths:api-auction-opportunity-dates', 'ths:api-fund-indicators-line',
+  'ths:api-fund-indicators-table', 'ths:api-fund-diagnosis']);
 
 export function queryOf(route: Endpoint, input: Readonly<Row>) {
   const params: Record<string, string | boolean | number> = {};
@@ -35,6 +39,7 @@ export function apiDatasets(client: ThsClient): DatasetProvider[] {
     description: { zh: '需要 API Key。GET ' + route.path, en: 'API key required. GET ' + route.path },
     params: route.params,
     minIntervalMs: 60_000,
+    ...(minuteCache.has(route.id) ? { cacheTtlMs: 60_000 } : {}),
     // A full ticker page or ten daily histories can exceed the host's 512 KiB default.
     maxBytes: 6 * 1024 * 1024,
     classifyError(error) {
@@ -44,13 +49,20 @@ export function apiDatasets(client: ThsClient): DatasetProvider[] {
       const params = queryOf(route, sceneQuery(route.id, ctx.params));
       const data = await client.get(ctx.port, route.path, params, ctx);
       if (typeof route.collection === 'string') {
-        if (!Array.isArray(data[route.collection])) malformed();
+        if (route.collection === 'trade_dates' || route.collection === 'dates') {
+          const dates = data[route.collection];
+          if (!Array.isArray(dates) || !dates.every(isDay)) malformed();
+          return data;
+        }
+        const rows = items(data, route.collection);
         if (route.path.endsWith('-batch')) {
-          for (const group of items(data, route.collection)) {
+          for (const group of rows) {
             if (group.thscode !== null && (typeof group.thscode !== 'string' || !group.thscode.trim())) malformed();
             items(group);
           }
         }
+      } else if ('indicators' in route.collection) {
+        validateIndicatorData(data, route.collection.indicators, ctx.params);
       } else {
         const id = data[route.collection.identity];
         if (route.collection.identity === 'thscode' && id === null) return data;

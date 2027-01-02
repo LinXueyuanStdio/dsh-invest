@@ -142,6 +142,7 @@ export function hkexDatasets(
       const date = dateOf(ctx.params['date']);
       const port = portOf(ctx.port);
       for (const day of candidatesOf(date, now())) {
+        ctx.signal.throwIfAborted();
         const text = await fetchTab(port, northboundUrl(day), '港交所北向每日统计');
         if (text === undefined) continue;
         const payload = parseNorthbound(text);
@@ -171,6 +172,7 @@ export function hkexDatasets(
       const date = dateOf(ctx.params['date']);
       const port = portOf(ctx.port);
       for (const day of candidatesOf(date, now())) {
+        ctx.signal.throwIfAborted();
         const text = await fetchTab(port, northboundUrl(day), '港交所南向每日统计');
         if (text === undefined) continue;
         const payload: SouthboundPayload | undefined = parseSouthbound(text);

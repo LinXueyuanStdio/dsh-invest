@@ -2,7 +2,7 @@
   "name": "dsh-invest-provider-defillama",
   "icon": "icon.svg",
   "description": "DeFi 链 TVL 排行与历史、美元稳定币流通量；无需 API Key，免费；可选。 | DeFi chain TVL rankings and history plus USD stablecoin supply; no API key needed, free; optional.",
-  "version": "0.6.15",
+  "version": "0.6.17",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
@@ -67,7 +67,7 @@
     "prepublishOnly": "pnpm run check:all"
   },
   "peerDependencies": {
-    "dsh-invest": "workspace:^"
+    "dsh-invest": "workspace:^0.22.0 || ^1.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

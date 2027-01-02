@@ -252,5 +252,8 @@ export function parseRank(text: string): RankEntry[] {
       });
     }
   }
+  if (level === undefined) {
+    throw new CzceError('upstream-error', '郑商所排名没有品种或合约分段标记。');
+  }
   return rows;
 }

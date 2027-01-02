@@ -99,6 +99,18 @@ export function createDetailDatasets(options: {
     plugin: 'dsh-invest',
     title: spec.title,
     description: spec.description,
+    params: {
+      type: 'object',
+      required: ['venue', 'ticker'],
+      additionalProperties: false,
+      properties: {
+        venue: { type: 'string', description: '标的所属数据源 id' },
+        ticker: { type: 'string', description: '源侧标的代码' },
+        locale: { type: 'string', enum: ['zh', 'en'], default: 'zh' },
+        limit: { type: 'integer', minimum: 1, description: '上游每页条数' },
+        cursor: { type: 'string', description: '上游分页游标' },
+      },
+    },
     minIntervalMs: spec.minIntervalMs,
     cacheTtlMs: spec.minIntervalMs,
     async read(ctx) {

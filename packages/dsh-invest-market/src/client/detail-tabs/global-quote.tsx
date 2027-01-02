@@ -27,6 +27,7 @@ function value(value: number | null | undefined, digits = 2): string {
 
 /** 日内区间条：低点在左、高点在右，最新价处画一条竖线。 */
 export function DayRange(props: {
+  digits?: number;
   quote: Pick<GlobalQuote, 'low' | 'high' | 'price' | 'previousClose'>;
   t: (key: string) => string;
 }): ReactNode | null {
@@ -52,13 +53,13 @@ export function DayRange(props: {
       <div
         className="dsh-invest-market-range-track"
         role="img"
-        aria-label={`${t('globalQuote.range')}: ${value(low)} - ${value(high)}`}
+        aria-label={`${t('globalQuote.range')}: ${value(low, props.digits)} - ${value(high, props.digits)}`}
       >
         <span className="dsh-invest-market-range-marker" style={{ left: `${position}%` }} />
       </div>
       <div className="dsh-invest-market-range-labels">
-        <span>{t('globalQuote.low')} {value(low)}</span>
-        <span>{t('globalQuote.high')} {value(high)}</span>
+        <span>{t('globalQuote.low')} {value(low, props.digits)}</span>
+        <span>{t('globalQuote.high')} {value(high, props.digits)}</span>
       </div>
     </div>
   );

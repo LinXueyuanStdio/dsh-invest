@@ -124,7 +124,12 @@ submissions 响应的 `filings.recent` 是**列式数组**：`accessionNumber` /
 ### ticker → CIK 缓存
 
 `company_tickers.json` 约 796 KB，只在**模块级 Map** 里缓存 24h（不落盘），并发读共用
-一次请求；拉取失败不写缓存。缓存的映射表过期且刷新失败时退回旧副本 —— 它是静态清单。
+一次请求；拉取失败不写缓存。普通刷新失败时可用旧副本。代码表遇到限流时，
+等待同一次请求的所有读取者都收到 `rate-limited`，不会继续请求 XBRL 或申报数据。
+
+根据 [SEC 公平访问规则](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data)，
+同一插件实例的代码表、详情和 XBRL 合计每滚动秒最多出站 10 次。在途最多 10 次，
+达到上限立即返回限流。上游 429 后两个主机统一冷却 30 秒。多进程共享出口时需额外协调总量。
 
 SEC 的共享类代码用连字符（`BRK-B`），图表/用户习惯写点（`BRK.B`），所以查表时两种写法
 互查一次。

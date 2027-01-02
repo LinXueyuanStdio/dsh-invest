@@ -80,7 +80,7 @@ import {
   type SnapshotRow,
 } from '../shared/indicators.ts';
 import { USER_AGENT } from '../shared/datasets.ts';
-import { DatasetError, messageOf, numberOf, textOf } from './datasets.ts';
+import { DatasetError, fetchFor, messageOf, numberOf, preserveStop, textOf } from './datasets.ts';
 
 export { DatasetError };
 
@@ -148,9 +148,16 @@ function wbPageOf(body: unknown, what: string): WbPage {
   }
   const meta = body[0];
   const rows = body[1] === null ? [] : body[1] as readonly unknown[];
-  const page = numberOf(meta['page']) ?? 1;
-  const pages = numberOf(meta['pages']) ?? 1;
-  const total = numberOf(meta['total']) ?? rows.length;
+  const count = (key: string, fallback: number) => {
+    const value = meta[key] === undefined ? fallback : numberOf(meta[key]);
+    if (value === undefined || !Number.isSafeInteger(value) || value < 0) {
+      throw new DatasetError('upstream-error', `World Bank ${what}分页字段 ${key} 无效。`);
+    }
+    return value;
+  };
+  const page = count('page', 1);
+  const pages = count('pages', 1);
+  const total = count('total', rows.length);
   return { page, pages, total, rows, lastUpdated: textOf(meta['lastupdated']) ?? null };
 }
 
@@ -165,6 +172,7 @@ async function fetchBody(fetch: FetchJson, url: string): Promise<unknown> {
   try {
     response = await fetch(url, { headers: { 'user-agent': USER_AGENT } });
   } catch (error) {
+    preserveStop(error);
     throw new DatasetError('upstream-error', `World Bank 请求失败：${messageOf(error)}`);
   }
   if (response.status === 429) {
@@ -1074,18 +1082,7 @@ async function readFlatIndicator(
   params: IndicatorParams,
   window: IndicatorWindow,
 ): Promise<IndicatorPayload> {
-  const first = await getPage(fetch, indicatorUrl(params, window), '指标');
-  if (first.total > INDICATOR_ROWS_MAX) {
-    throw new DatasetError(
-      'bad-args',
-      `这次查询有 ${first.total} 行观测，超过单次上限 ${INDICATOR_ROWS_MAX}；请缩小 from/to 或减少指标 / 国家。`,
-    );
-  }
-  const rows: unknown[] = [...first.rows];
-  for (let page = 2; page <= first.pages; page += 1) {
-    const next = await getPage(fetch, indicatorUrl(params, window, page), '指标');
-    rows.push(...next.rows);
-  }
+  const { rows } = await everyPage(fetch, indicatorUrl(params, window), '指标', 16, INDICATOR_ROWS_MAX);
   return parseIndicatorRows(rows, params, window);
 }
 
@@ -1279,20 +1276,36 @@ function countryInfoOf(raw: unknown): CountryInfo {
  * @param fetch - 出站面。
  * @param url - 第一页地址。
  * @param what - 诊断里用的面名字。
+ * @param maxPages - 本地单次读取的翻页保护，防止响应中的异常页数耗尽出站额度。
+ * @param maxRows - 指标观测的行数预算。
  * @returns 第一页的 meta 与合并后的全部行。
  */
 async function everyPage(
   fetch: FetchJson,
   url: string,
   what: string,
+  maxPages = 16,
+  maxRows?: number,
 ): Promise<{ readonly first: WbPage; readonly rows: readonly unknown[] }> {
   const first = await getPage(fetch, url, what);
+  if (maxRows !== undefined && first.total > maxRows) {
+    throw new DatasetError('bad-args', `这次查询有 ${first.total} 行观测，超过单次上限 ${maxRows}；请缩小 from/to 或减少指标 / 国家。`);
+  }
+  if (first.pages > maxPages || first.page !== 1 || first.rows.length > first.total) {
+    throw new DatasetError('upstream-error', `World Bank ${what}分页异常或超过 ${maxPages} 页。`);
+  }
   const rows: unknown[] = [...first.rows];
   for (let page = 2; page <= first.pages; page += 1) {
     const next = new URL(url);
     next.searchParams.set('page', String(page));
-    rows.push(...(await getPage(fetch, next.toString(), what)).rows);
+    const part = await getPage(fetch, next.toString(), what);
+    if (part.page !== page || part.pages !== first.pages || part.total !== first.total ||
+      rows.length + part.rows.length > first.total) {
+      throw new DatasetError('upstream-error', `World Bank ${what}续页与第一页不一致。`);
+    }
+    rows.push(...part.rows);
   }
+  if (rows.length !== first.total) throw new DatasetError('upstream-error', `World Bank ${what}返回的行数不完整。`);
   return { first, rows };
 }
 
@@ -1417,16 +1430,7 @@ async function snapshotPages(
   url: string,
   what: string,
 ): Promise<{ readonly rows: readonly unknown[]; readonly lastUpdated: string | null }> {
-  const first = await getPage(fetch, url, what);
-  if (first.pages > SNAPSHOT_MAX_PAGES) {
-    throw new DatasetError('upstream-error', `World Bank ${what}分页超过 ${SNAPSHOT_MAX_PAGES} 页（上游形状变化？）。`);
-  }
-  const rows: unknown[] = [...first.rows];
-  for (let page = 2; page <= first.pages; page += 1) {
-    const next = new URL(url);
-    next.searchParams.set('page', String(page));
-    rows.push(...(await getPage(fetch, next.toString(), what)).rows);
-  }
+  const { first, rows } = await everyPage(fetch, url, what, SNAPSHOT_MAX_PAGES);
   return { rows, lastUpdated: first.lastUpdated };
 }
 
@@ -1640,16 +1644,16 @@ async function readDimensions(fetch: FetchJson, params: DimensionsParams): Promi
   };
 }
 
-/** 五个新 dataset 的构造选项（测试注入出站与时钟）。 */
+/** Open Data dataset 的构造选项（测试注入出站与时钟）。 */
 export interface WorldbankOpenDataOptions {
   readonly fetch?: FetchJson;
   readonly now?: () => Date;
 }
 
 /**
- * 造 Open Data API 的五个 dataset（指标序列 / 指标目录 / 国家 / 数据库 / 维度取值）。
+ * 造 Open Data API 的六个 dataset（指标序列 / 指标目录 / 国家 / 数据库 / 维度取值 / 横截面）。
  * @param options - 出站与时钟可注入（测试）。
- * @returns 五个只读 dataset。
+ * @returns 六个只读 dataset。
  */
 export function worldbankOpenDatasets(
   options: WorldbankOpenDataOptions = {},
@@ -1701,7 +1705,7 @@ export function worldbankOpenDatasets(
     async read(ctx) {
       const params = indicatorParamsOf(ctx.params);
       const window = indicatorWindowOf(params, now());
-      return readIndicator(options.fetch ?? ctx.port.fetchJson, params, window);
+      return readIndicator(fetchFor(ctx, options.fetch), params, window);
     },
   };
 
@@ -1731,7 +1735,7 @@ export function worldbankOpenDatasets(
     },
     async read(ctx) {
       const params = catalogParamsOf(ctx.params);
-      return readCatalog(options.fetch ?? ctx.port.fetchJson, params);
+      return readCatalog(fetchFor(ctx, options.fetch), params);
     },
   };
 
@@ -1751,7 +1755,7 @@ export function worldbankOpenDatasets(
     },
     async read(ctx) {
       const params = countriesParamsOf(ctx.params);
-      return readCountries(options.fetch ?? ctx.port.fetchJson, params);
+      return readCountries(fetchFor(ctx, options.fetch), params);
     },
   };
 
@@ -1765,7 +1769,7 @@ export function worldbankOpenDatasets(
     minIntervalMs: META_INTERVAL_MS,
     cacheTtlMs: META_INTERVAL_MS,
     async read(ctx) {
-      return readSources(options.fetch ?? ctx.port.fetchJson);
+      return readSources(fetchFor(ctx, options.fetch));
     },
   };
 
@@ -1798,7 +1802,7 @@ export function worldbankOpenDatasets(
     },
     async read(ctx) {
       const params = dimensionsParamsOf(ctx.params);
-      return readDimensions(options.fetch ?? ctx.port.fetchJson, params);
+      return readDimensions(fetchFor(ctx, options.fetch), params);
     },
   };
 
@@ -1828,7 +1832,7 @@ export function worldbankOpenDatasets(
     },
     async read(ctx) {
       const params = snapshotParamsOf(ctx.params);
-      return readSnapshot(options.fetch ?? ctx.port.fetchJson, params);
+      return readSnapshot(fetchFor(ctx, options.fetch), params);
     },
   };
 

@@ -121,7 +121,7 @@ describe('行业板块', () => {
   it('按涨跌幅降序，取名称/领涨股/成交额', () => {
     const payload = parseSectorBoards(SECTOR_TEXT, 10);
     expect(payload.rows.map((one) => one.name)).toEqual(['玻璃行业', '半导体']);
-    expect(payload.rows[0]).toMatchObject({ code: 'new_blhy', changePct: 2.2128, leader: '旗滨集团' });
+    expect(payload.rows[0]).toMatchObject({ code: 'new_blhy', changePct: 2.2128, leader: '旗滨集团', leaderTicker: '603601', leaderPct: 4.748 });
     expect(payload.rows[1]?.amount).toBe(2000);
   });
 });
@@ -137,7 +137,7 @@ describe('适配器', () => {
   });
 
   it('跌幅榜与净流出榜把 rows 换成本场景的键', () => {
-    const rows = [{ ticker: '000001' }];
+    const rows = [{ ticker: '000001', name: '银行', price: 10, changePct: -2, netAmount: -500, netPct: -5 }];
     expect(losersOf({ rows })).toEqual({ losers: rows });
     expect(netOutflowOf({ rows })).toEqual({ netOutflow: rows });
   });
@@ -149,7 +149,7 @@ describe('适配器', () => {
   });
 
   it('港股榜把 rows 换成 gainers / losers', () => {
-    const rows = [{ code: '00700' }];
+    const rows = [{ code: '00700', name: '腾讯', price: 300, changePct: 2 }];
     expect(hkGainersOf({ rows })).toEqual({ gainers: rows });
     expect(hkLosersOf({ rows })).toEqual({ losers: rows });
   });
@@ -192,7 +192,8 @@ describe('dataset 读路径', () => {
       amount: '1000', netamount: '-500', ratioamount: '-0.5',
     }];
     for (const id of [SINA_A_SHARE_LOSERS_DATASET, SINA_A_SHARE_INFLOW_DATASET, SINA_A_SHARE_OUTFLOW_DATASET]) {
-      await read(provider(id, (url) => { urls.push(url); return { body }; }), { limit: 10 });
+      const payload = await read(provider(id, (url) => { urls.push(url); return { body }; }), { limit: 10 });
+      expect(payload).toMatchObject({ rows: [{ ticker: '000001', price: 12.34, changePct: -5, netAmount: -500 }] });
     }
     expect(urls[0]).toContain('sort=changeratio&asc=1');
     expect(urls[1]).toContain('sort=netamount&asc=0');
@@ -209,6 +210,19 @@ describe('dataset 读路径', () => {
     }), { limit: 10 });
     expect(seen).toContain('newFLJK.php?param=class');
     expect((payload as { rows: Array<{ name: string }> }).rows[0]?.name).toBe('Huawei Car');
+  });
+
+  it('四个资金榜和两个港股榜全部成功时保留每一组', async () => {
+    const mainland = await read(provider('sina:a-share-rankings', () => ({ body: FLOW_BODY })), { limit: 1 });
+    const flow = [{ ticker: '603893', netInflow: 1094273824.9 }];
+    expect(mainland).toMatchObject({
+      gainers: flow, losers: flow, netInflow: flow, netOutflow: flow, unavailable: [],
+    });
+    const hk = await read(provider('sina:hk-movers', () => ({
+      body: [{ symbol: '00977', name: '酷芯', lasttrade: '273.2', changepercent: '108.23' }],
+    })), { limit: 1 });
+    const quotes = [{ code: '00977', price: 273.2 }];
+    expect(hk).toMatchObject({ gainers: quotes, losers: quotes, unavailable: [] });
   });
 
   it('四榜保留全单口径并单独标出失效的榜', async () => {
@@ -231,7 +245,8 @@ describe('dataset 读路径', () => {
     const urls: string[] = [];
     const body = [{ symbol: '00977', name: '酷芯', lasttrade: '273.2', changepercent: '108.23' }];
     for (const id of [SINA_HK_GAINERS_DATASET, SINA_HK_LOSERS_DATASET]) {
-      await read(provider(id, (url) => { urls.push(url); return { body }; }), { limit: 1 });
+      const payload = await read(provider(id, (url) => { urls.push(url); return { body }; }), { limit: 1 });
+      expect(payload).toMatchObject({ rows: [{ code: '00977', price: 273.2, changePct: 108.23 }] });
     }
     expect(urls[0]).toContain('sort=changepercent&asc=0');
     expect(urls[1]).toContain('sort=changepercent&asc=1');
@@ -276,15 +291,22 @@ describe('期货榜映射', () => {
       { id: 't', price: 108, previousClose: 107.9, changePct: 0.09 },
       { id: 'ta', price: 6000, previousClose: 5980, changePct: 0.33 },
       { id: 'au', price: 550, previousClose: 548, changePct: 0.36 },
+      { id: 'ru', price: 15000 },
+      { id: 'nr', price: 12000 },
+      { id: 'sh', price: 1436 },
       { id: 'sc', price: 500, previousClose: 498, changePct: 0.4 },
       { id: 'bad', price: 1, previousClose: 1, changePct: 0 },
     ],
   };
+  it('合法快照没有指定交易所的合约时保留空榜', () => {
+    expect(futuresCffexOf({ quotes: [{ id: 'au', price: 300, changePct: 2 }] })).toEqual({ rows: [] });
+  });
+
   it('按交易所筛选并映射成榜单行', () => {
     expect(futuresCffexOf(data).rows.map((one) => one.symbol)).toEqual(['IF', 'T']);
-    expect(futuresShfeOf(data).rows.map((one) => one.symbol)).toEqual(['AU']);
-    expect(futuresCzceOf(data).rows.map((one) => one.symbol)).toEqual(['TA']);
-    expect(futuresIneOf(data).rows.map((one) => one.symbol)).toEqual(['SC']);
+    expect(futuresShfeOf(data).rows.map((one) => one.symbol)).toEqual(['AU', 'RU']);
+    expect(futuresCzceOf(data).rows.map((one) => one.symbol)).toEqual(['TA', 'SH']);
+    expect(futuresIneOf(data).rows.map((one) => one.symbol)).toEqual(['NR', 'SC']);
     expect(futuresCzceOf(data).rows[0]).toMatchObject({
       symbol: 'TA', product: 'TA', close: 6000, prevSettle: 5980, changePct: 0.33,
     });

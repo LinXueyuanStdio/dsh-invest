@@ -9,6 +9,7 @@
  * @module dsh-invest/host/trading/executor-datasets
  */
 
+import { FIGURE_EVENTS } from './executor-session-summaries.ts';
 import type {
   ExecutorJournalFrame,
   ExecutorSessionApi,
@@ -130,11 +131,11 @@ function listWorkspaceOf(ctx: { readonly params?: Readonly<Record<string, unknow
 }
 
 /**
- * 列表行只由生命周期/标题/关联事件改变；成交、调度、盘口这些 append 不改行。
- * 不筛的话，跑着的会话每写一条事件都要重折一遍全部日志。
+ * 列表接收生命周期、标题、关联和交易指标变化，跳过行情与调度事件。
  */
 function changesSessionList(event: ExecutorEvent): boolean {
-  return event.type.startsWith('session/')
+  return FIGURE_EVENTS.includes(event.type)
+    || event.type.startsWith('session/')
     || event.type.startsWith('title/')
     || event.type.startsWith('link/');
 }

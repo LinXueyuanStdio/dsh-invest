@@ -1,4 +1,5 @@
 import { formatMarketTime } from '../format.ts';
+import { MarketArt } from './market-art.tsx';
 import type { Translate } from '../i18n.ts';
 
 type Event = { name: string; time?: string; date?: string };
@@ -37,7 +38,7 @@ export function groupEvents(rows: readonly Event[], view: string, selected: stri
   });
   const bands = ids.map(id => ({ id, count: counts.get(id)! }));
   const active = counts.has(selected) ? selected : '';
-  return { bands, active, label: dates ? (view === 'ladder' ? 'day' : 'month') : 'time',
+  return { bands, active, label: view,
     matches: (row: Event) => !active || eventKey(row, view) === active };
 }
 
@@ -46,23 +47,19 @@ export function EventBands({ bands, active, label, t, choose }: {
 }) {
   const peak = Math.max(1, ...bands.map(b => b.count));
   const total = bands.reduce((sum, b) => sum + b.count, 0);
-  return <div className="dsh-invest-market-lens">
-    <div className="dsh-invest-market-lens-caption">
-      <b>{t('lens.' + label)} · {total}</b>
-      {choose && <button type="button" className="dsh-invest-market-lens-toggle" aria-pressed={!active}
-        onClick={() => choose('')}>{t('lens.all')}</button>}
+  const motif = label === 'streak' ? 'steps' : ['hkFilings', 'tradingDays', 'ladder'].includes(label) ? 'calendar' : 'clock';
+  return <div className="dsh-invest-market-lens dsh-invest-market-events" data-market={motif}>
+    <div className="dsh-invest-market-feature">
+      <MarketArt motif={motif}/>
+      <span>{t('lens.' + label)} · {t('lens.total', { n: total })}</span>
+      {choose && active && <button type="button" className="dsh-invest-market-lens-toggle"
+        onClick={() => choose('')}>{t('lens.reset')}</button>}
     </div>
     <div className="dsh-invest-market-bands">
       {bands.map(({ id, count }) => {
-        const height = 32 * count / peak;
         const content = <>
-          <b>{count}</b>
-          <svg viewBox="0 0 60 36" preserveAspectRatio="none" aria-hidden="true">
-            <rect y="2" width="60" height="32" rx="3" fill="currentColor" opacity=".08" />
-            <rect y={34 - height} width="60" height={height} rx="3" fill="currentColor"
-              opacity={active ? (id === active ? 1 : .25) : .4 + .6 * count / peak} />
-          </svg>
           <span>{id.replace('–', '–\u200b')}</span>
+          <b data-peak={count === peak}>{count}</b>
         </>;
         return choose ? <button type="button" className="dsh-invest-market-lens-toggle" key={id}
           aria-pressed={id === active} onClick={() => choose(active === id ? '' : id)}>{content}</button>

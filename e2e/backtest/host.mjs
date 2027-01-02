@@ -5,14 +5,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { startDsh, stopChild } from '../../scripts/e2e/dsh-process.mjs';
 
 export function paperOptions(executorSessionId) {
-  return { sessionId: executorSessionId, accounts: [{
+  return { executorSessionId, accounts: [{
     executorId: 'paper:binance:linear-usdt', pluginId: 'binance', kind: 'perp', mode: 'paper',
     accountId: 'paper-a', venue: 'binance', accountRef: 'paper:a', initialCash: 1000, leverage: 20,
     instruments: [],
   }], riskMode: 'full-access' };
 }
 
-export async function paperHost(tls, scriptedModel) {
+export async function paperHost(tls, scriptedModel, feed = 'public-feed.mjs') {
   const root = resolve(import.meta.dirname, '../..');
   const scratch = join(root, '.tmp/backtest');
   await mkdir(scratch, { recursive: true });
@@ -23,7 +23,9 @@ export async function paperHost(tls, scriptedModel) {
   await mkdir(workspace);
   await mkdir(modules, { recursive: true });
   const dependencies = {};
-  for (const relative of ['packages/dsh-invest', 'integrations/dsh-invest-provider-binance']) {
+  const plugins = ['packages/dsh-invest', 'integrations/dsh-invest-provider-binance'];
+  if (feed === 'financial-feed.mjs') plugins.push('integrations/dsh-invest-provider-tencent-finance');
+  for (const relative of plugins) {
     const source = join(root, relative);
     const { name, version } = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'));
     dependencies[name] = version;
@@ -49,7 +51,7 @@ export async function paperHost(tls, scriptedModel) {
     }
   }
   const env = { ...process.env,
-    NODE_OPTIONS: '--import=' + pathToFileURL(join(import.meta.dirname, 'public-feed.mjs')).href };
+    NODE_OPTIONS: '--import=' + pathToFileURL(join(import.meta.dirname, feed)).href };
   if (process.platform === 'win32' && !env.DSH_BIN) {
     env.DSH_BIN = join(dirname(process.execPath), 'node_modules/@deepseek-ai/dsh/lib/bin.js');
   }
@@ -116,9 +118,9 @@ export async function paperHost(tls, scriptedModel) {
     }
     async function provision(executorSessionId) {
       const issued = await action('executor.api_key.create', { executorSessionId, name: 'Paper test' });
-      if (!issued.apiKey || !issued.keyId) throw Error('API key not issued');
+      if (!issued.apiKey || !issued.apiKeyId) throw Error('API key not issued');
       secrets.add(issued.apiKey);
-      issuedKeys.set(issued.apiKey, { executorSessionId, keyId: issued.keyId });
+      issuedKeys.set(issued.apiKey, { executorSessionId, apiKeyId: issued.apiKeyId });
       return issued.apiKey;
     }
     async function revoke(apiKey) {

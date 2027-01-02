@@ -1,7 +1,7 @@
 import type { InvestActionInfo } from 'dsh-invest';
 import { expect, it } from 'vitest';
 
-import { CLI_API_MAJOR } from '../src/client.ts';
+import { CLI_API_MAJOR } from 'dsh-invest-host-client';
 import { commandOf } from '../src/manifest.ts';
 
 /**

@@ -36,7 +36,8 @@ import {
 } from './provider-catalog.ts';
 import { BADGE_ID, ProviderBadges, ProviderDetailSection, SECTION_ID } from './plugin-detail.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
-import { ProviderConfigEditor } from './components/provider-settings.tsx';
+import type { SessionPanelStore } from './invest/session-panel.ts';
+import { ProviderConfigEditor, ProviderCredentialGuide } from './components/provider-settings.tsx';
 import { SceneSelection } from './components/scene-selection.tsx';
 import { currentInvestService } from './invest/current.ts';
 import type { InvestSettingsStore } from './settings.ts';
@@ -420,7 +421,7 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
         createElement('span', { className: 'dsh-invest-board-source-state', 'data-tone': source.tone },
           createElement(StateDot, { state: source.tone, size: 10 }),
           createElement('span', null, source.text)),
-        entry.configurable === true
+        entry.configurable || entry.credentialGuide
           ? createElement(Button, {
             variant: 'ghost',
             size: 'sm',
@@ -690,6 +691,7 @@ function ProviderDialog({ packageName, bindings, onClose }: {
       ? null
       : createElement('div', { className: 'dsh-invest-provider-chips' },
         ...catalog.chips.map((chip: ProviderChip) => createElement('span', { key: chip, className: 'dsh-invest-source-chip' }, kit.t(`chip.${chip}`)))),
+    createElement(ProviderCredentialGuide, { entry: catalog, t: kit.t, showInstructions: !configurable || views.some((view) => !view.configured) }),
     configContent(),
     catalog === undefined
       ? null
@@ -758,6 +760,7 @@ export function ProviderRowPage({ view, packageName, bindings }: { readonly view
           key: chip,
           className: 'dsh-invest-source-chip',
         }, kit.t(`chip.${chip}`)))),
+    createElement(ProviderCredentialGuide, { entry: catalog, t: kit.t, showInstructions: !catalog?.configurable || views.some((view) => !view.configured) }),
     configSection(),
     catalog === undefined
       ? null
@@ -786,6 +789,7 @@ function statusLine(
 
 /** 一次安装需要的东西。 */
 export interface InstallPluginPageDeps {
+  readonly sessionPanel?: SessionPanelStore;
   readonly localeSource: LocaleSource;
   readonly settings: InvestSettingsStore;
   readonly warn: (message: string) => void;
@@ -860,6 +864,7 @@ export function installPluginPage(ctx: ClientCtx, deps: InstallPluginPageDeps): 
    * 人不可见。这一页挂同一张卡片(同一个组件实例),两个安装形态都能看到。
    */
   const settingsCard = makeSettingsCard(deps.settings, deps.localeSource, {
+    sessionPanel: deps.sessionPanel,
     ...(deps.update === undefined ? {} : { update: deps.update }),
   });
   ctx.effect(() => slots.inject('plugins.bundle.config', () => {

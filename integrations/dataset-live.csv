@@ -1,0 +1,224 @@
+﻿provider,dataset,名称,凭据分类,实测参数,结果,备注,样本时间 UTC,耗时毫秒,路径,实际主机,HTTP 调用或 TCP 会话,HTTP 状态或传输结果,错误码,返回摘要,结果 JSON 字节
+alternative-me,alternative-me:fear-greed,加密恐慌贪婪指数,无需,{},非空,,2026-12-30T16:23:11.551Z,802,HTTP,api.alternative.me,1,200,,points=30,2022
+baostock,baostock:a-share-heat,沪深 A 股盘后行业热力图,非密钥条件,{},非空,,2026-12-30T16:22:41.425Z,23781,TCP,public-api.baostock.com,1,,,5216 行，首行有效字段 6，复用盘后截面，5 帧,
+baostock,baostock:adjust-factor,个股复权因子,非密钥条件,"{""ticker"":""600519"",""start"":""2024-01-01"",""end"":""2024-12-31""}",非空,,2026-12-30T16:22:03.878Z,303,TCP,public-api.baostock.com,1,,,2 行，首行有效字段 5，3 帧,
+baostock,baostock:all-stock,指定日证券与交易状态,非密钥条件,"{""date"":""2025-01-02""}",非空,,2026-12-30T16:22:10.530Z,13453,TCP,public-api.baostock.com,1,,,6695 行，首行有效字段 3，6 帧,
+baostock,baostock:balance,偿债能力,非密钥条件,"{""ticker"":""600519"",""year"":2024,""quarter"":4}",非空,,2026-12-30T16:21:56.172Z,2138,TCP,public-api.baostock.com,1,,,1 行，首行有效字段 9，3 帧,
+baostock,baostock:cash-flow,现金流量,非密钥条件,"{""ticker"":""600519"",""year"":2024,""quarter"":4}",非空,,2026-12-30T16:21:58.311Z,695,TCP,public-api.baostock.com,1,,,1 行，首行有效字段 9，3 帧,
+baostock,baostock:daily,A 股盘后日行情,非密钥条件,{},非空,,2026-12-30T16:22:25.580Z,15838,TCP,public-api.baostock.com,2,,,5225 行，首行有效字段 18，6 帧,
+baostock,baostock:daily-adjust-factor,全市场当日复权因子,非密钥条件,"{""date"":""2025-06-16""}",非空,,2026-12-30T16:23:28.164Z,1072,TCP,public-api.baostock.com,2,,,40 行，首行有效字段 5，首次空表后更换历史窗口，累计 6 帧,
+baostock,baostock:daily-basic,每日估值与换手,非密钥条件,"{""ticker"":""600519"",""start"":""2025-01-02"",""end"":""2025-01-08""}",非空,,2026-12-30T16:21:50.523Z,835,TCP,public-api.baostock.com,1,,,5 行，首行有效字段 10，3 帧,
+baostock,baostock:deposit-rate,存款基准利率,非密钥条件,"{""start"":""2015-01-01"",""end"":""2015-12-31""}",非空,,2026-12-30T16:22:04.182Z,1105,TCP,public-api.baostock.com,1,,,5 行，首行有效字段 9，3 帧,
+baostock,baostock:dividend,分红送转,非密钥条件,"{""ticker"":""600519"",""year"":2024}",非空,,2026-12-30T16:21:59.007Z,2130,TCP,public-api.baostock.com,1,,,2 行，首行有效字段 11，3 帧,
+baostock,baostock:dupont,杜邦分析,非密钥条件,"{""ticker"":""600519"",""year"":2024,""quarter"":4}",非空,,2026-12-30T16:21:55.046Z,1125,TCP,public-api.baostock.com,1,,,1 行，首行有效字段 11，3 帧,
+baostock,baostock:etf-daily,ETF 盘后日行情,非密钥条件,"{""date"":""2025-01-02""}",非空,,2026-12-30T16:22:23.984Z,1248,TCP,public-api.baostock.com,1,,,1033 行，首行有效字段 14，3 帧,
+baostock,baostock:forecast,业绩预告,非密钥条件,"{""ticker"":""002594"",""start"":""2022-01-01"",""end"":""2025-03-31""}",非空,,2026-12-30T16:22:01.137Z,982,TCP,public-api.baostock.com,1,,,8 行，首行有效字段 7，3 帧,
+baostock,baostock:growth,成长能力,非密钥条件,"{""ticker"":""600519"",""year"":2024,""quarter"":4}",非空,,2026-12-30T16:21:53.530Z,1515,TCP,public-api.baostock.com,1,,,1 行，首行有效字段 8，3 帧,
+baostock,baostock:index-constituents,沪深 300、上证 50、中证 500 成分,非密钥条件,"{""index"":""000300"",""date"":""2025-01-02""}",非空,,2026-12-30T16:21:48.534Z,1989,TCP,public-api.baostock.com,1,,,300 行，首行有效字段 3，3 帧,
+baostock,baostock:loan-rate,贷款基准利率,非密钥条件,"{""start"":""2015-01-01"",""end"":""2015-12-31""}",非空,,2026-12-30T16:22:05.288Z,1508,TCP,public-api.baostock.com,1,,,5 行，首行有效字段 8，3 帧,
+baostock,baostock:market-breadth,沪深 A 股涨跌家数,非密钥条件,{},非空,复用本轮 baostock:daily 实际截面，无独立拨号,2026-12-30T16:22:41.419Z,6,TCP,,0,,,有效家数 5216，涨平跌合计一致，复用盘后截面，0 帧,
+baostock,baostock:money-supply-month,货币供应量（月）,非密钥条件,"{""start"":""2023-01"",""end"":""2023-03""}",非空,,2026-12-30T16:24:25.763Z,4320,TCP,public-api.baostock.com,4,,,3 行，首行有效字段 11，修复月报帧号并复测，累计 9 帧,
+baostock,baostock:money-supply-year,货币供应量（年）,非密钥条件,"{""start"":""2021"",""end"":""2023""}",非空,,2026-12-30T16:22:09.303Z,1226,TCP,public-api.baostock.com,1,,,3 行，首行有效字段 7，3 帧,
+baostock,baostock:operation,营运能力,非密钥条件,"{""ticker"":""600519"",""year"":2024,""quarter"":4}",非空,,2026-12-30T16:21:53.407Z,122,TCP,public-api.baostock.com,1,,,1 行，首行有效字段 9，3 帧,
+baostock,baostock:performance-express,业绩快报,非密钥条件,"{""ticker"":""600036"",""start"":""2022-01-01"",""end"":""2025-03-31""}",非空,,2026-12-30T16:22:02.121Z,1756,TCP,public-api.baostock.com,1,,,4 行，首行有效字段 11，3 帧,
+baostock,baostock:profit,盈利能力,非密钥条件,"{""ticker"":""600519"",""year"":2024,""quarter"":4}",非空,,2026-12-30T16:21:51.359Z,2047,TCP,public-api.baostock.com,1,,,1 行，首行有效字段 11，3 帧,
+baostock,baostock:reserve-ratio,存款准备金率,非密钥条件,"{""start"":""2010-01-01"",""end"":""2015-12-31""}",非空,,2026-12-30T16:23:25.566Z,1392,TCP,public-api.baostock.com,2,,,19 行，首行有效字段 6，首次空表后更换历史窗口，累计 6 帧,
+baostock,baostock:stock-basic,沪深 A 股上市与退市信息,非密钥条件,"{""ticker"":""600519""}",非空,,2026-12-30T16:21:45.607Z,334,TCP,public-api.baostock.com,1,,,1 行，首行有效字段 4，3 帧,
+baostock,baostock:stock-industry,行业分类,非密钥条件,"{""ticker"":""600519"",""date"":""2025-01-02""}",非空,,2026-12-30T16:21:46.991Z,1542,TCP,public-api.baostock.com,1,,,1 行，首行有效字段 5，3 帧,
+baostock,baostock:trade-dates,沪深交易日历,非密钥条件,"{""start"":""2025-01-02"",""end"":""2025-01-08""}",非空,,2026-12-30T16:21:45.942Z,1048,TCP,public-api.baostock.com,1,,,7 行，首行有效字段 2，3 帧,
+binance,binance:long-short,币安合约多空人数比,无需,"{""exchange"":""Binance"",""kind"":""global-account"",""interval"":""1d"",""symbol"":""BTCUSDT"",""limit"":5}",超时,正常读取预算耗尽,2026-12-30T16:23:13.669Z,8012,HTTP,fapi.binance.com,1,AbortError,upstream-error,,
+binance,binance:premium-index,Binance 资金费率 / 标记价,无需,"{""ticker"":""BTCUSDT""}",超时,正常读取预算耗尽,2026-12-30T16:23:24.695Z,8001,HTTP,fapi.binance.com,1,AbortError,upstream-error,,
+binance,binance:top-tickers,Binance 24h 榜,无需,{},非空,读超时改为 12 秒后取回 50 行,2026-12-30T16:28:04.215Z,10511,HTTP,data-api.binance.vision,1,200,,rows=50,5774
+binance,binance:usdm-public,Binance U 本位公开行情,无需,"{""kind"":""time""}",超时,正常读取预算耗尽,2026-12-30T16:23:46.726Z,8002,HTTP,fapi.binance.com,1,AbortError,upstream-error,,
+binance,binance:usdm-settlements,U 本位最近资金费率结算,无需,{},超时,正常读取预算耗尽,2026-12-30T16:23:57.731Z,8012,HTTP,fapi.binance.com,1,AbortError,upstream-error,,
+binance,binance:usdm-testnet,Binance U 本位公开行情,无需,"{""kind"":""time""}",非空,,2026-12-30T16:24:08.746Z,745,HTTP,testnet.binancefuture.com,1,200,,"kind,time",36
+bis,bis:credit-gap,BIS 信贷/GDP 缺口,无需,{},HTTP 503,,2026-12-30T16:23:23.810Z,968,HTTP,stats.bis.org,1,503,upstream-error,,
+bis,bis:house-price,BIS 住宅价格指数,无需,{},HTTP 503,,2026-12-30T16:24:27.826Z,2209,HTTP,stats.bis.org,1,503,upstream-error,,
+bis,bis:policy-rate,BIS 政策利率,无需,{},HTTP 503,,2026-12-30T16:25:01.094Z,1584,HTTP,stats.bis.org,1,503,upstream-error,,
+bis,bis:reer,BIS 实际有效汇率,无需,{},HTTP 503,,2026-12-30T16:26:00.248Z,1572,HTTP,stats.bis.org,1,503,upstream-error,,
+blockchain-com,blockchain-com:chart,比特币链上图表序列,无需,{},非空,,2026-12-30T16:24:12.499Z,2905,HTTP,api.blockchain.info,1,200,,points=360,14048
+blockchain-com,blockchain-com:stats,比特币链上统计快照,无需,{},超时,延长诊断时 TLS 已连接，等待响应头超时,2026-12-30T16:24:16.615Z,8006,HTTP,api.blockchain.info,1,AbortError,upstream-error,,
+cboe,cboe:vix,Cboe 波动率指数,无需,{},非空,,2026-12-30T16:23:29.634Z,2874,HTTP,cdn-api.cboe.com,3,200 × 3,,indices=3,367
+cffex,cffex:futures-daily,中金所期货日行情,无需,"{""date"":""2026-06-01"",""product"":""IF"",""limit"":5}",非空,,2026-12-30T16:23:03.094Z,89,HTTP,www.cffex.com.cn,1,200,,rows=4,965
+cffex,cffex:option-daily,中金所期权日行情,无需,"{""date"":""2026-06-01"",""product"":""IO"",""limit"":5}",非空,,2026-12-30T16:23:04.385Z,37,HTTP,www.cffex.com.cn,1,200,,rows=5,1418
+cffex,cffex:position-rank,中金所持仓排名,无需,"{""date"":""2026-06-01"",""product"":""IF"",""limit"":5}",非空,,2026-12-30T16:23:05.632Z,16,HTTP,www.cffex.com.cn,1,200,,products=1 rows=5,754
+cftc,cftc:cot,CFTC 持仓报告,无需,"{""market"":""CRUDE OIL"",""report"":""legacy"",""limit"":5}",HTTP 403,,2026-12-30T16:23:33.719Z,2642,HTTP,publicreporting.cftc.gov,1,403,upstream-error,,
+chinabond,chinabond:yield-curve,中债收益率曲线,无需,{},非空,,2026-12-30T16:22:23.065Z,1290,HTTP,yield.chinabond.com.cn,1,200,,rows=63,8634
+chinamoney,chinamoney:ccpr,人民币汇率中间价,无需,{},非空,,2026-12-30T16:22:25.566Z,62,HTTP,www.chinamoney.com.cn,1,200,,rows=25,2382
+chinamoney,chinamoney:repo-fixing,银行间回购定盘利率,无需,{},非空,,2026-12-30T16:22:26.840Z,84,HTTP,www.chinamoney.com.cn,1,200,,rows=250,14472
+chinamoney,chinamoney:shibor,上海银行间同业拆放利率,无需,{},非空,,2026-12-30T16:22:28.135Z,119,HTTP,www.chinamoney.com.cn,1,200,,rows=8,406
+cnindex,cnindex:cni-constituents,国证指数成分,无需,"{""index"":""399006""}",非空,,2026-12-30T16:23:44.631Z,309,HTTP,www.cnindex.com.cn,1,200,,rows=100,6108
+cnindex,cnindex:csi-constituents,中证指数成分,无需,"{""index"":""000300""}",非空,,2026-12-30T16:23:46.150Z,1082,HTTP,oss-ch.csindex.com.cn,2,200 × 2,,rows=300,28425
+cnindex,cnindex:index-valuation,中证指数估值,无需,"{""index"":""000300""}",非空,,2026-12-30T16:23:48.438Z,26,HTTP,oss-ch.csindex.com.cn,1,200,,"market,index,asOf,peTotal,peCalculation,dividendYieldTotalPercent,dividendYieldCalculationPercent",162
+cninfo,cninfo:announcement-search,公告全文检索,无需,"{""keyword"":""年度报告"",""limit"":5}",非空,,2026-12-30T16:23:49.688Z,155,HTTP,www.cninfo.com.cn,1,200,,rows=5,1204
+coindesk,coindesk:headlines,CoinDesk,无需,{},超时,正常读取预算耗尽,2026-12-30T16:24:25.845Z,8015,HTTP,www.coindesk.com,1,AbortError,upstream-error,,
+coingecko,coingecko:global-stats,加密市场总览,可选,{},超时,正常读取预算耗尽,2026-12-30T16:24:35.098Z,8011,HTTP,api.coingecko.com,1,AbortError,upstream-error,,
+coingecko,coingecko:top-coins,加密市值榜,可选,{},超时,正常读取预算耗尽,2026-12-30T16:24:46.113Z,8004,HTTP,api.coingecko.com,1,AbortError,upstream-error,,
+czce,czce:futures-daily,郑商所期货日行情,无需,"{""date"":""2026-06-01"",""product"":""SR"",""limit"":5}",非空,,2026-12-30T16:23:06.870Z,177,HTTP,www.czce.com.cn,1,200,,rows=5,1144
+czce,czce:option-daily,郑商所期权日行情,无需,"{""date"":""2026-06-01"",""product"":""SR"",""limit"":5}",非空,,2026-12-30T16:23:08.248Z,185,HTTP,www.czce.com.cn,1,200,,rows=5,1356
+czce,czce:position-rank,郑商所持仓排名,无需,"{""date"":""2026-06-01"",""product"":""SR"",""limit"":5}",非空,,2026-12-30T16:23:09.636Z,91,HTTP,www.czce.com.cn,1,200,,rows=5,744
+defillama,defillama:chain-tvl,链 TVL 历史,无需,{},非空,,2026-12-30T16:24:57.131Z,776,HTTP,api.llama.fi,1,200,,points=365,14631
+defillama,defillama:chains,DeFiLlama 链 TVL,无需,{},非空,,2026-12-30T16:24:59.118Z,399,HTTP,api.llama.fi,1,200,,chains=50,3411
+defillama,defillama:stablecoins,DeFiLlama 稳定币,无需,{},非空,,2026-12-30T16:25:00.724Z,2147,HTTP,stablecoins.llama.fi,1,200,,stablecoins=30,3978
+dexscreener,dexscreener:pairs,DEX 交易对搜索,无需,"{""q"":""pepe"",""limit"":5}",超时,正常读取预算耗尽,2026-12-30T16:25:04.095Z,8013,HTTP,api.dexscreener.com,1,AbortError,upstream-error,,
+eastmoney,eastmoney:a-share-heat,A 股市场热力图,无需,{},连接中断,,2026-12-30T16:22:45.680Z,4519,HTTP,push2.eastmoney.com | 84.push2.eastmoney.com | 82.push2.eastmoney.com | 1.push2.eastmoney.com,8,UND_ERR_SOCKET × 8,upstream-error,,
+eastmoney,eastmoney:a-share-movers,个股排行,无需,{},冷却未发,东财连接中断后本地退避，未拨号,2026-12-30T16:22:52.001Z,1,HTTP,,0,,rate-limited,,
+eastmoney,eastmoney:anomaly,严重异常波动,无需,{},非空,,2026-12-30T16:22:53.801Z,109,HTTP,dycalchis.eastmoney.com,1,200,,rows=17,2344
+eastmoney,eastmoney:board-flow,板块资金流,无需,{},冷却未发,东财连接中断后本地退避，未拨号,2026-12-30T16:22:55.714Z,0,HTTP,,0,,rate-limited,,
+eastmoney,eastmoney:board-members,板块成员,无需,"{""board"":""BK0475""}",非空,,2026-12-30T16:22:57.522Z,817,HTTP,push2.eastmoney.com,1,200,,rows=42,2169
+eastmoney,eastmoney:breadth,涨跌家数,无需,{},连接中断,,2026-12-30T16:23:00.139Z,4529,HTTP,push2.eastmoney.com | 84.push2.eastmoney.com | 82.push2.eastmoney.com | 1.push2.eastmoney.com,8,UND_ERR_SOCKET × 8,upstream-error,,
+eastmoney,eastmoney:buyback,股票回购,无需,{},非空,,2026-12-30T16:23:06.475Z,318,HTTP,datacenter-web.eastmoney.com,1,200,,rows=50,34215
+eastmoney,eastmoney:calendar,财经日历,无需,{},非空,,2026-12-30T16:23:08.607Z,1402,HTTP,api-one-wscn.awtmt.com,1,200,,rows=20,5145
+eastmoney,eastmoney:capital-flow,主力资金,无需,{},连接中断,连接中断后进入冷却，最终为限流错误,2026-12-30T16:23:11.817Z,1975,HTTP,push2.eastmoney.com,2,UND_ERR_SOCKET × 2,rate-limited,,
+eastmoney,eastmoney:chip-distribution,筹码分布,无需,"{""venue"":""sh"",""ticker"":""600519""}",非空,,2026-12-30T16:23:15.607Z,78,HTTP,push2his.eastmoney.com,1,200,,cost90=2 cost70=2,361
+eastmoney,eastmoney:convertible-bonds,可转债,无需,{},非空,,2026-12-30T16:23:17.492Z,332,HTTP,datacenter-web.eastmoney.com,1,200,,rows=50,16981
+eastmoney,eastmoney:convertible-quotes,可转债行情,无需,{},冷却未发,东财连接中断后本地退避，未拨号,2026-12-30T16:23:19.625Z,1,HTTP,,0,,rate-limited,,
+eastmoney,eastmoney:distribution,全市场涨跌分布,无需,{},冷却未发,东财连接中断后本地退避，未拨号,2026-12-30T16:23:21.430Z,1,HTTP,,0,,rate-limited,,
+eastmoney,eastmoney:earnings-forecast,业绩预告,无需,{},非空,,2026-12-30T16:23:23.235Z,434,HTTP,datacenter-web.eastmoney.com,1,200,,rows=50,21694
+eastmoney,eastmoney:etf-closes,ETF 前复权收盘价,无需,"{""tickers"":[""510300""]}",非空,,2026-12-30T16:23:25.476Z,149,HTTP,push2his.eastmoney.com,1,200,,series=1,2230
+eastmoney,eastmoney:etf-holdings,ETF 持仓,无需,"{""venue"":""eastmoney.sh.etf"",""ticker"":""510300""}",非空,,2026-12-30T16:23:27.436Z,549,HTTP,fundf10.eastmoney.com,1,200,,rows=30,1892
+eastmoney,eastmoney:etf-quotes,ETF 行情,无需,{},冷却未发,东财连接中断后本地退避，未拨号,2026-12-30T16:23:29.792Z,0,HTTP,,0,,rate-limited,,
+eastmoney,eastmoney:flash,7×24 快讯,无需,{},非空,,2026-12-30T16:23:31.603Z,163,HTTP,newsapi.eastmoney.com,1,200,,items=30,14335
+eastmoney,eastmoney:fund-net-value,基金历史单位净值,无需,"{""ticker"":""159915"",""days"":5}",非空,,2026-12-30T16:23:33.569Z,80,HTTP,api.fund.eastmoney.com,1,200,,rows=5,227
+eastmoney,eastmoney:fund-profile,基金资料,无需,"{""ticker"":""159915""}",非空,,2026-12-30T16:23:35.452Z,57,HTTP,fundmobapi.eastmoney.com,1,200,,"ticker,name,shortName,fundType,inceptionDate,company,manager",241
+eastmoney,eastmoney:fund-units,基金季末份额,无需,"{""ticker"":""159915""}",非空,,2026-12-30T16:23:37.322Z,225,HTTP,fundf10.eastmoney.com,1,200,,rows=60,2248
+eastmoney,eastmoney:headlines,要闻头条,无需,{},非空,,2026-12-30T16:23:39.362Z,142,HTTP,newsapi.eastmoney.com,1,200,,items=10,7811
+eastmoney,eastmoney:hk-movers,港股涨跌榜,无需,{},连接中断,,2026-12-30T16:23:41.307Z,3208,HTTP,push2.eastmoney.com | 84.push2.eastmoney.com | 82.push2.eastmoney.com | 1.push2.eastmoney.com,4,UND_ERR_SOCKET × 4,upstream-error,,
+eastmoney,eastmoney:holder-trades,股东增减持,无需,{},非空,,2026-12-30T16:23:46.320Z,226,HTTP,datacenter-web.eastmoney.com,1,200,,rows=50,16618
+eastmoney,eastmoney:hot-rank,人气榜,无需,{},部分数据,取得 50 条排名，行情补全受冷却影响,2026-12-30T16:23:48.346Z,51,HTTP,emappdata.eastmoney.com,1,200,,rows=50,2297
+eastmoney,eastmoney:hot-sectors,热门板块,无需,{},冷却未发,东财连接中断后本地退避，未拨号,2026-12-30T16:23:50.213Z,1,HTTP,,0,,rate-limited,,
+eastmoney,eastmoney:hot-stocks,热门股票,无需,{},连接中断,,2026-12-30T16:28:00.012Z,1060,HTTP,push2.eastmoney.com,2,UND_ERR_SOCKET × 2,upstream-error,,
+eastmoney,eastmoney:hotspots,板块热点,无需,{},冷却未发,东财连接中断后本地退避，未拨号,2026-12-30T16:23:53.823Z,1,HTTP,,0,,rate-limited,,
+eastmoney,eastmoney:index-closes,指数收盘价,无需,"{""tickers"":[""399001""]}",非空,,2026-12-30T16:23:55.632Z,237,HTTP,push2his.eastmoney.com,1,200,,series=1,2415
+eastmoney,eastmoney:index-constituents,指数成分股,无需,"{""index"":""000300""}",非空,,2026-12-30T16:27:33.077Z,96,HTTP,push2.eastmoney.com,1,200,,rows=300,15275
+eastmoney,eastmoney:index-quotes,A 股指数快照,无需,{},冷却未发,东财连接中断后本地退避，未拨号,2026-12-30T16:23:59.475Z,0,HTTP,,0,,rate-limited,,
+eastmoney,eastmoney:industry-research,行业研报,无需,{},非空,,2026-12-30T16:24:01.285Z,174,HTTP,reportapi.eastmoney.com,1,200,,items=20,5839
+eastmoney,eastmoney:institution-survey,机构调研,无需,{},非空,,2026-12-30T16:24:03.267Z,195,HTTP,datacenter-web.eastmoney.com,1,200,,rows=50,17793
+eastmoney,eastmoney:ipo-calendar,新股申购,无需,{},非空,,2026-12-30T16:24:05.276Z,90,HTTP,datacenter-web.eastmoney.com,1,200,,rows=4,596
+eastmoney,eastmoney:lhb,全市场龙虎榜,无需,{},非空,,2026-12-30T16:24:07.171Z,1066,HTTP,datacenter-web.eastmoney.com,2,200 × 2,,rows=50,10976
+eastmoney,eastmoney:limit-pools,涨停四池,无需,{},非空,,2026-12-30T16:24:10.040Z,3066,HTTP,push2ex.eastmoney.com,4,200 × 4,,limitUp.rows=30 broken.rows=18 limitDown.rows=30 yesterday.rows=30,22236
+eastmoney,eastmoney:limit-up,涨停聚焦,无需,{},非空,,2026-12-30T16:24:14.920Z,37,HTTP,push2ex.eastmoney.com,1,200,,rows=20,4416
+eastmoney,eastmoney:lockup,解禁日历,无需,{},非空,,2026-12-30T16:24:16.771Z,164,HTTP,datacenter-web.eastmoney.com,1,200,,rows=50,10903
+eastmoney,eastmoney:lpr,LPR,无需,{},非空,,2026-12-30T16:24:18.746Z,3088,HTTP,datacenter-web.eastmoney.com,4,200 × 4,,rows=60,2780
+eastmoney,eastmoney:ma,并购重组,无需,{},非空,,2026-12-30T16:24:23.640Z,270,HTTP,datacenter-web.eastmoney.com,1,200,,rows=20,4110
+eastmoney,eastmoney:margin-trading,两融明细,无需,{},非空,,2026-12-30T16:24:25.721Z,1098,HTTP,datacenter-web.eastmoney.com,2,200 × 2,,rows=50,5798
+eastmoney,eastmoney:monitor,重点监控,无需,"{""all"":true}",非空,,2026-12-30T16:24:28.621Z,46,HTTP,mobappconfig.securities.eastmoney.com,1,200,,rows=18,1682
+eastmoney,eastmoney:pledge,股权质押,无需,{},非空,,2026-12-30T16:24:30.473Z,1084,HTTP,datacenter-web.eastmoney.com,2,200 × 2,,rows=50,12030
+eastmoney,eastmoney:size-style,大小盘对比,无需,{},连接中断,,2026-12-30T16:24:33.361Z,4225,HTTP,push2.eastmoney.com | 84.push2.eastmoney.com | 82.push2.eastmoney.com | 1.push2.eastmoney.com,8,UND_ERR_SOCKET × 8,upstream-error,,
+eastmoney,eastmoney:st-risk,风险警示,无需,{},冷却未发,东财连接中断后本地退避，未拨号,2026-12-30T16:24:39.401Z,0,HTTP,,0,,rate-limited,,
+eastmoney,eastmoney:stock-fund-flow,资金流,无需,"{""venue"":""sh"",""ticker"":""600519""}",非空,,2026-12-30T16:24:41.208Z,63,HTTP,push2his.eastmoney.com,1,200,,points=20,3114
+eastmoney,eastmoney:stock-ownership,资金与股东,无需,"{""venue"":""sh"",""ticker"":""600519""}",非空,,2026-12-30T16:24:43.077Z,4108,HTTP,datacenter-web.eastmoney.com,5,200 × 5,,sections.dragonTiger.rows=2 sections.margin.rows=20 sections.holders.rows=1 sections.dividends.rows=10 sections.blockTrades.rows=10,5578
+eastmoney,eastmoney:stock-research,研报,无需,"{""venue"":""sh"",""ticker"":""600519"",""limit"":5}",非空,,2026-12-30T16:24:48.990Z,112,HTTP,reportapi.eastmoney.com,1,200,,items=5,1635
+eastmoney,eastmoney:stock-sectors,所属板块,无需,"{""venue"":""sh"",""ticker"":""600519""}",非空,,2026-12-30T16:27:58.132Z,75,HTTP,push2.eastmoney.com,1,200,,sectors=34,2498
+eastmoney,eastmoney:symbol-trends,个股分时,无需,"{""ticker"":""600519""}",连接中断,,2026-12-30T16:24:52.715Z,1075,HTTP,push2his.eastmoney.com,2,UND_ERR_SOCKET × 2,upstream-error,,
+eastmoney,eastmoney:trends,指数分时,无需,{},冷却未发,东财连接中断后本地退避，未拨号,2026-12-30T16:24:55.599Z,0,HTTP,,0,,rate-limited,,
+eastmoney,eastmoney:turnover,成交趋势,无需,{},非空,,2026-12-30T16:27:30.166Z,1110,HTTP,push2his.eastmoney.com,2,200 × 2,,points=30,1362
+eastmoney,eastmoney:us-movers,美股涨跌榜,无需,{},冷却未发,东财连接中断后本地退避，未拨号,2026-12-30T16:24:59.212Z,0,HTTP,,0,,rate-limited,,
+eastmoney,eastmoney:world-indices,全球指数,无需,{},冷却未发,东财连接中断后本地退避，未拨号,2026-12-30T16:25:01.018Z,1,HTTP,,0,,rate-limited,,
+ecb,ecb:hicp,欧元区 HICP 同比,无需,{},非空,,2026-12-30T16:23:37.599Z,3124,HTTP,data-api.ecb.europa.eu,1,200,,readings=1,7846
+ecb,ecb:policy-rate,ECB 关键利率,无需,{},非空,,2026-12-30T16:23:41.931Z,5087,HTTP,data-api.ecb.europa.eu,1,200,,readings=1,2511
+ecb,ecb:yield-curve,欧元区 AAA 收益率曲线,无需,{},非空,,2026-12-30T16:23:48.220Z,2745,HTTP,data-api.ecb.europa.eu,1,200,,readings=1,10864
+federal-reserve,fed:h15,美国国债收益率曲线（H.15）,无需,{},非空,,2026-12-30T16:23:52.187Z,543,HTTP,www.federalreserve.gov,1,200,,readings=1,8804
+federal-reserve,fed:sofr,SOFR / EFFR 日频利率,无需,{},非空,,2026-12-30T16:23:53.933Z,2416,HTTP,markets.newyorkfed.org,1,200,,readings=1,8791
+forex-factory,forex-factory:calendar,财经日历,无需,{},非空,,2026-12-30T16:23:57.564Z,472,HTTP,nfs.faireconomy.media,1,200,,events=38,4399
+fortytwo,fortytwo:predictions,42.space 活跃市场,无需,{},非空,,2026-12-30T16:25:13.333Z,1433,HTTP,rest.ft.42.space,1,200,,rows=71,69085
+gfex,gfex:futures-daily,广期所期货日行情,无需,"{""date"":""2026-06-01""}",非空,,2026-12-30T16:23:10.939Z,105,HTTP,www.gfex.com.cn,1,200,,rows=48,10724
+gfex,gfex:option-daily,广期所期权日行情,无需,"{""date"":""2026-06-01""}",非空,,2026-12-30T16:23:12.250Z,623,HTTP,www.gfex.com.cn,1,200,,rows=4846,1239425
+hkex,hkex:northbound,沪深股通北向每日统计,无需,"{""date"":""2026-12-03""}",非空,,2026-12-30T16:23:50.710Z,1498,HTTP,www.hkex.com.hk,1,200,,markets=2 topActive=20,2170
+hkex,hkex:southbound,港股通南向每日统计,无需,"{""date"":""2026-12-03""}",非空,,2026-12-30T16:23:53.417Z,271,HTTP,www.hkex.com.hk,1,200,,markets=2 topActive=18,3076
+ine,ine:futures-daily,上期所期货日行情,无需,"{""date"":""2026-06-01"",""product"":""sc"",""limit"":5}",非空,,2026-12-30T16:23:18.000Z,96,HTTP,www.ine.cn,1,200,,rows=5,1165
+ine,ine:option-daily,上期所期权日行情,无需,"{""date"":""2026-06-01"",""product"":""sc"",""limit"":5}",非空,,2026-12-30T16:23:19.297Z,32,HTTP,www.ine.cn,1,200,,rows=5,1104
+ine,ine:position-rank,上期所持仓排名,无需,"{""date"":""2026-12-03"",""limit"":5}",非空,,2026-12-30T16:23:49.373Z,123,HTTP,www.ine.cn,1,200,,rows=5,691
+kalshi,kalshi:predictions,Kalshi 活跃合约,无需,{},超时,正常读取预算耗尽,2026-12-30T16:25:16.001Z,8006,HTTP,api.elections.kalshi.com,1,AbortError,upstream-error,,
+natural-earth,natural-earth:countries,Natural Earth 全球国界,无需,{},本地静态,静态数据，无网络请求,2026-12-30T16:22:09.515Z,2,静态,,0,,,countries=177,189746
+nbs,nbs:cpi,居民消费价格指数,无需,{},非空,,2026-12-30T16:22:29.473Z,2507,HTTP,www.stats.gov.cn,3,200 × 3,,"period,yoy,mom,urbanYoy,ruralYoy,foodYoy,nonFoodYoy,consumerYoy,serviceYoy,averageYoy,sourceUrl",230
+nbs,nbs:pmi,中国采购经理指数,无需,{},非空,,2026-12-30T16:22:33.187Z,2642,HTTP,www.stats.gov.cn,3,200 × 3,,"period,manufacturing,nonManufacturing,composite,large,medium,small,sourceUrl",197
+nbs,nbs:ppi,工业生产者出厂价格指数,无需,{},非空,,2026-12-30T16:22:37.042Z,2253,HTTP,www.stats.gov.cn,3,200 × 3,,"period,exFactoryYoy,exFactoryMom,purchaseYoy,purchaseMom,averageExFactoryYoy,averagePurchaseYoy,sourceUrl",223
+openfigi,openfigi:map,OpenFIGI 标识映射,无需,"{""idType"":""ISIN"",""idValue"":""US0378331005"",""limit"":5}",非空,按正常读取预算复测成功,2026-12-30T16:25:53.000Z,6042,HTTP,api.openfigi.com,1,200,,matches=5,854
+pbc,pbc:money-supply,货币供应量,无需,{},非空,,2026-12-30T16:22:40.530Z,1092,HTTP,www.pbc.gov.cn,2,200 × 2,,"period,m2BalanceWanYi,m2YoyPct,m1BalanceWanYi,m1YoyPct,m0BalanceWanYi,m0YoyPct,sourceUrl",234
+pbc,pbc:social-financing,人民银行社会融资规模,无需,{},非空,,2026-12-30T16:22:42.835Z,3083,HTTP,www.pbc.gov.cn,4,200 × 4,,rows=11,2727
+polymarket,polymarket:predictions,Polymarket 活跃市场,无需,{},超时,正常读取预算耗尽,2026-12-30T16:25:25.285Z,8008,HTTP,gamma-api.polymarket.com,1,AbortError,upstream-error,,
+sec,sec:xbrl,SEC XBRL 财务指标,非密钥条件,"{""symbol"":""AAPL"",""concept"":""Assets"",""limit"":5}",非空,,2026-12-30T16:24:08.476Z,4604,HTTP,www.sec.gov | data.sec.gov,2,200 × 2,,points=5,307
+sge,sge:spot,上金所现货日线,无需,"{""instrument"":""Au99.99"",""limit"":5}",非空,,2026-12-30T16:23:21.766Z,180,HTTP,www.sge.com.cn,1,200,,rows=5,417
+shfe,shfe:futures-daily,上期所期货日行情,无需,"{""date"":""2026-06-01"",""product"":""cu"",""limit"":5}",非空,,2026-12-30T16:23:14.088Z,96,HTTP,www.shfe.com.cn,1,200,,rows=5,1222
+shfe,shfe:option-daily,上期所期权日行情,无需,"{""date"":""2026-06-01"",""product"":""cu"",""limit"":5}",非空,,2026-12-30T16:23:15.391Z,139,HTTP,www.shfe.com.cn,1,200,,rows=5,1117
+shfe,shfe:position-rank,上期所持仓排名,无需,"{""date"":""2026-06-01"",""product"":""cu"",""limit"":5}",非空,,2026-12-30T16:23:16.743Z,32,HTTP,www.shfe.com.cn,1,200,,rows=5,687
+sina,sina:a-share-inflow,A 股净流入榜,无需,{},非空,,2026-12-30T16:22:56.113Z,138,HTTP,vip.stock.finance.sina.com.cn,1,200,,rows=50,8636
+sina,sina:a-share-losers,A 股跌幅榜,无需,{},非空,,2026-12-30T16:22:57.458Z,87,HTTP,vip.stock.finance.sina.com.cn,1,200,,rows=50,8502
+sina,sina:a-share-movers,A 股涨幅榜,无需,{},非空,,2026-12-30T16:22:58.750Z,50,HTTP,vip.stock.finance.sina.com.cn,1,200,,rows=100,18140
+sina,sina:a-share-outflow,A 股净流出榜,无需,{},非空,,2026-12-30T16:23:00.012Z,41,HTTP,vip.stock.finance.sina.com.cn,1,200,,rows=50,8674
+sina,sina:a-share-rankings,A 股涨跌与资金榜,无需,{},非空,,2026-12-30T16:23:01.257Z,3074,HTTP,vip.stock.finance.sina.com.cn,4,200 × 4,,gainers=50 losers=50 netInflow=50 netOutflow=50 unavailable=0,20444
+sina,sina:adjust-factor,复权因子,无需,"{""ticker"":""600519""}",非空,,2026-12-30T16:23:05.538Z,135,HTTP,finance.sina.com.cn,1,200,,rows=34,1639
+sina,sina:concept-boards,概念板块,无需,{},非空,,2026-12-30T16:23:06.879Z,246,HTTP,vip.stock.finance.sina.com.cn,1,200,,rows=50,5608
+sina,sina:convertibles,可转债,无需,{},非空,,2026-12-30T16:23:08.326Z,82,HTTP,vip.stock.finance.sina.com.cn,1,200,,rows=20,3788
+sina,sina:cross-asset,跨资产报价,无需,"{""asset"":""wti""}",非空,,2026-12-30T16:23:09.621Z,94,HTTP,hq.sinajs.cn,1,200,,"id,price,previousClose,open,high,low,change,changePct,marketTime",159
+sina,sina:etf-quotes,ETF 榜单,无需,{},非空,,2026-12-30T16:23:10.929Z,180,HTTP,vip.stock.finance.sina.com.cn,1,200,,rows=20,3935
+sina,sina:futures,期货行情,无需,{},非空,,2026-12-30T16:23:12.313Z,27,HTTP,hq.sinajs.cn,1,200,,quotes=32 unavailable=0,4869
+sina,sina:futures-movers,期货快照,无需,{},非空,,2026-12-30T16:23:13.544Z,27,HTTP,hq.sinajs.cn,1,200,,quotes=32 unavailable=0,4871
+sina,sina:global,全球行情,无需,{},非空,,2026-12-30T16:23:14.773Z,29,HTTP,hq.sinajs.cn,1,200,,quotes=7 unavailable=0,1130
+sina,sina:hk,港股行情,无需,{},非空,,2026-12-30T16:23:16.012Z,26,HTTP,hq.sinajs.cn,1,200,,quotes=15 unavailable=0,2380
+sina,sina:hk-gainers,港股涨幅榜,无需,{},非空,,2026-12-30T16:23:17.242Z,129,HTTP,vip.stock.finance.sina.com.cn,1,200,,rows=50,3734
+sina,sina:hk-losers,港股跌幅榜,无需,{},非空,,2026-12-30T16:23:18.581Z,1123,HTTP,vip.stock.finance.sina.com.cn,1,200,,rows=50,3814
+sina,sina:hk-movers,港股涨跌榜,无需,{},非空,,2026-12-30T16:23:20.904Z,2200,HTTP,vip.stock.finance.sina.com.cn,2,200 × 2,,gainers=50 losers=50 unavailable=0,7569
+sina,sina:hotspots,板块热点,无需,{},非空,,2026-12-30T16:23:24.308Z,1229,HTTP,vip.stock.finance.sina.com.cn,2,200 × 2,,industry=49 concept=50 unavailable=0,11267
+sina,sina:index-constituents,指数成分（新浪回退）,无需,"{""index"":""000300""}",部分数据,沪深 300 共 300 行，跨页重复 10 行，去重剩 290 行,2026-12-30T16:25:57.705Z,4519,HTTP,vip.stock.finance.sina.com.cn,9,200 × 9,,rows=290,19109
+sina,sina:lockup,限售解禁（新浪）,无需,"{""days"":2,""limit"":10}",非空,,2026-12-30T16:23:35.967Z,58,HTTP,vip.stock.finance.sina.com.cn,1,200,,rows=10,1361
+sina,sina:metals,黄金白银,无需,{},非空,,2026-12-30T16:23:37.227Z,85,HTTP,hq.sinajs.cn,1,200,,quotes=8 unavailable=0,1304
+sina,sina:news-roll,财经滚动新闻,无需,{},非空,,2026-12-30T16:23:38.521Z,129,HTTP,feed.mix.sina.com.cn,1,200,,items=20,8690
+sina,sina:option-chain,ETF 期权链,无需,"{""underlying"":""510050""}",非空,,2026-12-30T16:23:39.861Z,2174,HTTP,stock.finance.sina.com.cn | hq.sinajs.cn,4,200 × 4,,months=1 rows=10,2404
+sina,sina:sector-boards,行业板块,无需,{},非空,,2026-12-30T16:23:43.235Z,143,HTTP,vip.stock.finance.sina.com.cn,1,200,,rows=49,5636
+sina,sina:us,美股行情,无需,{},非空,,2026-12-30T16:23:44.592Z,28,HTTP,hq.sinajs.cn,1,200,,quotes=15 unavailable=0,2474
+sina,sina:world-indices,全球指数,无需,{},非空,,2026-12-30T16:23:45.821Z,28,HTTP,hq.sinajs.cn,1,200,,quotes=9 unavailable=0,1182
+sse,sse:dragon-tiger,上交所每日交易信息,无需,"{""date"":""2026-12-04"",""limit"":5}",非空,,2026-12-30T16:23:51.095Z,232,HTTP,query.sse.com.cn,1,200,,rows=5,5652
+sse,sse:e-interaction,上证 e 互动问答,无需,"{""limit"":5}",非空,,2026-12-30T16:23:52.528Z,132,HTTP,sns.sseinfo.com,1,200,,rows=5,3816
+sse,sse:etf-shares,上交所 ETF 份额,无需,"{""date"":""2026-12-04""}",非空,,2026-12-30T16:23:53.871Z,117,HTTP,query.sse.com.cn,1,200,,rows=941,73132
+sse,sse:margin-trading,上交所融资融券,无需,"{""date"":""2026-12-04"",""limit"":5}",非空,,2026-12-30T16:23:55.194Z,1045,HTTP,query.sse.com.cn,2,200 × 2,,rows=5,1061
+sws,sws:industry-history,申万行业分类变迁史,无需,"{""limit"":5}",HTTP 508,默认 CA 校验未通过，使用系统信任库复测返回 HTTP 508,2026-12-30T16:25:17.545Z,86,HTTP,www.swsresearch.com,1,508,upstream-error,,
+szse,szse:etf-share-history,深交所 ETF 历史份额,无需,"{""start"":""2026-06-01"",""end"":""2026-06-08""}",非空,,2026-12-30T16:23:57.476Z,571,HTTP,www.szse.cn,1,200,,"names,days",100573
+szse,szse:etf-shares,深交所 ETF 份额,无需,"{""date"":""latest""}",非空,,2026-12-30T16:23:59.259Z,21886,HTTP,fund.szse.cn,40,200 × 40,,rows=787,70857
+szse,szse:trading-calendar,深交所交易日历,无需,{},非空,,2026-12-30T16:24:22.347Z,141,HTTP,www.szse.cn,1,200,,days=31,1182
+tdx,tdx:daily-package,通达信全市场日行情,无需,"{""date"":""2026-12-04"",""limit"":5}",非空,调整下载及读取超时后正常取回压缩包，解包取 5 行,2026-12-30T16:25:13.876Z,9008,HTTP,www.tdx.com.cn,1,200,,rows=5,994
+tencent-finance,tencent:etf-closes,ETF 前复权收盘价,无需,"{""tickers"":[""510300""]}",非空,,2026-12-30T16:23:15.156Z,134,HTTP,ifzq.gtimg.cn,1,200,,series=1,2230
+tencent-finance,tencent:etf-history,深市 ETF 历史成交与对照指数,无需,"{""symbol"":""sz159915""}",非空,,2026-12-30T16:23:16.494Z,200,HTTP,ifzq.gtimg.cn,1,200,,rows=1121,87640
+tencent-finance,tencent:etf-shares,ETF 行情总份额,无需,{},非空,调整验收分页间隔及预算后取 1763 行,2026-12-30T16:25:48.675Z,14165,HTTP,proxy.finance.qq.com | qt.gtimg.cn,27,200 × 27,,rows=1763,234489
+tencent-finance,tencent:global,全球快照,无需,{},部分数据,支持的 5 项均有报价，KOSPI 和日经指数按契约标记不可用,2026-12-30T16:25:28.336Z,135,HTTP,qt.gtimg.cn,1,200,,quotes=5 unavailable=2,895
+tencent-finance,tencent:hk-snapshot,港股快照,无需,{},非空,,2026-12-30T16:25:29.679Z,32,HTTP,qt.gtimg.cn,1,200,,quotes=15 unavailable=0,2368
+tencent-finance,tencent:index-closes,指数收盘价,无需,"{""tickers"":[""399001""]}",非空,,2026-12-30T16:23:44.856Z,147,HTTP,ifzq.gtimg.cn,1,200,,series=1,2415
+tencent-finance,tencent:index-quotes,指数快照,无需,{},非空,,2026-12-30T16:25:30.925Z,30,HTTP,qt.gtimg.cn,1,200,,quotes=4 unavailable=0,889
+tencent-finance,tencent:intraday,沪深个股分时,无需,"{""ticker"":""600519""}",非空,,2026-12-30T16:23:47.424Z,112,HTTP,ifzq.gtimg.cn,1,200,,points=241,10533
+tencent-finance,tencent:quotes,批量行情,无需,"{""symbols"":""sh600519,sz000001""}",非空,,2026-12-30T16:25:32.156Z,30,HTTP,qt.gtimg.cn,1,200,,quotes=2 unavailable=0,598
+tencent-finance,tencent:size-style,大小盘对比,无需,{},非空,,2026-12-30T16:23:49.962Z,112,HTTP,qt.gtimg.cn,1,200,,quotes=4 unavailable=0,294
+tencent-finance,tencent:ticks,当日逐笔,无需,"{""symbol"":""sh600519""}",非空,修复翻页后按默认窗口取 2000 行,2026-12-30T16:27:02.292Z,14060,HTTP,web.ifzq.gtimg.cn,26,200 × 26,,rows=2000,197434
+tencent-finance,tencent:trends,指数分时,无需,{},非空,,2026-12-30T16:24:00.505Z,3170,HTTP,ifzq.gtimg.cn,4,200 × 4,,series=4 unavailable=0,32263
+tencent-finance,tencent:turnover,成交趋势,无需,{},非空,,2026-12-30T16:24:04.886Z,1089,HTTP,ifzq.gtimg.cn,2,200 × 2,,points=30,1362
+tencent-finance,tencent:us-snapshot,美股快照,无需,{},非空,,2026-12-30T16:24:07.186Z,111,HTTP,qt.gtimg.cn,1,200,,quotes=15 unavailable=0,2414
+theblock,theblock:headlines,The Block,无需,{},非空,,2026-12-30T16:25:34.505Z,1057,HTTP,www.theblock.co,1,200,,rows=20,8465
+ths,ths:hot-list,同花顺热榜,无需,{},非空,,2026-12-30T16:23:47.096Z,89,HTTP,dq.10jqka.com.cn,1,200,,items=50,8553
+ths,ths:hot-reason,强势股题材归因,无需,"{""date"":""2026-12-30"",""limit"":10}",非空,,2026-12-30T16:23:48.391Z,86,HTTP,zx.10jqka.com.cn,1,200,,rows=10,2046
+ths,ths:limit-up,涨停揭秘,无需,"{""date"":""2026-12-30"",""limit"":10}",非空,,2026-12-30T16:23:49.683Z,64,HTTP,data.10jqka.com.cn,1,200,,items=10,3757
+ths,ths:lockup,限售解禁（同花顺）,无需,"{""days"":2,""limit"":10}",非空,,2026-12-30T16:23:50.961Z,48,HTTP,data.10jqka.com.cn,1,200,,rows=5,724
+ths,ths:northbound,北向资金,无需,{},非空,,2026-12-30T16:23:52.219Z,95,HTTP,data.hexin.cn,1,200,,channels.hgt.points=262 channels.sgt.points=35,9391
+worldbank,worldbank:commodities,World Bank 商品价格（Pink Sheet）,无需,{},非空,,2026-12-30T16:24:14.322Z,1642,HTTP,www.worldbank.org | thedocs.worldbank.org,2,200 × 2,,readings=10,187650
+worldbank,worldbank:countries,World Bank 国家与地区,无需,{},非空,,2026-12-30T16:24:17.178Z,377,HTTP,api.worldbank.org,1,200,,countries=296,79495
+worldbank,worldbank:dimensions,World Bank 维度取值,无需,"{""source"":""2"",""dimension"":""Country"",""limit"":5}",非空,,2026-12-30T16:24:18.761Z,1996,HTTP,api.worldbank.org,2,200 × 2,,concepts=3 values=5,368
+worldbank,worldbank:indicator,World Bank 指标数据,无需,"{""indicator"":""SP.POP.TOTL"",""country"":""CHN""}",非空,,2026-12-30T16:24:21.971Z,1217,HTTP,api.worldbank.org,1,200,,readings=1,2209
+worldbank,worldbank:indicators,World Bank 指标目录,无需,{},非空,,2026-12-30T16:24:24.402Z,1149,HTTP,api.worldbank.org,1,200,,indicators=50,7010
+worldbank,worldbank:snapshot,World Bank 全球横截面,无需,"{""indicator"":""SP.POP.TOTL"",""year"":2023}",非空,,2026-12-30T16:24:26.765Z,2436,HTTP,api.worldbank.org,2,200 × 2,,rows=265,41595
+worldbank,worldbank:sources,World Bank 数据库清单,无需,{},非空,,2026-12-30T16:24:30.410Z,112,HTTP,api.worldbank.org,1,200,,sources=71,7752
+yahoo,yahoo:adjusted-closes,日收盘价与复权收盘价,无需,"{""symbol"":""AAPL""}",HTTP 403,,2026-12-30T16:22:52.097Z,1538,HTTP,query1.finance.yahoo.com,1,403,upstream-error,,
+yahoo,yahoo:corporate-actions,分红、拆股与资本利得分配,无需,"{""symbol"":""AAPL""}",冷却未发,Yahoo 行情主机返回 403 后停止出站,2026-12-30T16:22:54.842Z,2,HTTP,,0,,upstream-error,,
+yahoo,yahoo:cross-asset-brent,跨资产 · BZ=F,无需,{},冷却未发,Yahoo 行情主机返回 403 后停止出站,2026-12-30T16:22:56.057Z,1,HTTP,,0,,rate-limited,,
+yahoo,yahoo:cross-asset-dxy,跨资产 · DX-Y.NYB,无需,{},冷却未发,Yahoo 行情主机返回 403 后停止出站,2026-12-30T16:22:57.258Z,0,HTTP,,0,,rate-limited,,
+yahoo,yahoo:cross-asset-gold,跨资产 · GC=F,无需,{},冷却未发,Yahoo 行情主机返回 403 后停止出站,2026-12-30T16:22:58.470Z,0,HTTP,,0,,rate-limited,,
+yahoo,yahoo:cross-asset-us10y,跨资产 · ^TNX,无需,{},冷却未发,Yahoo 行情主机返回 403 后停止出站,2026-12-30T16:22:59.684Z,0,HTTP,,0,,rate-limited,,
+yahoo,yahoo:cross-asset-vix,跨资产 · ^VIX,无需,{},冷却未发,Yahoo 行情主机返回 403 后停止出站,2026-12-30T16:23:00.884Z,1,HTTP,,0,,rate-limited,,
+yahoo,yahoo:cross-asset-wti,跨资产 · CL=F,无需,{},冷却未发,Yahoo 行情主机返回 403 后停止出站,2026-12-30T16:23:02.085Z,0,HTTP,,0,,rate-limited,,
+yahoo,yahoo:extended-hours,近五个交易日盘前盘后 5 分钟线,无需,"{""symbol"":""AAPL""}",冷却未发,Yahoo 行情主机返回 403 后停止出站,2026-12-30T16:23:03.298Z,1,HTTP,,0,,rate-limited,,
+yahoo,yahoo:finance-news,Yahoo股市 · 财经新闻,非密钥条件,{},格式异常,私人 RSS 开关已开启，间隔五分钟复核返回 HTML，缺少 RSS 结构,2026-12-30T16:23:04.510Z,896,HTTP,tw.stock.yahoo.com,1,200,upstream-error,,
+yahoo,yahoo:financials,公司财报主要科目,无需,"{""symbol"":""AAPL"",""period"":""quarterly"",""statement"":""all""}",冷却未发,Yahoo 行情主机返回 403 后停止出站,2026-12-30T16:23:06.614Z,0,HTTP,,0,,upstream-error,,
+yahoo,yahoo:futures,外盘期货,无需,{},冷却未发,Yahoo 行情主机返回 403 后停止出站,2026-12-30T16:23:07.828Z,1,HTTP,,0,,rate-limited,,
+yahoo,yahoo:global-quotes,全球多资产批量行情,无需,"{""symbols"":""AAPL,^GSPC""}",冷却未发,Yahoo 行情主机返回 403 后停止出站,2026-12-30T16:23:09.043Z,0,HTTP,,0,,rate-limited,,
+yahoo,yahoo:market-info,标的信息、交易时段与 52 周区间,无需,"{""symbol"":""AAPL""}",冷却未发,Yahoo 行情主机返回 403 后停止出站,2026-12-30T16:23:10.257Z,1,HTTP,,0,,rate-limited,,
+yahoo,yahoo:metals,纽约金银与场内基金,无需,{},冷却未发,Yahoo 行情主机返回 403 后停止出站,2026-12-30T16:23:11.473Z,0,HTTP,,0,,rate-limited,,
+yahoo,yahoo:trending,Yahoo 地区热门标的,无需,{},冷却未发,Yahoo 行情主机返回 403 后停止出站,2026-12-30T16:23:12.687Z,0,HTTP,,0,,rate-limited,,
+yahoo,yahoo:us-movers,美股涨跌榜,无需,{},冷却未发,Yahoo 行情主机返回 403 后停止出站,2026-12-30T16:23:13.887Z,0,HTTP,,0,,rate-limited,,

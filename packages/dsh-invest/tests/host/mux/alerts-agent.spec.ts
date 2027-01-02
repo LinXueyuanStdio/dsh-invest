@@ -13,6 +13,26 @@ const tick = async (): Promise<void> => {
 };
 
 describe('agent alerts subscription', () => {
+  it('跨工作区的 Agent 只收到各自和全局预警，投递正文不附带工作区', async () => {
+    const stream = createInvestAlertStream();
+    const broker = createMuxBroker({ plan: createAlertsPlanner({ stream: () => stream }), graceMs: 0 });
+    const delivered: unknown[] = [];
+    const subscriptions = createMuxSessionSubscriptions({
+      broker, workspaceOf: id => '/' + id,
+      deliver: async ({ agentSessionId, payload }) => { delivered.push([agentSessionId, payload]); return {}; },
+    });
+    for (const agentSessionId of ['a', 'b']) await subscriptions.open({ agentSessionId, kind: 'alerts', key: {} });
+    const event = { type: 'hit' as const, alertId: 'alert-1', at: 't', payload: {} };
+    stream.publish({ ...event, workspace: '/a' });
+    await tick();
+    expect(delivered).toEqual([['a', event]]);
+    stream.publish(event);
+    await tick();
+    expect(delivered).toEqual([['a', event], ['a', event], ['b', event]]);
+    await subscriptions.dispose();
+    await broker.dispose();
+  });
+
   it('open kind=alerts → publish 投递一次 → close 后不再投递', async () => {
     const stream = createInvestAlertStream();
     const broker = createMuxBroker({ plan: createAlertsPlanner({ stream: () => stream }), graceMs: 0 });

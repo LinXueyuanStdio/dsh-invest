@@ -37,7 +37,12 @@ const FRAME = {
 function mountConvertible(options: {
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 } = {}): Mounted {
-  const fake = framesData({ 'market:convertible-ranking': FRAME });
+  const fake = framesData({
+    'market:convertible-ranking': FRAME,
+    'market:yield-curves': { rows: [
+      { date: '2026-12-25', curve: 'treasury', m3: 1, m6: 1, y1: 1, y3: 1, y5: 1, y7: 1, y10: 1.6, y30: 2 },
+    ] },
+  });
   const props: MarketTabProps = {
     data: fake.api,
     localeSource: createLocaleSource(),
@@ -52,6 +57,20 @@ function mountConvertible(options: {
 }
 
 describe('ConvertibleTab', () => {
+  it('进入债券页同时显示收益率和转债榜，切榜保留选中的期限', async () => {
+    mounted = mountConvertible();
+    await flush();
+    const graph = mounted.query('[data-section="yield-curves"] [role="slider"]');
+    expect(graph?.getAttribute('aria-valuetext')).toContain('10Y');
+    const rankings = mounted.query('[data-section="convertibles"]')!;
+    expect(rankings.textContent).toContain('福新转债');
+    const longest = mounted.query('.dsh-invest-market-tenors button:last-child') as HTMLButtonElement;
+    await flush(() => longest.click());
+    await flush(() => { rankings.querySelectorAll<HTMLButtonElement>('.dsh-invest-market-segments button')[1]!.click(); });
+    expect(rankings.querySelector('[data-current="true"] [data-module="cb-gainers"]')).not.toBeNull();
+    expect(mounted.query('[role="slider"]')?.getAttribute('aria-valuetext')).toContain('30Y');
+  });
+
   it('按成交额榜画，涨跌是主值、成交额是次要值', async () => {
     mounted = mountConvertible();
     await flush();

@@ -1,18 +1,20 @@
+import { WORLD_GROUPS, useWorldIndices, worldBoard } from '../world-boards.ts';
 import { useMemo, useState, type ReactNode } from 'react';
 import type { HeatSnapshot } from '../../shared/heat.ts';
 import { PageHeader } from 'dsh-invest/client';
+import { DetailSources } from './detail-sources.tsx';
 import { CARD_SCENES } from '../card-scenes.ts';
 import { HeatCanvas, HeatCell, HeatLegend, position } from '../components/heat-map.tsx';
-import { layout, stockTiles, tilesOf, type Rect, type Tile } from '../heat-layout.ts';
+import { layout, stockLayout, tilesOf, type Rect, type Tile } from '../heat-layout.ts';
 import { formatAmount, formatPct, formatPrice, toneOf } from '../format.ts';
 import { worldIndexTargetOf } from '../instrument-link.ts';
 import { aShareStockTargetOf } from '../instrument-target.ts';
 import type { BoardFlowPayload, OverseasPayload } from '../market-data.ts';
 import type { MarketSurfaceProps } from '../components/market-surface.tsx';
-import { Chip, Section, SectionBody, SkeletonRows, dataChip, maybeChip, retryActionOf, useLocale } from '../components/modules/shared.tsx';
+import { CardMore, Section, SectionBody, SkeletonRows, dataChip, maybeChip, retryActionOf, useLocale } from '../components/modules/shared.tsx';
 import { SectorHeatmap } from '../components/modules/sector-heat.tsx';
 import { CrossAssetStrip } from '../components/modules/cross-asset.tsx';
-import { hiddenByConfiguration, useDataset, type DatasetState } from '../use-dataset.ts';
+import { isNotCovered, useDataset, type DatasetState } from '../use-dataset.ts';
 
 type Props = MarketSurfaceProps & { nonce: number; industry?: string; full?: boolean };
 
@@ -32,20 +34,17 @@ function HeatSection({ kind, title, state, children, after, ...props }: Props & 
   const value = state.status === 'ready' ? state.value : undefined;
   const date = value && typeof value === 'object' && 'tradeDate' in value ? value.tradeDate : undefined;
   return <div className="dsh-invest-market-root">
-    <PageHeader title={title} back={back} t={coreT} actions={chip || retry ? <>
-      {chip && <Chip spec={chip} />}
-      {retry && <button type="button" className="dsh-invest-market-chip is-action" onClick={retry.onClick}>{retry.label}</button>}
-    </> : undefined} />
+    <PageHeader title={title} back={back} t={coreT} actions={
+      <DetailSources states={[state]} t={t} chip={chip} retry={retry} />} />
     <div className="dsh-invest-market-heat-page">
       <section className="dsh-invest-market-section" data-section={kind} aria-label={title}>
         {state.status === 'ready' && <small>
-          {state.source && state.source.split(':')[0] + ' · '}
           {typeof date === 'string' ? t('heat.close', { date }) : t('heat.updated', {
             time: new Date(state.asOf).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }),
           })}
         </small>}
         {content}
-        {hiddenByConfiguration(state) && <p role="status">{t('error.not-covered')}</p>}
+        {isNotCovered(state) && <p role="status">{t('error.not-covered')}</p>}
       </section>
       {after}
     </div>
@@ -55,32 +54,37 @@ function HeatSection({ kind, title, state, children, after, ...props }: Props & 
 export function More(props: MarketSurfaceProps & { mode: 'world' | 'stocks' | 'boards' }) {
   const { t } = useLocale(props.localeSource);
   const title = t(props.mode === 'boards' ? 'section.sectorHeat' : `heat.${props.mode}`);
-  return props.onHeat ? <button type="button" className="dsh-invest-market-chip is-action"
-    onClick={() => props.onHeat?.(props.mode, title)}>{t('heat.more')} ›</button> : null;
+  return props.onHeat ? <CardMore onClick={() => props.onHeat?.(props.mode, title)}>{t('heat.more')}</CardMore> : null;
 }
-
-export const WORLD_GROUPS = [
-  { id: 'asiaPacific', titleKey: 'region.asiaPacific', ids: ['hsi', 'hscei', 'nikkei'] },
-  { id: 'europe', titleKey: 'region.europe', ids: ['ftse', 'dax', 'cac'] },
-  { id: 'americas', titleKey: 'region.americas', ids: ['dji', 'nasdaq', 'sp500'] },
-] as const;
 
 export function WorldHeat(props: Props & { value: OverseasPayload }) {
   const { t, locale } = useLocale(props.localeSource);
+  const quotes = new Map(props.value.quotes.map(q => [q.id, q]));
   return <>
     <div className="dsh-invest-market-heat-world" data-full={!!props.full}>
-      {WORLD_GROUPS.map(region => <div key={region.id}>
-        <div className="dsh-invest-market-heat-heading">{t(region.titleKey)}</div>
-        {region.ids.map(id => {
-          const q = props.value.quotes.find(row => row.id === id);
-          const name = t(`quote.${id}`);
-          return <HeatCell key={id} name={name} value={q ? formatPct(q.changePct) : '—'} change={q?.changePct}
-            detail={props.full && q ? formatPrice(q.price, locale) : undefined}
-            onClick={q && props.onOpenInstrument ? () => props.onOpenInstrument?.({
-              ...worldIndexTargetOf(id), name, price: q.price, changePct: q.changePct,
-            }) : undefined} />;
-        })}
-      </div>)}
+      {WORLD_GROUPS.map(region => {
+        const counts = { up: 0, down: 0, flat: 0, missing: 0 };
+        for (const id of region.ids) {
+          const q = quotes.get(id);
+          counts[q ? toneOf(q.changePct) : 'missing']++;
+        }
+        return <div key={region.id} data-region={region.id}>
+          <div className="dsh-invest-market-heat-heading">
+            <span>{t(region.titleKey)}</span>
+            {(['up', 'down', 'flat', 'missing'] as const).map(kind => counts[kind] > 0 &&
+              <b key={kind} className={'is-' + kind}>{t('board.' + kind, { count: counts[kind] })}</b>)}
+          </div>
+          {region.ids.map(id => {
+            const q = quotes.get(id);
+            const name = t(`quote.${id}`);
+            return <HeatCell key={id} name={name} value={q ? formatPct(q.changePct) : '—'} change={q?.changePct}
+              detail={props.full && q ? formatPrice(q.price, locale) : undefined}
+              onClick={q && props.onOpenInstrument ? () => props.onOpenInstrument?.({
+                ...worldIndexTargetOf(id), name, price: q.price, changePct: q.changePct,
+              }) : undefined} />;
+          })}
+        </div>;
+      })}
     </div>
     <HeatLegend />
   </>;
@@ -103,7 +107,7 @@ function Tree(props: Props & { value: HeatSnapshot }) {
   const cell = (tile: Tile, rect: Rect, parent?: Tile) =>
     <HeatCell key={tile.stock?.ticker ?? tile.name} rect={rect} name={nameOf(tile)}
       value={formatPct(pct(tile))} change={pct(tile)} title={parent ? `${nameOf(parent)} · ${titleOf(tile)}` : titleOf(tile)}
-      onClick={action(tile.stock ? tile : parent ?? tile)} />;
+      onClick={action(tile)} />;
   if (!tiles.length) return <p>{t('state.empty')}</p>;
   const coverage = industry === undefined
     ? t('heat.coverage', { n: rows.length, total: total ?? '—' })
@@ -111,15 +115,13 @@ function Tree(props: Props & { value: HeatSnapshot }) {
   return <>
     <small>{coverage} · {t(industry === undefined ? 'heat.weight' : 'heat.rank')}</small>
     <HeatCanvas full={props.full} label={industry === undefined ? t('heat.stocks') : industry || t('heat.unknown')}>
-      {(width, height) => layout(tiles, width / height).map(rect => {
+      {(width, height) => (industry === undefined ? layout(tiles, width / height) : stockLayout(tiles, width, height)).map(rect => {
         const { tile } = rect;
         const w = width * rect.w / 100;
         const h = height * rect.h / 100;
-        // In small regions the aggregate is more legible than a header and subpixel stocks.
-        if (tile.stock || w < 112 || h < 78 || w * h < (props.full ? 11_500 : 16_500)) return cell(tile, rect);
+        if (!tile.members || w < 108 || h < 78 || w * h < 10_500) return cell(tile, rect);
         const innerHeight = h - 22; // .dsh-invest-market-heat-heading
-        const stocks = stockTiles(tile, w * innerHeight, n => t('heat.other', { n }));
-        if (!stocks.some(item => item.stock)) return cell(tile, rect);
+        const stocks = stockLayout(tile.members, w, innerHeight);
         return <div key={tile.name} className="dsh-invest-market-heat-group" style={position(rect)}>
           <button type="button" className="dsh-invest-market-heat-heading" disabled={!onHeat}
             title={titleOf(tile)} onClick={action(tile)}>
@@ -127,7 +129,7 @@ function Tree(props: Props & { value: HeatSnapshot }) {
             <b className={`is-${toneOf(pct(tile))}`}>{formatPct(pct(tile))}</b>
           </button>
           <div className="dsh-invest-market-heat-members">
-            {layout(stocks, w / innerHeight).map(box => cell(box.tile, box, tile))}
+            {stocks.map(box => cell({ ...box.tile, stock: box.tile }, box, tile))}
           </div>
         </div>;
       })}
@@ -175,7 +177,7 @@ function BoardPage(props: Props) {
 
 function WorldPage(props: Props) {
   const { t } = useLocale(props.localeSource);
-  const state = useDataset<OverseasPayload>(props.data, CARD_SCENES['global.heat'][0], undefined, props.nonce, {});
+  const state = worldBoard(useWorldIndices(props));
   return <HeatSection {...props} kind="world-heat" title={t('heat.world')} state={state}
     after={<Section kind="cross-asset" title={t('section.crossAsset')}><CrossAssetStrip {...props} /></Section>}>
     <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>

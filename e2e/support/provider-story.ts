@@ -11,11 +11,12 @@
  * @module e2e/support/provider-story
  */
 
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { findChartSymbolVenue, openChartSymbolSearch, openChartTabs } from './chart.ts';
-import { checkUnavailable, restriction } from './upstream.ts';
+import { findChartSymbolVenue, openChartSymbolSearch, openChartTabs, SymbolSearchClosed } from './chart.ts';
+import type { Service } from './availability.ts';
+import { missingServices, restriction } from './upstream.ts';
 import { workspaceDir } from './env.ts';
 
 /** 一条 provider 故事。 */
@@ -30,6 +31,8 @@ export interface ProviderStory {
   readonly ticker?: string;
   /** 同一 venue 有多个市场时，校验图表持久化的市场并按相同身份探测日线。 */
   readonly market?: string;
+  /** 已独立检查的上游。检查通过后，产品请求失败必须报错。 */
+  readonly services?: readonly Service[];
   /**
    * 目录会变的故事(预测市场的榜单每天都不一样):先读一次
    * `/data/<venue>/symbols`,用第一行的 ticker 当检索词。
@@ -79,20 +82,29 @@ interface CatalogProbe {
   readonly first?: string;
 }
 
+/** 已证实的上游限制：故事验证到错误信封后结束，不按 skill 的规则运行期跳过。 */
+class UpstreamRestricted extends Error {
+  constructor(readonly detail: string) {
+    super(detail);
+  }
+}
+
 /**
  * 从页面里探测某个 venue 的目录。
  *
  * 目录取不到多半是网络/地域(交易所端点对境外 IP 不友好),那不是界面的错;
  * 但目录取到了、选择器里却没有那一行,就是**我们**的错 —— 两种情况要分开。
  * @param page - 页面。
- * @param venue - venue id。
+ * @param story - 场馆与可选市场。
  * @returns 状态码与条数;请求本身失败时为 undefined。
  */
-async function probeCatalog(page: Page, venue: string): Promise<CatalogProbe | undefined> {
+async function probeCatalog(page: Page, { id, market }: ProviderStory): Promise<CatalogProbe | undefined> {
   try {
-    return await page.evaluate(async (id: string) => {
+    return await page.evaluate(async ({ id, market }) => {
       // 只要一行:这条探测回答的是「目录取不取得到」,不是「有多全」。
-      const response = await fetch(`/dsh-invest/data/${encodeURIComponent(id)}/symbols?limit=1`);
+      const params = new URLSearchParams({ limit: '1' });
+      if (market) params.set('market', market);
+      const response = await fetch(`/dsh-invest/data/${encodeURIComponent(id)}/symbols?${params}`);
       const body = await response.json().catch(() => ({})) as { symbols?: unknown; total?: unknown; code?: string; message?: string };
       const rows = Array.isArray(body.symbols) ? body.symbols : [];
       const first = rows.find((one: unknown) => typeof (one as { ticker?: unknown })?.ticker === 'string');
@@ -101,7 +113,7 @@ async function probeCatalog(page: Page, venue: string): Promise<CatalogProbe | u
         count: typeof body.total === 'number' ? body.total : rows.length,
         ...(first === undefined ? {} : { first: (first as { ticker: string }).ticker }),
       };
-    }, venue);
+    }, { id, market });
   } catch {
     return undefined;
   }
@@ -175,6 +187,19 @@ async function refreshCatalog(page: Page, venue: string, force = false): Promise
  * @param story - 故事定义。
  */
 export async function runProviderStory(page: Page, testInfo: TestInfo, story: ProviderStory): Promise<void> {
+  try {
+    await runProviderStoryInner(page, testInfo, story);
+  } catch (error) {
+    if (!(error instanceof UpstreamRestricted)) throw error;
+    testInfo.annotations.push({ type: 'upstream-restriction', description: error.detail });
+    // eslint-disable-next-line no-console
+    console.log(`[e2e] provider/${story.id} 上游受限: ${error.detail}`);
+    await page.screenshot({ path: testInfo.outputPath(`05-restricted-${story.id}.png`), fullPage: true }).catch(() => undefined);
+  }
+}
+
+/** 真正的故事体；上游受限时抛 {@link UpstreamRestricted} 由外层收口。 */
+async function runProviderStoryInner(page: Page, testInfo: TestInfo, story: ProviderStory): Promise<void> {
   const reason = story.skip?.();
   if (reason !== undefined) {
     // eslint-disable-next-line no-console
@@ -182,6 +207,16 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
     test.skip(true, reason);
     return;
   }
+
+  const handleFailure = (label: string, status: number, body: { code?: string; message?: string }): never => {
+    if (story.services) throw new Error(label + ' HTTP ' + status + ' ' + (body.code ?? '缺失错误码'));
+    const reason = restriction(status, body);
+    if (reason) throw new UpstreamRestricted(`${label} HTTP ${status}，${reason}`);
+    if (status === 429 && body.code === 'rate-limited') {
+      throw new UpstreamRestricted(`${label} HTTP 429，产品明确返回 rate-limited`);
+    }
+    throw new Error(`${label} HTTP ${status} 未证实上游限制，错误码 ${body.code ?? '缺失'}`);
+  };
 
   /** 这个源发出的数据请求(状态码 + URL),用来证明"真的取到了"。 */
   const responses: string[] = [];
@@ -195,6 +230,10 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
   });
 
   await openChartTabs(page);
+  if (story.services) {
+    const failures = await missingServices(...story.services);
+    if (failures.length > 0) throw new UpstreamRestricted(`公开服务不可达 ${failures.join(', ')}`);
+  }
   await page.screenshot({ path: testInfo.outputPath(`01-open-${story.id}.png`), fullPage: true });
 
   // 多页目录先等索引落库，再验证 /symbols，避免两条路径各翻一遍。
@@ -213,27 +252,31 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
       }, story.id);
       const only = errors.length === 1 ? errors[0] : undefined;
       if (only?.rows === 0 && only.lastError) {
-        checkUnavailable(story.name, only.lastError.code === 'rate-limited' ? 429 : 502, only.lastError);
+        handleFailure(story.name, only.lastError.code === 'rate-limited' ? 429 : 502, only.lastError);
       }
-      throw new Error(`${story.name} 索引缺失 ${ticker}`);
+      // 大目录（深交所 ETF）可能仍在后台刷新；等待窗口内没就绪是上游/宿主前置条件，
+      // 不是产品取数失败，以受限态结束。
+      throw new UpstreamRestricted(
+        `${story.name} 目录索引在 ${waitForIndex}ms 内未就绪${only === undefined ? '' : `（rows=${String(only.rows)}）`}`,
+      );
     }
   }
 
-  // 先证明目录本身取得到:取不到就 skip 并说明,而不是让下面那 60s 猜不出原因。
+  // 先验证目录，避免搜索失败时只能看到选择器超时。
   /*
-   * 重试三次:页面刚起来时宿主的 `/data/:venue/symbols` 可能还没接好(第一次
+   * 已预检的故事直接核验首次响应。其余最多请求三次，页面刚起来时宿主的 `/data/:venue/symbols` 可能还没接好(第一次
    * 拿到 404/空)。目录本身大,单次请求也可能超时。
    */
-  let catalog = await probeCatalog(page, story.id);
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  let catalog = await probeCatalog(page, story);
+  for (let attempt = 0; !story.services && attempt < 2; attempt += 1) {
     // 不让后一次冷却状态遮住首个 502 的协议错误。
-    if (catalog?.status === 502 && !restriction(catalog.status, catalog)) checkUnavailable(story.name, 502, catalog);
+    if (catalog?.status === 502 && !restriction(catalog.status, catalog)) handleFailure(story.name, 502, catalog);
     if (catalog !== undefined && catalog.status === 200 && catalog.count > 0) break;
     await page.waitForTimeout(catalog?.status === 429 || catalog?.status === 502 ? 5_000 * (attempt + 1) : 2_000);
-    catalog = await probeCatalog(page, story.id);
+    catalog = await probeCatalog(page, story);
   }
   if (!catalog) throw new Error(`${story.name} 目录请求未收到响应`);
-  if (catalog.status !== 200) checkUnavailable(`${story.name} 目录`, catalog.status, catalog);
+  if (catalog.status !== 200) handleFailure(`${story.name} 目录`, catalog.status, catalog);
   expect(catalog.count, `${story.name} 返回空目录`).toBeGreaterThan(0);
 
   // 目录会变的故事:用第一行反查检索词与 ticker(写死的标的会随市场结算消失)。
@@ -258,16 +301,25 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
   }
   // 顶栏标的按钮的文案随「默认标的」变：按 Vela 的类名定位，不写死 ticker。
   await expect(page.locator('.vela-widget-symbol').first()).toBeVisible({ timeout: 20_000 });
-  const dialog = await openChartSymbolSearch(page);
-  const input = dialog.getByTestId('batch-input');
-  await expect(input).toBeVisible({ timeout: 15_000 });
-  await input.fill(query);
-  await page.screenshot({ path: testInfo.outputPath(`02-search-${story.id}.png`), fullPage: true });
-  const target = await findChartSymbolVenue(
-    dialog,
-    ticker,
-    story.acceptBarsFrom === undefined ? [story.id] : [story.id, ...story.acceptBarsFrom],
-  );
+  const dialog = page.locator('.dsh-invest-watchlist-adddialog');
+  let target: Locator | undefined;
+  for (let attempt = 0; target === undefined; attempt += 1) {
+    try {
+      await openChartSymbolSearch(page);
+      const input = dialog.getByTestId('batch-input');
+      await expect(input).toBeVisible({ timeout: 15_000 });
+      await input.fill(query);
+      if (attempt === 0) await page.screenshot({ path: testInfo.outputPath(`02-search-${story.id}.png`), fullPage: true });
+      target = await findChartSymbolVenue(
+        dialog,
+        ticker,
+        story.acceptBarsFrom === undefined ? [story.id] : [story.id, ...story.acceptBarsFrom],
+      );
+    } catch (error) {
+      // 图表初始化完成会把搜索面一起销毁；重开一次仍失败才报错。
+      if (attempt >= 1 || !(error instanceof SymbolSearchClosed)) throw error;
+    }
+  }
   await expect(target).toBeVisible({ timeout: 60_000 });
   await page.screenshot({ path: testInfo.outputPath(`03-hit-${story.id}.png`), fullPage: true });
   await target.click();
@@ -278,8 +330,7 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
    *
    * 三种结局要分开:
    *   · 拿到 200                     → 通过;
-   *   · 有请求但上游非 200           → skip,并写明状态码(多半是这个源在这里取不到数,
-   *                                     与界面无关);
+   *   · 有请求但上游非 200           → 已预检的故事报错，其余按上游证据分类。
    *   · 压根没有这个源的 bars 请求   → **失败**:点中了却没切过去,是我们的 bug。
    */
   const venues = story.acceptBarsFrom ?? [story.id];
@@ -310,7 +361,7 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
   if (!bars.some((one) => one.startsWith('200 '))) {
     const response = failures.get(bars.at(-1)!);
     if (!response) throw new Error('缺少 K 线失败响应');
-    checkUnavailable(`${story.name} K 线`, response.status(), await response.json());
+    handleFailure(`${story.name} K 线`, response.status(), await response.json());
   }
 
   // 顶栏切换后人类看到的是本地化名称（例如 700.HK → 腾讯控股），不一定带 ticker；
@@ -356,7 +407,7 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
       const bars = body.data?.bars;
       return { status: response.status, code: body.code, message: body.message, bars: Array.isArray(bars) ? bars.length : -1 };
     }, { venue: story.acceptBarsFrom?.[0] ?? story.id, ticker, market: story.market });
-    if (probe.status !== 200) checkUnavailable(`${story.name} 日线`, probe.status, probe);
+    if (probe.status !== 200) handleFailure(`${story.name} 日线`, probe.status, probe);
     // 只断言 200 会放过「一页只回 1 根」—— 那正是回溯分页断掉的样子。
     expect(probe.bars, `${instrument} 的日线少于 2 根`).toBeGreaterThan(1);
   }

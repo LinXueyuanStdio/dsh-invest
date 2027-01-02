@@ -1,7 +1,8 @@
 /** 股东、内部人与披露 dataset。 */
 
+import * as r from './responses.ts';
 import type { JsonDatasetSpec } from './factory.ts';
-import { DatasetError, dateParam, fitRows, limitParam, optionalSymbolParam, symbolParam, textParam } from './factory.ts';
+import { requireRows, DatasetError, dateParam, limitParam, optionalSymbolParam, symbolParam, textParam } from './factory.ts';
 import { numberOf, recordOf, textOf } from '../parse.ts';
 
 /** 内部人交易的一行。 */
@@ -77,6 +78,7 @@ const insiderSentiment: JsonDatasetSpec = {
   id: 'finnhub:insider-sentiment',
   title: { zh: '内部人情绪', en: 'Insider sentiment' },
   path: '/stock/insider-sentiment',
+  accept: r.data('year', 'month', 'mspr', 'change'),
   symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码' },
@@ -90,6 +92,7 @@ const ownership: JsonDatasetSpec = {
   id: 'finnhub:ownership',
   title: { zh: '股东', en: 'Ownership' },
   path: '/stock/ownership',
+  accept: r.rows('ownership', 'name', 'filingDate', 'share', 'change'),
   symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码' },
@@ -102,6 +105,7 @@ const fundOwnership: JsonDatasetSpec = {
   id: 'finnhub:fund-ownership',
   title: { zh: '基金持股', en: 'Fund ownership' },
   path: '/stock/fund-ownership',
+  accept: r.rows('ownership', 'name', 'filingDate', 'share', 'change'),
   symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码' },
@@ -114,6 +118,7 @@ const institutionProfile: JsonDatasetSpec = {
   id: 'finnhub:institution-profile',
   title: { zh: '机构档案', en: 'Institution profile' },
   path: '/institutional/profile',
+  accept: r.data('cik', 'manager', 'profile', 'firmType'),
   params: { cik: { type: 'string', description: 'SEC CIK' } },
   query: (params) => ({ cik: textParam(params, 'cik', { required: true, maxLength: 16 })! }),
 };
@@ -122,6 +127,7 @@ const institutionPortfolio: JsonDatasetSpec = {
   id: 'finnhub:institution-portfolio',
   title: { zh: '机构持仓', en: 'Institution portfolio' },
   path: '/institutional/portfolio',
+  accept: r.field('data', r.list(r.field('portfolio', r.list(r.nonempty)))),
   params: {
     cik: { type: 'string', description: 'SEC CIK' },
     from: { type: 'string', description: '起始日期 YYYY-MM-DD' },
@@ -134,6 +140,7 @@ const institutionalOwnership: JsonDatasetSpec = {
   id: 'finnhub:institutional-ownership',
   title: { zh: '机构持股变动', en: 'Institutional ownership' },
   path: '/institutional/ownership',
+  accept: r.field('data', r.list(r.field('ownership', r.list(r.nonempty)))),
   params: {
     ticker: { type: 'string', description: '美股代码' },
     cusip: { type: 'string', description: 'CUSIP' },
@@ -151,10 +158,12 @@ const filings: JsonDatasetSpec = {
   id: 'finnhub:filings',
   title: { zh: 'SEC 公告', en: 'SEC filings' },
   path: '/stock/filings',
+  accept: r.list(r.fields('accessNumber', 'form', 'filedDate', 'filingUrl')),
   params: {
     ticker: { type: 'string', description: '美股代码' },
     cik: { type: 'string', description: 'SEC CIK，与 ticker 二选一' },
     accessNumber: { type: 'string', description: '公告 accession number' },
+    limit: { type: 'integer', minimum: 1, maximum: 250, description: '最多几条，缺省 250' },
     form: { type: 'string', description: '表单类型，例如 10-K' },
     from: { type: 'string', description: '起始日期，缺省 1 年前' },
     to: { type: 'string', description: '结束日期，缺省今天' },
@@ -176,13 +185,14 @@ const filings: JsonDatasetSpec = {
       ...windowOf(params, 365),
     };
   },
-  take: (body, params) => ({ rows: fitRows((Array.isArray(body) ? body : []).slice(0, limitParam(params, 250, 250))) }),
+  take: (body, params) => ({ rows: requireRows(body).slice(0, limitParam(params, 250, 250)) }),
 };
 
 const filingSentiment: JsonDatasetSpec = {
   id: 'finnhub:filing-sentiment',
   title: { zh: '公告情绪', en: 'Filing sentiment' },
   path: '/stock/filings-sentiment',
+  accept: r.field('sentiment', r.object),
   params: { accessNumber: { type: 'string', description: '公告的 accession number' } },
   query: (params) => ({ accessNumber: textParam(params, 'accessNumber', { required: true, maxLength: 64 })! }),
 };
@@ -191,6 +201,7 @@ const internationalFilings: JsonDatasetSpec = {
   id: 'finnhub:international-filings',
   title: { zh: '国际公告', en: 'International filings' },
   path: '/stock/international-filings',
+  accept: r.list(r.fields('title', 'filedDate', 'url', 'companyName')),
   params: {
     ticker: { type: 'string', description: '美股代码' },
     country: { type: 'string', description: '国家代码' },
@@ -215,6 +226,7 @@ const globalFilingsSearch: JsonDatasetSpec = {
   id: 'finnhub:global-filings-search',
   title: { zh: '全球公告搜索', en: 'Global filings search' },
   path: '/global-filings/search',
+  accept: r.rows('filings', 'filingId', 'title', 'form', 'filedDate'),
   method: 'POST',
   params: {
     query: { type: 'string', description: '搜索词' },
@@ -232,7 +244,7 @@ const globalFilingsSearch: JsonDatasetSpec = {
   }),
   take: (body) => {
     const filings = recordOf(body)?.['filings'];
-    return { rows: Array.isArray(filings) ? filings.slice(0, 50) : [] };
+    return { rows: requireRows(filings).slice(0, 50) };
   },
 };
 
@@ -240,6 +252,7 @@ const globalFilingsSearchInFiling: JsonDatasetSpec = {
   id: 'finnhub:global-filings-search-in-filing',
   title: { zh: '公告内搜索', en: 'Search in filing' },
   path: '/global-filings/search-in-filing',
+  accept: r.rows('documents', 'documentId', 'title', 'hits', 'url'),
   method: 'POST',
   params: {
     query: { type: 'string', description: '搜索词' },
@@ -255,6 +268,7 @@ const globalFilingsFilter: JsonDatasetSpec = {
   id: 'finnhub:global-filings-filter',
   title: { zh: '公告筛选值', en: 'Global filings filter' },
   path: '/global-filings/filter',
+  accept: r.list(r.fields('id', 'name')),
   params: {
     field: { type: 'string', description: '筛选字段，例如 sources' },
     source: { type: 'string', description: '数据源' },
@@ -275,6 +289,7 @@ const insiderTransactions: JsonDatasetSpec = {
     en: 'Finnhub insider filings (Form 3/4/5), newest transaction first.',
   },
   path: '/stock/insider-transactions',
+  accept: r.field('data', r.list(r.field('name', r.text))),
   symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码，如 AAPL' },

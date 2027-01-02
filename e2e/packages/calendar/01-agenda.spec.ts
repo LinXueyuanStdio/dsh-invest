@@ -1,10 +1,56 @@
 import { expect, test } from '@playwright/test';
-import { routeDataset } from '../../support/dataset-fixture.ts';
+import { waitForSceneSnapshot, routeDataset } from '../../support/dataset-fixture.ts';
 import { openDiscover, openHome } from '../../support/home.ts';
 
 function date(offset: number) {
   return new Date(Date.now() + 28_800_000 + offset * 86_400_000).toISOString().slice(0, 10);
 }
+
+test('日历重开从 IndexedDB 恢复旧值，首帧到达后替换', async ({ page }, testInfo) => {
+  const today = date(0);
+  const macro = (event: string) => ({ rows: [{ date: today, time: '09:30', country: '中国', event }] });
+  const old = '制造业采购经理指数初值';
+  const fresh = '制造业采购经理指数终值';
+  let replay = false;
+  const held = Promise.withResolvers<void>();
+  await routeDataset(page, (id, params) => {
+    if (id === 'calendar:macro' && params.from === today) {
+      return replay ? held.promise.then(() => macro(fresh)) : macro(old);
+    }
+    if (id.startsWith('calendar:')) return { rows: [] };
+  });
+  const open = async () => {
+    const home = await openHome(page);
+    await home.getByRole('tab', { name: /日历|Calendar/ }).click();
+    return home.locator('.dsh-invest-calendar');
+  };
+  const first = await open();
+  await expect(first.getByText(old)).toBeVisible();
+  const savedTitle = (event: string) =>
+    waitForSceneSnapshot(page, 'calendar:macro', { data: { rows: [{ event }] } }, { from: today });
+  await savedTitle(old);
+
+  // 销毁页面内存，同时扣住下一次订阅的上游帧，排除内存命中和宿主回放。
+  replay = true;
+  await page.goto('about:blank');
+  const second = await open();
+  /*
+   * 重开时每个分类都会先从 IndexedDB 恢复。场景选源后旧数据状态挂在来源标题的
+   * 状态位(旧数据 / Stale),不再是日历正文里的提示条;这里只按被扣住首帧的
+   * 财经分类定位,别把其它分类刚恢复的状态也匹配进来。
+   */
+  const stale = second.locator('[data-source-scene="calendar:macro"] .dsh-invest-home-card-status');
+  await expect(second.getByText(old)).toBeVisible();
+  await expect(stale).toHaveCount(1);
+  await expect(stale).toContainText(/旧数据|Stale/);
+  await second.screenshot({ path: testInfo.outputPath('calendar-replay.png') });
+  held.resolve();
+  await expect(second.getByText(fresh)).toBeVisible();
+  await expect(second.getByText(old)).toHaveCount(0);
+  await expect(stale).toHaveCount(0);
+  await savedTitle(fresh);
+  await second.screenshot({ path: testInfo.outputPath('calendar-recovered.png') });
+});
 
 test('首页日历前后翻周、月历选日与组合筛选', async ({ page }, testInfo) => {
   await routeDataset(page, id => {
@@ -75,6 +121,9 @@ test('首页日历前后翻周、月历选日与组合筛选', async ({ page }, 
 
 test('发现卡片按分类压入日历，退栈回到发现', async ({ page }, testInfo) => {
   await routeDataset(page, (id, params) => {
+    // 卡片自己的数据场景都钉住，用例只验证压栈分类，不依赖 THS 凭据或线上行情。
+    if (id === 'home:calendar' || id === 'home:lockup' || id === 'home:ipo-calendar') return { rows: [] };
+    if (id === 'home:ipo') return { rows: [{ name: '待上市新股', code: '688001', listing: date(2) }] };
     if (id === 'calendar:lockup' && params.days === 90) return { rows: [
       { name: '近期解禁', ticker: '600001', date: date(1) },
       { name: '远期解禁', ticker: '600002', date: date(90) },

@@ -35,9 +35,9 @@ try {
   const receipt = await first.invoke('executor.api_key.create', { ...target, name: 'shared clients' });
   const issued = JSON.parse(receipt.slice(receipt.indexOf('{'), receipt.lastIndexOf('}') + 1));
   const key = issued.apiKey;
-  assert(issued.keyId && typeof key === 'string' && key.startsWith('dsh_es_'));
+  assert(issued.apiKeyId && typeof key === 'string' && key.startsWith('dsh_es_'));
   const listed = await second.invoke('executor.api_key.list', target);
-  assert(listed.includes(issued.keyId) && !listed.includes(key));
+  assert(listed.includes(issued.apiKeyId) && !listed.includes(key));
   const bindings = [];
   const conversations = [];
   async function facts() {
@@ -51,13 +51,14 @@ try {
     await worker.connect();
     const view = await worker.call('read_snapshot', { detail: 'full' });
     assert.equal(view.accounts[0].mode, 'paper');
-    assert(view.actions.some(action => action.name === 'message.send'));
+    assert(view.actions.some(action => action.actionName === 'message.send'));
   }
   const [ws, rest, cli] = workers;
   assert.equal((await facts()).strategies.length, 3);
   const message = (actionId, args) => ({ actionId, target: { kind: 'compose' }, name: 'message.send', args: { text: actionId, ...args } });
-  const ask = (actionId, worker) => first.invoke('executor.submit', { ...target, ...message(actionId,
-    { to: { kind: 'strategy', strategySessionId: worker.strategySessionId } }) });
+  const submitArgs = ({ name, args, ...call }) => ({ ...call, actionName: name, actionArgs: args });
+  const ask = (actionId, worker) => first.invoke('executor.submit', { ...target, ...submitArgs(message(actionId,
+    { to: { kind: 'strategy', strategySessionId: worker.strategySessionId } })) });
   async function settle(actionId, result) {
     const receipt = await eventually(async () => (await snapshot()).inbox.find(item =>
       item.actionId === actionId && item.status === 'settled'), 'settlement ' + actionId);
@@ -85,7 +86,7 @@ try {
   console.log('Agent delivery verified');
   const accountId = 'paper-a';
   const instrument = { venue: 'binance', market: 'linear-usdt', ticker: 'BEAT/USDT:USDT' };
-  const orderTarget = initial.actions.find(row => row.name === 'order.place').target;
+  const orderTarget = initial.actions.find(row => row.actionName === 'order.place').target;
   const place = (actionId, price) => ({ name: 'order.place', target: orderTarget, actionId,
     args: { clientOrderId: actionId, instrument, qty: '20', leverage: 1, side: 'buy',
       ...(price ? { type: 'limit', price } : { type: 'market', referencePrice: '1.25' }) } });
@@ -95,8 +96,8 @@ try {
     assert(receipt.ok, JSON.stringify(receipt));
   };
   await submit(ws, place('ws-entry'));
-  await first.invoke('executor.submit', { ...target, ...place('first-entry') });
-  await second.invoke('executor.submit', { ...target, ...place('second-entry') });
+  await first.invoke('executor.submit', { ...target, ...submitArgs(place('first-entry')) });
+  await second.invoke('executor.submit', { ...target, ...submitArgs(place('second-entry')) });
   await submit(rest, place('rest-entry'));
   await submit(cli, place('cli-entry'));
   await settle('cli-entry', 'accepted');
@@ -155,8 +156,8 @@ try {
   const revoked = await facts();
   assert.equal(revoked.link.sessionIds.length, 2);
   assert.equal(revoked.strategies.length, 2);
-  await first.invoke('executor.submit', { ...target, ...place('after-first') });
-  await second.invoke('executor.submit', { ...target, ...place('after-second') });
+  await first.invoke('executor.submit', { ...target, ...submitArgs(place('after-first')) });
+  await second.invoke('executor.submit', { ...target, ...submitArgs(place('after-second')) });
   await second.invoke('executor.unlink', target);
   assert.equal((await facts()).link.sessionIds?.length ?? 0, 0);
   await send(ws, 'no-recipient', {}, []);
@@ -193,7 +194,7 @@ try {
   assert.equal(limited.inbox.find(row => row.actionId === 'insufficient').result, 'rejected');
   assert(Number(limited.accounts[0].availableCash) < 25);
   await first.invoke('executor.link', target);
-  const deletion = await first.invoke('executor.api_key.delete', { ...target, keyId: issued.keyId });
+  const deletion = await first.invoke('executor.api_key.delete', { ...target, apiKeyId: issued.apiKeyId });
   assert(!deletion.includes(key));
   assert.equal((await host.action('executor.api_key.list', target)).items.length, 0);
   driver.verify();

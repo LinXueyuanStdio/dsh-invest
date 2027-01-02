@@ -25,9 +25,16 @@ describe('toLhbScene', () => {
     expect(payload.rows[0]).not.toHaveProperty('netBuy');
   });
 
-  it('没有 date 与坏载荷都不抛', () => {
+  it('只保留显式空榜，交易日随载荷传递', () => {
     expect(toLhbScene({ rows: [] })).toEqual({ rows: [] });
-    expect(toLhbScene(null)).toEqual({ rows: [] });
-    expect(toLhbScene({ rows: [{ code: '600212' }] })).toEqual({ rows: [] });
+    const empty = { date: '2026-12-03', rows: [] };
+    expect(toLhbScene(empty)).toEqual(empty);
+  });
+
+  it('缺列表、日期异常或非空页全部无效，交给场景换源', () => {
+    for (const data of [
+      null, { unrelated: true }, { rows: {} }, { date: '2026-02-30', rows: [] },
+      { rows: [{ code: '600212' }, { code: '600213', name: '  ' }] },
+    ]) expect(() => toLhbScene(data)).toThrow(TypeError);
   });
 });

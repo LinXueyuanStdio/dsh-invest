@@ -49,7 +49,7 @@ export function marketHistory(): InvestHistoryApi | undefined {
 
 /** `HH:MM` → 当天第几分钟；认不出时 0。 */
 function minutesOf(time: string): number {
-  const match = /^(\d{1,2}):(\d{2})/.exec(time);
+  const match = /^(?:\d{4}-\d{2}-\d{2} )?(\d{1,2}):(\d{2})/.exec(time);
   if (match === null) return 0;
   return Number(match[1]) * 60 + Number(match[2]);
 }
@@ -102,7 +102,9 @@ export function stripTrends(data: unknown): unknown {
   if (!isTrends(data) || portOf() === undefined) return data;
   return {
     ...data,
-    series: data.series.map((trend) => ({ ...trend, points: [] })),
+    series: data.series.map((trend) => ({
+      ...trend, date: trend.date ?? trend.points[0]?.time.match(/^\d{4}-\d{2}-\d{2}/u)?.[0], points: [],
+    })),
   };
 }
 

@@ -9,7 +9,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openTrading, unique } from '../../support/trading.ts';
+import { openTrading, pickWizardSymbols, unique } from '../../support/trading.ts';
 
 test.describe('US-7 策略回测', () => {
   test('跑完回测后关闭弹窗,从策略详情重新打开这条 Executor Session 仍能看到期末权益', async ({ page }, testInfo) => {
@@ -54,12 +54,10 @@ test.describe('US-7 策略回测', () => {
     await wizard.getByTestId('wizard-next').click();
 
     // 第 2 步只有数据源;账户在执行时选,不绑在策略上。
-    // 公开源分组默认折叠；先展开，否则这个复选框根本不在 DOM 里，check 会被悄悄跳过。
-    const source = wizard.getByTestId('wizard-source-binance');
-    if (!(await source.isVisible().catch(() => false))) {
-      const group = wizard.getByTestId('wizard-source-group-title-public');
-      if (await group.isVisible().catch(() => false)) await group.click();
-    }
+    // binance 按市场分行（现货 / U 本位 / 币本位）；搜索会强制展开分组。
+    await wizard.getByTestId('wizard-source-search').fill('binance');
+    const binance = wizard.getByTestId('wizard-source-group-binance');
+    const source = binance.getByTestId('wizard-source-binance:spot');
     await expect(source).toBeVisible();
     await source.check();
     await expect(wizard.getByTestId('wizard-bindings-summary')).toContainText(/观察|watches/i);
@@ -67,9 +65,7 @@ test.describe('US-7 策略回测', () => {
     // 第 3 步风控默认 human approval;第 4 步确认后创建。
     await expect(wizard.getByTestId('wizard-rule-human-approval')).toHaveAttribute('aria-checked', 'true');
     // 硬上限与白名单在规则配置里;回测只需要标的能通过启动器的校验。
-    await wizard.getByTestId('wizard-allowlist-venue').fill('binance');
-    await wizard.getByTestId('wizard-allowlist-ticker').fill('BTC/USDT');
-    await wizard.getByTestId('wizard-allowlist-add').click();
+    await pickWizardSymbols(page, [{ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' }]);
     await wizard.getByTestId('wizard-next').click();
     await wizard.getByTestId('wizard-create').click();
     await expect(wizard).toBeHidden({ timeout: 20_000 });

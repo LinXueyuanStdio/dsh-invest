@@ -245,6 +245,22 @@ describe('dataset 声明', () => {
 });
 
 describe('read', () => {
+  it.each([
+    ['ecb:yield-curve', '2026-02-30,2'],
+    ['ecb:policy-rate', '2026-11-26,bad'],
+    ['ecb:hicp', '2026-13,2'],
+  ])('%s 拒绝异常观测，保留空页，参数非法时不出站', async (id, row) => {
+    const provider = datasetOf(id);
+    const { port: egress, calls } = port(() => ({ body: 'TIME_PERIOD,OBS_VALUE\n' + row }));
+    await expect(provider.read({ params: { limit: 0 }, port: egress, signal }))
+      .rejects.toMatchObject({ code: 'bad-args' });
+    expect(calls).toHaveLength(0);
+    await expect(provider.read({ params: {}, port: egress, signal }))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+    await expect(provider.read({ params: {}, port: port(() => ({ body: '' })).port, signal }))
+      .resolves.toMatchObject({ readings: [{ points: [] }] });
+  });
+
   it('收益率曲线 → 一条 reading，请求带 UA 与 lastNObservations', async () => {
     const { port: egress, calls } = port(() => ({ body: YIELD_CURVE_CSV }));
     const payload = await datasetOf('ecb:yield-curve').read({

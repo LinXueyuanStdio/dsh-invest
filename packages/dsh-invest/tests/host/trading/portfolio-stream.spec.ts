@@ -129,7 +129,8 @@ describe('失败与停止', () => {
 });
 
 describe('变更判定', () => {
-  test('成交与实盘账户快照会改变组合视图', () => {
+  test('工作区和实盘的持仓快照都触发重读', () => {
+    expect(changesPortfolios('book/snapshot')).toBe(true);
     expect(changesPortfolios('fill/fill')).toBe(true);
     expect(changesPortfolios('order/filled')).toBe(false);
     expect(changesPortfolios('checkpoint/created')).toBe(false);

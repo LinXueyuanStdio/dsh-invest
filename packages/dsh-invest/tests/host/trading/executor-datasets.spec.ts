@@ -82,17 +82,23 @@ describe('executor datasets', () => {
     await vi.advanceTimersByTimeAsync(150);
     expect(emitted).toEqual([[first], [first, second]]);
 
-    // 成交/调度这类 append 不改列表行：不重折日志，也不再发帧。
+    // 调度不改列表行。
     changed!(event(4, 'scheduler/tick', {}));
     await vi.advanceTimersByTimeAsync(150);
     expect(emitted).toHaveLength(2);
 
+    list.mockResolvedValueOnce([second]);
+    changed!(event(5, 'order/ack', {}));
+    changed!(event(6, 'fill/fill', {}));
+    changed!(event(7, 'book/snapshot', {}));
+    await vi.advanceTimersByTimeAsync(150);
+    expect(emitted).toEqual([[first], [first, second], [second]]);
     subscription.stop();
     expect(unwatched).toBe(true);
     list.mockResolvedValueOnce([second]);
-    changed!(event(5, 'session/stopped', {}));
+    changed!(event(8, 'session/stopped', {}));
     await vi.advanceTimersByTimeAsync(150);
-    expect(emitted).toHaveLength(2);
+    expect(emitted).toHaveLength(3);
     vi.useRealTimers();
   });
 

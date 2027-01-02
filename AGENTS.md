@@ -33,7 +33,7 @@ Dsh(DeepSeek Harness) 宿主的源代码在 references/deepseek-harenss. 前端�
 [`docs/architecture/11-layering.md`](docs/architecture/11-layering.md),**冲突时以它为准**。
 
 `apply` 已接 `host/feed`、`host/lake`、`host/catalog`、`host/trading`、`host/detail`、
-`host/watchlist`、`host/settings`、`host/storage`;provider 拿到的出站端口是
+`host/watchlist`、`host/settings`。provider 拿到的出站端口是
 `src/shared/invest/manifest.ts` 的 `EgressPort`。新代码走 `host/invest` 与 `host/feed`。
 
 另有一类**插件更新**请求:host 侧
@@ -43,12 +43,10 @@ Dsh(DeepSeek Harness) 宿主的源代码在 references/deepseek-harenss. 前端�
 `updateBundle` 由首页按钮/设置→关于发起;关于页与插件详情页「通用」分区都可切通道(落盘后强制重查一次)。它仍不碰凭据、不执行外部命令、不写宿主 domain
 (装包动作属于宿主的插件管理器)。
 
-⚠️ **存储路线已改（2026-10，见 [15](docs/architecture/15-cache-and-architecture.md) [D-17](./docs/architecture/15-cache-and-architecture.md#d-17)）**：
-原先"接进 `apply` 的 `storageDomain`"那条路**已裁定退役**，用户数据改存
-**工作区文件夹 + 全局文件夹下的本地文件**（权威是文件，不引入 cache 层）。
-但代码**尚未撤除**：`src/index.ts` 仍动态注入 `storageDomain`，`/health` 仍回报它的
-三态；撤除是 D-17 的落地待办，别把它读成已完成（实现状态见
-[15 开头](docs/architecture/15-cache-and-architecture.md)）。
+**存储边界**：核心不再打开旧域 `dsh_invest`，也不迁移或清理其历史记录。
+图表和自选分别由 `host/charts` + `host/document`、`host/watchlist` 管理本地文件。
+`/health.storage` 仅为旧域的兼容字段，不能用它判断文件是否可写。
+`dsh-invest-schedule` 仍通过宿主 `storageDomain` 使用独立的 `dsh_invest_schedule`。
 
 ## 仓库结构(M0 起)
 
@@ -110,8 +108,8 @@ apps/                      ★ 应用:开箱即用的组合包、命令行与文
   │                        连上运行中的宿主或自起一个,把动作注册表投影成命令。
   │                        `bin/` 是构建产物、不进版本库,发布时要先 build
   └─ docs/                 公开文档站(dsh-invest-docs,Blume + Astro)
-e2e/                      Playwright 用例与截图产物:packages/ 与 integrations/ 按包分层,
-                          docs/ journey/ onboarding/ perf/ 为跨包套件,见 e2e/README.md
+e2e/                      Playwright 用例与截图产物:apps/、packages/ 与 integrations/ 按包分层,
+                          docs/ journey/ install/ performance/ 为跨包套件,见 e2e/README.md
 scripts/                  仓库级脚本:e2e/、release/、gates/、tools/,索引见 scripts/README.md
 references/                19 个参照项目的 symlink(只读)
 ```
@@ -204,7 +202,6 @@ src/shared/errors.ts      describeError(此前被复制了四份)
 src/shared/log.ts         logger 结构探测、console 后备、脱敏与 %s 格式化(双半共享)
 src/shared/observability.ts  观测层配置模型 / 事件与快照类型(非 volatile 字段)
 src/host/observability/   有界 JSONL sink、内存环、可选 OTLP、client.log 落盘
-src/host/storage/         存储:声明与校验 / 门面三态 / 记录键编码 / 加载期往返自检
 src/host/settings/        settings.json 存储(原子写) + 按工作区的运行时(设置/行情/更新)
 src/host/update/          经 ctx.pluginManager 检查 bundle 更新(按发布通道挑版本、24h 缓存可 force),失败折成可读结果
 src/host/charts/          图库:slug 规则 / charts/index.json / ChartsStore

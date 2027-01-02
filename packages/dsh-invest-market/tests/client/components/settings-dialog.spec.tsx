@@ -38,7 +38,6 @@ afterEach(() => {
   mounted?.unmount();
   mounted = undefined;
   storage.clear();
-  document.querySelectorAll('.dsh-invest-market-settings-backdrop').forEach((node) => { node.remove(); });
 });
 
 /** 挂对话框。 */
@@ -61,45 +60,71 @@ function dialog(): HTMLElement | null {
 }
 
 describe('SettingsDialog', () => {
-  it('按分类列出模块：标题、说明与五行', () => {
+  it('全球设置展示当前分类、卡片总数和排序说明', () => {
     mounted = mountDialog();
     const panel = dialog();
     expect(panel).not.toBeNull();
     expect(panel?.textContent).toContain(DICT_EN['settings.title']);
     expect(panel?.textContent).toContain(DICT_EN['settings.hint']);
-    expect(panel?.querySelectorAll('[data-settings-row]')).toHaveLength(5);
+    expect(panel?.textContent).toContain('39 of 39 shown');
+    expect(panel?.querySelectorAll('[data-settings-row]')).toHaveLength(39);
     expect(panel?.textContent).toContain(DICT_EN['heat.world']);
     expect(panel?.textContent).toContain(DICT_EN['section.globalIndices']);
     expect(panel?.textContent).toContain(DICT_EN['section.crossAsset']);
     expect(panel?.textContent).toContain(DICT_EN['section.indexFutures']);
   });
 
-  it('开关一行：aria-pressed 翻转、名字划掉、写进存储', async () => {
+  it('隐藏卡片后更新计数和存储，筛出隐藏项可直接恢复', async () => {
     mounted = mountDialog();
-    const toggle = dialog()?.querySelector<HTMLButtonElement>('[data-settings-toggle="global.futures"]')!;
-    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    const toggle = dialog()?.querySelector<HTMLButtonElement>('[data-settings-toggle="global.futures"] [role="switch"]')!;
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
     await flush(() => { toggle.click(); });
-    expect(toggle.getAttribute('aria-pressed')).toBe('false');
-    expect(toggle.textContent).toBe(DICT_EN['settings.hidden']);
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(dialog()?.textContent).toContain('38 of 39 shown');
     expect(storage.getItem(MODULE_PREFS_KEY)).toContain('"id":"global.futures"');
-    expect(dialog()?.querySelector('[data-settings-row="global.futures"] .is-off')).not.toBeNull();
+    const filter = dialog()!.querySelector<HTMLButtonElement>('button[aria-pressed]')!;
+    await flush(() => filter.click());
+    expect(dialog()?.querySelectorAll('[data-settings-row]')).toHaveLength(1);
+    await flush(() => toggle.click());
+    expect(dialog()?.textContent).toContain(DICT_EN['settings.noHidden']);
+    expect(document.activeElement).toBe(filter);
+    await flush(() => filter.click());
+    expect(dialog()?.querySelectorAll('[data-settings-row]')).toHaveLength(39);
   });
 
   it('上移一行：DOM 顺序变化', async () => {
     mounted = mountDialog();
-    const up = dialog()?.querySelector<HTMLButtonElement>('[data-settings-row="global.movers"] button[aria-label^="Move up"]')!;
+    const grip = dialog()!.querySelector<HTMLButtonElement>('[data-settings-row="global.usGainers"] button[aria-haspopup="menu"]')!;
+    await flush(() => grip.click());
+    const up = [...dialog()!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      .find(button => button.textContent === DICT_EN['settings.moveUp'])!;
     await flush(() => { up.click(); });
     const ids = [...(dialog()?.querySelectorAll('[data-settings-row]') ?? [])].map((node) => node.getAttribute('data-settings-row'));
-    expect(ids).toEqual(['global.cross-asset', 'global.heat', 'global.indices', 'global.movers', 'global.futures']);
+    expect(ids.slice(6, 8)).toEqual(['global.usGainers', 'global.sectors']);
+  });
+
+  it('短列表省去搜索，隐藏项可以移到底部且保持关闭', async () => {
+    mounted = mountDialog({ pageKeys: ['hk'] });
+    const panel = dialog()!;
+    expect(panel.querySelector('input[type="search"]')).toBeNull();
+    const first = panel.querySelector<HTMLElement>('[data-settings-row]')!;
+    const toggle = first.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    await flush(() => toggle.click());
+    await flush(() => first.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click());
+    const last = [...panel.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      .find(button => button.textContent === DICT_EN['settings.last'])!;
+    await flush(() => last.click());
+    expect(panel.querySelector('[data-settings-row]:last-child')).toBe(first);
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
   });
 
   it('恢复默认：清掉这一页的记录', async () => {
     mounted = mountDialog();
-    const toggle = dialog()?.querySelector<HTMLButtonElement>('[data-settings-toggle="global.indices"]')!;
+    const toggle = dialog()?.querySelector<HTMLButtonElement>('[data-settings-toggle="global.indices"] [role="switch"]')!;
     await flush(() => { toggle.click(); });
     const reset = [...(dialog()?.querySelectorAll('button') ?? [])].find((node) => node.textContent === DICT_EN['settings.reset']) as HTMLButtonElement;
     await flush(() => { reset.click(); });
-    expect(dialog()?.querySelector('[data-settings-toggle="global.indices"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(dialog()?.querySelector('[data-settings-toggle="global.indices"] [role="switch"]')?.getAttribute('aria-checked')).toBe('true');
   });
 
   it('Esc 与点遮罩都关闭', async () => {
@@ -107,7 +132,7 @@ describe('SettingsDialog', () => {
     mounted = mountDialog({ onClose });
     await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
     expect(onClose).toHaveBeenCalledTimes(1);
-    const backdrop = document.querySelector<HTMLElement>('.dsh-invest-market-settings-backdrop')!;
+    const backdrop = document.querySelector<HTMLElement>('.stub-modal-mask')!;
     await flush(() => { backdrop.click(); });
     expect(onClose).toHaveBeenCalledTimes(2);
   });

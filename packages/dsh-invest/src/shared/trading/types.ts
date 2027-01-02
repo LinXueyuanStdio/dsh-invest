@@ -254,6 +254,8 @@ export interface Strategy {
   readonly tags?: readonly string[];
   /** 这个策略消费哪些数据源；缺省时由它的 Executor Session 推导。 */
   readonly sourceIds?: readonly string[];
+  /** 每条绑定只限定一个源的行情市场。未指定市场的源仍可由会话推导。 */
+  readonly sourceMarkets?: readonly { readonly sourceId: string; readonly market: string }[];
   /**
    * 单选的风控规则 id（`full-access` / `human-approval` / 插件规则）。
    * 缺省时回落到 Executor Session / 账户的默认规则。

@@ -15,8 +15,10 @@ import {
   gridRows,
   openWatchlist,
   rowTexts,
+  restorePreferences,
   seedWatchlist,
   surface,
+  useChinese,
 } from '../../support/watchlist.ts';
 
 const SHOTS = 'artifacts/e2e';
@@ -289,14 +291,58 @@ test.describe('US-29 自选 AI 列', () => {
     await closeSettings(page);
   });
 
+  test.describe('搜索创建', () => {
+    test.use({ locale: 'zh-CN' });
+    test('匹配到现有列也能预填，添加第二个指标后可放弃并保留搜索', async ({ page }) => {
+      await seedAiWatchlist(page, { columns: [COLUMN_A] });
+      await useChinese(page);
+      try {
+        const settings = await openSettings(page);
+        const search = settings.getByTestId('settings-column-search');
+        await search.fill('名称');
+        await expect(settings.locator('.dsh-invest-watchlist-settings-column.is-add').filter({ hasText: '名称 / 代码' })).toHaveCount(0);
+        await search.fill('多空判断');
+        await settings.getByTestId('settings-ai-run-col-a').first().click();
+        await settings.screenshot({ path: `${SHOTS}/columns-run-zh.png` });
+        await settings.getByRole('button', { name: '返回列设置' }).click();
+        await expect(search).toHaveValue('多空判断');
+        await expect(settings.getByTestId('settings-ai-sub-col-a-add')).toBeVisible();
+        await settings.screenshot({ path: `${SHOTS}/columns-search-zh.png` });
+        await search.fill('结合当天涨跌幅和成交额，给每个标的打 0 到 100 分');
+        await settings.getByTestId('settings-ai-from-search').click();
+        await settings.getByTestId('ai-column-name').fill('多空评分');
+        const model = settings.getByTestId('ai-metric-model-0');
+        await expect(model).toBeEnabled();
+        await model.click();
+        await expect(model).toHaveAttribute('aria-expanded', 'true');
+        await page.getByRole('menuitem', { name: 'Model', exact: true }).click();
+        await expect(model).toHaveAttribute('aria-expanded', 'false');
+        await settings.screenshot({ path: `${SHOTS}/columns-editor-zh.png` });
+        await settings.getByTestId('ai-add-metric').click();
+        await expect(settings.getByTestId('ai-metric-prompt-1')).toBeInViewport();
+        await expect(settings.getByTestId('ai-save')).toBeInViewport();
+        await settings.getByTestId('ai-editor-back').click();
+        await expect(settings.getByTestId('ai-editor-discard')).toBeInViewport();
+        await settings.getByTestId('ai-discard-confirm').click();
+        await expect(search).toHaveValue('结合当天涨跌幅和成交额，给每个标的打 0 到 100 分');
+      } finally {
+        await closeSettings(page);
+        await restorePreferences(page, { languageOnly: true });
+      }
+    });
+  });
+
   test('新建一列表:保存并刷新后出现在表头,删除后消失', async ({ page }) => {
     await seedAiWatchlist(page, { columns: [COLUMN_A] });
     let settings = await openSettings(page);
-    await settings.getByTestId('settings-new-ai').click();
+    await settings.getByTestId('settings-column-search').fill('最近有无事件');
+    await settings.screenshot({ path: `${SHOTS}/29-ai-prompt-search.png` });
+    await settings.getByTestId('settings-ai-from-search').click();
     await expect(settings.getByTestId('settings-pane-ai-editor')).toBeVisible();
+    await expect(settings.getByTestId('ai-metric-prompt-0')).toHaveValue('最近有无事件');
     await settings.getByTestId('ai-column-name').fill('事件日历');
     await settings.getByTestId('ai-metric-label-0').fill('事件');
-    await settings.getByTestId('ai-metric-prompt-0').fill('最近有无事件');
+    await settings.getByTestId('ai-metric-prompt-0').fill('列出近期最重要的一件事');
     await settings.getByTestId('ai-metric-kind-text-0').click();
     await expectAiFieldsFit(settings);
     await settings.screenshot({ path: `${SHOTS}/29-ai-columns-editor.png` });
@@ -311,6 +357,7 @@ test.describe('US-29 自选 AI 列', () => {
     await row.locator('[data-testid^="settings-ai-edit-"]').last().click();
     await expect(settings.getByTestId('ai-column-editor')).toBeVisible();
     await expectAiFieldsFit(settings);
+    await expect(settings.getByTestId('ai-metric-prompt-0')).toHaveValue('列出近期最重要的一件事');
     await settings.screenshot({ path: `${SHOTS}/29-ai-columns-edit.png` });
     await settings.getByTestId('ai-delete').click();
     await settings.getByTestId('ai-delete-confirm').click();
@@ -346,11 +393,16 @@ test.describe('US-29 自选 AI 列', () => {
   });
 
   test('390px:设置里的 AI 编辑器字段不溢出', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
     await page.setViewportSize({ width: 390, height: 844 });
     await seedAiWatchlist(page, { columns: [COLUMN_A] });
     const settings = await openSettings(page);
-    await settings.getByTestId('settings-new-ai').click();
+    await settings.getByTestId('settings-column-search').fill('给每个标的打分');
+    await settings.screenshot({ path: `${SHOTS}/29-ai-search-390.png` });
+    await settings.getByTestId('settings-ai-from-search').click();
     await expect(settings.getByTestId('settings-pane-ai-editor')).toBeVisible();
+    await expect(settings.getByTestId('ai-metric-prompt-0')).toHaveValue('给每个标的打分');
+    await expect(settings.getByTestId('ai-save')).toBeInViewport();
     await expectAiFieldsFit(settings);
     const width = await settings.getByTestId('ai-column-name').evaluate((element) => element.getBoundingClientRect().width);
     expect(width).toBeGreaterThan(80);

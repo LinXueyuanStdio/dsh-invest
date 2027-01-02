@@ -243,6 +243,8 @@ export const QUOTES_MAX_SYMBOLS = 100;
 
 /** 批量报价里的一只。 */
 export interface BatchQuote {
+  readonly limitUp?: number;
+  readonly limitDown?: number;
   /** 带市场前缀的代码（`sh600519`）。 */
   readonly symbol: string;
   readonly price: number;

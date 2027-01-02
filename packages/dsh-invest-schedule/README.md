@@ -21,7 +21,7 @@ DSH 插件：invest 的**自动化任务**。到点运行一个具名处理器�
   `define` 由服务驱动（timer、单实例、超时、补跑）。三条内置（catalog / lake / executor）
   走 `declare`。
 - **本包**：tasks / runs / hits 三张表、任务 CRUD、处理器注册、HTTP、
-  `me.schedule.event-alert.*` / `me.schedule.price-alert.*` 动作、
+  `schedule.event_alert.*` / `schedule.price_alert.*` 动作、
   页面。每条任务用 `ctx.investSchedule.define` 注册进 core，时间完全交给 core。
 - **本包提供的 `ctx.investScheduleTasks`**：功能包注册任务处理器、读任务与运行记录。
   它不提供 `declare` / `define`；任务处理器由调度器在宿主里执行。
@@ -169,13 +169,13 @@ v1 一条预警一条规则，周期只做 `1m / 5m / 15m / 30m / 1h`。
 
 core 提供 mux kind `alerts`（journal，key `{ alertId? }`）与
 `ctx.investAlertStream`。schedule 在 `hit` / `changed` / `status` 时 publish；
-agent 用 `executor.subscribe`（`{ kind:'alerts', key:{alertId?} }`）或 executor session 的
-`subscribe` action 收命中，用 `executor.unsubscribe` / `unsubscribe` 退订；浏览器用
+执行会话用 `executor.subscribe` 传 `executorSessionId` 和 `kind: "alerts"`，用 `executor.unsubscribe` 传 `executorSessionId` 和 `subscriptionId` 退订。
+独立研究用 `data.subscribe` 和 `data.unsubscribe`，省略 `executorSessionId`。两种订阅均可加 `alertId` 限定预警。浏览器用
 `ctx.invest.alerts`。`agentSessionIds` 决定命中是否直接写进 agent 会话：
 空数组只写 `price_hits` 并发布 mux 事件；非空时逐个目标 `agent.followup`。
 离线与已归档会话只跳过，不激活、不唤醒；子 agent 会话同样只在活着时投递。
 agent 订阅是独立通道，收不收 mux 事件与投递目标无关。订阅目前不按 owner
-过滤（有 executor session 的 agent 可按 alertId 或空 key 订阅）。页面收到事件后
+过滤（省略 alertId 会接收所有预警）。页面收到事件后
 合并 `refresh()`，10 秒轮询保留为断线兜底。
 
 ### 全局 outbox 与消息中心
@@ -219,13 +219,13 @@ agent 订阅是独立通道，收不收 mux 事件与投递目标无关。订阅
 
 ## 动作
 
-事件提醒一组 `me.schedule.event-alert.{list,create,update,pause,resume,run,lastResult}`：
+事件提醒一组 `schedule.event_alert.{list,create,update,pause,resume,run,read_history}`：
 `create` 只建 `event-alert` 任务，`payload = { spec }` 且节奏从 `spec.every` 推出；
 `payload.spec.agentSessionIds` 是投递目标（省略时用动作上下文会话，`[]` 只记录）；
 任务上的 `sessionId` 记录创建它的会话。`update` 的 `workspace: null` 清成全局；
 `list` 只列事件提醒。动作只操作持久任务，不暴露 `declare` / `define`。
 
-价格预警一组 `me.schedule.price-alert.{list,create,update,pause,resume,remove,lastEvent}`；
+价格预警一组 `schedule.price_alert.{list,create,update,pause,resume,remove,read_history}`；
 `create` 的 `agentSessionIds` 决定投递目标；省略时用动作上下文会话作默认，显式空数组
 表示只记录命中。`update` 省略时保留原目标，传 `[]` 或 `null` 清空。
 

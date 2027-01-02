@@ -27,6 +27,7 @@ describe('apply', () => {
       'bis:credit-gap',
       'bis:house-price',
       'bis:reer',
+      'bis:policy-board',
     ]);
     expect(datasets.every((one) => one.plugin === 'dsh-invest-provider-bis')).toBe(true);
     for (const dispose of disposers) dispose();

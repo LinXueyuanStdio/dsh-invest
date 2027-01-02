@@ -280,6 +280,7 @@ interface FetchOptions {
 
 /** `/sources` 的默认替身:资产/市场类别来自投影,不是客户端常量。 */
 const ENUMERABLE = { capabilities: { enumerate: true } } as const;
+const INDEX_SOURCE = { id: 'tencent.index', label: { zh: '指数', en: 'Index' }, assetClass: 'index', venue: ENUMERABLE };
 
 const DEFAULT_SOURCES = [
   { id: 'binance', label: { zh: '币安', en: 'Binance' }, assetClass: 'crypto', marketType: 'spot', venue: ENUMERABLE },
@@ -562,6 +563,11 @@ const MENU_LIST_CLASS: Readonly<Record<string, string>> = {
 
 /** 按属性或菜单的开类找节点。 */
 function part(view: ReturnType<typeof mount>, testId: string): HTMLElement | undefined {
+  if (testId.startsWith('confirm-')) {
+    const modal = [...document.querySelectorAll<HTMLElement>('.dsh-invest-watchlist-confirm-box')].at(-1);
+    if (testId === 'confirm-remove') return modal;
+    return modal?.querySelector<HTMLElement>('[data-testid="' + testId + '"]') ?? undefined;
+  }
   const list = MENU_LIST_CLASS[testId];
   if (list !== undefined) {
     return (document.querySelector(`.dsh-invest-watchlist-${list}`) ?? undefined) as HTMLElement | undefined;
@@ -575,7 +581,6 @@ function part(view: ReturnType<typeof mount>, testId: string): HTMLElement | und
  * `search` 是图标 + 输入框两个兄弟节点(没有包裹元素),所以取输入框当锚点。
  */
 const HOTBAR_SELECTOR: Readonly<Record<HotbarKey, string>> = {
-  group: '[data-testid="group-tabs"]',
   search: 'input[type="search"]',
   filter: '[data-testid="filter-button"]',
   rowmode: '.is-rowmode-anchor',
@@ -590,7 +595,6 @@ const HOTBAR_SELECTOR: Readonly<Record<HotbarKey, string>> = {
  * @returns 节点,或 null。
  */
 function hotbarPart(view: ReturnType<typeof mount>, key: HotbarKey): Element | null {
-  if (key === 'group') return part(view, 'group-tabs') ?? null;
   return part(view, 'watchlist-toolbar')?.querySelector(HOTBAR_SELECTOR[key]) ?? null;
 }
 
@@ -608,7 +612,7 @@ function seedTablePrefs(patch: Partial<typeof DEFAULT_TABLE_PREFS> = {}): void {
 /** 打开设置弹层并切到某个分区。 */
 async function openSettingsTab(
   view: ReturnType<typeof mount>,
-  key: 'tableSettings.appearance' | 'tableSettings.hotbar' | 'tableSettings.watchlists',
+  key: 'tableSettings.appearance' | 'tableSettings.hotbar' | 'tableSettings.watchlists' | 'tableSettings.cards',
 ): Promise<void> {
   await click(part(view, 'table-settings-button'));
   const tab = [...document.querySelectorAll('.dsh-invest-watchlist-settings-tab')]
@@ -616,11 +620,10 @@ async function openSettingsTab(
   await click(tab);
 }
 
-/** 设置面板里某一行开关的 input(按行文本里的标签找)。 */
-function settingsSwitch(label: string): HTMLInputElement | null {
-  const row = [...document.querySelectorAll('.dsh-invest-watchlist-settings-toggle')]
-    .find((one) => one.textContent?.includes(label));
-  return (row?.querySelector('input') ?? null) as HTMLInputElement | null;
+/** 用宿主开关的可访问名称找外观选项，避免说明文案也命中。 */
+function settingsSwitch(label: string): HTMLButtonElement | null {
+  return [...document.querySelectorAll<HTMLButtonElement>('[role="switch"]')]
+    .find((control) => control.getAttribute('aria-label') === label) ?? null;
 }
 
 /** 当前交给 GridTable 的呈现选项(替身把它原样打印出来)。 */
@@ -815,6 +818,79 @@ describe('数据态', () => {
     await flush(async () => { await Promise.resolve(); });
     expect(fake.calls.filter((call) => call.url.includes('/watchlist'))).toHaveLength(0);
     expect(view.text()).toContain(DICT_EN['surface.loading']);
+    view.unmount();
+  });
+});
+
+describe('行情卡片', () => {
+  it('空表仍展示六个指数和走势，打开详情携带市场身份', async () => {
+    makeFetch({ ...baseDocument(), items: [] }, { sources: [INDEX_SOURCE] });
+    const openInstrument = vi.fn();
+    const { view } = render({}, { openInstrument });
+    await flush(() => new Promise((resolve) => setTimeout(resolve, 180)));
+    const strip = part(view, 'quote-cards')!;
+    expect(strip.previousElementSibling).toBe(part(view, 'group-tabs'));
+    expect(strip.nextElementSibling).toBe(part(view, 'watchlist-toolbar'));
+    expect([...strip.children].map((one) => one.getAttribute('data-ticker')))
+      .toEqual(['sh000001', 'sz399001', 'sz399006', 'sh000688', 'sh000300', 'sh000905']);
+    expect(strip.firstElementChild?.textContent).toContain('+1.00%');
+    expect(strip.querySelector('svg linearGradient')).not.toBeNull();
+    await click(strip.firstElementChild);
+    expect(openInstrument.mock.calls[0]?.[0]).toMatchObject({ venue: 'tencent.index', market: 'stock', ticker: 'sh000001' });
+    expect(openInstrument.mock.calls[0]?.[1]).toBe('index');
+    view.unmount();
+  });
+
+  it('勾选、移动、移除即时更新，清空后可从表格设置恢复', async () => {
+    makeFetch();
+    seedTablePrefs({ cards: DEFAULT_TABLE_PREFS.cards.slice(0, 2) });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.cards');
+    const pane = document.querySelector('[data-testid="settings-pane-cards"]')!;
+    await click(pane.querySelector('[role="listitem"] button:nth-child(2)'));
+    expect(part(view, 'quote-cards')?.firstElementChild?.getAttribute('data-ticker')).toBe('sz399001');
+    await click(pane.querySelector('input'));
+    expect(part(view, 'quote-cards')?.children).toHaveLength(1);
+    await click(pane.querySelector('[data-ticker="sh000001"] button:last-child'));
+    expect(part(view, 'quote-cards')).toBeFalsy();
+    expect(readTablePrefs().cards).toEqual([{ ...DEFAULT_TABLE_PREFS.cards[1], hidden: true }]);
+    await click(pane.querySelector('.dsh-invest-watchlist-settings-reset'));
+    expect(part(view, 'quote-cards')?.children).toHaveLength(6);
+    view.unmount();
+  });
+
+  it('添加预选指数，可以切到其它类型，多选只更新卡片', async () => {
+    const fake = makeFetch(baseDocument(), {
+      sources: [...DEFAULT_SOURCES, INDEX_SOURCE],
+      catalog: {
+        search: (q, _offset, venues) => ({
+          ok: true, q, limit: 800, total: 1,
+          rows: venues?.includes('tencent.index')
+            ? [{ venue: 'tencent.index', market: 'stock', ticker: 'sh000016', description: 'SSE 50' }]
+            : [{ venue: 'binance', market: 'spot', ticker: 'ETHUSDT', base: 'ETH', quote: 'USDT' }],
+        }),
+      },
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.cards');
+    await click(document.querySelector('[data-testid="cards-add"]'));
+    expect(document.querySelector('[data-testid="add-tab-index"]')?.classList.contains('is-active')).toBe(true);
+    for (const ticker of ['sh000016', 'ETHUSDT']) {
+      if (ticker === 'ETHUSDT') await click(document.querySelector('[data-testid="add-tab-crypto"]'));
+      await flush(() => new Promise((resolve) => setTimeout(resolve, 350)));
+      const check = document.querySelector('.dsh-invest-watchlist-add-row input[type="checkbox"]');
+      expect(check).not.toBeNull();
+      await click(check);
+    }
+    await click(document.querySelector('[data-testid="batch-submit"]'));
+    expect(readTablePrefs().cards.slice(6)).toMatchObject([
+      { venue: 'tencent.index', market: 'stock', ticker: 'sh000016' },
+      { venue: 'binance', market: 'spot', ticker: 'ETHUSDT' },
+    ]);
+    expect(document.querySelector('[data-testid="settings-pane-cards"]')).not.toBeNull();
+    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false);
     view.unmount();
   });
 });
@@ -1197,7 +1273,7 @@ describe('视图弹层(列)', () => {
     const popover = part(view, 'columns-popover');
     expect(popover?.textContent ?? '').toContain(DICT_EN['field.high']);
     expect(popover?.textContent ?? '').toContain(DICT_EN['field.pe']);
-    expect(popover?.querySelectorAll('.dsh-invest-watchlist-check')).toHaveLength(12);
+    expect(popover?.querySelectorAll('.dsh-invest-watchlist-check')).toHaveLength(17);
     view.unmount();
   });
 
@@ -1210,12 +1286,15 @@ describe('视图弹层(列)', () => {
     expect(part(view, 'sort-select')).toBeUndefined();
     expect(part(view, 'sort-dir')).toBeUndefined();
     const rows = [...(part(view, 'columns-popover')?.querySelectorAll('.dsh-invest-watchlist-check') ?? [])];
-    expect(rows).toHaveLength(10);
+    expect(rows).toHaveLength(15);
     for (const row of rows) {
       expect(row.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
       expect(row.querySelectorAll('input[type="number"]')).toHaveLength(1);
       expect(row.querySelectorAll('button')).toHaveLength(2);
     }
+    expect(rows[0]?.querySelector('input[type="checkbox"]:checked:disabled')).not.toBeNull();
+    expect(rows[0]?.querySelector('input[type="number"]:enabled')).not.toBeNull();
+    expect(rows[1]?.querySelector('input[type="checkbox"]:enabled')).not.toBeNull();
     // 上/下按钮的读屏名是「动作 + 列名」,不是内部 id + up/down。
     const nameRowButtons = rows[0]?.querySelectorAll('button') ?? [];
     expect(nameRowButtons[0]?.getAttribute('aria-label'))
@@ -1864,41 +1943,21 @@ describe('更多交互', () => {
     view.unmount();
   });
 
-  it('确认弹层:role=dialog + aria-modal + 标题;Tab/Shift+Tab 不离开弹层', async () => {
+  it('移除确认交给宿主 Modal，标明代码并默认聚焦取消', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'select-first'));
     await click(part(view, 'key-delete'));
-    const dialog = part(view, 'confirm-remove') as HTMLElement;
-    expect(dialog.getAttribute('role')).toBe('dialog');
-    expect(dialog.getAttribute('aria-modal')).toBe('true');
-    const labelId = dialog.getAttribute('aria-labelledby') ?? '';
-    expect(document.getElementById(labelId)?.textContent)
-      .toBe(interpolate(DICT_EN['confirm.remove'], { code: '0' }));
-
-    const cancel = part(view, 'confirm-cancel');
-    const accept = part(view, 'confirm-accept');
-    // 打开即聚焦「取消」(默认安全的一侧)。
-    expect(document.activeElement).toBe(cancel);
-    const tab = async (shiftKey = false): Promise<void> => {
-      await flush(() => {
-        document.dispatchEvent(new KeyboardEvent('keydown', {
-          key: 'Tab', shiftKey, bubbles: true, cancelable: true,
-        }));
-      });
-    };
-    await tab();
-    expect(document.activeElement).toBe(accept);
-    await tab();
-    expect(document.activeElement).toBe(cancel);
-    await tab(true);
-    expect(document.activeElement).toBe(accept);
+    const dialog = part(view, 'confirm-remove');
+    expect(dialog?.getAttribute('aria-modal')).toBe('true');
+    expect(dialog?.getAttribute('aria-label')).toBe(interpolate(DICT_EN['confirm.remove'], { code: '0' }));
+    expect(document.activeElement).toBe(part(view, 'confirm-cancel'));
     await answerRemove(view, false);
     view.unmount();
   });
 
-  it('两个面板同时挂载时确认弹层标题 id 不冲突(useId)', async () => {
+  it('两个面板同时请求移除时，Escape 只取消最上层确认', async () => {
     makeFetch();
     const first = render();
     const second = render();
@@ -1907,18 +1966,15 @@ describe('更多交互', () => {
       await click(part(view, 'select-first'));
       await click(part(view, 'key-delete'));
     }
-    const ids = [first.view, second.view]
-      .map((view) => part(view, 'confirm-remove')?.getAttribute('aria-labelledby') ?? '');
-    expect(ids[0]).not.toBe('');
-    expect(ids[1]).not.toBe('');
-    expect(ids[0]).not.toBe(ids[1]);
-    // 每个 aria-labelledby 都指向自己那份标题。
-    for (const view of [first.view, second.view]) {
-      const id = part(view, 'confirm-remove')?.getAttribute('aria-labelledby') ?? '';
-      expect(document.getElementById(id)).not.toBeNull();
-    }
+    const dialogs = () => document.querySelectorAll('.dsh-invest-watchlist-confirm-box[role="dialog"]');
+    const lower = dialogs()[0];
+    expect(dialogs()).toHaveLength(2);
+    await flush(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    expect(dialogs()).toHaveLength(1);
+    expect(dialogs()[0]).toBe(lower);
     await answerRemove(first.view, false);
-    await answerRemove(second.view, false);
     first.view.unmount();
     second.view.unmount();
   });
@@ -2057,13 +2113,14 @@ describe('窄表面的列与横向滚动', () => {
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(400); });
     const narrow = columnIds(view);
-    // 默认可见:name/price/amount/spark/status —— pct 已合并进 price 列。
+    // 涨幅已合并进 price 列。
     expect(narrow).toEqual([
       'dsh-invest-watchlist:name',
+      'dsh-invest-watchlist:spark',
       'dsh-invest-watchlist:price',
       'dsh-invest-watchlist:amount',
-      'dsh-invest-watchlist:spark',
       'dsh-invest-watchlist:status',
+      'dsh-invest-watchlist:source',
     ]);
     await flush(() => { resize.resize(500); });
     expect(columnIds(view)).toEqual(narrow);
@@ -2078,13 +2135,13 @@ describe('窄表面的列与横向滚动', () => {
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(700); });
-    expect(columnIds(view)).toHaveLength(5);
+    expect(columnIds(view)).toHaveLength(6);
     expect(columnIds(view)).toContain('dsh-invest-watchlist:amount');
     expect(columnIds(view)).not.toContain('dsh-invest-watchlist:chg');
     view.unmount();
   });
 
-  it('缩放不改视图:不发 PUT;列菜单仍有全部 10 列', async () => {
+  it('缩放不改视图:不发 PUT;列菜单仍有全部 15 列', async () => {
     const fake = makeFetch();
     const resize = stubResizeObserver();
     const { view } = render();
@@ -2092,7 +2149,7 @@ describe('窄表面的列与横向滚动', () => {
     await flush(() => { resize.resize(400); });
     expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false);
     await click(part(view, 'columns-button'));
-    expect(part(view, 'columns-popover')?.querySelectorAll('input[type="checkbox"]')).toHaveLength(10);
+    expect(part(view, 'columns-popover')?.querySelectorAll('input[type="checkbox"]')).toHaveLength(15);
     view.unmount();
   });
 
@@ -2340,9 +2397,7 @@ describe('表格样式契约', () => {
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-table::-webkit-scrollbar \{[^}]*height: 9px/);
   });
 
-  it('移除确认是面板内的一层 role=dialog(不是原生 confirm)', () => {
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-confirm \{[^}]*position: absolute/);
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-confirm \{[^}]*inset: 0/);
+  it('移除确认的破坏性按钮使用错误色', () => {
     // 破坏性按钮用 error 令牌,不是 --wl-up:后者在 intl 配色里是绿色。
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-button\.is-danger \{[^}]*color: var\(--dsw-alias-state-error-primary, #f6465d\)/);
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-button\.is-danger \{[^}]*border-color: var\(--dsw-alias-state-error-primary, #f6465d\)/);
@@ -2384,16 +2439,20 @@ describe('批量加入', () => {
     }
   });
 
-  it('手动输入 tencent:600519 直接加入当前分组', async () => {
+  it('搜索框输入 tencent:600519 后回车直接加入当前分组', async () => {
     const fake = makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'batch-add-button'));
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    const input = document.querySelector('[data-testid="batch-manual-input"]');
-    expect(input).not.toBeNull();
-    await typeInto(input!, 'tencent:600519');
-    await click(document.querySelector('[data-testid="batch-manual-add"]'));
+    const dialog = document.querySelector('[data-testid="batch-dialog"]')!;
+    expect(dialog.querySelectorAll('input:not([type="checkbox"])')).toHaveLength(1);
+    const input = dialog.querySelector<HTMLInputElement>('[data-testid="batch-input"]')!;
+    await typeInto(input, 'tencent:600519');
+    await flush(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(input.value).toBe('');
     await flush(async () => { await Promise.resolve(); });
     const put = fake.calls.find((call) => call.method === 'PUT');
     expect(put?.body).toMatchObject({
@@ -2404,15 +2463,17 @@ describe('批量加入', () => {
     view.unmount();
   });
 
-  it('手动输入的行在目录里取名字与市场键,一起写入', async () => {
+  it('搜索框按指定数据源查目录，添加时一起写入名字与市场键', async () => {
     const fake = makeFetch(undefined, {
       catalog: {
-        search: () => ({
+        search: (q, _offset, venues) => ({
           ok: true,
-          q: '600519',
+          q,
           limit: 8,
           total: 1,
-          rows: [{ venue: 'tencent', ticker: '600519', market: 'stock', name: '贵州茅台' }],
+          rows: q === '600519' && venues?.[0] === 'tencent'
+            ? [{ venue: 'tencent', ticker: '600519', market: 'stock', name: '贵州茅台' }]
+            : [],
         }),
       },
     });
@@ -2420,7 +2481,9 @@ describe('批量加入', () => {
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'batch-add-button'));
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    await typeInto(document.querySelector('[data-testid="batch-manual-input"]')!, 'tencent:600519');
+    await typeInto(document.querySelector('[data-testid="batch-input"]')!, 'tencent:600519');
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 300); }); });
+    expect(document.querySelector('.dsh-invest-watchlist-add-row')?.textContent).toContain('贵州茅台');
     await click(document.querySelector('[data-testid="batch-manual-add"]'));
     await flush(async () => { await Promise.resolve(); });
     const put = fake.calls.find((call) => call.method === 'PUT');
@@ -2449,7 +2512,7 @@ describe('批量加入', () => {
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'batch-add-button'));
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    await typeInto(document.querySelector('[data-testid="batch-manual-input"]')!, 'tencent:600519');
+    await typeInto(document.querySelector('[data-testid="batch-input"]')!, 'tencent:600519');
     await click(document.querySelector('[data-testid="batch-manual-add"]'));
     await flush(async () => { await Promise.resolve(); });
     const put = fake.calls.find((call) => call.method === 'PUT');
@@ -2459,18 +2522,20 @@ describe('批量加入', () => {
     view.unmount();
   });
 
-  it('裸 A 股代码被拒绝:不再猜一个默认交易所', async () => {
+  it('搜索框输入裸 A 股代码只搜索，不直接添加', async () => {
     const fake = makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'batch-add-button'));
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    await typeInto(document.querySelector('[data-testid="batch-manual-input"]')!, '600519');
-    await click(document.querySelector('[data-testid="batch-manual-add"]'));
-    await flush(async () => { await Promise.resolve(); });
+    const input = document.querySelector('[data-testid="batch-input"]')!;
+    await typeInto(input, '600519');
+    expect(document.querySelector('[data-testid="batch-manual-add"]')).toBeNull();
+    await flush(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
     expect(fake.calls.find((call) => call.method === 'PUT')).toBeUndefined();
-    expect(document.querySelector('.dsh-invest-watchlist-add-manual-error')?.textContent)
-      .toBe(DICT_EN['add.manualInvalid']);
+    expect(document.querySelector('[role="alert"]')).toBeNull();
     view.unmount();
   });
 
@@ -2480,7 +2545,7 @@ describe('批量加入', () => {
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'batch-add-button'));
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    await typeInto(document.querySelector('[data-testid="batch-manual-input"]')!, 'nasdaq:aapl');
+    await typeInto(document.querySelector('[data-testid="batch-input"]')!, 'nasdaq:aapl');
     await click(document.querySelector('[data-testid="batch-manual-add"]'));
     await flush(async () => { await Promise.resolve(); });
     expect(fake.calls.find((call) => call.method === 'PUT')).toBeUndefined();
@@ -2515,7 +2580,7 @@ describe('批量加入', () => {
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'batch-add-button'));
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    await typeInto(document.querySelector('[data-testid="batch-manual-input"]')!, 'tencent:600519');
+    await typeInto(document.querySelector('[data-testid="batch-input"]')!, 'tencent:600519');
     await click(document.querySelector('[data-testid="batch-manual-add"]'));
     await flush(async () => { await Promise.resolve(); });
     expect(fake.calls.find((call) => call.method === 'PUT')).toBeUndefined();
@@ -3114,21 +3179,16 @@ describe('表格设置', () => {
     view.unmount();
   });
 
-  it('打开设置,切外观,并在工具栏开关后隐藏分组控件', async () => {
+  it('工具栏不能隐藏分组，改变其他控件后分组仍然显示', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
-    await click(part(view, 'table-settings-button'));
-    const dialog = document.querySelector('[data-testid="watchlist-surface"] .dsh-invest-watchlist-settings')
-      ?? document.querySelector('.dsh-invest-watchlist-settings');
-    expect(dialog).not.toBeNull();
-    await click([...document.querySelectorAll('button')].find((one) => one.textContent === DICT_EN['tableSettings.hotbar']));
-    // 工具栏控件现在是带顺序/拖动的行(键名就是 data-hotbar-key),不再是普通 toggle。
-    const groupToggle = hotbarRow('group')?.querySelector('input');
-    expect(groupToggle).not.toBeNull();
-    await click(groupToggle);
+    await openSettingsTab(view, 'tableSettings.hotbar');
+    expect(hotbarRowKeys()).not.toContain('group');
+    await click(hotbarRow('filter')?.querySelector('[role="switch"]'));
     await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
-    expect(part(view, 'watchlist-surface')?.className).toContain('hotbar-no-group');
+    expect(part(view, 'watchlist-surface')?.className).toContain('hotbar-no-filter');
+    expect(part(view, 'group-tabs')).not.toBeNull();
     view.unmount();
   });
 
@@ -3145,9 +3205,7 @@ describe('表格设置', () => {
     await click(part(view, 'table-settings-button'));
     await click([...document.querySelectorAll('button')]
       .find((one) => one.textContent === DICT_EN['tableSettings.appearance']));
-    const fullNames = [...document.querySelectorAll('.dsh-invest-watchlist-settings-toggle')]
-      .find((row) => row.textContent?.includes(DICT_EN['tableSettings.fullNames']))
-      ?.querySelector('input');
+    const fullNames = settingsSwitch(DICT_EN['tableSettings.fullNames']);
     expect(fullNames).not.toBeNull();
     await click(fullNames);
     await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
@@ -3171,9 +3229,7 @@ describe('表格设置', () => {
     await click(part(first.view, 'table-settings-button'));
     await click([...document.querySelectorAll('button')]
       .find((one) => one.textContent === DICT_EN['tableSettings.appearance']));
-    const toggle = [...document.querySelectorAll('.dsh-invest-watchlist-settings-toggle')]
-      .find((row) => row.textContent?.includes(DICT_EN['tableSettings.fullNames']))
-      ?.querySelector('input');
+    const toggle = settingsSwitch(DICT_EN['tableSettings.fullNames']);
     expect(toggle).not.toBeNull();
     await click(toggle);
     await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
@@ -3202,7 +3258,7 @@ describe('表格设置', () => {
      */
     seedTablePrefs({
       openGroupId: 'g2',
-      hotbarOrder: ['more', 'columns', 'rowmode', 'filter', 'search', 'group'],
+      hotbarOrder: ['more', 'columns', 'rowmode', 'filter', 'search'],
     });
     makeFetch();
     const first = render();
@@ -3216,9 +3272,7 @@ describe('表格设置', () => {
     await click(part(first.view, 'table-settings-button'));
     await click([...document.querySelectorAll('button')]
       .find((one) => one.textContent === DICT_EN['tableSettings.appearance']));
-    const toggle = [...document.querySelectorAll('.dsh-invest-watchlist-settings-toggle')]
-      .find((row) => row.textContent?.includes(DICT_EN['tableSettings.fullNames']))
-      ?.querySelector('input');
+    const toggle = settingsSwitch(DICT_EN['tableSettings.fullNames']);
     await click(toggle);
 
     // 第二个表面**没有重新挂载**,只是订阅到了同一次写入。
@@ -3228,7 +3282,7 @@ describe('表格设置', () => {
     expect(readTablePrefs()).toMatchObject({
       fullNames: false,
       openGroupId: 'g2',
-      hotbarOrder: ['more', 'columns', 'rowmode', 'filter', 'search', 'group'],
+      hotbarOrder: ['more', 'columns', 'rowmode', 'filter', 'search'],
     });
     first.view.unmount();
     second.view.unmount();
@@ -3244,7 +3298,7 @@ describe('表格设置', () => {
 
 describe('工具栏顺序与显隐', () => {
   it('按 hotbarOrder 画:顺序真的换了,每个控件仍只有一个', async () => {
-    seedTablePrefs({ hotbarOrder: ['more', 'search', 'filter', 'rowmode', 'columns', 'group'] });
+    seedTablePrefs({ hotbarOrder: ['more', 'search', 'filter', 'rowmode', 'columns'] });
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
@@ -3472,7 +3526,7 @@ describe('表格设置:配色开关', () => {
     await flush(async () => { await Promise.resolve(); });
     await openSettingsTab(view, 'tableSettings.appearance');
 
-    const strength = (): HTMLInputElement | null =>
+    const strength = (): HTMLButtonElement | null =>
       settingsSwitch(DICT_EN['tableSettings.colorStrength']);
     expect(strength()?.disabled).toBe(false);
     expect(document.querySelector('[data-testid="settings-note-colorStrength"]')).toBeNull();
@@ -3486,7 +3540,7 @@ describe('表格设置:配色开关', () => {
     // 重新打开上色:开关回到可用,存的 true 还在。
     await click(settingsSwitch(DICT_EN['tableSettings.colorBySign']));
     expect(strength()?.disabled).toBe(false);
-    expect(strength()?.checked).toBe(true);
+    expect(strength()?.getAttribute('aria-checked')).toBe('true');
     view.unmount();
   });
 
@@ -3505,15 +3559,31 @@ describe('表格设置:配色开关', () => {
     expect(root()?.className).toContain('is-hide-icons');
     expect(root()?.className).not.toContain('is-monochrome-icons');
     expect(readTablePrefs().iconStyle).toBe('hide');
+    const icons = () => document.querySelectorAll('[data-testid="appearance-preview"] img[data-icon]');
+    expect(icons()).toHaveLength(0);
 
     await click(segment(DICT_EN['tableSettings.monochrome']));
     expect(root()?.className).toContain('is-monochrome-icons');
     expect(root()?.className).not.toContain('is-hide-icons');
     expect(readTablePrefs().iconStyle).toBe('monochrome');
+    expect(icons()).toHaveLength(2);
+    expect(icons()[0]?.getAttribute('data-icon')).toBe('monochrome');
     view.unmount();
   });
 
-  it('汇总行也在外观里:关掉真的少一段、状态行补回只数与均值', async () => {
+  it('内嵌详情开关控制选中标的的下方详情', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'select-first'));
+    expect(view.query('.dsh-invest-watchlist-detail')).toBeTruthy();
+    await openSettingsTab(view, 'tableSettings.appearance');
+    await click(settingsSwitch(DICT_EN['tableSettings.symbolPanel']));
+    expect(view.query('.dsh-invest-watchlist-detail')).toBeFalsy();
+    view.unmount();
+  });
+
+  it('状态栏成交额关闭后保留数量与平均涨跌幅', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
@@ -3580,7 +3650,7 @@ describe('表格设置:宿主设置状态', () => {
     const compact = document.querySelector('[data-testid="settings-density-compact"]') as HTMLButtonElement;
     const comfortable = document.querySelector('[data-testid="settings-density-comfortable"]') as HTMLButtonElement;
     // 读到的是真实值,所以标出当前项;不可写,所以不能再点。
-    expect(compact.className).toContain('is-active');
+    expect(compact.getAttribute('aria-pressed')).toBe('true');
     expect(compact.disabled).toBe(true);
     expect(comfortable.disabled).toBe(true);
     await click(compact);
@@ -3597,6 +3667,8 @@ describe('表格设置:宿主设置状态', () => {
     await flush(async () => { await Promise.resolve(); });
     await openSettingsTab(view, 'tableSettings.hotbar');
 
+    expect(document.querySelector('[data-testid="settings-hotbar-hidden-note"]')).toBeNull();
+    await click(hotbarRow('search')?.querySelector('[role="switch"]'));
     expect(document.querySelector('[data-testid="settings-hotbar-hidden-note"]')?.textContent)
       .toBe(DICT_EN['tableSettings.hiddenControls']);
     view.unmount();
@@ -3604,26 +3676,26 @@ describe('表格设置:宿主设置状态', () => {
 });
 
 describe('表格设置:工具栏顺序', () => {
-  it('列表与预览同源:六个键都在(含行模式),预览按 hotbarOrder 画', async () => {
-    seedTablePrefs({ hotbarOrder: ['more', 'search', 'filter', 'rowmode', 'columns', 'group'] });
+  it('列表与预览同源:五个键都在(含行模式),预览按 hotbarOrder 画', async () => {
+    seedTablePrefs({ hotbarOrder: ['more', 'search', 'filter', 'rowmode', 'columns'] });
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await openSettingsTab(view, 'tableSettings.hotbar');
 
-    const order = ['more', 'search', 'filter', 'rowmode', 'columns', 'group'];
+    const order = ['more', 'search', 'filter', 'rowmode', 'columns'];
     expect(previewKeys()).toEqual(order);
     // 预览不是另一份假清单:标签与工具栏同源(同一批字典 key)。
     expect([...document.querySelectorAll('[data-testid="hotbar-preview"] [data-hotbar-key]')]
-      .map((one) => one.textContent)).toEqual([
+      .map((one) => one.getAttribute('aria-label'))).toEqual([
       DICT_EN['chrome.more'],
       DICT_EN['surface.search'],
       DICT_EN['filter.title'],
       DICT_EN['rowMode.title'],
       DICT_EN['chrome.columns'],
-      DICT_EN['surface.groups'],
     ]);
-    // 设置列表也是这六个键、同一个顺序;行模式曾经漏在这里。
+    expect(document.querySelector('[data-testid="hotbar-preview"]')?.firstElementChild?.getAttribute('aria-label'))
+      .toBe(DICT_EN['batch.open']);
     expect(hotbarRowKeys()).toEqual(order);
     for (const key of order) expect(hotbarRow(key as HotbarKey)).not.toBeNull();
     view.unmount();
@@ -3641,7 +3713,7 @@ describe('表格设置:工具栏顺序', () => {
       );
     });
 
-    const moved = ['group', 'search', 'filter', 'columns', 'rowmode', 'more'];
+    const moved = ['search', 'filter', 'columns', 'rowmode', 'more'];
     expect(readTablePrefs().hotbarOrder).toEqual(moved);
     expect(previewKeys()).toEqual(moved);
     expect(hotbarRowKeys()).toEqual(moved);
@@ -3660,7 +3732,7 @@ describe('表格设置:工具栏顺序', () => {
   });
 
   it('Alt+ArrowDown 下移;两端不越界', async () => {
-    seedTablePrefs({ hotbarOrder: ['more', 'columns', 'rowmode', 'filter', 'search', 'group'] });
+    seedTablePrefs({ hotbarOrder: ['more', 'columns', 'rowmode', 'filter', 'search'] });
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
@@ -3676,14 +3748,14 @@ describe('表格设置:工具栏顺序', () => {
 
     // 两端夹住:第一项再上移、最后一项再下移都不改变任何东西。
     await nudge('more', 'ArrowUp');
-    await nudge('group', 'ArrowDown');
+    await nudge('search', 'ArrowDown');
     expect(readTablePrefs().hotbarOrder)
-      .toEqual(['more', 'columns', 'rowmode', 'filter', 'search', 'group']);
+      .toEqual(['more', 'columns', 'rowmode', 'filter', 'search']);
 
     await nudge('rowmode', 'ArrowDown');
     expect(readTablePrefs().hotbarOrder)
-      .toEqual(['more', 'columns', 'filter', 'rowmode', 'search', 'group']);
-    expect(previewKeys()).toEqual(['more', 'columns', 'filter', 'rowmode', 'search', 'group']);
+      .toEqual(['more', 'columns', 'filter', 'rowmode', 'search']);
+    expect(previewKeys()).toEqual(['more', 'columns', 'filter', 'rowmode', 'search']);
     view.unmount();
   });
 
@@ -3714,8 +3786,8 @@ describe('表格设置:工具栏顺序', () => {
       to?.dispatchEvent(new Event('drop', { bubbles: true }));
     });
 
-    expect(readTablePrefs().hotbarOrder).toEqual(['group', 'more', 'search', 'filter', 'rowmode', 'columns']);
-    expect(previewKeys()).toEqual(['group', 'more', 'search', 'filter', 'rowmode', 'columns']);
+    expect(readTablePrefs().hotbarOrder).toEqual(['more', 'search', 'filter', 'rowmode', 'columns']);
+    expect(previewKeys()).toEqual(['more', 'search', 'filter', 'rowmode', 'columns']);
     view.unmount();
   });
 
@@ -3725,7 +3797,7 @@ describe('表格设置:工具栏顺序', () => {
     await flush(async () => { await Promise.resolve(); });
     await openSettingsTab(view, 'tableSettings.hotbar');
 
-    const row = hotbarRow('group') as HTMLElement;
+    const row = hotbarRow('search') as HTMLElement;
     expect(row.getAttribute('role')).toBe('listitem');
     expect(row.getAttribute('aria-keyshortcuts')).toBe('Alt+ArrowUp Alt+ArrowDown');
     // 说明是列表下面那条 dragHint:aria-describedby 必须真的指到一段存在的文本。
@@ -3736,17 +3808,17 @@ describe('表格设置:工具栏顺序', () => {
     view.unmount();
   });
 
-  it('行模式的显隐开关也在列表里;关掉后预览标记 is-off、工具栏藏掉', async () => {
+  it('行模式的显隐开关也在列表里;关掉后预览和工具栏同步隐藏', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await openSettingsTab(view, 'tableSettings.hotbar');
 
-    await click(hotbarRow('rowmode')?.querySelector('input'));
+    await click(hotbarRow('rowmode')?.querySelector('[role="switch"]'));
     const chip = () => document.querySelector(
       '[data-testid="hotbar-preview"] [data-hotbar-key="rowmode"]',
     );
-    expect(chip()?.className).toContain('is-off');
+    expect(chip()).toBeNull();
     expect(readTablePrefs().hotbar.rowmode).toBe(false);
 
     await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
@@ -3757,20 +3829,17 @@ describe('表格设置:工具栏顺序', () => {
   it('恢复默认工具栏:顺序与显隐一起回到默认', async () => {
     seedTablePrefs({
       hotbar: { ...DEFAULT_TABLE_PREFS.hotbar, rowmode: false },
-      hotbarOrder: ['more', 'columns', 'rowmode', 'filter', 'search', 'group'],
+      hotbarOrder: ['more', 'columns', 'rowmode', 'filter', 'search'],
     });
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await openSettingsTab(view, 'tableSettings.hotbar');
 
-    await click(document.querySelector('.dsh-invest-watchlist-settings-reset'));
+    await click(document.querySelector('[data-testid="settings-reset-hotbar"]'));
     expect(readTablePrefs().hotbarOrder).toEqual([...DEFAULT_TABLE_PREFS.hotbarOrder]);
     expect(readTablePrefs().hotbar).toEqual({ ...DEFAULT_TABLE_PREFS.hotbar });
     expect(previewKeys()).toEqual([...DEFAULT_TABLE_PREFS.hotbarOrder]);
-    expect(
-      document.querySelector('[data-testid="hotbar-preview"] [data-hotbar-key="rowmode"]')?.className,
-    ).not.toContain('is-off');
     view.unmount();
   });
 });
@@ -4282,7 +4351,7 @@ function orderingDocument(): WatchlistDocument {
 
 /** 设置面板里的分组行(顺序就是显示顺序)。 */
 function groupRows(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>('.dsh-invest-watchlist-settings-watchlist')];
+  return [...document.querySelectorAll<HTMLElement>('[data-testid="settings-pane-watchlists"] [data-group-id]')];
 }
 
 /** 设置面板里某个分组的那一行。 */
@@ -4397,6 +4466,36 @@ describe('自选分组:导航浮层切组', () => {
 });
 
 describe('自选分组:设置面板', () => {
+  it('在设置中直接改色、编辑描述、按浏览天数排序和确认删除', async () => {
+    const doc = baseDocument();
+    const fake = makeFetch({
+      ...doc,
+      groups: [doc.groups[0]!, { ...doc.groups[1]!, views: { '2026-01-01': 2 } }],
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.watchlists');
+    const manager = document.querySelector('[data-testid="settings-pane-watchlists"] [data-testid="group-manager"]')!;
+    expect(manager.querySelector('[role="dialog"], [data-testid="group-manager-close"]')).toBeNull();
+    expect(manager.textContent).toContain(DICT_EN['group.todayChange']);
+    expect(manager.querySelector('[data-testid="group-share-g1"]')).not.toBeNull();
+    await click(groupRow('g1')?.querySelector('button[aria-label="Green"]'));
+    expect(lastPatchBody(fake)?.groups?.find((group) => group.id === 'g1')?.color).toBe('green');
+    await click(groupRow('g1')?.querySelector(`button[aria-label="${DICT_EN['group.description']}"]`));
+    await typeInto(groupRow('g1')!.querySelector('input')!, '长期跟踪');
+    await click(groupRow('g1')?.querySelector('.dsh-invest-watchlist-manager-primary'));
+    expect(lastPatchBody(fake)?.groups?.find((group) => group.id === 'g1')?.description).toBe('长期跟踪');
+    await click([...manager.querySelectorAll('button')].find((button) => button.textContent === DICT_EN['group.sortAuto']));
+    expect(groupRowIds()).toEqual(['g2', 'g1']);
+    expect(groupRow('g1')?.draggable).toBe(false);
+    await click(groupRow('g2')?.querySelector(`button[aria-label="${DICT_EN['group.delete']}"]`));
+    expect(groupRowIds()).toHaveLength(2);
+    await click(groupRow('g2')?.querySelector('.dsh-invest-watchlist-manager-confirm button'));
+    expect(groupRowIds()).toEqual(['g1']);
+    expect(lastPatchBody(fake)?.items?.some((item) => item.groupId === 'g2')).toBe(false);
+    view.unmount();
+  });
+
   it('「首先打开」下拉绑定 openGroupId,也可以选回全部;分组计数不变', async () => {
     makeFetch(baseDocument());
     const { view } = render();
@@ -4650,6 +4749,16 @@ describe('主从布局:自选 + 标的详情', () => {
     };
   }
 
+  it('独立详情页不展示内嵌详情开关', async () => {
+    makeFetch();
+    const { view } = render({ invest: detailInvest() });
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.appearance');
+    expect(settingsSwitch(DICT_EN['tableSettings.summaryRow'])).not.toBeNull();
+    expect(settingsSwitch(DICT_EN['tableSettings.symbolPanel'])).toBeNull();
+    view.unmount();
+  });
+
   it('宽屏右栏先空着,点行才挂详情并跟着换', async () => {
     makeFetch();
     const resize = stubPanelWidth();
@@ -4675,6 +4784,26 @@ describe('主从布局:自选 + 标的详情', () => {
     expect(part(view, 'fake-instrument-detail')?.getAttribute('data-active')).toBe('0');
     // 宽屏点行不切整页。
     expect(part(view, 'watchlist-surface')?.classList.contains('is-detail-full')).toBe(false);
+    view.unmount();
+  });
+
+  it('临时切到自选外的市场，布局更新后仍保留，点另一行恢复主表联动', async () => {
+    makeFetch();
+    const invest = detailInvest();
+    const create = vi.spyOn(invest.instrumentDetail, 'create');
+    const resize = stubPanelWidth();
+    const { view } = render({ invest });
+    await flush(() => { resize.resize(1000); });
+    await click(view.query('[data-testid="select-first"]') as HTMLElement);
+    const target = { venue: 'another', market: 'stock', ticker: 'X' };
+    await flush(() => { create.mock.calls[0]?.[0]?.onSelect?.(target); });
+    await flush(() => { resize.resize(500); });
+    await flush(() => { resize.resize(1000); });
+    const instance = create.mock.results[0]?.value as InstrumentDetailInstance;
+    expect(instance.controller.getSnapshot().target).toMatchObject(target);
+    expect(instance.controller.getSnapshot().symbols).toMatchObject([target, { ticker: '1' }]);
+    await click(view.query('[data-testid="select-second"]') as HTMLElement);
+    expect(instance.controller.getSnapshot().target.ticker).toBe('1');
     view.unmount();
   });
 
@@ -4760,7 +4889,7 @@ describe('主从布局:自选 + 标的详情', () => {
   });
 
   it('详情页的搜索入口打开添加/搜索标的弹层', async () => {
-    makeFetch();
+    const fake = makeFetch();
     const resize = stubPanelWidth();
     const { view } = render({ invest: detailInvest() });
     await flush(async () => { await Promise.resolve(); });
@@ -4768,8 +4897,10 @@ describe('主从布局:自选 + 标的详情', () => {
     await click(view.query('[data-testid="select-first"]') as HTMLElement);
     await click(view.query('[data-testid="fake-detail-search"]') as HTMLElement);
     expect(document.querySelector('[data-testid="batch-dialog"]')).not.toBeNull();
-    view.unmount();
-    document.body.replaceChildren();
+    const request = fake.calls.find(({ url }) => url.includes('memberVenue='));
+    expect(request?.url).toContain('memberTicker=0');
+    await flush(() => { view.unmount(); });
+    expect(document.querySelector('[data-testid="batch-dialog"]')).toBeNull();
   });
 
   it('没有 instrumentDetail 能力的旧核心:不出现分栏,退回原来的底部详情', async () => {
@@ -4866,6 +4997,22 @@ describe('主从布局:自选 + 标的详情', () => {
   });
 
 describe('自选分组 tablist 与管理', () => {
+  it.each(['main', 'tab'])('分组栏在 %s 席位打开通用偏好，不影响表格设置', async (seat) => {
+    makeFetch();
+    const open = vi.fn();
+    const { view } = render({ seat }, { preferences: { open } });
+    await flush(async () => { await Promise.resolve(); });
+    const row = part(view, 'group-tabs');
+    const preferences = part(view, 'watchlist-preferences');
+    expect([...row!.querySelectorAll('[role="tablist"], button:not([role="tab"])')]).toEqual([
+      part(view, 'group-manage'), row!.querySelector('[role="tablist"]'), part(view, 'group-create'), preferences,
+    ]);
+    await click(preferences);
+    expect(open).toHaveBeenCalledWith('general', seat);
+    expect(document.querySelector('[data-testid="table-settings"]')).toBeNull();
+    view.unmount();
+  });
+
   it('分组名过长时只截断显示,title 保留完整名称', async () => {
     const doc = baseDocument();
     const longName = '消费电子与半导体设备材料供应链观察清单';
@@ -4923,6 +5070,8 @@ describe('自选分组 tablist 与管理', () => {
     await flush(async () => { await Promise.resolve(); });
     const manager = document.querySelector('[data-testid="group-manager"]');
     expect(manager).not.toBeNull();
+    expect(manager?.closest('[role="dialog"]')?.getAttribute('aria-label')).toBe(DICT_EN['group.manageTitle']);
+    expect(part(view, 'group-manage')?.getAttribute('aria-expanded')).toBe('true');
     expect(manager?.textContent).toContain('核心持仓');
     expect(manager?.textContent).toContain(DICT_EN['group.dynamicTag']);
     expect(manager?.textContent).toContain(DICT_EN['group.views'].replace('{n}', '2'));
@@ -4937,6 +5086,7 @@ describe('自选分组 tablist 与管理', () => {
     expect(put).toBeDefined();
     await click(document.querySelector('[data-testid="group-manager-close"]'));
     expect(document.querySelector('[data-testid="group-manager"]')).toBeNull();
+    expect(part(view, 'group-manage')?.getAttribute('aria-expanded')).toBe('false');
     view.unmount();
   });
 
@@ -4966,12 +5116,15 @@ describe('行情窗口接线', () => {
         return () => {};
       }),
     };
-    makeFetch();
+    makeFetch(baseDocument(), { sources: [INDEX_SOURCE] });
     render({}, { features: ['windowType', 'watchlist', 'quoteFields'], quotes });
     await flush(() => new Promise((resolve) => setTimeout(resolve, 0)));
     expect(calls.length).toBeGreaterThan(0);
     const window = calls.at(-1)!;
-    expect(window.rows.map((row) => `${row.venue}:${row.ticker}`)).toEqual(['cn:0', 'cn:1']);
+    expect(window.rows.map((row) => `${row.venue}:${row.ticker}`)).toEqual([
+      'cn:0', 'cn:1', 'tencent.index:sh000001', 'tencent.index:sh000300', 'tencent.index:sh000688',
+      'tencent.index:sh000905', 'tencent.index:sz399001', 'tencent.index:sz399006',
+    ]);
     expect(window.fields).toEqual(['amount', 'pct', 'price', 'spark']);
   });
 });

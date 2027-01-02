@@ -132,6 +132,21 @@ describe('CCXT paper 执行器', () => {
     expect(snapshot.positions[0]?.markPrice).toBe(50_000);
   });
 
+  it('模拟合约取市场限制与账户档位交集，表单和成交一致', async () => {
+    const ex = createCcxtPaperExecutor({
+      scope: scope({ 'BTC%2FUSDT': 50_000 }),
+      id: 'paper:ccxt.gate:linear-usdt', venue: 'ccxt.gate', market: 'linear-usdt', now: () => T0,
+      publicData: {
+        market: async () => ({ kind: 'linear', leverage: { min: 2, max: 15 } }),
+        instrument: async () => undefined, markPrice: async () => undefined, funding: async () => undefined,
+      },
+      accountData: { source: 'live', fees: async () => undefined, leverageBracket: async () => ({ maxLeverage: 30 }) },
+    });
+    expect((await ex.orderForm!({ account: account(), ticker: 'BTC/USDT' }))?.leverage).toEqual({ min: 2, max: 15, step: 1 });
+    await ex.place(intent({ qty: 1, leverage: 20 }), account(10_000));
+    expect((await ex.snapshotExecutorSession(account(10_000), 'es1')).positions[0]?.leverage).toBe(15);
+  });
+
   it('账户级只读数据：费率覆盖 preset，杠杆收敛到该标的档位', async () => {
     const ex = createCcxtPaperExecutor({
       scope: scope({ 'BTC%2FUSDT': 50_000 }),
@@ -262,6 +277,7 @@ it('永续表单带杠杆与标记价 / 资金费订阅', async () => {
   const ex = perp();
   const form = await ex.orderForm!({ account: account(), ticker: 'BTC/USDT' });
   expect(form?.leverage).toMatchObject({ min: 1 });
+  expect(form?.hints?.[0]?.zh).toContain('执行器上限');
   expect(form?.feeds).toEqual(['book', 'ticker', 'markPrice', 'fundingRate']);
   expect(form?.entries[0]?.fields).toContain('leverage');
 });
@@ -282,4 +298,91 @@ it('线性合约以张数乘基础币乘数计算费用、保证金与盈亏', a
   const snapshot = await ex.snapshotExecutorSession(account(20), 'es1');
   expect(snapshot.positions[0]).toMatchObject({ qty: 2, notional: 102 });
   expect(snapshot.equity).toBeCloseTo(21.9);
+});
+
+describe('CCXT 永续风险结算', () => {
+  it('按合约乘数和维持保证金档位独立清算空仓，其他订单保留；确认后不重报', async () => {
+    const marks: Record<string, number> = { BTC: 100, ETH: 200 };
+    const base = scope();
+    const make = () => createCcxtPaperExecutor({
+      scope: { ...base, paper: { ...base.paper!, orderFlow: async () => ({
+        epoch: 'test', seq: 1, trades: [], tier: 'trades' as const,
+      }) } },
+      id: 'paper:ccxt.gate:linear-usdt', venue: 'ccxt.gate', market: 'linear-usdt', now: () => T0,
+      liquidationFeeBps: 100,
+      publicData: {
+        market: async () => ({ kind: 'linear', settle: 'USDT' }),
+        instrument: async () => ({ contractSize: 0.5 }),
+        markPrice: async symbol => marks[symbol],
+        funding: async () => [],
+      },
+      accountData: {
+        source: 'preset', fees: async () => ({ makerBps: 0, takerBps: 0 }),
+        leverageBracket: async () => ({ maxLeverage: 10, maintenanceMarginBps: 200 }),
+      },
+    });
+    const acct = { ...account(100), marginMode: 'isolated' as const, leverage: 10 };
+    const ex = make();
+    for (const ticker of ['BTC', 'ETH']) {
+      const instrument = { venue: 'ccxt.gate', ticker, market: 'linear-usdt' };
+      await ex.place(intent({ clientOrderId: ticker, side: 'sell', qty: 2, instrument, referencePrice: marks[ticker]! }), acct);
+      await ex.place(intent({ clientOrderId: 'rest-' + ticker, qty: 2, instrument, type: 'limit', limitPrice: 50 }), acct);
+    }
+    await expect(ex.place(intent({ clientOrderId: 'over', type: 'limit', limitPrice: 50, qty: 30 }), acct))
+      .rejects.toThrow('insufficient-margin');
+    const before = await ex.snapshotExecutorSession(acct, 'es1');
+    expect(before).toMatchObject({ margin: 30, frozenCash: 10, availableCash: 60, maintenanceMargin: 6 });
+    expect(before.positions[0]?.liquidationPrice).toBeCloseTo(110 / 1.02);
+    marks['BTC'] = 120;
+    const events = await ex.advance(acct, 'es1', { acknowledged: [] });
+    expect(events).toMatchObject([{ qty: 2, price: 120, currency: 'USDT', side: 'buy', feeNotional: 1.2,
+      canceledOrderIds: ['rest-BTC'], detail: { equity: -10, maintenanceMargin: 2.4, badDebt: 11.2 } }]);
+    const restored = make();
+    restored.restoreState('es1', JSON.parse(JSON.stringify(ex.readState('es1'))));
+    expect(await restored.advance(acct, 'es1', { acknowledged: [] })).toEqual(events);
+    expect(await restored.advance(acct, 'es1', { acknowledged: [events[0]!.effectId] })).toEqual([]);
+    expect(await restored.snapshotExecutorSession(acct, 'es1')).toMatchObject({
+      cash: 90, positions: [{ qty: -2, margin: 20, marginMode: 'isolated' }], frozenCash: 5, availableCash: 65,
+    });
+    expect(await restored.openOrders!(acct)).toMatchObject([{ clientOrderId: 'rest-ETH' }]);
+  });
+
+  it('全仓共用权益，跨标的不能重复开仓，跌破维持额后全部清算且只记一次坏账', async () => {
+    const prices = { A: 100, B: 100 };
+    const ex = perp(prices);
+    const acct = account(21);
+    const order = (ticker: string) => intent({ clientOrderId: ticker, instrument: { venue: 'gate', ticker }, leverage: 10, referencePrice: 100 });
+    await ex.place(order('A'), acct);
+    await ex.place(order('B'), acct);
+    await expect(ex.place(order('C'), acct)).rejects.toThrow('insufficient-margin');
+    expect((await ex.snapshotExecutorSession(acct, 'es1')).positions.every(row => row.liquidationPrice === undefined)).toBe(true);
+    prices.A = 50;
+    const events = await ex.advance(acct, 'es1', { acknowledged: [] });
+    expect(events).toHaveLength(2);
+    expect(events[0]!.detail.badDebt).toBeGreaterThan(0);
+    expect(events[1]!.detail.badDebt).toBeUndefined();
+    expect(await ex.snapshotExecutorSession(acct, 'es1')).toMatchObject({ cash: 0, positions: [], maintenanceMargin: 0 });
+    await expect(ex.place(order('D'), acct)).rejects.toThrow('liquidated');
+  });
+
+  it('反向逐仓从币本位抵押金算强平价，按币结算费用和损失', async () => {
+    let mark = 50_000;
+    const ex = createCcxtPaperExecutor({
+      scope: scope(), id: 'paper:ccxt.gate:inverse-btc', venue: 'ccxt.gate', market: 'inverse-btc', now: () => T0,
+      publicData: {
+        market: async () => ({ kind: 'inverse', settle: 'BTC' }),
+        instrument: async () => ({ contractSize: 100 }), markPrice: async () => mark, funding: async () => [],
+      },
+    });
+    const acct = { ...account(1), marginMode: 'isolated' as const };
+    await ex.place(intent({ qty: 10, leverage: 5 }), acct);
+    const before = await ex.snapshotExecutorSession(acct, 'es1');
+    expect(before.maintenanceMargin).toBeCloseTo(0.0001, 10);
+    expect(before.positions[0]?.liquidationPrice).toBeCloseTo(41_875);
+    mark = 40_000;
+    const events = await ex.advance(acct, 'es1', { acknowledged: [] });
+    expect(events[0]?.currency).toBe('BTC');
+    expect(events[0]?.feeNotional).toBeCloseTo(0.0003125, 10);
+    expect((await ex.snapshotExecutorSession(acct, 'es1')).cash).toBeCloseTo(before.cash - 0.004, 10);
+  });
 });

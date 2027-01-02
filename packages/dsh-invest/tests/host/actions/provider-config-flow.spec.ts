@@ -1,5 +1,5 @@
 /**
- * 只用动作面走「.env → provider.list → provider.configure」：五个新配置后端的入口。
+ * 只用动作面走「.env → settings.list_providers → settings.configure_provider」：五个新配置后端的入口。
  */
 
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -69,7 +69,7 @@ afterEach(async () => {
 });
 
 describe('provider 配置的动作流程', () => {
-  it('.env 的变量名可以在 provider.list 里搜到对应 provider，再用 provider.configure 写入', async () => {
+  it('.env 的变量名可以在 settings.list_providers 里搜到对应 provider，再用 settings.configure_provider 写入', async () => {
     await writeFile(join(root, '.env'), [
       'POLYGON_API_KEY=from-env-polygon',
       'TIINGO_API_KEY=from-env-tiingo',
@@ -86,17 +86,17 @@ describe('provider 配置的动作流程', () => {
       ['DATA_GO_KR_KEY', 'krx'],
     ];
     for (const [env, id] of expected) {
-      const listed = await broker.dispatch('provider.list', { detail: 'full', query: env }, { cwd: root });
+      const listed = await broker.dispatch('settings.list_providers', { detail: 'full', query: env }, { cwd: root });
       if (!listed.ok) throw new Error(listed.message);
-      const providers = (listed.result as { providers: Array<{ id: string; fields: Array<{ env?: string }> }> }).providers;
+      const providers = (listed.result as { providers: Array<{ providerId: string; fields: Array<{ env?: string }> }> }).providers;
       expect(providers).toHaveLength(1);
-      expect(providers[0]!.id).toBe(id);
+      expect(providers[0]!.providerId).toBe(id);
       expect(providers[0]!.fields.some((field) => field.env === env)).toBe(true);
       expect((providers[0] as unknown as { secrets: Record<string, { source?: string }> }).secrets['apiKey']?.source)
         .toBe('workspace-env');
 
-      const configured = await broker.dispatch('provider.configure', {
-        id, values: { apiKey: `from-action-${id}` },
+      const configured = await broker.dispatch('settings.configure_provider', {
+        providerId: id, values: { apiKey: `from-action-${id}` },
       }, { cwd: root });
       expect(configured).toMatchObject({ ok: true, result: { secrets: { apiKey: { configured: true } } } });
       expect(store.get(env)).toBe(`from-action-${id}`);

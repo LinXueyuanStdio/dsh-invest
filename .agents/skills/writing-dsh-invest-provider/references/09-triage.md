@@ -83,12 +83,17 @@
 
 ## 6 · dataset / 场景 / 配置 / 凭据
 
+按[全链路规范](02-provide-data/dataset-chain.md)分层隔离问题，修复后复核[强制验收 D1–D9](10-checklists/06-dataset-and-config.md)。
+
 | 症状 | 先查 |
 |---|---|
+| 首屏没旧值 | 单独验证 `data.ready` 后 `scene.peek` 的 IndexedDB 回放，再用空浏览器验证宿主 SQLite。核对参数、版本、载荷大小与写回时机 |
+| 多张卡片一起打开就限流 | 聚合相同配额域下所有参数、分页和重试的出站次数，检查共享队列与冷却 |
+| 首选失败但未切源 | 查首源是否返回 `stale`、模式、预算、pin、exclude 和第二候选覆盖条件 |
 | 榜单卡片不刷新 | `/health.datasets`（注册了几个、hub 挂着几个 topic）；`minIntervalMs` 被地板抬到 5000 |
 | `provideDataset` 抛 | id 形状（`<plugin>:<local>`）；同 id 已注册 |
 | 页面拿不到数据但 HTTP 能读 | 页面只走 `data.scene.subscribe`（WS），不读 HTTP；看 `features.includes('datasets')` |
-| **场景卡片不出现** | `GET /scenes`：场景不在 = 应用插件没装/没声明；候选为空 = `SceneBinding.sceneVersion` 与声明版本不等或没自荐；`reason: unconfigured` = `available()` 返回 false。被 exclude/pin 过会用 `PUT /scenes/:scene/{exclude,pin}` 写进工作区 |
+| **场景卡片不出现** | `GET /scenes`：场景不在 = 应用插件没装/没声明；候选为空 = `SceneBinding.sceneVersion` 与声明版本不等或没自荐；`reason: unconfigured` = 当前工作区的 `available({ workspace })` 返回 false。被 exclude/pin 过会用 `PUT /scenes/:scene/{exclude,pin}` 写进工作区 |
 | 配置卡片不出来 | `provideProviderConfig` 在没注册表的宿主上**抛错**，要 try/catch；`dsh.bundle.patch` 没装好 |
 | 填了 Key 但请求还是 401 | 三层来源与 `workspaceRoot`（`<skill_dir>/references/05-config-credentials.md` §3.2）；`q.credentials` 默认装配不填，别再依赖它 |
 | 保存后值没了 | secret 字段在写空字符串时是「保留原值」，清空要用 `remove` |

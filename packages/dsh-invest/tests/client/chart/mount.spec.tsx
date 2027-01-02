@@ -1702,7 +1702,7 @@ describe('标的搜索弹窗接线', () => {
     expect(input.value).toBe('btc');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await settle();
-    expect(document.querySelector('.dsh-invest-watchlist-add-backdrop')).toBeNull();
+    expect(document.querySelector('.dsh-invest-search-modal[role="dialog"]')).toBeNull();
   });
 
   it('打开时关掉每个 cell 的图内对话框并压 dialog 键位作用域，关闭时弹出', async () => {
@@ -1749,10 +1749,10 @@ describe('标的搜索弹窗接线', () => {
     const { controller } = mounted();
     controller.openSymbolSearch?.();
     await settle();
-    expect(document.querySelector('.dsh-invest-watchlist-add-backdrop')).not.toBeNull();
+    expect(document.querySelector('.dsh-invest-search-modal[role="dialog"]')).not.toBeNull();
     controller.destroy();
     await settle();
-    expect(document.querySelector('.dsh-invest-watchlist-add-backdrop')).toBeNull();
+    expect(document.querySelector('.dsh-invest-search-modal[role="dialog"]')).toBeNull();
   });
 });
 

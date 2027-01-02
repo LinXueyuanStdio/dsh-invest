@@ -32,6 +32,7 @@ check(pkg.exports?.['./locale/*.json'] === './locale/*.json', 'exports["./locale
 // check(pkg.dsh?.client?.platform === 'web', 'dsh.client.platform = web');
 const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
 check(patch.includes('dsh-invest-provider-__slug__'), 'cordis.patch.yml 里的 insert 用完整包名');
+check(pkg.icon === 'icon.svg' && pkg.files?.includes('icon.svg'), 'icon 指向随包发布的 icon.svg');
 const coreRange = String(pkg.peerDependencies?.['dsh-invest'] ?? '');
 check(coreRange !== '' && !coreRange.startsWith('workspace:') && /[0-9]/.test(coreRange), 'peerDependencies 用 semver 范围依赖核心');
 check(pkg.dependencies === undefined, '没有运行期 dependencies');
@@ -40,7 +41,11 @@ check(pkg.license === 'MIT', `清单 license 是 MIT(${pkg.license})`);
 console.log('打包内容:');
 let files = null;
 try {
-  const raw = execFileSync('pnpm', ['pack', '--dry-run', '--json'], {
+  // Windows 的 pnpm.cmd 不能直接用 execFileSync 启动。优先复用 pnpm run 的 CLI。
+  const cli = process.env.npm_execpath;
+  const args = ['pack', '--dry-run', '--json'];
+  const useNode = cli && /pnpm\.[cm]?js$/i.test(cli);
+  const raw = execFileSync(useNode ? process.execPath : 'pnpm', useNode ? [cli, ...args] : args, {
     encoding: 'utf8', maxBuffer: 16 << 20,
   });
   const parsed = JSON.parse(raw);
@@ -52,7 +57,7 @@ try {
 }
 
 if (files !== null) {
-  for (const one of ['lib/index.js', 'cordis.patch.yml', 'package.json', 'locale/en.json', 'locale/zh.json', 'README.md', 'CHANGELOG.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md']) {
+  for (const one of ['lib/index.js', 'cordis.patch.yml', 'package.json', 'locale/en.json', 'locale/zh.json', 'icon.svg', 'README.md', 'CHANGELOG.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md']) {
     check(files.includes(one), `包里含 ${one}`);
   }
   const leaked = files.filter(

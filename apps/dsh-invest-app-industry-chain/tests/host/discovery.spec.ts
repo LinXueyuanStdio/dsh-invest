@@ -106,10 +106,10 @@ it('目录换代能新增和撤回产品角色，过期、同名与行业候选�
 });
 
 it('中证按主题读取，部分失败仍保留可在市场目录定位的成分，指数身份不能补造产品', async () => {
-  const dataset = vi.fn(async (_id: string, { index }: { index: string }) =>
-    index === '931865'
-      ? { ok: true, data: { index, asOf: '2026-08-01', rows: [{ code: '688981' }, { code: '000001' }] } }
-      : { ok: false },
+  const dataset = vi.fn<InvestReadsService['dataset']>(async (_id, params) =>
+    params?.index === '931865'
+      ? { ok: true, data: { index: params.index, asOf: '2026-08-01', rows: [{ code: '688981' }, { code: '000001' }] } }
+      : { ok: false, code: 'unavailable', message: 'Unavailable' },
   );
   const market = {
     catalog: () => ({
@@ -120,7 +120,7 @@ it('中证按主题读取，部分失败仍保留可在市场目录定位的成�
       }),
     }),
   };
-  const payload = await basketDataset(market, { dataset } as unknown as InvestReadsService).read(
+  const payload = await basketDataset(market, { dataset }).read(
     ctx({ chain: chip.id }),
   );
   if (!valid('chain:members', payload)) throw new Error('Invalid members');
@@ -138,7 +138,7 @@ it('中证按主题读取，部分失败仍保留可在市场目录定位的成�
 it('核对主营只按目录身份请求，剔除非安全链接，合作方需要明确方向', async () => {
   const entry = row('688981', { venue: 'tencent' });
   const market = { catalog: () => ({ search: () => ({ rows: [entry], revision: 1, staleSlots: [] }) }) };
-  const detail = vi.fn(async (section: string) => ({
+  const detail = vi.fn<InvestReadsService['detail']>(async (section) => ({
     ok: true,
     data:
       section === 'profile'
@@ -147,7 +147,7 @@ it('核对主营只按目录身份请求，剔除非安全链接，合作方需�
           }
         : { items: [{ title: '年报', publishedAt: 1, url: 'javascript:test', source: 'test' }] },
   }));
-  const provider = evidenceDataset(market, { detail } as unknown as InvestReadsService);
+  const provider = evidenceDataset(market, { detail });
   const query = { ticker: '688981', venue: 'tencent', chain: chip.id, locale: 'zh' };
   await expect(provider.read(ctx({ ...query, ticker: '999999' }))).rejects.toThrow();
   expect(detail).not.toHaveBeenCalled();

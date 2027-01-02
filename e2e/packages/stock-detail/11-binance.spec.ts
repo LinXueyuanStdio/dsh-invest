@@ -6,6 +6,7 @@
  * provider（WS 或 REST 回退），不再走已退场的 HTTP detail depth。
  * 「简况」保持空态 —— 加密没有公司 F10，provider 不实现 profile。
  */
+import { requireServices } from '../../support/upstream.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { dismissStartupGates, openChartTabs } from '../../support/chart.ts';
 import { clickTab, envelope, mockDetail, openDetail, shot } from '../../support/detail.ts';
@@ -58,6 +59,7 @@ async function seedBinanceSymbol(page: Page): Promise<void> {
 test.describe('US 标的详情 · Binance 加密盘口', () => {
   test('BTCUSDT 盘口 ready；provider 不可用时简况是空态', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
+    if (!(await requireServices('spotData'))) return;
     await mockDetail(page, 'news', envelope('news', { items: [] }), 200);
     await mockDetail(page, 'profile', {
       ok: false,
@@ -83,7 +85,8 @@ test.describe('US 标的详情 · Binance 加密盘口', () => {
     // 逐笔是盘口 tab 的右栏；有成交就该看得见（静市时允许空，但不该是「不提供」）。
     await expect(page.locator('[data-testid="stock-detail-trades"]')).toBeVisible();
     await expect(page.locator('[data-testid="stock-detail-trade"]').first()).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator('[data-testid="stock-detail-depth-time"]')).toContainText('2026');
+    // 盘口时间是实时值，只核对格式，不绑定当前年份。
+    await expect(page.locator('[data-testid="stock-detail-depth-time"]')).toContainText(/\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}/);
     await shot(page, testInfo, 's13-binance-depth');
 
     // provider 不可用时空态是正确答案，e2e 不为了好看补一个假简况。

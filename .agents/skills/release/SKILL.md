@@ -75,7 +75,9 @@ node scripts/release.mjs publish --channel "$channel" --dry-run
 
 **正式上传 latest 前必须通过 GitHub Actions 全量 E2E（含单包）。** Release 自动调用同一提交的 [E2E 工作流](../../../.github/workflows/e2e.yml)，运行 Linux、macOS、Windows 全部套件和打包安装验证。核对 plan 的平台、套件与跳过清单。缺凭据导致缺套件、空矩阵、失败或取消都要先解决。演练和 next 不触发这轮检查。
 
-若在本机上传 latest、晋升到 latest，或目标 tag 仍使用旧版 Release 工作流，先对待发布的确切提交手动触发 E2E，使用 `-f suites=all -f platforms=all`，不传 grep 或 real_ccxt 过滤条件。核对 headSha、完整矩阵及成功结论后再继续。
+核对各 job 摘要里的非预期跳过和重试后通过，两项都必须为零。公开服务受限、凭据失效、失败后跳过都要先处理。允许的前置条件见 [E2E 跳过规则](../../../scripts/e2e/policy.mjs)。
+
+若在本机上传 latest、晋升到 latest，或目标 tag 仍使用旧版 Release 工作流，先对待发布的确切提交手动触发 E2E，使用 `-f suites=all -f platforms=all -f require_full=true`，不传 grep 或 real_ccxt 过滤条件。旧工作流不支持 require_full 时省略该参数，逐项核对跳过与重试。核对 headSha、完整矩阵及成功结论后再继续。
 
 优先使用手动触发的 **Release** 工作流。推送 tag 不会自动发版。latest 在 Actions 的 “Use workflow from” 选准确 tag，CLI 用 `--ref "$tag"`。单填 `tag` 输入框不会改变 checkout 的提交。next 选目标 ref，例如 main。
 
@@ -85,7 +87,7 @@ gh workflow run release.yml --ref "$tag" -f channel=latest -f dry_run=true
 gh run list --workflow release.yml --event workflow_dispatch --limit 5 --json databaseId,headSha,headBranch,status,conclusion
 ```
 
-核对 SHA、ref、时间和触发人后，用 `gh run watch <run-id> --exit-status` 跟到结束。演练通过且已授权正式发布时，用相同 ref 和输入把 `dry_run` 改为 `false` 再执行。工作流从 `secrets.NPM_TOKEN` 取认证，真正上传后同步镜像，仅整批 latest 创建 GitHub Release。
+核对 SHA、ref、时间和触发人后，用 `gh run watch <run-id> --exit-status` 跟到结束。演练通过且已授权正式发布时，用相同 ref 和输入把 `dry_run` 改为 `false` 再执行。工作流从 `secrets.NPM_TOKEN` 取认证，真正上传后由独立的 finalize job 同步镜像，并仅对整批 latest 创建 GitHub Release；finalize 失败时用 `gh run rerun <run-id> --failed` 只重跑它，不重新构建已发布内容。
 
 若明确要求本机发布，使用已验证的同一目录执行 `node scripts/release.mjs publish --channel "$channel"`，成功后执行 `node scripts/release.mjs sync-mirror --channel "$channel"`。不要另行 `pnpm publish` 重打包，也不要让本机和 CI 重复上传。需要 GitHub Release 时另用已渲染的说明。
 

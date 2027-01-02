@@ -338,12 +338,20 @@ describe('read: blockchain-com:stats', () => {
       [500, undefined, 'upstream-error'],
       [503, { error: 'down' }, 'upstream-error'],
       [200, { market_price_usd: 1 }, 'upstream-error'],
+      [200, {}, 'upstream-error'],
       [200, 'not json', 'upstream-error'],
     ] as const) {
       const { port: egress } = port(() => ({ status, body }));
       await expect(statsDataset().read({ params: {}, port: egress, signal }))
         .rejects.toMatchObject({ code });
     }
+  });
+
+  it('统计快照不接受参数，不触发统计或内存池请求', async () => {
+    const { port: egress, calls } = port(() => ({ body: STATS }));
+    await expect(statsDataset().read({ params: { chart: 'market-price' }, port: egress, signal }))
+      .rejects.toMatchObject({ code: 'bad-args' });
+    expect(calls).toHaveLength(0);
   });
 
   it('内存池的坏结果不改变统计的失败分类', async () => {
@@ -388,16 +396,17 @@ describe('read: blockchain-com:chart', () => {
     expect(payload).toEqual({ chart: 'n-transactions', unit: 'Transactions', points: [] });
   });
 
-  it('404 → not-covered；200 坏形状也折 not-covered', async () => {
-    for (const [status, body] of [
-      [404, NOT_FOUND],
-      [200, NOT_FOUND],
-      [200, { status: 'ok' }],
-      [200, { status: 'ok', values: [{ x: 1, y: 'nope' }] }],
+  it('404 和明确的 not-found 才代表无覆盖，陌生结构应可重试', async () => {
+    for (const [status, body, code] of [
+      [404, NOT_FOUND, 'not-covered'],
+      [200, NOT_FOUND, 'not-covered'],
+      [200, { unexpected: true }, 'upstream-error'],
+      [200, { status: 'ok' }, 'upstream-error'],
+      [200, { status: 'ok', values: [{ x: 1, y: 'nope' }] }, 'upstream-error'],
     ] as const) {
       const { port: egress } = port(() => ({ status, body }));
       await expect(chartDataset().read({ params: {}, port: egress, signal }))
-        .rejects.toMatchObject({ code: 'not-covered' });
+        .rejects.toMatchObject({ code });
     }
   });
 

@@ -9,9 +9,24 @@
  */
 
 /** 一个 tab 面板的 props。 */
+import type { ComponentType } from 'react';
 import type { RenderSlot } from 'dsh-invest/client/service';
 
+/** 由首页渲染选源按钮，tab 只交付自己的场景查询及实际供数帧。 */
+export interface TabSceneSourceProps {
+  readonly scene: string;
+  readonly params: Readonly<Record<string, unknown>>;
+  readonly title: string;
+  readonly source?: string;
+  readonly unconfigured?: boolean;
+  readonly compact?: boolean;
+  /** 只在来源处悬停显示，重试针对这一项的查询参数。 */
+  readonly status?: { label: string; title?: string; retry?: () => void };
+  readonly locale?: string;
+}
+
 export interface InvestHomeTabProps {
+  readonly SceneSource?: ComponentType<TabSceneSourceProps>;
   /** 当前语言 id(本地化日期/数字时用,不要读 navigator)。 */
   readonly locale?: string;
   /** 这个 tab 现在是不是可见的那一个。轮询/定时器应当按它停表。 */

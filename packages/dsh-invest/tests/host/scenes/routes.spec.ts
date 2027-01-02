@@ -237,3 +237,19 @@ describe('handleSceneRoute', () => {
     expect(handled).toBe(false);
   });
 });
+
+it('选源只接受本机 POST 与非空参数组，保留工作区和场景', async () => {
+  const choices = vi.fn(async () => ({ mode: 'auto' as const, pinned: null, candidates: [] }));
+  const run = async (queries: unknown[], method = 'POST', socket = loopback) => {
+    const { res, state } = recorder();
+    await handleSceneRoute(request({ method, socket, body: { queries } }), res, '/scenes/market%3Aglobal/choices',
+      { ...deps().deps, choices });
+    return state.status;
+  };
+  expect(await run([])).toBe(400);
+  expect(await run([null])).toBe(400);
+  expect(await run([{}], 'PUT')).toBe(405);
+  expect(await run([{}], 'POST', { remoteAddress: '10.0.0.1' })).toBe(403);
+  expect(await run([{ market: 'cn' }])).toBe(200);
+  expect(choices).toHaveBeenCalledExactlyOnceWith('market:global', [{ market: 'cn' }], '/ws/a');
+});

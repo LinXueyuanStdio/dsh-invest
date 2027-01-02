@@ -109,6 +109,28 @@ describe('pbc:money-supply', () => {
     expect(urls.some((one) => one.endsWith('t1.html'))).toBe(true);
   });
 
+  it('货币供应量只读最新一期，参数错误时不请求', async () => {
+    const { port, urls } = portOf([]);
+    await expect(provider().read({ params: { year: 2026 }, port, signal: new AbortController().signal }))
+      .rejects.toMatchObject({ code: 'bad-args' });
+    expect(urls).toHaveLength(0);
+  });
+
+  it('没有任何新闻链接的异常页面是 upstream-error', async () => {
+    const { port } = portOf([{ match: 'goutongjiaoliu', body: '<html>维护中</html>' }]);
+    await expect(provider().read({ params: {}, port, signal: new AbortController().signal }))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
+  it('找到报告但正文损坏是 upstream-error', async () => {
+    const { port } = portOf([
+      { match: 't1.html', body: '<html>维护中</html>' },
+      { match: 'goutongjiaoliu', body: LIST },
+    ]);
+    await expect(provider().read({ params: {}, port, signal: new AbortController().signal }))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
   it('列表页没有报告是 not-covered', async () => {
     const { port } = portOf([{ match: 'goutongjiaoliu', body: '<a href="./x.html">别的新闻</a>' }]);
     expect(await codeOf(provider().read({

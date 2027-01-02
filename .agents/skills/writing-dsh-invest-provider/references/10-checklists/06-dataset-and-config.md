@@ -1,57 +1,76 @@
-# 06 · dataset / 场景 / 配置 / 凭据
+# 06 · Dataset 与 scene 强制验收 / 配置 / 凭据
 
-适用：榜单、资金流、任意 JSON 数据面；给行情页/首页卡片供数（场景自荐）；
-要用户填 API Key；要出配置卡片。
+涉及 dataset、scene 或其消费页面，先读[全链路规范](../02-provide-data/dataset-chain.md)并填写接入记录。
+按[验收实战](../02-provide-data/dataset-acceptance.md)选择定向命令、隔离变量和记录实测证据。
+§1–2 是强制清单。仅改配置或凭据，读[配置说明](../05-config-credentials.md)及对应的 §3–4。
 
-先读 `<skill_dir>/references/02-provide-data/datasets.md` 与
-`<skill_dir>/references/05-config-credentials.md`。
+**每个受影响的接口都要覆盖 D1–D9**。交付或评审时按下表报告，可合并共享同一证据的行。
+每一项标「通过 / 未通过 / 未验证 / 不适用」。通过附测试名、实际观测值或页面证据。
+不适用须写明原因和替代路径。核心自动提供的行为仍需验证。缺上游凭据、宿主或浏览器时写「未验证」
+和具体缺口，不能算通过。适用的 P0 未通过或未验证，不得宣称接入完成。
 
-## 1 · dataset
+| dataset → scene / 参数 | 编号 | 责任方与实现位置 | 结果 | 证据或原因 |
+|---|---|---|---|---|
+| 示例 `acme:hot-list` → `acme:hot-stocks` / cn | D2 | provider 共享出站入口 | 未验证 | 待用假时钟统计两个参数并发时的实际出站数 |
 
-- [ ] **P0** `id` 匹配 `<plugin>:<local>`（两段都小写）；同 id 不重复注册。
-- [ ] **P0** `read(ctx)` 返回**一份完整载荷**（JSON 可序列化）；`asOf` 由核心盖，不用自己
-  塞。
-- [ ] **P0** 形状自己验：核心**不**跑你把 `versions[n].schema` 声明的 zod，读路径只查
-  JSON 可序列化 + 字节上限。
-- [ ] **P0** 被限流给 `rate-limited`，不是 `upstream-error`。
-- [ ] **P0** 与 venue **分开注册**（独立的 `ctx.effect`），一块坏了另一块还在。
-- [ ] **P0** 用 `provideDatasets` 时整批可撤：它先全校验再提交，整批撤按身份检查。
-- [ ] **P0** `control: true` 必须实现 `subscribe`，否则订阅当场 `not-covered`；`control` 写
-  `false` 会被拒注册。
-- [ ] **P1** 载荷 ≤ 512 KB（`maxBytes` 可调）；参数规范化后 ≤ 2 KB、≤ 8 层、**根必须是
-  普通对象**。
-- [ ] **P1** 轮询地板 5000 ms（`control: true` 才是 0）；`minIntervalOf` 只在建 source 时
-  生效。
-- [ ] **P1** 实现了 `subscribe` 就用 `ctx.minIntervalMs`（已取过地板），并响应 `ctx.signal`。
-- [ ] **P1** 声明了 `versions` 就必须：含 `current`、每个非 `current` 版本有 `project`。
-- [ ] **P1** 别抢 `dsh-invest:*`：核心占了 `detail-news/-announcements/-profile` 与
-  `session-view/-journal` 五个 id。
-- [ ] **P1** 带上 `plugin`：`/provider-status` 按它把 dataset 归到包。
-- [ ] **P1** 业务数据走 `data.scene.subscribe`（没有 `read`）；探测用
-  `features.includes('datasets')`。
-- [ ] **P1** 帧上的 `stale` 要说真话：旧数据不许显示成新数据。
+## 1 · 上游、dataset 与宿主缓存
 
-**回归**：一条「同 id 二次注册抛错」+ 一条「批内重复 id 抛错」；一条「超限载荷失败而不是
-截断」；一条「429 → `rate-limited`」；一条「`control: false` 被拒注册」。
+- [ ] **P0 D1 上游（provider）** 核实准入、许可、凭据、发布频率、额度范围和数值依据。
+  记录参数别名、单位、日期时区、空数据语义、分页与最大响应。夹具覆盖正常、合法空、畸形三种返回。
+  核对接口的凭据分类与实际消费入口。联网用已发布窗口和最小有效样本，记录业务日期、时间与访问条件。
+- [ ] **P0 D2 主动限流（provider）** 用假时钟和替身 `EgressPort` 并发请求不同参数和共享额度的接口。
+  断言窗口发包数、最大并发和队列上限。取消后不再出队发包，等待超限和 429 分类为 `rate-limited`，
+  冷却期新增出站数为零，到期能恢复。覆盖分页、补全、重试和共享额度的镜像。分别记录裸端口调用数和宿主闸门后的实际拨号数。
+  加测并发晚到成功不解除冷却、排队后收到 429 不再拨号、Retry-After 到期恢复。只验证 429 分类不足以通过。
+- [ ] **P0 D3 数据契约（provider + 核心）** 按 [dataset 契约](../02-provide-data/datasets.md)
+  核对小写 `<plugin>:<local>`、`plugin` 归属、参数、`read` 完整 JSON、错误码与 `asOf`。
+  用真实形状夹具证明非法参数不出站，畸形和超限载荷不被当成空榜或截断。校验版本声明、投影及卸载。
+  测正常窗口和最大窗口，记录耗时、序列化大小、页数、唯一行数或缺项。按协议覆盖重复接缝、
+  中途失败、文件超限等反例。调整测试预算后要用正常读取配置复测。
+  单独注册与撤销，批量时验证重复 id 不留半批，避免占用核心命名空间。对声明多版本的接口核对
+  `versions` 含 `current`、旧版有 `project`，不依赖当前版 schema 自动验证。
+- [ ] **P0 D4 宿主缓存（核心 + provider 声明）** 记录 `cacheTtlMs`、`minIntervalMs` 与载荷大小。
+  测 UTF-8 序列化后恰好达到声明上限和超一字节，前者可读、后者明确失败。大帧另验适配后带元数据的下行与双端回放。
+  同键并发、键序不同只读一次，参数或工作区变化不串值。验证过期重取、失败负缓存和
+  last-good 保留原 `asOf` 并标 `stale`。让 Hub 完成一次真实订阅及批写，再重建宿主、隔离浏览器缓存、
+  阻断上游，验证 `datasets.sqlite` 同版本旧帧先到，恢复后被新帧替换。变更版本后不回放旧版，
+  缺库或损坏时能取新帧。仅测 `GET /datasets/:id` 无法证明落盘。
+  让另一个场景或诊断读取先发起相同请求。复用在飞结果、正缓存、失败回退时仍要按当前场景校验，
+  拒绝时不破坏其他消费者的有效缓存。
 
-## 2 · 场景自荐（给行情页 / 首页卡片供数）
+## 2 · 场景、前端与端到端
 
-- [ ] **P0** 只在**别人已经声明**的场景上自荐：`sceneVersion` 必须等于该场景的 `version`，
-  否则你的绑定不进候选。
-- [ ] **P0** `source` 必须是**你自己的** dataset id，且那个 dataset 真的注册了。
-- [ ] **P0** 载荷必须过场景的 `validate`（返回 `true`）；失败记 `malformed`，等于一次失败。
-- [ ] **P0** `available()` 只查配置不发请求；`supports({params})` 管参数覆盖。
-- [ ] **P0** 「不归我」用中性码：`not-covered` / `bad-args` / `unavailable` 记一次尝试但不进
-  打分、不熔断。别用 `upstream-error` 烧掉一个只是不覆盖的候选。
-- [ ] **P1** `available`/`supports` 别抛：抛了按 false 处理并只 warn 一次；挂住超时 2s 也按
-  不可用。
-- [ ] **P1** 旧核心探测：`typeof ctx.invest.provideSceneBinding === 'function'`，没有就只少
-  一个候选。
-- [ ] **P1** 也看 `features.includes('scenes')`。
+- [ ] **P0 D5 场景（应用 host + provider）** 按[场景规范](../02-provide-data/scenes.md)核对
+  声明、`sceneVersion`、`source` 对应的已注册 dataset、`accept`、`order` 和 `validate`。
+  测两种加载顺序、版本不符、未配置、参数不覆盖、适配后载荷错误。
+  单独把缺少容器的对象和合法空表传入实际 `adapt` 与 `validate`，防止缺失列表被映射为空榜。
+  凭据预检晚于首帧或退订时不得补发过时错误。`available` / `supports` 不访问上游。
+  没有候选或已配置候选都不覆盖参数时验证 `not-covered`，全部缺配置时验证 `unconfigured`。指定源也要区分两者。
+  对依赖凭据的候选，用相同参数交替访问有密钥和无密钥的工作区，核对可用性、诊断与实际读取一致。
+  必需凭据缺失时须零出站。用替身分别测工作区配置、环境回退及鉴权失败，不在报告中写入真实密钥。
+  单列需要真实账户的权限、额度和历史深度。可匿名、可选密钥、公开访问限制和静态资源分开记录。
+- [ ] **P0 D6 选源（核心 + 绑定）** 用 `GET /dsh-invest/scenes` 查候选，再看实际帧的 `source`。
+  多源自动模式下，首选无旧值且失败、预算充足时第二源成功并带 `degraded`。另测预算不足、
+  指定源失败不偷换、排除某源后改选仍可用的源、解除设置恢复。单源验证命中与失败态。无旧值且预算充足时强刷失败，
+  断言同一次场景读取只调用一次 `provider.read`，保留首次错误且只记一条失败样本。覆盖唯一绑定、
+  配置或参数过滤、用户排除后只剩一个源。用户排除全部时仍可按默认策略换源，不能重试首源。
+  两次独立请求间的冷却另按 D2 验证。
+  `declared` 模式验证只取首个可用候选。推送场景改验唯一来源、逐帧校验和退订停止。
+- [ ] **P0 D7 前端缓存（核心 + 消费组件）** 验证 `data.scene.peek` 内存命中，再等写回后重建 store，
+  暂不放行宿主帧，等 `data.ready` 后能从 IndexedDB 取回旧值。核对原 `asOf`、`stale`、来源与新帧覆盖。
+  模拟慢加载、切参数、换源、旧形状与禁用 IndexedDB，确保不串值、不倒退、仍能订阅。
+- [ ] **P0 D8 界面（应用前端）** 单源和多源业务都走 `data.scene`，动态首页卡片验证 `resolved` 及两半注册。
+  探测 `features.includes('datasets')` 和 `data.scene`，缺席时可恢复。覆盖 loading、ready、empty、unconfigured、error、旧值提示和重试。无首帧超时可重试，
+  有旧值断线保留并标旧，恢复自动更新。切页退订，无重复订阅、直读 dataset 或自行选源。
+- [ ] **P0 D9 联调（接入者）** 跑涉及包的定向测试、构建及类型检查。真实页面冷开和热开，
+  核对场景、参数、实际来源、业务字段和数据时间，记录脱敏截图或观测结果。重启、断网、
+  并发和换源可引用 D2、D4、D6–D8 的隔离测试证据。目录可见、HTTP 200 或页面有数字均不足以证明选中了新源。
+  标明上游是夹具还是公网，区分实际取数、缓存复用和冷却未发。仅有接口联网结果时页面联调保留未验证。
 
-**回归**：一条「scene 版本不匹配 → 候选为空 → `not-covered`」；一条「所有候选
-`available()` 都 false → `unconfigured`」；一条「首选失败且预算够 → 换第二个候选并带
-`degraded`」。
+**特殊路径**：控制数据仅首页布局与榜单目录直订，`control: true` 要实现 `subscribe`，
+`control: false` 会被拒注册。控制和 journal 不写宿主快照。原生推送不走 Reader 轮询，
+journal 验证事件顺序、溢出重置和恢复，不拿最后一帧当完整历史。
+无直接绑定时追踪聚合、自动化、执行器、按需或诊断调用。按实际路径验证，逐项说明无固定页面或无订阅的原因。
 
 ## 3 · 配置
 
@@ -95,10 +114,10 @@
 |---|---|
 | 榜单卡片不刷新 | `/health.datasets` 的 `topics` / `pollers` / `floorHolds`；`minIntervalMs` 被抬到 5000 |
 | `provideDatasets` 抛 | id 形状 / 同 id 已注册 / 批内重复 / `control` 写成 `false` / 版本声明不自洽 |
-| 页面没数据但 HTTP 能读 | 页面只走 WS 订阅；`features.includes('datasets')` |
-| 卡片显示「未配置」 | 场景所有候选的 `available()` 都 false |
-| 卡片一直 `not-covered` | 场景没有候选：绑定版本不匹配 / 被 `accept` 过滤 / `source` 没注册 |
-| 有第二个源但从不换 | 场景只有一个候选；或部署是 `sceneSelection: declared` |
+| 页面没数据但 HTTP 能读 | 检查场景声明、绑定、版本和 `data.scene` 订阅 |
+| 卡片显示「未配置」 | 本工作区是否缺凭据、是否指定了未配置的源。参数不覆盖另查 `not-covered` |
+| 卡片一直 `not-covered` | 场景没有候选：检查绑定、版本、`accept` 和候选 dataset 注册 |
+| 有第二个源但从不换 | 检查 pin、exclude、预算、首源 stale 回退与 `sceneSelection` |
 | 新装的 dataset 不在页面上 | `ready` 只在握手时发一次，刷新页面 |
 | 配置卡片不出来 | 没注册表时 `provideProviderConfig` 抛错（要 try/catch） |
 | 填了 Key 还是 401 | 三层来源的优先级与 `workspaceRoot` 有没有传对（`<skill_dir>/references/05-config-credentials.md` §3.2） |

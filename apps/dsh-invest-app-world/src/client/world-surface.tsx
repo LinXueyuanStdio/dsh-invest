@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import type { InvestDataApi, LocaleId } from 'dsh-invest/client/service';
+import type { QuoteColorSource } from 'dsh-invest-ui-primitives/quote-colors';
 import type { WorldFocus } from '../shared/contracts.ts';
 import {
   boundTranslate,
@@ -11,6 +12,7 @@ import { WorldPage } from './world-page.tsx';
 
 export interface WorldSurfaceProps {
   readonly data: InvestDataApi;
+  readonly colorScheme?: QuoteColorSource;
   readonly localeSource: LocaleSource;
   readonly fallbackLocale?: LocaleId;
   readonly initialFocus?: WorldFocus;
@@ -22,6 +24,7 @@ export interface WorldSurfaceProps {
 /** 把宿主的语言面接到世界页；语言服务晚到时页面立即换用新词典。 */
 export function WorldSurface({
   data,
+  colorScheme,
   localeSource,
   fallbackLocale,
   initialFocus,
@@ -35,6 +38,7 @@ export function WorldSurface({
   return (
     <WorldPage
       data={data}
+      colorScheme={colorScheme}
       t={t}
       locale={locale}
       {...(initialFocus === undefined ? {} : { initialFocus })}

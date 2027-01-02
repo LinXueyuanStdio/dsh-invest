@@ -134,14 +134,19 @@ function tempPathFor(target: string): string {
   );
 }
 
-/** 把内容写进临时文件并 fsync —— 数据真的落盘之后才允许 rename。 */
-async function writeTemp(path: string, data: string | Uint8Array): Promise<void> {
-  const handle = await open(path, 'w');
+/** 独占创建并同步新文件。只清理本次创建的未完成文件。 */
+async function writeNewFile(path: string, data: string | Uint8Array): Promise<void> {
+  const handle = await open(path, 'wx');
   try {
-    await handle.writeFile(data);
-    await handle.sync();
-  } finally {
-    await handle.close();
+    try {
+      await handle.writeFile(data);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    await rm(path, { force: true });
+    throw error;
   }
 }
 
@@ -173,8 +178,8 @@ async function backupTarget(target: string, backup: string): Promise<void> {
     throw error;
   }
   const temp = tempPathFor(backup);
+  await writeNewFile(temp, bytes);
   try {
-    await writeTemp(temp, bytes);
     await replaceFile(temp, backup);
   } catch (error) {
     await rm(temp, { force: true });
@@ -182,17 +187,30 @@ async function backupTarget(target: string, backup: string): Promise<void> {
   }
 }
 
-/** 原子替换:写临时文件 → fsync → 原子备份 → rename → 同步目录。 */
-async function writeAtomic(
-  target: string,
-  backup: string,
-  doc: WatchlistDocument,
-): Promise<void> {
-  const temp = tempPathFor(target);
-  const text = `${JSON.stringify(doc, null, 2)}\n`;
+/** 迁移备份只创建、不轮转。完成同步前不动主文件,中断后可重用相同副本。 */
+async function backupV2(target: string, original: Uint8Array): Promise<void> {
+  const backup = `${target}.v2.bak`;
   try {
-    await writeTemp(temp, text);
-    await backupTarget(target, backup);
+    await writeNewFile(backup, original);
+  } catch (error) {
+    if (errorCode(error) !== 'EEXIST') throw error;
+    if (!(await readFile(backup)).equals(original)) {
+      throw new Error(`${backup} 已存在且内容不同,请先移走该备份后重试`);
+    }
+  }
+  await syncDirectory(dirname(backup));
+}
+
+function serialize(doc: WatchlistDocument): string {
+  return `${JSON.stringify(doc, null, 2)}\n`;
+}
+
+/** 原子替换:写临时文件 → fsync → 备份或复核 → rename → 同步目录。 */
+async function writeAtomic(target: string, text: string, beforeReplace: () => Promise<void>): Promise<void> {
+  const temp = tempPathFor(target);
+  await writeNewFile(temp, text);
+  try {
+    await beforeReplace();
     await replaceFile(temp, target);
   } catch (error) {
     await rm(temp, { force: true });
@@ -279,6 +297,23 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       }
       const parsed = parseWatchlist(parseJson(text));
       if (parsed.ok) {
+        if (parsed.migratedFrom === 2) {
+          const migrated = serialize(parsed.doc);
+          if (byteLength(migrated) > limitBytes) {
+            degraded = { code: 'too-large', message: `迁移后超过 ${limitBytes} 字节上限(文件没有被修改)` };
+            return { status: degraded.code, message: degraded.message };
+          }
+          try {
+            await backupV2(file, attempt.bytes);
+            await writeAtomic(file, migrated, async () => {
+              // 备份期间另一个窗口可能已迁移或编辑,不能用旧快照覆盖。
+              if (!(await readFile(file)).equals(attempt.bytes)) throw new Error('自选文件已变更,请重新读取');
+            });
+          } catch (error) {
+            degraded = { code: 'unreadable', message: `自选文件迁移失败:${String(error)}` };
+            return { status: degraded.code, message: degraded.message };
+          }
+        }
         adopt(parsed.doc, 'file');
         return { status: 'ok', doc: parsed.doc, source: 'file' };
       }
@@ -311,7 +346,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     }
     const fresh = createEmptyWatchlist(now());
     try {
-      await writeAtomic(file, backup, fresh);
+      await writeAtomic(file, serialize(fresh), () => backupTarget(file, backup));
     } catch (error) {
       return { status: 'unreadable', message: `建 ${file} 失败:${String(error)}` };
     }
@@ -335,6 +370,9 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     const parsed = parseWatchlist(parseJson(text));
     if (!parsed.ok) {
       return { status: 'unavailable', message: `${parsed.message}(磁盘上的文件不合格,不覆盖)` };
+    }
+    if (parsed.migratedFrom !== undefined) {
+      return { status: 'unavailable', message: '磁盘上的自选文件需要迁移,请重新读取' };
     }
     if (parsed.doc.revision !== memoryRevision) {
       return { status: 'stale', revision: parsed.doc.revision };
@@ -402,7 +440,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
         if (!parsed.ok) {
           return { ok: false, code: 'invalid', message: parsed.message } as const;
         }
-        const text = `${JSON.stringify(parsed.doc, null, 2)}\n`;
+        const text = serialize(parsed.doc);
         if (byteLength(text) > limitBytes) {
           return {
             ok: false,
@@ -411,7 +449,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
           } as const;
         }
         try {
-          await writeAtomic(file, backup, parsed.doc);
+          await writeAtomic(file, text, () => backupTarget(file, backup));
         } catch (error) {
           return { ok: false, code: 'io-error', message: `写入 ${file} 失败:${String(error)}` } as const;
         }

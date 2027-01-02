@@ -27,6 +27,7 @@ export type SettingsDialogTab = PreferencesTabId;
 export interface SettingsDialogProps {
   readonly t: Translate;
   /** 打开时停留的页签。 */
+  readonly initialProviderId?: string | undefined;
   readonly initialTab: SettingsDialogTab;
   /** 交易运行时:交易账户页要用它建/改账户。 */
   readonly trading?: TradingApi;
@@ -42,7 +43,7 @@ export interface SettingsDialogProps {
  * @param props - 见 {@link SettingsDialogProps}。
  * @returns 设置对话框;没有设置客户端时什么都不画。
  */
-export function SettingsDialog({ t, initialTab, trading, api, onSaved, onClose }: SettingsDialogProps): ReactElement | null {
+export function SettingsDialog({ t, initialTab, initialProviderId, trading, api, onSaved, onClose }: SettingsDialogProps): ReactElement | null {
   const client = api ?? getShell()?.settings;
   /** 交易运行时默认取壳上的那个;页面显式注入时以注入的为准。 */
   const tradingApi = trading ?? getShell()?.trading;
@@ -85,6 +86,7 @@ export function SettingsDialog({ t, initialTab, trading, api, onSaved, onClose }
     <PreferencesDialog
       t={t}
       initialTab={initialTab}
+      initialProviderId={initialProviderId}
       {...(settings === undefined ? {} : { settings })}
       {...(error === undefined ? {} : { error })}
       onRetry={() => { setReload((count) => count + 1); }}

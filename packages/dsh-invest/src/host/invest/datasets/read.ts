@@ -21,6 +21,7 @@
 import { describeError } from '../../../shared/errors.ts';
 import {
   DATASET_PAYLOAD_MAX_BYTES,
+  DATASET_READER_ENTRY_BYTES,
   canonicalParams,
   datasetErrorOf,
   datasetTopicKey,
@@ -34,6 +35,7 @@ import {
   type DataErrorCode,
 } from '../../../shared/market/result.ts';
 import { datasetCacheTtlMs } from './registry.ts';
+import type { DatasetPort } from './port.ts';
 
 /** 缺省读超时。挂住的 socket 不能让卡片永远转圈。 */
 const DEFAULT_READ_TIMEOUT_MS = 8_000;
@@ -44,8 +46,8 @@ const NEGATIVE_TTL_MS = 5_000;
 /** 正缓存条目上限。 */
 const CACHE_MAX_ENTRIES = 128;
 
-/** 正缓存载荷总量上限（与单份载荷上限同值；整缓存就是 512 KiB）。 */
-const CACHE_MAX_BYTES = 512 * 1024;
+/** 一份大截面不应把同一页的其它缓存全部挤掉。 */
+const CACHE_MAX_BYTES = DATASET_READER_ENTRY_BYTES + 2 * 1024 * 1024;
 
 /** 超时与取消的哨兵：它们不是 provider 抛出的错误，不该走 `classifyError`/`datasetErrorOf`。 */
 const READ_TIMEOUT = Symbol('dataset-read-timeout');
@@ -78,7 +80,7 @@ export interface DatasetReaderOptions {
   /** 出站 HTTP；代理/UA/超时归核心，provider 只拿端口。 */
   readonly port: EgressPort;
   /** 按读取工作区绑定传输，未提供时使用默认端口。 */
-  readonly portFor?: (workspace?: string) => EgressPort;
+  readonly portFor?: (workspace: string | undefined, signal: AbortSignal) => DatasetPort;
   /** 时钟（测试注入假时钟）。 */
   readonly now?: () => number;
   /** 读超时，默认 8s。 */
@@ -201,12 +203,7 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
     workspace: string | undefined,
   ): string => datasetTopicKey(workspace, provider.id, params);
 
-  /**
-   * 写正缓存；超上限按插入序淘汰最旧的。
-   *
-   * 单份载荷自己就超过整缓存上限时不写（数据照常返回）—— 否则一个 512 KiB 的条目
-   * 会把缓存里其它所有条目挤掉，等于缓存失效。
-   */
+  /** 超出缓存单条预算的载荷仍可返回给订阅方。 */
   const remember = (
     key: string,
     value: CacheEntry,
@@ -216,7 +213,7 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
       bytes -= existing.bytes;
       entries.delete(key);
     }
-    if (value.bytes > CACHE_MAX_BYTES) return;
+    if (value.bytes > DATASET_READER_ENTRY_BYTES) return;
     entries.set(key, value);
     bytes += value.bytes;
     while (entries.size > CACHE_MAX_ENTRIES || bytes > CACHE_MAX_BYTES) {
@@ -230,6 +227,9 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
 
   /** 写负缓存；同样有 128 条上限（每条约几十字节，但无限增长仍是泄漏）。 */
   const rememberFailure = (key: string, error: DataError, at: number): void => {
+    // 强刷可能早于 TTL 到期。已知刷新失败后，旧值只能作为 stale 回退。
+    const last = entries.get(key);
+    if (last && last.freshUntil > at) entries.set(key, { ...last, freshUntil: at });
     failures.delete(key);
     failures.set(key, { error, until: at + NEGATIVE_TTL_MS });
     while (failures.size > CACHE_MAX_ENTRIES) {
@@ -311,6 +311,16 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
     return { size };
   };
 
+  const sceneIssue = (provider: DatasetProvider, data: unknown, options: DatasetReadOptions): string | undefined => {
+    if (!options.accept) return undefined;
+    try {
+      const verdict = options.accept(data);
+      return verdict === true ? undefined : `${provider.id}: 载荷不符合场景(${verdict})`;
+    } catch (error) {
+      return `${provider.id}: 载荷校验器抛错(${describeError(error)})`;
+    }
+  };
+
   /** provider 声明的单份上限；坏声明退回契约缺省。 */
   const payloadLimitOf = (provider: DatasetProvider): number => {
     const declared = provider.maxBytes;
@@ -369,19 +379,20 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
      * @param message - 给人看的一句话。
      * @returns 读取结果。
      */
-    const settleFailure = (code: DataErrorCode, message: string): DatasetReadResult => {
-      const error = dataError(code, message, { providerId: provider.id });
+    const settleFailure = (code: DataErrorCode, message: string, retryAfterMs?: number): DatasetReadResult => {
+      const error = dataError(code, message, { providerId: provider.id, retryAfterMs });
       // 失效之后才落定的失败不许回写：那是上一代 key 的结论。
-      if (!disposed && generationOf(provider.id) === generation) {
-        rememberFailure(key, error, nowOf());
-      }
+      if (disposed || generationOf(provider.id) !== generation) return { ok: false, error };
+      rememberFailure(key, error, nowOf());
       return fallback(key, ttl, error);
     };
 
+    let bound: DatasetPort | undefined;
     try {
+      bound = portFor?.(options.workspace, controller.signal);
       const produced = provider.read({
         params,
-        port: portFor?.(options.workspace) ?? port,
+        port: bound ?? port,
         signal: controller.signal,
         workspace: options.workspace,
       } satisfies DatasetReadContext);
@@ -390,23 +401,8 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
       if ('problem' in measured) {
         return settleFailure('upstream-error', `${provider.id}: ${measured.problem}`);
       }
-      if (options.accept !== undefined) {
-        let verdict: string | true;
-        try {
-          verdict = options.accept(data);
-        } catch (error) {
-          return settleFailure(
-            'upstream-error',
-            `${provider.id}: 载荷校验器抛错(${describeError(error)})`,
-          );
-        }
-        if (verdict !== true) {
-          return settleFailure(
-            'upstream-error',
-            `${provider.id}: 载荷不符合场景(${verdict})`,
-          );
-        }
-      }
+      const issue = sceneIssue(provider, data, options);
+      if (issue) return settleFailure('upstream-error', issue);
       const asOf = nowOf();
       if (!disposed && generationOf(provider.id) === generation) {
         failures.delete(key);
@@ -426,6 +422,11 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
         return failWith(provider, 'bad-request', `${provider.id}: 读取已取消`);
       }
       const code = error === READ_TIMEOUT ? 'upstream-error' : classify(provider, error);
+      // 某些 provider 把所有传输异常包装成 upstream-error。只在全部被拒时还原本地限流。
+      const limited = bound?.throttled;
+      if (limited && error !== READ_TIMEOUT && (code === 'rate-limited' || code === 'upstream-error')) {
+        return settleFailure('rate-limited', `${provider.id}: ${limited.message}`, limited.retryAfterMs);
+      }
       const message = error === READ_TIMEOUT
         ? `${provider.id}: 读取超时(${limitMs}ms)`
         : `${provider.id}: ${describeError(error)}`;
@@ -446,6 +447,10 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
     }
     for (const key of [...failures.keys()]) {
       if (datasetOfKey(key) === id) failures.delete(key);
+    }
+    // 旧请求仍对原调用者落定，新一代不能加入上一代的单飞。
+    for (const key of inFlight.keys()) {
+      if (datasetOfKey(key) === id) inFlight.delete(key);
     }
     generations.set(id, generationOf(id) + 1);
   };
@@ -469,19 +474,30 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
     const key = keyFor(provider, checked, readOptions.workspace);
     const at = nowOf();
     const ttl = datasetCacheTtlMs(provider);
+    // 缓存键不含场景。复用前按本次调用的契约校验，拒绝时保留其他消费者的可用值。
+    const reuse = (result: DatasetReadResult): DatasetReadResult => {
+      if (!result.ok) return result;
+      const issue = sceneIssue(provider, result.data, readOptions);
+      if (!issue) return result;
+      return {
+        ok: false,
+        error: result.error ?? dataError('upstream-error', issue, { providerId: provider.id }),
+        ...(result.cached ? { cached: true as const } : {}),
+      };
+    };
 
     if (ttl > 0 && readOptions.force !== true) {
       const cached = entries.get(key);
       if (cached !== undefined && at < cached.freshUntil) {
         cacheHits += 1;
-        return { ok: true, data: cached.data, asOf: cached.asOf, cached: true };
+        return reuse({ ok: true, data: cached.data, asOf: cached.asOf, cached: true });
       }
     }
 
     if (readOptions.force !== true) {
       const cachedFailure = failures.get(key);
       if (cachedFailure !== undefined) {
-        if (at < cachedFailure.until) return fallback(key, ttl, cachedFailure.error, true);
+        if (at < cachedFailure.until) return reuse(fallback(key, ttl, cachedFailure.error, true));
         failures.delete(key);
       }
     }
@@ -490,7 +506,7 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
     if (pending !== undefined) {
       // 同一份身份已经在读：这次等它的结果，不另开上游。结果对这次调用算“缓存”。
       cacheHits += 1;
-      return pending.then((result) => ({ ...result, cached: true as const }));
+      return pending.then((result) => reuse({ ...result, cached: true as const }));
     }
 
     if (readOptions.signal?.aborted === true) {
@@ -510,7 +526,8 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
       if (inFlight.get(key) === started) inFlight.delete(key);
     };
     void started.then(settle, settle);
-    return started;
+    const result = await started;
+    return result.ok && result.stale ? reuse(result) : result;
   };
 
   return {

@@ -157,5 +157,5 @@ export const ENDPOINTS: readonly EndpointSpec[] = [
   row('POST', '/global-filings/search', 'paid', [], { kind: 'dataset', id: 'finnhub:global-filings-search' }),
   row('POST', '/global-filings/search-in-filing', 'paid', [], { kind: 'dataset', id: 'finnhub:global-filings-search-in-filing' }),
   row('GET', '/global-filings/filter', 'paid', ['field'], { kind: 'dataset', id: 'finnhub:global-filings-filter' }),
-  row('GET', '/global-filings/download', 'paid', ['documentId'], { kind: 'action', id: 'finnhub.download_filing' }),
+  row('GET', '/global-filings/download', 'paid', ['documentId'], { kind: 'action', id: 'research.finnhub.download_filing' }),
 ];

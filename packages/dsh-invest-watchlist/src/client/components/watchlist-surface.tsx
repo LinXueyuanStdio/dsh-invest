@@ -13,10 +13,7 @@
  *
  * ## 一行控制件 + 一行状态 + 一行汇总
  *
- * 面板顶部只有**一行**控制件:六个可重排的件(分组 / 搜索 / 筛选 / 行模式 / 列 /
- * 更多)按本地面板偏好的 `hotbarOrder` 画,图表标的、刷新、添加、设置没有可重排的
- * 键,固定在它们之后。导入/导出/重置/在工作台打开收进「更多」菜单 —— 它们是低频
- * 动作,与刷新并列时会把高频的那几个挤到第二行。
+ * 分组页签始终显示。下方工具栏的搜索、筛选、行模式、列和更多可独立排序与隐藏。
  *
  * 控制件下面一行状态:新鲜度 · 只数 · 均涨跌 · 数据源 · 更新时间;表格下面一行
  * 汇总:只数 · 均涨跌 · 总额。前者回答「这一屏能不能用」,后者回答「这一屏加起来
@@ -64,7 +61,6 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useId,
   useRef,
   useState,
   useSyncExternalStore,
@@ -80,15 +76,18 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Columns3,
   Ellipsis,
   EyeOff,
   Filter,
   LayoutGrid,
+  PanelsTopLeft,
   Pencil,
   Plus,
   RotateCw,
   Search,
+  Settings,
   Settings2,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -101,6 +100,7 @@ import {
 import type {
   InstrumentDetailInstance,
   InstrumentDetailTarget,
+  InvestNavPageProps,
   InvestPagesApi,
   InvestScope,
   InvestWorkbenchServiceLike,
@@ -185,6 +185,7 @@ import {
   defaultSortDir,
   fieldCatalogColumns,
   isBuiltInColumnId,
+  isNameColumn,
   isSortableKind,
   moveColumn,
   resolveColumns,
@@ -250,8 +251,10 @@ import { GridTable } from './grid-table.tsx';
 import { DetailPanel } from './detail-panel.tsx';
 import { createPortal } from 'react-dom';
 import { TableSettings } from './table-settings.tsx';
+import { QuoteCards } from './quote-cards.tsx';
 import {
   HOTBAR_KEYS,
+  toolbarLayout,
   getTablePrefsSnapshot,
   setTablePrefs,
   subscribeTablePrefs,
@@ -261,7 +264,7 @@ import { AddSymbolDialog } from './add-symbol-dialog.tsx';
 import { createWatchlistResources } from '../resources.ts';
 import { DynamicGroupDialog, type DynamicGroupDialogProps, type DynamicGroupInitial } from './dynamic-group-dialog.tsx';
 import { GroupDialog } from './group-dialog.tsx';
-import { GroupManager } from './group-manager.tsx';
+import { GroupManager, type GroupManagerData } from './group-manager.tsx';
 import { GroupTabStrip } from './group-tabs.tsx';
 import {
   GROUP_COLOR_ACTION_PREFIX,
@@ -316,6 +319,8 @@ export interface WatchlistSurfaceProps {
    */
   readonly workspace?: string;
   readonly invest?: InvestWorkbenchServiceLike;
+  /** 导航页的偏好设置跟随所在席位，独立窗口使用当前活动席位。 */
+  readonly seat?: InvestNavPageProps['seat'];
   /**
    * 核心页面栈（`ctx.invest.pages`）。
    *
@@ -814,10 +819,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const rootRef = useRef<HTMLDivElement | null>(null);
   /** 弹层关掉后焦点回到哪里(打开前的活动元素,没了就回网格)。 */
   const removeFocusRef = useRef<HTMLElement | null>(null);
-  const removeCancelRef = useRef<HTMLButtonElement | null>(null);
-  const removeDialogRef = useRef<HTMLDivElement | null>(null);
-  /** 面板可能在 tab 与窗口里同时挂载:确认弹层的标题 id 不能写死。 */
-  const confirmTitleId = useId();
   const [panelRef, panelWidth] = usePanelWidth();
   /*
    * 面板自有的页面栈(不是宿主的整页路由):栈根是列表,点行把标的详情压上去。
@@ -871,6 +872,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const detailUpColor = prefs.colorScheme === 'intl' ? '#0ecb81' : '#f6465d';
   const detailDownColor = prefs.colorScheme === 'intl' ? '#f6465d' : '#0ecb81';
   const detailHosted = detailFace !== undefined && props.showDetail !== false;
+  const inlineDetail = props.showDetail !== false && !detailHosted;
   const detailWide = detailHosted && (panelWidth === 0 || panelWidth >= SPLIT_MIN_WIDTH);
   const detailNarrow = detailHosted && panelWidth > 0 && panelWidth < SPLIT_MIN_WIDTH;
   /*
@@ -878,7 +880,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * Vela 不会因为拖分隔条而重建。回调走 ref，拿到的永远是最新一帧的 props。
    */
   const detailHandlers = useRef({
-    select: (_target: { readonly venue?: string; readonly ticker: string; readonly market?: string }): void => {
+    select: (_target: InstrumentDetailTarget): void => {
       /* 实例创建后由下面的赋值补上 */
     },
     back: (): void => { /* 同上 */ },
@@ -1134,11 +1136,13 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    */
   const addSurface = useRef<SymbolSearchSurfaceHandle | null>(null);
   const addState = useRef<AddSymbolSurfaceState | undefined>(undefined);
-  const openAddDialogRef = useRef<() => void>(() => { /* 依赖就绪后赋值 */ });
+  const addOrigin = useRef<InstrumentDetailTarget | undefined>(undefined);
+  const openAddDialogRef = useRef<(origin?: InstrumentDetailTarget) => void>(() => { /* 依赖就绪后赋值 */ });
   const buildAddRender = useCallback((): SymbolSearchSurfaceRender => ({ mode, close }) => {
     const current = addState.current;
     if (current === undefined) return createElement('div');
     return createElement(AddSymbolDialog, {
+      currentInstrument: addOrigin.current,
       t: current.t,
       symbolT: current.symbolT,
       mode,
@@ -1585,8 +1589,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 详情**只在选中行时挂载**。宽屏右栏空着的那一页是占位,不是一张图:详情实例
    * 一挂就建 Vela 图与盘口,常驻吃 10% 左右的 CPU(见 plan 的实测)。
    */
+  // 用户可临时查看不在自选里的市场。主表报价刷新时仍沿用该市场，不改自选记录。
+  const [otherMarket, setOtherMarket] = useState<{ itemId: string; target: InstrumentDetailTarget }>();
+  const alternate = otherMarket && otherMarket.itemId === selectedItem?.id ? otherMarket.target : undefined;
+  useEffect(() => { setOtherMarket(undefined); }, [selectedItem?.id]);
   const detailItem = selectedItem;
-  const detailQuote = detailItem === undefined
+  const detailQuote = detailItem === undefined || alternate !== undefined
     ? undefined
     : state.quotes.get(quoteKeyOf(detailItem));
   /** 详情页横向切换用的标的序列(与当前视图同序,去重)。 */
@@ -1597,6 +1605,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       const key = quoteKeyOf(item);
       if (seen.has(key)) continue;
       seen.add(key);
+      if (alternate && item.id === selectedItem?.id) {
+        list.push(alternate);
+        continue;
+      }
       const identity = displayNameOf(item, state.quotes.get(key));
       list.push({
         venue: item.venue,
@@ -1608,7 +1620,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       });
     }
     return list;
-  }, [viewItems, state.quotes]);
+  }, [viewItems, state.quotes, alternate, selectedItem?.id]);
   useEffect(() => {
     if (detailInstance === undefined) return;
     if (detailItem === undefined) {
@@ -1622,7 +1634,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
      * 身份的三个字段直接交给详情:页面键由它们拼出,详情不必再拆串。
      */
     const identity = displayNameOf(detailItem, detailQuote);
-    detailInstance.controller.setTarget({
+    detailInstance.controller.setTarget(alternate ?? {
       venue: detailItem.venue,
       ticker: detailItem.ticker,
       name: identity.name,
@@ -1635,7 +1647,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         && (detailWide || (detailNarrow && detailPageActive)),
     );
   }, [
-    detailInstance, detailItem, detailQuote, detailTargets, detailHosted, detailWide, detailNarrow,
+    detailInstance, detailItem, alternate, detailQuote, detailTargets, detailHosted, detailWide, detailNarrow,
     detailPageActive, panelVisible, props.visible,
   ]);
   const detailContent = selectedItem === undefined
@@ -1968,33 +1980,31 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     await applyTradingViewText(text, list);
   };
 
+  const linkInstrument = (item: WatchlistChartTarget): void => {
+    const ref = { venue: item.venue, ticker: item.ticker, ...(item.market ? { market: item.market } : {}) };
+    try {
+      props.invest?.setActiveInstrument(ref, props.scope);
+    } catch {
+      /* 联动是可选面 */
+    }
+    try {
+      const assetClass = item.assetClass ?? venueMeta.get(item.venue)?.assetClass;
+      props.onSelectInstrument?.({
+        ...ref,
+        ...(item.name === undefined ? {} : { name: item.name }),
+        ...(assetClass === undefined ? {} : { assetClass }),
+      });
+    } catch {
+      /* 侧栏联动是可选面 */
+    }
+  };
+
   const selectItem = (itemId: string): void => {
+    setOtherMarket(undefined);
     store.select(itemId);
     const item = viewItems.find((one) => one.id === itemId)
       ?? document?.items.find((one) => one.id === itemId);
-    if (item !== undefined) {
-      try {
-        props.invest?.setActiveInstrument({
-          venue: item.venue,
-          ticker: item.ticker,
-          ...(item.market === undefined ? {} : { market: item.market }),
-        }, props.scope);
-      } catch {
-        /* 联动是可选面 */
-      }
-      try {
-        const assetClass = venueMeta.get(item.venue)?.assetClass;
-        props.onSelectInstrument?.({
-          venue: item.venue,
-          ticker: item.ticker,
-          ...(item.market === undefined ? {} : { market: item.market }),
-          ...(item.name === undefined ? {} : { name: item.name }),
-          ...(assetClass === undefined ? {} : { assetClass }),
-        });
-      } catch {
-        /* 侧栏联动是可选面 */
-      }
-    }
+    if (item !== undefined) linkInstrument(item);
   };
 
   /**
@@ -2018,7 +2028,13 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       if (target.venue === undefined || target.venue === '') return;
       const key = instrumentRefKey({ venue: target.venue, ticker: target.ticker, ...(target.market === undefined ? {} : { market: target.market }) });
       const item = viewItems.find((one) => instrumentRefKey(one) === key);
-      if (item === undefined) return;
+      if (item === undefined) {
+        if (selectedItem) {
+          setOtherMarket({ itemId: selectedItem.id, target });
+          linkInstrument({ ...target, venue: target.venue });
+        }
+        return;
+      }
       selectItem(item.id);
       // 详情自己的左右翻页也换页:否则栈里还记着旧的 membership。
       if (stack.depth > 1) stack.replace({ kind: 'instrument', itemId: item.id });
@@ -2036,7 +2052,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       stack.pop();
       focusGrid();
     },
-    search: () => { openAddDialogRef.current(); },
+    search: () => { openAddDialogRef.current(detailInstance?.controller.getSnapshot().target); },
   };
 
   /**
@@ -2087,10 +2103,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     setPendingRemove(itemId);
   };
 
-  /** 关掉移除确认;`returnFocus` 为真时把焦点还给打开前的元素(通常就是网格)。 */
-  const closeRemove = (returnFocus: boolean): void => {
+  /** 从菜单打开时，触发项可能已卸载，此时把焦点还给网格。 */
+  const closeRemove = (): void => {
     setPendingRemove(null);
-    if (!returnFocus) return;
     const previous = removeFocusRef.current;
     if (previous !== null && previous.isConnected) {
       previous.focus();
@@ -2118,37 +2133,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       notify(t('notice.removed'));
     });
   };
-
-  /*
-   * 确认弹层的键盘约定:Escape 取消并还焦点,Tab 在两个按钮之间循环 ——
-   * 焦点不能跑到底下那张表上,否则「移除」两个字还在屏幕上,焦点已经在别处。
-   */
-  useEffect(() => {
-    if (pendingRemove === null) return undefined;
-    removeCancelRef.current?.focus();
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        closeRemove(true);
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const dialog = removeDialogRef.current;
-      if (dialog === null) return;
-      const buttons = [...dialog.querySelectorAll<HTMLElement>('button')];
-      if (buttons.length === 0) return;
-      event.preventDefault();
-      const current = buttons.indexOf(globalThis.document.activeElement as HTMLElement);
-      const next = event.shiftKey
-        ? (current <= 0 ? buttons.length - 1 : current - 1)
-        : (current + 1) % buttons.length;
-      buttons[next]?.focus();
-    };
-    globalThis.document.addEventListener('keydown', onKey);
-    return () => globalThis.document.removeEventListener('keydown', onKey);
-    // closeRemove 每次渲染都是新函数,但它只闭包 setState 与两个 ref;这里按开合重挂。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingRemove]);
 
   // 文档刷新后待删条目可能已经不在了:别留一个指向不存在条目的弹层。
   useEffect(() => {
@@ -2395,7 +2379,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       : isAiSortKey(aiColumns, id);
     const visibleColumns = columns.filter((column) => column.visible);
     const index = visibleColumns.findIndex((column) => column.contribution.id === id);
-    const hideable = !id.endsWith(':name');
+    const hideable = !isNameColumn(id);
     const icon = (node: ReactElement): ReactElement => node;
     const items: MenuEntry[] = [
       { type: 'label', id: 'column-title', text: columnTitleOf(target) },
@@ -2634,6 +2618,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     });
   const updatedTitle = lastUpdated === 0 ? updatedAt : t('surface.lastUpdated', { time: updatedAt });
 
+  // 空表会卸载 Grid，主动清掉它上次报告的可见行，保留卡片的订阅。
+  useEffect(() => {
+    if (viewItems.length === 0) store.setQuotesVisible([]);
+  }, [store, viewItems.length]);
+
   if (state.status === 'unavailable' && document === undefined) {
     return createElement('div', { className: 'dsh-invest-watchlist-root', 'data-testid': 'watchlist-surface' },
       createElement('div', { className: 'dsh-invest-watchlist-error' },
@@ -2712,6 +2701,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   createElement('input', {
     type: 'checkbox',
     checked: column.visible,
+    disabled: isNameColumn(column.contribution.id),
     // 复选框与它的文字是兄弟节点,不给 accessible name 的话读屏只念「复选框」。
     'aria-label': typeof column.contribution.title === 'function'
       ? column.contribution.title()
@@ -2958,7 +2948,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   }));
 
   /*
-   * 工具栏的六个可重排件:每个键一个元素,`key` 直接挂在元素上 ——
+   * 工具栏的可重排件:每个键一个元素,`key` 直接挂在元素上 ——
    * `hotbarOrder.map` 按顺序画时 React 靠它去重。
    *
    * `search` 在 DOM 里是图标 + 输入框两个**兄弟**节点(没有包裹元素),所以用
@@ -2983,7 +2973,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         onChange: (event: { target: { value: string } }) => setQ(event.target.value),
       }),
     ),
-    group: createElement(Fragment, { key: 'group' }),
     filter: createElement('div', {
       key: 'filter',
       className: 'dsh-invest-watchlist-toolbar-anchor is-filter-anchor',
@@ -3098,7 +3087,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       })),
   };
   /*
-   * 添加/设置/更多不是「这一屏怎么排」的可重排项,但设置必须紧挨在更多左边。
+   * 添加和设置固定在更多前面。
    * 动态分组不允许手动加票:同一个 + 位置换成这组定义的编辑入口。
    */
   const batchAddButton = createElement('div', {
@@ -3136,17 +3125,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   }, createElement(Settings2, {
     className: 'dsh-invest-watchlist-icon', size: GLYPH_SIZE, strokeWidth: 1.75, 'aria-hidden': 'true',
   })));
-  /*
-   * 顺序表永远包含全部键,显隐另由 `hotbar-no-*` 决定;分组入口在上一行的
-   * tablist 里,工具栏不再重复画一次。
-   */
-  const toolbarItems: ReactNode[] = hotbarOrder.flatMap((key) => {
-    // 持仓页签按组合分段:行模式/聚合在这里没有意义,别给一个点了不动的控件。
-    if (key === 'rowmode' && positionsMode) return [];
-    if (key === 'more') return [batchAddButton, settingsButton, toolbarParts[key]];
-    return key === 'group' ? [] : [toolbarParts[key]];
+  const toolbarItems = toolbarLayout(hotbarOrder, positionsMode).map((key) => {
+    if (key === 'add') return batchAddButton;
+    if (key === 'settings') return settingsButton;
+    return toolbarParts[key];
   });
-  if (!hotbarOrder.includes('more')) toolbarItems.push(batchAddButton, settingsButton);
   const toolbar = createElement('div', {
     className: 'dsh-invest-watchlist-toolbar',
     role: 'toolbar',
@@ -3155,10 +3138,22 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   },
   ...toolbarItems);
 
+  const preferences = props.invest?.preferences;
   const groupTabs = createElement('div', {
     className: 'dsh-invest-watchlist-group-tabs',
     'data-testid': 'group-tabs',
   },
+  createElement('button', {
+    type: 'button',
+    className: 'dsh-invest-watchlist-group-manage',
+    'data-testid': 'group-manage',
+    'aria-label': t('group.manage'),
+    'aria-haspopup': 'dialog',
+    'aria-expanded': managerOpen,
+    title: t('group.manage'),
+    onClick: () => { setManagerOpen(true); setCreateOpen(false); },
+  }, createElement(PanelsTopLeft, { size: 15, 'aria-hidden': 'true' }),
+  createElement(managerOpen ? ChevronUp : ChevronDown, { size: 12, 'aria-hidden': 'true' })),
   createElement(GroupTabStrip, {
     t,
     groups,
@@ -3172,15 +3167,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       setTabMenu({ tabId: id, point, keyboard });
     },
   }),
-  createElement('div', { className: 'dsh-invest-watchlist-group-tabs-end' },
-    createElement('button', {
-      type: 'button',
-      className: 'dsh-invest-watchlist-icon-button',
-      'data-testid': 'group-manage',
-      'aria-label': t('group.manage'),
-      title: t('group.manage'),
-      onClick: () => { setManagerOpen(true); setCreateOpen(false); },
-    }, createElement(Settings2, { size: 15, strokeWidth: 1.8, 'aria-hidden': 'true' })),
+  createElement('div', { className: 'dsh-invest-watchlist-group-create' },
     createElement(Menu, {
       open: createOpen,
       portal: true,
@@ -3209,8 +3196,28 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         if (id === 'import') void importDocument();
       },
       onClose: () => setCreateOpen(false),
-    })));
-  const head = createElement('div', { className: 'dsh-invest-watchlist-head' }, groupTabs, toolbar);
+    })),
+  preferences === undefined ? null : createElement('button', {
+    type: 'button',
+    className: 'dsh-invest-watchlist-preferences',
+    'data-testid': 'watchlist-preferences',
+    'aria-label': t('surface.preferences'),
+    'aria-haspopup': 'dialog',
+    title: t('surface.preferences'),
+    onClick: () => preferences.open('general', props.seat ?? props.invest?.pages?.seat() ?? 'tab'),
+  }, createElement(Settings, { size: 15, strokeWidth: 1.8, 'aria-hidden': 'true' })));
+  const head = createElement('div', { className: 'dsh-invest-watchlist-head' }, groupTabs,
+    createElement(QuoteCards, {
+      cards: tablePrefs.cards,
+      quotes: state.quotes,
+      venues: sources === undefined || sourcesFailed ? undefined : venueMeta,
+      store, presentation, locale, t,
+      onOpen: (target) => {
+        const assetClass = venueMeta.get(target.venue)?.assetClass;
+        if (props.onSelectInstrument) props.onSelectInstrument({ ...target, assetClass });
+        else props.invest?.openInstrument?.(target, assetClass === 'index' ? 'index' : undefined, target.name);
+      },
+    }), toolbar);
 
   /*
    * 根的呈现类(密度 / 涨跌配色 / 图标画法 / 工具栏显隐)。
@@ -3231,7 +3238,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     .filter((key) => !hotbar[key])
     .map((key) => ` hotbar-no-${key}`)
     .join('');
-  addState.current = {
+  const addContext: AddSymbolSurfaceState = {
     t,
     symbolT,
     api,
@@ -3266,8 +3273,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       return ok;
     },
   };
-  openAddDialogRef.current = (): void => {
+  addState.current = addContext;
+  openAddDialogRef.current = (origin): void => {
     addSurface.current?.close();
+    addOrigin.current = origin;
     addSurface.current = openSymbolSearchSurface({
       title: symbolT('add.title'),
       ...(props.pages === undefined ? {} : { pages: props.pages }),
@@ -3368,6 +3377,19 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     });
 
 
+  const groupManager: GroupManagerData = {
+    groups,
+    items: document?.items ?? [],
+    quotes: state.quotes,
+    t,
+    locale,
+    loadQuotes: loadQuotesFor,
+    onPatch: (patch) => { void store.patch(patch); },
+    onDeleted: (id: string) => { if (viewGroupIds(groups, id).has(groupId)) setGroupId(GROUP_ALL); },
+    onNotify: (message) => { notify(message); },
+    onReorderGroups: reorderGroups,
+  };
+
   return createElement('div', {
     ref: rootRefCallback,
     className: `dsh-invest-watchlist-root${presentationClasses}`
@@ -3379,15 +3401,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   },
   managerOpen
     ? createElement(GroupManager, {
-      groups,
-      items: document?.items ?? [],
-      quotes: state.quotes,
-      t,
-      locale,
-      loadQuotes: loadQuotesFor,
-      onPatch: (patch) => { void store.patch(patch); },
-      onDeleted: (id: string) => { if (viewGroupIds(groups, id).has(groupId)) setGroupId(GROUP_ALL); },
-      onNotify: (message) => { notify(message); },
+      ...groupManager,
       onClose: () => { setManagerOpen(false); },
     })
     : null,
@@ -3505,7 +3519,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
             },
             onKeyDown,
           })),
-      props.showDetail === false || !symbolPanel || detailHosted || selectedItem === undefined
+      !inlineDetail || !symbolPanel || selectedItem === undefined
         ? null
         : detailContent),
     splitHandle,
@@ -3652,7 +3666,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       locale,
       now: Date.now(),
       loadQuotes: loadQuotesFor,
-      takeFocus: true,
       onClose: () => {
         const id = shareTarget.id;
         setShareImageGroupId(null);
@@ -3707,12 +3720,28 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       t,
       columns,
       view,
-      document,
+      groupManager,
       prefs,
       settings: props.settings,
       tablePrefs,
+      positionsMode,
+      dynamicGroup: activeDynamic !== undefined,
       onTablePrefs: setTablePrefs,
+      renderCardPicker: (close) => createElement(AddSymbolDialog, {
+        mode: 'panel', t, symbolT, api, locale, sources, sourcesFailed,
+        onReloadSources: reloadSources,
+        watchlist: addContext.watchlist,
+        watchlistIds: addContext.watchlistIds,
+        existingIds: new Set(tablePrefs.cards.map(instrumentRefKey)),
+        onPickCards: (entries) => {
+          const cards = entries.map(({ venue, ticker, market, eventTitle, name }) =>
+            ({ venue, ticker, market, name: eventTitle ?? name }));
+          setTablePrefs({ cards: [...getTablePrefsSnapshot().cards, ...cards] });
+        },
+        onClose: close,
+      }),
       hasFunding,
+      inlineDetail,
       ...(importNotice === undefined ? {} : { importNotice }),
       importRetryable,
       onImportRetry: () => { void retryTradingViewImport(); },
@@ -3723,6 +3752,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onCreateGroup: (name) => { void store.createGroup(name); },
       ai: {
         groupId: aiGroupId,
+        rowCount: aiRowCount,
         columns: aiColumns,
         states: aiStates,
         snapshot: ai.snapshot,
@@ -3735,7 +3765,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         onRefreshCell: refreshAiCell,
         lookup: membershipLookup,
       },
-      onReorderGroups: reorderGroups,
       ...(settingsAiColumnId === undefined ? {} : { initialAiColumnId: settingsAiColumnId }),
       onClose: () => {
         setSettingsOpen(false);
@@ -3744,35 +3773,23 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       },
     })
     : null,
-  pendingRemove === null
-    ? null
-    : createElement('div', {
-      className: 'dsh-invest-watchlist-confirm',
-      'data-testid': 'confirm-overlay',
-    },
-    /*
-     * 就地弹层(不是 window.confirm):宿主的 confirm 是同步阻塞的原生框,样式
-     * 不可控、也挡不住「移除」真正对应的那一行是哪只票。这里显式写出代码。
-     */
+  pendingRemove === null ? null : createElement(Modal, {
+    open: true,
+    headless: true,
+    title: t('confirm.remove', { code: removeCodeOf(pendingRemove) }),
+    onClose: closeRemove,
+    className: 'dsh-invest-watchlist-confirm-box',
+  }, createElement('div', { 'data-testid': 'confirm-overlay' },
     createElement('div', {
-      ref: removeDialogRef,
-      className: 'dsh-invest-watchlist-confirm-box',
-      role: 'dialog',
-      'aria-modal': 'true',
-      'aria-labelledby': confirmTitleId,
-      'data-testid': 'confirm-remove',
-    },
-    createElement('div', {
-      id: confirmTitleId,
       className: 'dsh-invest-watchlist-confirm-title',
     }, t('confirm.remove', { code: removeCodeOf(pendingRemove) })),
     createElement('div', { className: 'dsh-invest-watchlist-confirm-actions' },
       createElement('button', {
         type: 'button',
-        ref: removeCancelRef,
+        'data-modal-autofocus': true,
         className: 'dsh-invest-watchlist-button',
         'data-testid': 'confirm-cancel',
-        onClick: () => { closeRemove(true); },
+        onClick: closeRemove,
       }, t('confirm.cancel')),
       createElement('button', {
         type: 'button',

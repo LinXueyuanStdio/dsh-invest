@@ -86,19 +86,47 @@ test.describe('US 指标选择器', () => {
       .filter({ hasText: /Official source|官方源/ })
       .first();
     await expect(ema).toBeVisible({ timeout: 90_000 });
+    // 官方源列表可能仍在分批加载；行在骨架消失前被重排会让点击落空。
+    await expect(dialog.locator('.dsh-invest-indicator-skeleton')).toHaveCount(0, { timeout: 90_000 });
     const emaTitle = (await ema.locator('.dsh-invest-indicator-title-line strong').first().textContent())?.trim() ?? '';
     expect(emaTitle).not.toBe('');
+    // 列表在后到来源到达时还会重排；按刚读到的标题重新定位，别点一个 slot 里换过人的第一行。
+    const emaRow = dialog.locator('.dsh-invest-indicator-row')
+      .filter({ hasText: emaTitle })
+      .filter({ hasText: /Official source|官方源/ })
+      .first();
     const detailTitle = dialog.locator('.dsh-invest-indicator-detail-title');
-    await ema.click();
-    await expect(detailTitle).toHaveText(emaTitle, { timeout: 15_000 });
+    /*
+     * 点行后列表仍可能因后到的来源再刷一次,把选中项挪回第一行(原生 EMA Cross)。
+     * 以详情标题为准:不对就按标题重新定位目标行再点一次。
+     */
+    await expect(async () => {
+      if ((await detailTitle.innerText().catch(() => '')).trim() === emaTitle) return;
+      await dialog.locator('.dsh-invest-indicator-row')
+        .filter({ hasText: emaTitle })
+        .filter({ hasText: /Official source|官方源/ })
+        .first()
+        .click({ timeout: 5_000 });
+      await expect(detailTitle).toHaveText(emaTitle, { timeout: 5_000 });
+    }).toPass({ timeout: 90_000, intervals: [500, 1_000] });
     const star = dialog.locator('.dsh-invest-indicator-favorite');
     await expect(star).toBeVisible();
     if (await star.getAttribute('aria-pressed') === 'true') {
       await star.click();
       await expect(star).toHaveAttribute('aria-pressed', 'false', { timeout: 10_000 });
     }
-    await star.click();
-    await expect(star).toHaveAttribute('aria-pressed', 'true', { timeout: 90_000 });
+    /*
+     * 收藏后的原地刷新有时会把选中项挪回列表第一行（原生 EMA Cross），星标随之
+     * 变成另一条指标的 false。每轮先确认详情仍是目标行，再核对/切换星标。
+     */
+    await expect(async () => {
+      if ((await detailTitle.innerText()).trim() !== emaTitle) {
+        await emaRow.click();
+        await expect(detailTitle).toHaveText(emaTitle, { timeout: 5_000 });
+      }
+      if ((await star.getAttribute('aria-pressed')) !== 'true') await star.click();
+      await expect(star).toHaveAttribute('aria-pressed', 'true', { timeout: 5_000 });
+    }).toPass({ timeout: 90_000, intervals: [500, 1_000] });
     await dialog.getByRole('tab', { name: /收藏|Favorites/ }).click();
     await expect(dialog.locator('.dsh-invest-indicator-row').first()).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('indicator-favorites.png'), fullPage: true });
@@ -109,7 +137,7 @@ test.describe('US 指标选择器', () => {
 
     // 「我的」：从新建弹窗保存一条全局脚本，列表能读出、详情能删除。
     await dialog.locator('.dsh-invest-indicator-manage-trigger').click();
-    const saveDialog = dialog.locator('.dsh-invest-source-dialog');
+    const saveDialog = page.locator('.dsh-invest-source-dialog');
     await expect(saveDialog).toBeVisible({ timeout: 10_000 });
     await saveDialog.locator('input').fill('E2E 我的 EMA');
     await saveDialog.locator('textarea').fill('//@version=6\nindicator("E2E")\nplot(ta.ema(close, 20))');
@@ -136,11 +164,11 @@ test.describe('US 指标选择器', () => {
 
     await dialog.getByRole('tab', { name: /热门|Popular/ }).click();
     await dialog.locator('.dsh-invest-indicator-manage-trigger').click();
-    const source = dialog.locator('.dsh-invest-source-dialog');
+    const source = page.locator('.dsh-invest-source-dialog');
     await expect(source).toBeVisible({ timeout: 10_000 });
     await expect(source).toContainText(/官方指标库|Official indicators/);
     await expect(source).toContainText(/第三方 Pine|Third-party Pine/);
-    await page.screenshot({ path: testInfo.outputPath('indicator-sources.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('indicator-sources.png'), animations: 'disabled', fullPage: true });
     await source.locator('[aria-label="检查更新"], [aria-label="Check for updates"]').first().click();
     const preview = source.locator('.dsh-invest-source-preview');
     await expect(preview).toBeVisible({ timeout: 20_000 });
@@ -178,9 +206,10 @@ test.describe('US 指标选择器', () => {
 
     const thirdRow = dialog.locator('.dsh-invest-indicator-row').first();
     await thirdRow.locator('.dsh-invest-indicator-add').click();
-    await expect(dialog).toContainText(/添加第三方指标|Add third-party indicator/, { timeout: 10_000 });
-    await page.screenshot({ path: testInfo.outputPath('indicator-confirm.png'), fullPage: true });
-    await dialog.getByRole('button', { name: /信任并添加|Trust and add/ }).click();
+    const confirm = page.getByRole('dialog', { name: /添加第三方指标|Add third-party indicator/ });
+    await expect(confirm).toContainText(/添加第三方指标|Add third-party indicator/, { timeout: 10_000 });
+    await page.screenshot({ path: testInfo.outputPath('indicator-confirm.png'), animations: 'disabled', fullPage: true });
+    await confirm.getByRole('button', { name: /信任并添加|Trust and add/ }).click();
     await expect.poll(countOf, { timeout: 20_000 }).toBe(before + 1);
     await dialog.getByRole('button', { name: /代码编辑器|[Cc]ode editor/ }).click();
     await expect(page.locator('[data-testid="pine-panel"]')).toBeVisible({ timeout: 20_000 });
@@ -232,7 +261,7 @@ test.describe('US 指标选择器', () => {
     const dialog = page.locator('.dsh-invest-indicator-dialog');
     await expect(dialog).toBeVisible({ timeout: 20_000 });
     await expect(dialog.getByRole('tab')).toHaveCount(5);
-    await page.screenshot({ path: testInfo.outputPath('indicator-tablet.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('indicator-tablet.png'), animations: 'disabled', fullPage: true });
     await dialog.locator('.dsh-invest-indicator-close').click();
     await page.setViewportSize({ width: 844, height: 390 });
     await page.waitForTimeout(300);
@@ -300,6 +329,6 @@ test.describe('深色主题', () => {
     const dialog = page.locator('.dsh-invest-indicator-dialog');
     await expect(dialog).toBeVisible({ timeout: 20_000 });
     await expect(dialog.getByRole('tab')).toHaveCount(5);
-    await page.screenshot({ path: testInfo.outputPath('indicator-dark.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('indicator-dark.png'), animations: 'disabled', fullPage: true });
   });
 });

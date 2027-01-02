@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, expect, it } from 'vitest';
 
-import { isAlive } from '../src/endpoint.ts';
+import { isAlive } from 'dsh-invest-host-client';
 import { spawnHost, type SpawnedHost } from '../src/spawn.ts';
 
 /**

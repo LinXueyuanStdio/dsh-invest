@@ -8,6 +8,7 @@
  */
 
 import type { CalendarEvent } from '../shared/datasets.ts';
+import { eventTimeOf } from './datasets.ts';
 
 /** 卡片的一行。 */
 export interface CalendarCardRow {
@@ -28,8 +29,8 @@ function textOf(value: unknown): string | undefined {
 
 /** ISO 时间 → 北京时间日期与时刻；非法时间返回 undefined。 */
 function shanghaiOf(iso: string): { readonly date: string; readonly time: string } | undefined {
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return undefined;
+  const ms = eventTimeOf(iso);
+  if (ms === undefined) return undefined;
   const stamp = new Date(ms + 8 * 3_600_000).toISOString();
   return { date: stamp.slice(0, 10), time: stamp.slice(11, 16) };
 }
@@ -49,10 +50,11 @@ function importanceOf(impact: string | undefined): number | undefined {
  * `forex-factory:calendar` → 首页卡片的 `{ rows }`。
  * @param data - dataset 载荷。
  * @returns 卡片载荷；缺日期或标题的事件丢弃。
+ * @throws TypeError 缺少事件数组或非空页无可用事件时交由场景换源。
  */
 export function calendarRowsOf(data: unknown): { rows: readonly CalendarCardRow[] } {
   const events = (data as { events?: unknown } | null | undefined)?.events;
-  if (!Array.isArray(events)) return { rows: [] };
+  if (!Array.isArray(events)) throw new TypeError('forex-factory:calendar 缺少 events 数组');
   const rows: CalendarCardRow[] = [];
   for (const raw of events) {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
@@ -76,5 +78,6 @@ export function calendarRowsOf(data: unknown): { rows: readonly CalendarCardRow[
       ...(forecast === undefined ? {} : { forecast }),
     });
   }
+  if (events.length > 0 && rows.length === 0) throw new TypeError('forex-factory:calendar 整页事件格式异常');
   return { rows };
 }

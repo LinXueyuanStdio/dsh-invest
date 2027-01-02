@@ -13,6 +13,8 @@
 | `02-token-plan.spec.ts` | 桌面与 390px 各走一遍：未登录进 Token Plan → 登录弹窗（网页注册链接、密码可见性）→ 登录 → 余额/模型数 → 打开宿主模型选择器 | 条目先显示「登录后可用模型」，登录后显示余额与 3 个模型；宿主选择器里出现 `dsh-invest Token Plan` 组与 `deepseek-v4-pro`；插件里没有注册表单，网页注册链接指向 `/sign-up`；390px 下条目状态 `nowrap + ellipsis` 且单行、详情页无横向溢出、登录弹窗在视口内、输入框 16px | `token-plan-login-dialog.png`、`token-plan-desktop.png`、`token-plan-models.png`、`token-plan-mobile-list.png`、`token-plan-mobile-list-signed-in.png`、`token-plan-mobile-dialog.png`、`token-plan-mobile-detail.png` |
 | 同上 | 用 mock 控制端点把站点切成需要 Turnstile，刷新后提交登录 | 弹窗显示「等待浏览器完成人机验证」；打开 mock 挑战页回跳本机后自动登录，余额、模型与掩码 key 都在 | `token-plan-turnstile-form.png`、`token-plan-turnstile.png`、`token-plan-turnstile-done.png` |
 | `03-list-layout.spec.ts` | 打开「我的」；再在 390px 深色下打开一次 | 列表分成两段：插件条目（Token Plan / 自动化任务 / 事件提醒 / 价格预警）在上、自带条目（设置 / 更新与关于 / 诊断与日志）在下；两段之间的可见空白 ≥20px；窄屏仍分开且不横向溢出 | `me-groups.png`、`me-groups-phone.png` |
+| `04-about-update.spec.ts` | 390px 深色下打开更新确认，取消后重新检查 | 长版本号和错误信息可换行，取消后焦点回到更新按钮，检查失败后可以重试 | `about-available.png`、`about-confirm.png`、`about-error.png` |
+| 同上 | 在深色主题打开关于页，再开启系统的减少动态效果选项 | 海浪、船、飞鸟和光束随时间移动，开启后插画保留且所有动效停止 | `about-coast.png` |
 
 ## 跑
 
@@ -20,3 +22,5 @@
 DSH_E2E_PATH=e2e/packages/me pnpm run e2e        # 第一次/改过 src
 DSH_E2E_PATH=e2e/packages/me pnpm run e2e:run    # 已构建过
 ```
+
+`02-token-plan` 使用运行器启动的本地 Token Plan 替身，挑战流程还会调用替身的控制端点。直接复用已知宿主时确认 `DSH_E2E_TOKEN_PLAN_BASE_URL` 指向该替身，缺失时挑战故事会跳过。

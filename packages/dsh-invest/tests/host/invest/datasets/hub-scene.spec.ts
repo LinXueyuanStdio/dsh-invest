@@ -124,6 +124,30 @@ describe('DatasetHub 场景模式', () => {
     hub.dispose();
   });
 
+  it('工作区配置探测晚于正式结果或退订时，不补发过时的未配置错误', async () => {
+    let finish!: (configured: boolean) => void;
+    const probe = new Promise<boolean>(resolve => { finish = resolve; });
+    const scenes = makeScenes(async (_id, params) => {
+      if (params && typeof params === 'object' && 'wait' in params) await probe;
+      return { ok: true, data: { v: 1 }, asOf: 1 };
+    }, { configured: () => probe });
+    const hub = makeHub(scenes, makeReader());
+    const ready = collector();
+    const gone = collector();
+    try {
+      await hub.subscribe('market:global', {}, 'a', ready.sink, 'scene');
+      const sub = await hub.subscribe('market:global', { wait: true }, 'a', gone.sink, 'scene');
+      sub.stop();
+      expect(ready.frames).toHaveLength(1);
+      finish(false);
+      await probe;
+      expect(ready.errors).toEqual([]);
+      expect(gone.errors).toEqual([]);
+    } finally {
+      hub.dispose();
+    }
+  });
+
   it('refreshScenes 只重读活着的场景 topic', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);

@@ -2,7 +2,7 @@
   "name": "dsh-invest-provider-ibkr",
   "icon": "icon.svg",
   "description": "盈透证券 · 美元股票 · 本机 Client Portal Gateway · 使用 conid。测试与实盘账户，支持限价委托。 | Interactive Brokers · USD stocks · Client Portal Gateway · conid. Test and live accounts with limit orders.",
-  "version": "0.1.5",
+  "version": "0.1.7",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
@@ -63,7 +63,7 @@
     "prepublishOnly": "pnpm run check:all"
   },
   "peerDependencies": {
-    "dsh-invest": "workspace:^"
+    "dsh-invest": "workspace:^0.22.0 || ^1.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

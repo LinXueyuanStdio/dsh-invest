@@ -41,7 +41,7 @@ describe('组合缓存', () => {
     }));
     expect(readPortfolioCache(WORKSPACE)).toBeUndefined();
 
-    window.localStorage.setItem('dsh-invest-asset:portfolios:v0:/work/demo', JSON.stringify({
+    window.localStorage.setItem('dsh-invest-asset:portfolios:v2:/work/demo', JSON.stringify({
       portfolios: BODY.portfolios,
       failures: [],
       updatedAt: 1,
@@ -50,7 +50,7 @@ describe('组合缓存', () => {
   });
 
   it('持仓里坏一行 → 整份当作没有缓存,不画半份组合', () => {
-    const key = 'dsh-invest-asset:portfolios:v2:/work/demo';
+    const key = 'dsh-invest-asset:portfolios:v3:/work/demo';
     const frame = (positions: unknown) => JSON.stringify({
       portfolios: [{ ...ACCOUNT_WIRE, positions }],
       failures: [],
@@ -58,6 +58,10 @@ describe('组合缓存', () => {
     });
 
     window.localStorage.setItem(key, frame([null]));
+    expect(readPortfolioCache(WORKSPACE)).toBeUndefined();
+
+    const position = ACCOUNT_WIRE.positions[0];
+    window.localStorage.setItem(key, frame([{ ...position, instrument: { ...position.instrument, name: 123 } }]));
     expect(readPortfolioCache(WORKSPACE)).toBeUndefined();
 
     // 缺一个数值字段:画出来就是 NaN 或失去稳定排序。

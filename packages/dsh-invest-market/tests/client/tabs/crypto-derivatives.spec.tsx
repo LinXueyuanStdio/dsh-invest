@@ -155,7 +155,7 @@ describe('加密货币页的衍生品卡片', () => {
     expect(view.query('[data-module="crypto-liquidation-rank"]')).not.toBeNull();
   });
 
-  it('所有衍生品场景都未配置 → 整个衍生品分区不画', async () => {
+  it('衍生品场景缺凭据时保留每张可排序的卡片', async () => {
     const errors: Record<string, unknown> = {};
     for (const id of [
       'market:crypto-liquidation-rank', 'market:crypto-exchange-rank',
@@ -165,7 +165,7 @@ describe('加密货币页的衍生品卡片', () => {
     const { view } = mountCrypto({ errors });
     mounted = view;
     await flush();
-    expect(view.query('[data-section="crypto-derivatives"]')).toBeNull();
+    expect(view.queryAll('[data-section="crypto-derivatives"] .dsh-invest-market-source-setup')).toHaveLength(8);
     expect(view.text()).not.toContain('Data Source: CoinGlass');
   });
 

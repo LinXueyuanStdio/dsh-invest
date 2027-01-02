@@ -35,7 +35,7 @@ export type SparkInterval = '1m' | '5m' | '15m' | '30m' | '1h' | '1d';
  * `watchlist.json` 的当前 schema 版本。
  *
  * `3` 是第一条只存结构化标的的版本(条目带 venue/ticker/name,不再有 instrumentId
- * 与 labels)。更老的版本整份 `invalid`,更新的版本 `not-implemented`,都不猜。
+ * 与 labels)。主文件首次读取时将 v2 备份并迁移,更老的版本 `invalid`,更新的版本 `not-implemented`。
  */
 export const WATCHLIST_SCHEMA_VERSION = 3;
 
@@ -488,6 +488,8 @@ export type WatchlistQuoteResult =
       readonly ok: false;
       readonly code: 'quote-source-missing' | 'quote-failed';
       readonly message: string;
+      /** 有 provider 的报价切面抛了临时故障(超时/限流):可重试,不是「没有覆盖」。 */
+      readonly transient?: boolean;
     };
 
 /** 新增一条 membership 的入参(服务端分配 id/order/addedAt)。 */

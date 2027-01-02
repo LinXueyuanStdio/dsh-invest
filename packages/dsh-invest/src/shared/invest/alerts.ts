@@ -13,6 +13,8 @@ export type InvestAlertEventType = 'hit' | 'changed' | 'status';
 
 /** 一条预警事件。 */
 export interface InvestAlertEvent {
+  /** 仅供宿主对 Agent 投递做工作区隔离。省略表示全局预警。 */
+  readonly workspace?: string;
   readonly type: InvestAlertEventType;
   readonly alertId: string;
   /** 事件发生时刻（ISO）。 */

@@ -10,7 +10,8 @@
  */
 
 import type { ProviderConfigPanelRegistry } from '../../shared/provider-config.ts';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
+import type { SessionSlotProps } from '../slot-session.ts';
 import type { DataError, DataResult } from '../../shared/market/result.ts';
 import type { InstrumentScope } from '../../shared/market/coverage.ts';
 import type { ChartInstrument } from '../../shared/document.ts';
@@ -20,6 +21,7 @@ import type { InvestDataApi } from '../data-api.ts';
 import type { InvestQuotesApi } from '../quotes-api.ts';
 import type { InvestPortfoliosApi } from '../portfolios-api.ts';
 import type { InvestWatchlistDocumentApi } from '../watchlist-document-api.ts';
+import type { SceneSelectionApi } from '../scenes-api.ts';
 import type { InvestHistoryApi } from '../history/api.ts';
 import type { InvestAlertEvent } from '../../shared/invest/alerts.ts';
 import type { ClientCtx } from '../types.ts';
@@ -277,6 +279,27 @@ export interface InstrumentOpenTarget {
   readonly name?: string;
 }
 
+export interface SessionPanelView {
+  readonly id: string;
+  readonly order: number;
+  label(): string;
+}
+
+export interface InvestColorScheme {
+  readonly getSnapshot: () => {
+    readonly scheme: 'cn' | 'intl';
+    readonly up: string;
+    readonly down: string;
+  };
+  readonly subscribe: (notify: () => void) => () => void;
+}
+
+export interface InvestSessionPanel {
+  register(view: SessionPanelView): () => void;
+  /** 在子树挂载前检查范围，隐藏时不启动行情与持仓订阅。 */
+  View(props: { id: string; session: SessionSlotProps; children?: ReactElement }): ReactElement | null;
+}
+
 /**
  * 服务面的**结构切面**。
  *
@@ -284,6 +307,9 @@ export interface InstrumentOpenTarget {
  * 而服务面又需要描述符类型。用一个只含方法签名的切面,两边都不必 import 对方的具体实现。
  */
 export interface InvestWorkbenchServiceLike {
+  /** 涨跌配色。只读，快照在用户切换配色前保持同一引用。 */
+  readonly colorScheme?: InvestColorScheme;
+  readonly sessionPanel?: InvestSessionPanel;
   /** 版本(诊断用;能力探测请用 `features`)。 */
   readonly version: string;
   /** 当前页面的请求身份；子插件发宿主请求时带上工作区与会话头。 */
@@ -350,6 +376,7 @@ export interface InvestWorkbenchServiceLike {
    * 保持自己的载荷缓存，不丢功能。
    */
   readonly history?: InvestHistoryApi;
+  readonly sceneSelection?: SceneSelectionApi;
   /**
    * 页面栈（`ctx.invest.pages`）。
    *
@@ -380,7 +407,7 @@ export interface InvestWorkbenchServiceLike {
    * 自选页由 `dsh-invest-watchlist` 注册；图表/策略由核心自己注册。
    */
   readonly nav: InvestNavRegistry;
-  /** 请求重新打开首次引导（首页/自选空态与设置卡片共用）。 */
+  /** 请求重新打开首次引导，或读取常用市场偏好。 */
   readonly onboarding: OnboardingRequest;
   /**
    * 偏好对话框的打开请求面。

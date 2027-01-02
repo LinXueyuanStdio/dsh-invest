@@ -393,7 +393,7 @@ export function GlobeStage({
         ) : null}
         {!market && hasShapes && snapshotError ? (
           <div className="dsh-invest-world-globe-state dsh-invest-world-inline-error" role="alert">
-            <span>{t('globe.error')}</span>
+            <span>{snapshotState.error?.code === 'unconfigured' ? t('globe.unconfigured') : t('globe.error')}</span>
             <button type="button" className="dsh-invest-world-text-button" onClick={snapshotState.retry}>{t('common.retry')}</button>
           </div>
         ) : null}

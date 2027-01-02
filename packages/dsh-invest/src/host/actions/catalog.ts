@@ -5,12 +5,15 @@
 
 import type { ActionResult, InvestActionInfo } from '../../shared/actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
+import { actionDetailOf, type ActionCatalogEntry } from './args.ts';
 import type { ActionManifest } from './broker.ts';
 import {
   actionContextOf,
   type InvestActionToolDefinition,
   type ToolsLike,
 } from './tool.ts';
+
+export { actionDetailOf, type ActionCatalogEntry };
 
 /** 一次调用「事情做成了没有」。 */
 export type ActionTraceOutcome = 'ok' | 'rejected' | 'failed';
@@ -21,7 +24,7 @@ export interface ActionTrace {
   readonly at: number;
   /** `invest_action` 的 `args.name`；缺名时是 `'(no name)'`。 */
   readonly action: string;
-  /** 元操作（`list_actions` / `view_action`）。 */
+  /** 元操作（`list_actions` / `view_action` / `read_result`）。 */
   readonly meta: boolean;
   /** 业务是否做成；风控/订单门的拒绝是 `rejected`。 */
   readonly outcome: ActionTraceOutcome;
@@ -50,14 +53,6 @@ export interface ActionCatalogClient {
   readonly workspace?: string;
 }
 
-/** 目录里的一项：动作元数据 + 按 schema 生成的示例。 */
-export interface ActionCatalogEntry extends InvestActionInfo {
-  readonly example?: {
-    readonly name: string;
-    readonly args: Readonly<Record<string, unknown>>;
-  };
-}
-
 /** 目录响应里与版本无关的部分。 */
 export interface ActionCatalogPayload {
   readonly client: ActionCatalogClient;
@@ -84,60 +79,6 @@ export function argKeysOf(args: unknown): readonly string[] {
     .sort()
     .slice(0, ACTION_ARG_KEY_LIMIT)
     .map((key) => key.slice(0, ACTION_ARG_KEY_MAX_LENGTH));
-}
-
-/** 一个字段的占位值。 */
-function placeholderOf(property: unknown): unknown {
-  if (typeof property !== 'object' || property === null || Array.isArray(property)) return '<value>';
-  const schema = property as Record<string, unknown>;
-  if (schema['default'] !== undefined) return schema['default'];
-  const values = schema['enum'];
-  if (Array.isArray(values) && values.length > 0) return values[0];
-  switch (schema['type']) {
-    case 'string': return '<string>';
-    case 'number':
-    case 'integer': return 0;
-    case 'boolean': return false;
-    case 'array': return [];
-    case 'object': return {};
-    default: return '<value>';
-  }
-}
-
-/**
- * 按 schema 的顶层 `required` 生成参数示例。
- * @param schema - 参数 schema。
- * @returns 示例参数；没有 required 时 undefined（不编造空示例）。
- */
-function exampleArgsOf(schema: Record<string, unknown>): Record<string, unknown> | undefined {
-  const required = schema['required'];
-  if (!Array.isArray(required) || required.length === 0) return undefined;
-  const properties = schema['properties'];
-  const table = typeof properties === 'object' && properties !== null && !Array.isArray(properties)
-    ? properties as Record<string, unknown>
-    : {};
-  const args: Record<string, unknown> = {};
-  for (const key of required) {
-    if (typeof key !== 'string' || key === '') continue;
-    args[key] = placeholderOf(table[key]);
-  }
-  return Object.keys(args).length === 0 ? undefined : args;
-}
-
-/**
- * 单个动作的完整定义 + 示例。
- *
- * 与 `invest_action` 的 `view_action` 同语义；本模块是 canonical 版本，将来 tool.ts
- * 的未提交实现可以改为从这里导入。
- * @param action - 清单里的动作元数据。
- * @returns 可直接渲染/序列化的定义。
- */
-export function actionDetailOf(action: InvestActionInfo): ActionCatalogEntry {
-  const args = exampleArgsOf(action.args);
-  return {
-    ...action,
-    ...(args === undefined ? {} : { example: { name: action.name, args } }),
-  };
 }
 
 /** 业务拒绝的形状（工具成功、事情没成）。 */
@@ -184,7 +125,7 @@ export function withActionTrace(
           const onTrace = await beginAgent(context.sessionId, context.cwd).catch(() => undefined);
           const started = Date.now();
           const operation = rawName === 'executor.submit' && typeof payload?.args === 'object' && payload.args !== null
-            ? (payload.args as Record<string, unknown>)['name'] : undefined;
+            ? (payload.args as Record<string, unknown>)['actionName'] : undefined;
           const target = rawName.startsWith('executor.') && typeof payload?.args === 'object' && payload.args !== null
             ? (payload.args as Record<string, unknown>)['executorSessionId'] : undefined;
           const record = async (outcome: ActionTraceOutcome, code?: string): Promise<void> => {
@@ -192,7 +133,7 @@ export function withActionTrace(
               await onTrace?.({
                 at: started,
                 action: rawName === '' ? '(no name)' : rawName,
-                meta: rawName === 'list_actions' || rawName === 'view_action',
+                meta: rawName === 'list_actions' || rawName === 'view_action' || rawName === 'read_result',
                 outcome,
                 ...(code === undefined ? {} : { code }),
                 ms: Date.now() - started,

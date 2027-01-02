@@ -50,20 +50,31 @@ export function textOf(value: unknown): string | undefined {
 }
 
 /** 取 `o_curinstrument` / `o_cursor` 这类数组；缺了就是上游形状变了。 */
-function rowsOf(body: unknown, key: string): readonly Record<string, unknown>[] {
+function rowsOf(body: unknown, key: string, column: string): readonly Record<string, unknown>[] {
   const root = recordOf(body);
   const rows = root?.[key];
   if (!Array.isArray(rows)) {
     throw new ShfeError('upstream-error', `上期所响应里没有 ${key} 数组，接口可能已变。`);
   }
-  return rows.map((row) => recordOf(row) ?? {});
+  return rows.map((raw) => {
+    const row = recordOf(raw);
+    // 合计和未发布的行允许字段值为空，但必须能识别交易所的列。
+    if (!row || (!(column in row) && textOf(row['PRODUCTID']) !== '总计')) {
+      throw new ShfeError('upstream-error', '上期所文件中存在无法识别的行。');
+    }
+    return row;
+  });
 }
 
 /** 上游的 `report_date`（`YYYYMMDD`）。 */
 export function reportDayOf(body: unknown): string | undefined {
   const root = recordOf(body);
   const value = root?.['report_date'];
-  return typeof value === 'string' && /^\d{8}$/.test(value) ? value : undefined;
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !/^\d{8}$/.test(value)) {
+    throw new ShfeError('upstream-error', '上期所文件中的交易日格式错误。');
+  }
+  return value;
 }
 
 /** 这一行归哪一边。 */
@@ -109,7 +120,7 @@ function quoteColumns(row: Record<string, unknown>): {
  */
 export function parseDaily(body: unknown, side: Side): FuturesQuote[] {
   const out: FuturesQuote[] = [];
-  for (const row of rowsOf(body, 'o_curinstrument')) {
+  for (const row of rowsOf(body, 'o_curinstrument', 'PRODUCTGROUPID')) {
     const product = textOf(row['PRODUCTGROUPID']);
     const month = textOf(row['DELIVERYMONTH']);
     // 汇总行：`总计` 没有品种，TAS（PRODUCTCLASS 6）不是可交割合约。
@@ -139,7 +150,7 @@ const OPTION_CODE = /^([a-z]+)(\d{4})([CP])(\d+(?:\.\d+)?)$/;
  */
 export function parseOptions(body: unknown, side: Side): OptionQuote[] {
   const out: OptionQuote[] = [];
-  for (const row of rowsOf(body, 'o_curinstrument')) {
+  for (const row of rowsOf(body, 'o_curinstrument', 'INSTRUMENTID')) {
     const symbol = textOf(row['INSTRUMENTID']);
     if (symbol === undefined) continue;
     const match = OPTION_CODE.exec(symbol);
@@ -182,7 +193,7 @@ const RANK_COLUMNS: Readonly<Record<RankKind, { readonly member: string; readonl
  */
 export function parseRank(body: unknown, side: Side): RankEntry[] {
   const out: RankEntry[] = [];
-  for (const row of rowsOf(body, 'o_cursor')) {
+  for (const row of rowsOf(body, 'o_cursor', 'RANK')) {
     const rank = numOf(row['RANK']);
     if (rank === undefined || !Number.isInteger(rank) || rank < 1 || rank > 20) continue;
     const instrument = textOf(row['INSTRUMENTID']);

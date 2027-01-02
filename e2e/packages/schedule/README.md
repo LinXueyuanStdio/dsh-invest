@@ -18,5 +18,7 @@ DSH_E2E_PATH=e2e/packages/schedule pnpm run e2e        # 第一次/改过 src
 DSH_E2E_PATH=e2e/packages/schedule pnpm run e2e:run    # 已构建过
 ```
 
-页面栈切换时宿主会短暂同时挂新旧两棵页面树;套件里的 surface 都取 `.last()`,截图前等
-页面退场(约 450ms)。
+页面栈切换时可能同时挂载新旧两棵树。`helpers.ts` 的 surface 取 `.last()`，截图前等目标页稳定、上一页退场。
+
+本地用 `e2e:run` 会自动向宿主注入 `DSH_E2E_EVENT_SOURCE=1` 和 `DSH_E2E_PRICE_ALERT=1`，
+分别提供测试事件源和价格预警行情。直接复用隔离宿主时也要确认启动时已启用这些能力。

@@ -23,8 +23,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
-import { ArrowLeft, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
-import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
+import { ArrowLeft, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { DetailSearchButton } from './builtin/search-button.tsx';
 import { InvestErrorBoundary } from '../components/error-boundary.tsx';
 import { observePanelVisibility } from '../panel-visibility.ts';
 import { copy, detailIdentityOf } from '../detail-model.ts';
@@ -144,8 +144,6 @@ export function createInstrumentDetailInstance(
   const View: ComponentType<{ readonly className?: string }> = memo(function InstrumentDetailView({ className }): ReactNode {
     const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
     const locale = useSyncExternalStore(deps.subscribeLocale ?? EMPTY_SUBSCRIBE, deps.locale);
-    const dialogRef = useRef<HTMLDivElement | null>(null);
-    useModalLayer(dialogRef, options.modal === true && state.visible, () => { controller.back(); });
 
     useEffect(() => {
       if (options.visibilityRoot === undefined) return undefined;
@@ -234,8 +232,9 @@ export function createInstrumentDetailInstance(
       market,
       ...(options.headerSlot === undefined ? {} : { headerSlot: options.headerSlot }),
       setTab: (tabId) => { controller.setTab(tabId); },
-      openSymbol: (target) => {
-        controller.setTarget(target);
+      openSymbol: (target, symbols) => {
+        controller.setTarget(target, symbols);
+        if (symbols) options.onSelect?.(target);
       },
       refresh: () => { controller.refresh(); },
       back: () => { controller.back(); },
@@ -357,15 +356,16 @@ export function createInstrumentDetailInstance(
       identity,
       price: () => createElement(HeaderQuote, { ctx }),
       pager: pagerButton,
-      search: () => createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-instrument-icon-button',
-        'data-testid': 'instrument-detail-search',
-        'aria-label': translate('detail.search'),
-        title: translate('detail.search'),
-        onClick: () => { controller.search(); },
-      }, createElement(Search, { size: 18, strokeWidth: 1.8, 'aria-hidden': true })),
+      search: () => createElement(DetailSearchButton, {
+        ctx, t: translate,
+        onSearch: options.onSearch ? ctx.search : undefined,
+        onPick: ({ target, symbols }) => {
+          controller.setTarget(target, symbols, { resetTemplate: true });
+          options.onSelect?.(target);
+        },
+      }),
       actions: headerActions,
+      accessory: options.headerAccessory,
     };
 
     const tabLabel = (tabId: string, fallback: string): string => {
@@ -508,7 +508,7 @@ export function createInstrumentDetailInstance(
       header: () => chain(deps.slots.snapshot().headers, (header: DetailHeaderContribution) => header.render(ctx, parts)),
       headerActions,
       facts: () => list(deps.slots.snapshot().facts, (fact: DetailFactContribution) => fact.render(ctx)),
-      chart: () => chain(deps.slots.snapshot().charts, (chart: DetailChartContribution) => chart.render(ctx)),
+      chart: display => chain(deps.slots.snapshot().charts, (chart: DetailChartContribution) => chart.render(ctx, display)),
       chartOverlay,
       chartToolbar,
       splitter: () => createElement(DetailSplitter, { ctx }),
@@ -545,10 +545,8 @@ export function createInstrumentDetailInstance(
     }
 
     return createElement('div', {
-      ref: dialogRef,
       className: className === undefined ? 'dsh-invest-instrument-dialog' : `dsh-invest-instrument-dialog ${className}`,
       'data-testid': 'instrument-detail-dialog',
-      ...(options.modal === true ? { role: 'dialog', 'aria-modal': 'true' } : {}),
       onPointerDown: () => { controller.focus(); },
       onFocusCapture: () => { controller.focus(); },
     },

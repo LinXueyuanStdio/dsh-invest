@@ -149,6 +149,7 @@ export interface PreferencesDialogProps {
   /** provider 注册的自定义配置面板。 */
   readonly providerPanels?: readonly ProviderConfigPanel[];
   /** 打开时选中的 tab;缺省通用。 */
+  readonly initialProviderId?: string | undefined;
   readonly initialTab?: SettingsTabId;
   /** 插件版本(构建注入)。 */
   readonly version: string;
@@ -174,6 +175,7 @@ export function PreferencesDialog({
   providerConfigs,
   providerPanels,
   initialTab,
+  initialProviderId,
   version,
   build,
 }: PreferencesDialogProps): ReactElement {
@@ -558,6 +560,7 @@ export function PreferencesDialog({
     <div className="dsh-invest-dialog-panel">
       {sectionHead(t('prefs.tab.providers'), t('prefs.providers.desc'))}
       <ProviderSettings
+        initialProviderId={initialProviderId}
         t={t}
         {...(providerConfigs === undefined ? {} : { api: providerConfigs })}
         {...(providerPanels === undefined ? {} : { panels: providerPanels })}

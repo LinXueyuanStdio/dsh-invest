@@ -48,6 +48,29 @@ describe('paper 双通道', () => {
     expect(stop).toHaveBeenCalledTimes(4);
   });
 
+  it('冷启动等到首个有效盘口，始终没有首帧时限时返回不可用', async () => {
+    vi.useFakeTimers();
+    const tape = createPaperOrderFlow({
+      async subscribe(_, request, sink) {
+        if (request.workspace === 'slow' && request.channel === 'orderbook') {
+          setTimeout(() => sink.push({ payload: { bids: [], asks: [{ price: 10, volume: 2 }] } }), 4_000);
+        }
+        return { key: request.channel, stop() {} };
+      },
+    }, () => ['orderbook', 'trades']);
+    try {
+      const slow = tape.read('slow', query);
+      const missing = tape.read('missing', query);
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(await slow).toMatchObject({ depth: { asks: [{ price: 10, volume: 2 }] } });
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(await missing).toBeNull();
+    } finally {
+      tape.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it('只有盘口的 venue 得到 depth 档，只订阅 orderbook，seq 随快照递增', async () => {
     const stop = vi.fn();
     const channels: string[] = [];

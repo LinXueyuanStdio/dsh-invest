@@ -643,6 +643,39 @@ describe('订阅生命周期', () => {
     server.close();
   });
 
+  test('6 MiB 的场景帧带旧值元数据可下行，超出 UTF-8 预算只关本订阅', async () => {
+    const { open, sink } = captureSink();
+    const server = createMuxServer({ open });
+    const { socket } = await connected(server);
+    socket.receive(JSON.stringify({ ch: 'sub', id: 'dataset:x', kind: 'dataset', key: { dataset: 'x:list', scene: true } }));
+    await flush();
+    const payload = 'x'.repeat(6 * 1024 * 1024 - 2);
+    expect(sink().push(payload, { source: 'a:list', stale: true, asOf: 7 })).toBe(true);
+    await flush();
+    const frame = socket.frames().find(one => one.ch === 'frame');
+    expect(frame).toMatchObject({ source: 'a:list', stale: true, asOf: 7 });
+    expect(frame?.payload === payload).toBe(true);
+    expect(sink().push('股'.repeat(2_200_000))).toBe(false);
+    await flush();
+    expect(socket.frames().at(-1)).toMatchObject({ ch: 'err', code: 'frame-too-large' });
+    expect(socket.closed).toBeUndefined();
+    server.close();
+  });
+
+  test('放宽 dataset 下行不改变其他种类及显式指定的帧限制', async () => {
+    for (const kind of ['bars', 'dataset'] as const) {
+      const { open, sink } = captureSink();
+      const server = createMuxServer({ open, ...(kind === 'dataset' ? { limits: { maxFrameBytes: 128 } } : {}) });
+      const { socket } = await connected(server);
+      socket.receive(JSON.stringify({ ch: 'sub', id: kind + ':x', kind, key: {} }));
+      await flush();
+      expect(sink().push('x'.repeat(kind === 'dataset' ? 256 : 3 * 1024 * 1024))).toBe(false);
+      await flush();
+      expect(socket.frames().at(-1)).toMatchObject({ ch: 'err', code: 'frame-too-large' });
+      server.close();
+    }
+  });
+
   test('单帧过大只关这条订阅', async () => {
     const stop = vi.fn();
     const server = createMuxServer({
@@ -730,14 +763,14 @@ describe('动作 lane（T6 并轨）', () => {
     socket.receive(JSON.stringify({ ch: 'hello', protocol: 1, revision: 'test', sessionId: 's1' }));
     await flush();
     socket.receive(JSON.stringify({
-      ch: 'page', path: '/chart', paths: ['/chart'], actions: [{ name: 'chart.set_symbol' }],
+      ch: 'page', path: '/chart', paths: ['/chart'], actions: [{ name: 'chart.set_instrument' }],
       scriptEngines: [], epoch: 4,
     }));
     await flush();
 
     expect(rec.frames).toEqual([{
       ch: 'evt', topic: 'ready', path: '/chart', paths: ['/chart'],
-      actions: [{ name: 'chart.set_symbol' }], scriptEngines: [], epoch: 4, sessionId: 's1',
+      actions: [{ name: 'chart.set_instrument' }], scriptEngines: [], epoch: 4, sessionId: 's1',
     }]);
     server.close();
   });
@@ -794,11 +827,11 @@ describe('动作 lane（T6 并轨）', () => {
     await flush();
     expect(rec.frames).toEqual([{ ch: 'res', id: 'a1', ok: true, result: { ok: true } }]);
 
-    rec.socket().send(JSON.stringify({ ch: 'req', id: 'a2', action: 'chart.set_symbol', args: { symbol: 'BTC' } }));
+    rec.socket().send(JSON.stringify({ ch: 'req', id: 'a2', action: 'chart.set_instrument', args: { symbol: 'BTC' } }));
     await flush();
 
     const reqs = socket.frames().filter((frame) => frame.ch === 'req');
-    expect(reqs).toEqual([{ ch: 'req', id: 'a2', action: 'chart.set_symbol', args: { symbol: 'BTC' } }]);
+    expect(reqs).toEqual([{ ch: 'req', id: 'a2', action: 'chart.set_instrument', args: { symbol: 'BTC' } }]);
     expect(socket.frames().some((frame) => frame.ch === 'evt')).toBe(false);
     server.close();
   });

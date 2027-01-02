@@ -212,7 +212,8 @@ function isNotFound(record: Record<string, unknown>): boolean {
  * @returns 载荷；结构不符时 undefined。
  */
 export function parseMapping(body: unknown, query: MapQuery, limit: number): MapPayload | undefined {
-  if (!Array.isArray(body)) return undefined;
+  // 一次只发一个 mapping job，多份响应无法确认归属。
+  if (!Array.isArray(body) || body.length > 1) return undefined;
   if (body.length === 0) return { query, matches: [] };
 
   const item = recordOf(body[0]);
@@ -256,7 +257,15 @@ function rejectionDetail(body: unknown): string {
  * @param options - 出站可注入（测试）。
  * @returns dataset 列表。
  */
-export function openfigiDatasets(options: { readonly fetch?: EgressPort['fetchJson'] } = {}): readonly DatasetProvider[] {
+export function openfigiDatasets(options: {
+  readonly fetch?: EgressPort['fetchJson'];
+  readonly now?: () => number;
+} = {}): readonly DatasetProvider[] {
+  // 匿名额度按 IP 计算。工作区和查询参数不拆桶，满额直接退回以免跨分钟排队。
+  const now = options.now ?? Date.now;
+  const starts: number[] = [];
+  let inFlight = 0;
+  let blockedUntil = 0;
   const map: DatasetProvider = {
     id: MAP_DATASET,
     title: { zh: 'OpenFIGI 标识映射', en: 'OpenFIGI identifier mapping' },
@@ -295,6 +304,14 @@ export function openfigiDatasets(options: { readonly fetch?: EgressPort['fetchJs
         headers: { 'content-type': 'application/json', 'user-agent': USER_AGENT },
         body: JSON.stringify(mappingBody(query)),
       };
+      ctx.signal.throwIfAborted();
+      const at = now();
+      while (starts.length && starts[0]! <= at - 60_000) starts.shift();
+      if (at < blockedUntil || starts.length >= 25 || inFlight >= 4) {
+        throw new DatasetError('rate-limited', 'OpenFIGI 正在冷却或达到请求上限，请稍后再读。');
+      }
+      starts.push(at);
+      inFlight++;
       let response: { readonly status: number; readonly body: unknown };
       try {
         response = options.fetch === undefined
@@ -305,8 +322,11 @@ export function openfigiDatasets(options: { readonly fetch?: EgressPort['fetchJs
           'upstream-error',
           `OpenFIGI 映射请求失败：${error instanceof Error ? error.message : String(error)}`,
         );
+      } finally {
+        inFlight--;
       }
       if (response.status === 429) {
+        blockedUntil = now() + 60_000;
         throw new DatasetError('rate-limited', 'OpenFIGI 限流（HTTP 429）：免 Key 配额 25 次/分，请稍后再读。');
       }
       // 上游对「请求体不是 JSON 数组」回 400。本包不会发出这种请求，真遇到就是参数

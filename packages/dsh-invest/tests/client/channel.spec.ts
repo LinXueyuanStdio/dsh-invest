@@ -369,7 +369,7 @@ describe('宿主事件', () => {
     const { channel, socket } = connected();
     expect(() => {
       socket.deliver({ ch: 'evt', topic: 'superseded' });
-      socket.deliver({ ch: 'evt', topic: 'display', action: 'chart.set_symbol' });
+      socket.deliver({ ch: 'evt', topic: 'display', action: 'chart.set_instrument' });
       socket.deliver({ ch: 'evt', topic: 'view', kind: 'executor-session' });
     }).not.toThrow();
     channel.dispose();
@@ -621,8 +621,8 @@ describe('宿主帧解析', () => {
       .toEqual({ ch: 'evt', topic: 'superseded' });
     expect(parseHostFrame(JSON.stringify({ ch: 'evt', topic: 'navigate', path: 'chart' })))
       .toEqual({ ch: 'evt', topic: 'navigate', path: 'chart' });
-    expect(parseHostFrame(JSON.stringify({ ch: 'evt', topic: 'display', action: 'chart.set_symbol' })))
-      .toEqual({ ch: 'evt', topic: 'display', action: 'chart.set_symbol' });
+    expect(parseHostFrame(JSON.stringify({ ch: 'evt', topic: 'display', action: 'chart.set_instrument' })))
+      .toEqual({ ch: 'evt', topic: 'display', action: 'chart.set_instrument' });
     expect(parseHostFrame(JSON.stringify({
       ch: 'evt', topic: 'view', kind: 'executor-session',
       params: { executorSessionId: 'es_1' }, title: '会话一', sessionId: 's1',

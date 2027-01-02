@@ -62,6 +62,19 @@ describe('strategySessionDefaults', () => {
     }).instruments).toEqual([{ venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' }]);
   });
 
+  it('按执行器市场继承标的，保留同交易所的旧版无市场标的及显式空清单', () => {
+    const spot = { venue: 'binance', ticker: 'BTC/USDT', market: 'spot' };
+    const linear = { ...spot, market: 'linear-usdt' };
+    const legacy = { venue: 'binance', ticker: 'ETH/USDT' };
+    const input = {
+      strategy: { riskRuleConfig: { limits: { ...LIMITS, symbolAllowlist: [spot, linear, legacy] } } },
+      accountVenue: 'binance', accountMarket: 'linear-usdt',
+      riskMode: undefined, providedPolicies: undefined,
+    };
+    expect(strategySessionDefaults({ ...input, accountInstruments: undefined }).instruments).toEqual([linear, legacy]);
+    expect(strategySessionDefaults({ ...input, accountInstruments: [] }).instruments).toEqual([]);
+  });
+
   it('falls back to human-approval and no limits when no strategy is given', () => {
     expect(strategySessionDefaults({
       strategy: undefined,

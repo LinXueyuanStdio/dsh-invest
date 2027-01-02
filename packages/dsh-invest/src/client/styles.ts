@@ -890,41 +890,21 @@ const CSS = `
   background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
 }
 
-/* ---------- 自定义导航弹层（底部 bottom sheet / 左侧 left sheet） ---------- */
+/* ---------- 自定义导航 ---------- */
 
-.dsh-invest-nav-editor-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 80;
-  /* sheet 的滑入 transform 会伸到 app 外；裁在这里，别让祖先长出滚动条。 */
-  overflow: hidden;
-}
-
-.dsh-invest-nav-editor-scrim {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  background: rgba(17, 20, 26, 0.32);
-  animation: dsh-invest-scrim-in 160ms ease-out both;
+.dsh-invest-nav-editor-modal.dsh-invest-nav-editor-modal {
+  width: min(480px, 100%);
+  height: min(640px, 100%);
+  padding: 0;
 }
 
 .dsh-invest-nav-editor-sheet {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 1;
   display: flex;
   flex-direction: column;
-  width: min(380px, 88%);
-  box-sizing: border-box;
-  border-right: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
-  border-radius: 0 14px 14px 0;
-  background: var(--dsw-alias-bg-layer-1, #fff);
-  box-shadow: var(--dsw-shadow-l, 0 12px 32px rgba(0, 0, 0, 0.28));
+  height: 100%;
+  min-height: 0;
   color: var(--dsw-alias-label-primary, inherit);
-  /* both:第一帧就停在 from,避免「先画在终点再滑入」的一帧闪烁。 */
-  animation: dsh-invest-sheet-left-in 200ms cubic-bezier(0.22, 0.8, 0.3, 1) both;
+  background: var(--dsw-alias-bg-layer-1, #fff);
 }
 
 .dsh-invest-nav-editor-head {
@@ -1133,56 +1113,6 @@ const CSS = `
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
 }
 
-/*
- * 窄档：从底部往上出现。父元素上的 data-layout 是同一套测量结果，
- * 这里只换几何与 keyframes —— 不按宽度分支渲染，也不 remount 列表。
- */
-.dsh-invest-app[data-layout="bottom"] .dsh-invest-nav-editor-sheet {
-  top: auto;
-  right: 0;
-  width: auto;
-  max-height: min(78%, 560px);
-  border-right: 0;
-  border-top: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
-  border-radius: 14px 14px 0 0;
-  animation-name: dsh-invest-sheet-up-in;
-  animation-fill-mode: both;
-}
-
-@keyframes dsh-invest-sheet-left-in {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(0);
-  }
-}
-
-@keyframes dsh-invest-sheet-up-in {
-  from {
-    transform: translateY(100%);
-  }
-  to {
-    transform: translateY(0);
-  }
-}
-
-@keyframes dsh-invest-scrim-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dsh-invest-nav-editor-scrim,
-  .dsh-invest-nav-editor-sheet {
-    animation: none;
-  }
-}
-
 @media (pointer: coarse) {
   .dsh-invest-nav-editor-close {
     width: 40px;
@@ -1370,6 +1300,41 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 12px;
   line-height: 18px;
+}
+
+.dsh-invest-panel-guide {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px 20px;
+}
+
+.dsh-invest-panel-guide-copy {
+  flex: 1 1 224px;
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dsh-invest-panel-guide-copy p {
+  margin: 6px 0 0;
+}
+
+.dsh-invest-panel-guide-copy p + p {
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-panel-guide-example {
+  width: 228px;
+  max-width: 100%;
+  height: auto;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-panel-guide-highlight {
+  color: color-mix(in srgb, var(--dsw-alias-link, #2962ff) 80%, currentColor);
 }
 
 .dsh-invest-pref-row {
@@ -3207,16 +3172,20 @@ const CSS = `
   gap: 10px;
 }
 
-/* 设置弹窗挂在图表宿主上，令牌来自 Vela 主题；表单本身复用面板控件。 */
-.dsh-invest-overlay-dialog .vela-dialog-body {
-  width: 380px;
-  max-width: 100%;
+.dsh-invest-overlay-dialog.dsh-invest-overlay-dialog {
+  width: min(480px, 100%);
+  max-height: 100%;
 }
 
-.dsh-invest-overlay-dialog .vela-dialog-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.dsh-invest-overlay-content {
+  min-height: 0;
+  overflow: auto;
+}
+
+.dsh-invest-overlay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .dsh-invest-overlay-dialog .dsh-invest-ext-overlay-field {
@@ -8893,7 +8862,6 @@ const CSS = `
   align-self: center;
 }
 
-/* 白名单按 venue / ticker / market 三项录入；已选项沿用标的 chips。 */
 .dsh-invest-allowlist {
   display: grid;
   gap: 5px;
@@ -8905,6 +8873,17 @@ const CSS = `
   list-style: none;
 }
 
+.dsh-invest-allowlist .dsh-invest-session-chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-allowlist .dsh-invest-session-chip[data-invalid='true'] {
+  color: var(--dsw-alias-state-error-primary, inherit);
+  border-color: currentColor;
+}
+
 .dsh-invest-allowlist-empty {
   margin: 0;
   color: var(--dsw-alias-label-tertiary, inherit);
@@ -8913,39 +8892,9 @@ const CSS = `
 
 .dsh-invest-allowlist-add {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
-}
-
-.dsh-invest-allowlist-add input {
-  flex: 1 1 72px;
-  min-width: 0;
-  height: 25px;
-  box-sizing: border-box;
-  padding: 0 6px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 4px;
-  background: var(--dsw-alias-bg-base, transparent);
-  color: var(--dsw-alias-label-primary, inherit);
-  font: inherit;
-  font-size: 10px;
-}
-
-.dsh-invest-allowlist-add button {
-  height: 25px;
-  padding: 0 8px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--dsw-alias-label-primary, inherit);
-  font: inherit;
-  font-size: 10px;
-  cursor: pointer;
-}
-
-.dsh-invest-allowlist-add button:disabled {
-  opacity: 0.5;
-  cursor: default;
+  gap: 6px;
 }
 
 /* 风控也是单选行:选中同样靠边框 + 右侧圆点。 */
@@ -9714,7 +9663,6 @@ const CSS = `
 
 .dsh-invest-strategy-table .dsh-invest-strategy-tool:focus-visible,
 .dsh-invest-strategy-session:focus-visible,
-.dsh-invest-strategy-expand:focus-visible,
 .dsh-invest-strategy-link:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, currentColor));
   outline-offset: 1px;
@@ -9750,10 +9698,6 @@ const CSS = `
   text-transform: uppercase;
 }
 
-/*
- * 列表比详情的 Runs/文件表更疏一档:它是「一屏看清有哪些策略」的主视图,
- * 名字下面还有一行路径。只改列表这一份,避免把 11 列的详情表一起撑宽。
- */
 .dsh-invest-strategy-list .dsh-invest-strategy-table th,
 .dsh-invest-strategy-list .dsh-invest-strategy-table td {
   padding: 9px 12px;
@@ -9772,12 +9716,10 @@ const CSS = `
   transition: background-color 120ms ease;
 }
 
-.dsh-invest-strategy-row.is-session td {
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1, transparent) 88%, currentColor);
-}
-
-.dsh-invest-strategy-row:hover td {
-  background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, currentColor 7%, transparent));
+@media (hover: hover) {
+  .dsh-invest-strategy-row:hover td {
+    background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, currentColor 7%, transparent));
+  }
 }
 
 .dsh-invest-strategy-name {
@@ -9787,54 +9729,27 @@ const CSS = `
   min-width: 0;
 }
 
-.dsh-invest-strategy-name.is-child {
-  padding-left: 20px;
-  color: var(--dsw-alias-label-secondary, inherit);
+.dsh-invest-strategy-name .dsh-invest-strategy-link {
+  max-width: clamp(90px, 25cqi, 320px);
 }
 
-.dsh-invest-strategy-name > span {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.dsh-invest-strategy-name-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.dsh-invest-strategy-name small {
+.dsh-invest-strategy-list td[data-col='slug'] span {
+  display: block;
+  max-width: clamp(80px, 20cqi, 280px);
   overflow: hidden;
-  color: var(--dsw-alias-label-tertiary, currentColor);
-  font-family: var(--dsh-invest-mono, monospace);
-  font-size: 9.5px;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-family: var(--dsh-invest-mono, monospace);
 }
 
-.dsh-invest-strategy-expand {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary, currentColor);
-  cursor: pointer;
+.dsh-invest-strategy-sessions-card :is([data-col='name'], [data-col='strategy']) .dsh-invest-strategy-link {
+  max-width: clamp(90px, 22cqi, 280px);
 }
 
-.dsh-invest-strategy-expand:hover {
-  background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, currentColor 8%, transparent));
-  color: var(--dsw-alias-label-primary, inherit);
-}
-
-.dsh-invest-strategy-expand svg[data-open='true'] {
-  transform: rotate(90deg);
+.dsh-invest-strategy-sessions-card td[data-col='accounts'] {
+  max-width: 180px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .dsh-invest-strategy-link {
@@ -10335,10 +10250,6 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-strategy-row.is-clickable:hover td {
-  background: var(--dsw-alias-bg-layer-2, transparent);
-}
-
 .dsh-invest-strategy-unavailable {
   margin: 0;
   padding: 8px 0 2px;
@@ -10444,11 +10355,13 @@ const CSS = `
  * 窄面板按「先丢最近的、再丢配置的」降级;名字与动作列不在任何一档里 ——
  * 藏掉它们等于把策略变成只能看不能开。
  *
- * 详情页的 Runs 表有 11 列,是同一张 .dsh-invest-strategy-table 的另一个实例:
- * 它的优先级单独写(先丢「之后才看」的时间列,再丢结果列),因为列集合不同,
- * 列表那两档的 last/sources 在这里根本不存在。
+ * 会话表的时间和交易指标在窄栏内水平滚动，避免数据被宽度规则隐藏。
  */
 @container dsh-invest-trade (max-width: 720px) {
+  .dsh-invest-strategy-list .dsh-invest-strategy-table {
+    min-width: 0;
+  }
+
   .dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='last'],
   .dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='sources'] {
     display: none;
@@ -10477,13 +10390,17 @@ const CSS = `
     padding: 0;
   }
 
-  /*
-   * 详情 Runs:启动时间/时长/会话先走。启动时间已由身份条回答、时长与会话是
-   * 追查用的,不是「这条 Executor Session 怎么样」的结论;PnL 与订单/成交数留到下一档。
-   */
-  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='started'],
-  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='duration'],
-  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='session'] {
+  .dsh-invest-strategy-sessions-card .dsh-invest-strategy-table :is(th, td) {
+    padding-inline: 6px;
+  }
+
+  .dsh-invest-strategy-pnl {
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .dsh-invest-strategy-sessions-card[data-aggregate] [data-col='risk'],
+  .dsh-invest-strategy-sessions-card .dsh-invest-strategy-table [data-col='session'] {
     display: none;
   }
 
@@ -10522,22 +10439,22 @@ const CSS = `
   }
 }
 
-@container dsh-invest-trade (max-width: 560px) {
-  /* 再窄一档才丢结果列;Executor Session/状态/类型/账户/风险这五列是导航,任何宽度都在。 */
-  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='pnl'],
-  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='orders'],
-  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='trades'] {
+@container dsh-invest-trade (max-width: 480px) {
+  .dsh-invest-strategy-sessions-card .dsh-invest-strategy-table [data-col='type'],
+  .dsh-invest-strategy-sessions-card .dsh-invest-strategy-table [data-col='risk'] {
     display: none;
   }
-}
 
-/*
- * 手机宽度(侧栏被拖到最窄、或宿主嵌在小窗里):详情表只保留 Executor Session / 状态 / 账户。
- * 类型与风险仍能在 About 与 Executor Session 页读到,留在表里只会让整张表横向滚动。
- */
-@container dsh-invest-trade (max-width: 480px) {
-  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='type'],
-  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='risk'] {
+  .dsh-invest-strategy-list .dsh-invest-strategy-table :is(th, td) {
+    padding-inline: 6px;
+  }
+
+  .dsh-invest-strategy-list th,
+  .dsh-invest-strategy-sessions-card th {
+    white-space: normal;
+  }
+
+  .dsh-invest-strategy-list [data-col='slug'] {
     display: none;
   }
 
@@ -10558,7 +10475,7 @@ const CSS = `
  * wrap 一开屏就横向滚动,把 PnL 顶到裁切边上。详情表的列宽由内容(nowrap)决定,
  * 窄档丢列后自然收得下。
  */
-.dsh-invest-strategy-detail .dsh-invest-strategy-table {
+.dsh-invest-strategy-sessions-card .dsh-invest-strategy-table {
   min-width: 0;
 }
 
@@ -13120,11 +13037,6 @@ const CSS = `
   scroll-behavior: smooth;
 }
 
-.dsh-invest-chart-tabs-scroll.is-many {
-  /* 多张时占满剩余宽度，新建按钮被钉在右侧动作按钮左边；重排不下就横向滚动。 */
-  flex: 1 1 auto;
-}
-
 .dsh-invest-chart-tabs-scroll::-webkit-scrollbar {
   display: none;
 }
@@ -14230,31 +14142,6 @@ const CSS = `
     margin-left: 0;
   }
 }
-.dsh-invest-risk-rule-missing {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--dsw-alias-bg-mask-1, rgba(0, 0, 0, 0.24));
-}
-
-.dsh-invest-risk-rule-missing-card {
-  width: min(420px, calc(100vw - 32px));
-  padding: 18px;
-  border-radius: var(--dsw-radius-lg, 12px);
-  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.2));
-  background: var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-base, #fff));
-  box-shadow: 0 12px 32px color-mix(in srgb, var(--dsw-alias-label-primary, #1f1f1f) 18%, transparent);
-}
-
-.dsh-invest-risk-rule-missing-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 14px;
-}
 
 /* ── 代理测试与覆盖清单 ─────────────────────────────────────────── */
 
@@ -14702,27 +14589,12 @@ const CSS = `
 
 /* ---------- 后台会话要面板:批准框 ---------- */
 
-.dsh-invest-approval-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  background: rgba(0, 0, 0, 0.45);
-}
-
-.dsh-invest-approval-dialog {
-  display: flex;
-  flex-direction: column;
+.dsh-invest-approval-dialog.dsh-invest-approval-dialog {
   gap: 10px;
   width: min(420px, 100%);
+  max-height: 100%;
+  overflow: auto;
   padding: 16px 18px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 14px;
-  background: var(--dsw-alias-bg-layer-1, #ffffff);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
 }
 
 .dsh-invest-approval-title {
@@ -16921,8 +16793,14 @@ const CSS = `
 .dsh-invest-provider-config-title { margin: 0; font-size: 13px; font-weight: 650; }
 .dsh-invest-provider-config-plugin { margin-left: auto; padding: 1px 6px; border-radius: 999px; background: var(--dsw-alias-bg-layer-2,rgba(0,0,0,.05)); color: var(--dsw-alias-label-secondary,inherit); font-size: 10px; }
 .dsh-invest-credential-guide { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
-.dsh-invest-credential-guide a { display: inline-flex; align-items: center; gap: 5px; justify-self: start; min-height: 30px; }
+.dsh-invest-provider-links { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; min-width: 0; }
+.dsh-invest-credential-guide a { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; min-width: 0; }
 .dsh-invest-credential-guide svg { flex: none; }
+.dsh-invest-provider-env { font-size: 11px; line-height: 1.5; color: var(--dsw-alias-label-secondary,inherit); overflow-wrap: anywhere; }
+.dsh-invest-provider-env code { font-size: inherit; user-select: all; }
+.dsh-invest-account-guides { font-size: 12px; }
+.dsh-invest-account-guides summary { cursor: pointer; padding-block: 6px; }
+.dsh-invest-account-guide { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; padding-block: 6px; border-bottom: 1px solid var(--dsw-alias-border-l1,currentColor); }
 .dsh-invest-provider-config-desc { margin: 0; color: var(--dsw-alias-label-secondary,inherit); font-size: 11.5px; line-height: 1.6; }
 .dsh-invest-provider-config-note { margin: 0; color: var(--dsw-alias-label-secondary,inherit); font-size: 11px; }
 .dsh-invest-provider-config-foot { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--dsw-alias-label-secondary,inherit); font-size: 10.5px; }
@@ -17206,6 +17084,7 @@ const CSS = `
 }
 
 .dsh-invest-instrument-icon-button:focus-visible,
+.dsh-invest-instrument-market-trigger:focus-visible,
 .dsh-invest-instrument-arrow:focus-visible,
 .dsh-invest-instrument-tab:focus-visible {
   outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary, #4d6bfe));
@@ -17223,7 +17102,6 @@ const CSS = `
   align-items: center;
   /* 左/右翻页与标题作为**一组**居中:< > 紧贴标题两侧,而不是贴到返回/搜索按钮。 */
   justify-content: center;
-  gap: 2px;
   min-width: 0;
   /* 纵向手势给页面滚动;横向手势由 pointer 处理切标的。 */
   touch-action: pan-y;
@@ -17251,6 +17129,98 @@ const CSS = `
   line-height: 1.25;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.dsh-invest-instrument-search {
+  container-type: inline-size;
+}
+
+.dsh-invest-instrument-market-anchor {
+  max-width: 100%;
+}
+
+.dsh-invest-instrument-market-trigger {
+  all: unset;
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 2px;
+  gap: 1px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.dsh-invest-instrument-market-trigger:focus-visible {
+  outline-offset: -2px;
+}
+
+.dsh-invest-instrument-market-trigger .dsh-invest-instrument-name {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.dsh-invest-instrument-name > span,
+.dsh-invest-instrument-market-row .dsh-invest-watchlist-add-venue-name strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-instrument-name > svg {
+  flex: none;
+  color: var(--dsw-alias-label-secondary, #606060);
+}
+
+.dsh-invest-instrument-market-trigger[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+@media (hover: hover) {
+  .dsh-invest-instrument-market-trigger:hover {
+    background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+  }
+}
+
+.dsh-invest-instrument-markets[role='menu'] {
+  --market-menu-width: min(352px, calc(100vw - 24px));
+  width: var(--market-menu-width);
+  left: clamp(12px, calc(anchor(center) - var(--market-menu-width) / 2), calc(100% - var(--market-menu-width) - 12px));
+  max-height: min(320px, calc(100dvh - 80px));
+}
+
+.dsh-invest-instrument-market-row {
+  --wl-up: var(--dsh-invest-up, #f6465d);
+  --wl-down: var(--dsh-invest-down, #0ecb81);
+  --wl-text-mute: var(--dsw-alias-label-secondary, #767676);
+  --wl-text-soft: var(--wl-text-mute);
+  --wl-bg-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.3;
+}
+
+.dsh-invest-instrument-market-row > svg { flex: none; }
+.dsh-invest-instrument-market-row .dsh-invest-watchlist-add-spark { width: 64px; }
+.dsh-invest-instrument-market-row .dsh-invest-watchlist-add-price { width: 88px; }
+.dsh-invest-instrument-market-row .dsh-invest-watchlist-add-venue-name small {
+  font-size: 11px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dsh-invest-instrument-market-row .dsh-invest-watchlist-add-venue-name em {
+  margin-inline-start: 4px;
+  white-space: nowrap;
+}
+.dsh-invest-instrument-market-status {
+  display: block;
+  padding: 10px 12px;
+  color: var(--dsw-alias-label-secondary, #767676);
+  font-size: 13px;
 }
 
 .dsh-invest-instrument-meta {
@@ -17350,19 +17320,19 @@ const CSS = `
   gap: 12px;
 }
 
+.dsh-invest-detail-modal.dsh-invest-detail-modal {
+  width: min(1100px, 100%);
+  height: 100%;
+  padding: 0;
+}
+
 .dsh-invest-instrument-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 30;
+  height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   pointer-events: auto;
   background: var(--dsw-alias-bg-base, #fff);
-}
-
-.dsh-invest-instrument-overlay[hidden] {
-  display: none;
 }
 
 .dsh-invest-instrument-overlay > * {
@@ -18011,6 +17981,12 @@ const CSS = `
   .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-switcher {
     flex: 0 1 auto;
     justify-content: flex-start;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-market-trigger {
+    flex-direction: row;
+    min-height: 36px;
+    gap: 8px;
   }
 
   .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-identity {
@@ -19980,28 +19956,20 @@ const CSS = `
 .dsh-invest-asset-mark.mark-other { background: #4a4f57; }
 
 /* 添加标的:参考 screenshots/add.png */
-.dsh-invest-watchlist-add-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1300;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgba(0, 0, 0, 0.62);
+.dsh-invest-search-modal.dsh-invest-search-modal,
+.dsh-invest-chart-modal.dsh-invest-chart-modal {
+  width: min(1180px, 100%);
+  height: min(760px, 100%);
+  padding: 0;
+  gap: 0;
 }
 
 .dsh-invest-watchlist-adddialog {
   display: flex;
   flex-direction: column;
-  width: min(1180px, calc(100vw - 48px));
-  height: min(760px, calc(100vh - 48px));
+  height: 100%;
   overflow: hidden;
   color: var(--wl-text);
-  background: var(--wl-bg-soft);
-  border: 1px solid var(--wl-border);
-  border-radius: 14px;
-  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6);
 }
 
 /* 页面栈里的面板:去掉弹窗几何,铺满宿主;返回与搜索框画在同一行。 */
@@ -20058,6 +20026,32 @@ const CSS = `
   /* 窄屏先让位给标的名:行内加入自选是快捷动作,整页里名字被挤掉更糟。 */
   .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-save {
     display: none;
+  }
+}
+
+/* 多选面板嵌在窄弹窗/页面栈时，操作按钮必须在滚动区外完整显示。 */
+@container (max-width: 760px) {
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-hints {
+    display: none;
+  }
+
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-footer {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+}
+
+@container (max-width: 560px) {
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-summary {
+    flex-basis: 100%;
+  }
+
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-footer button {
+    flex: 1;
+    min-height: 36px;
+    padding: 0 6px;
   }
 }
 
@@ -20168,33 +20162,6 @@ const CSS = `
   background: var(--wl-bg-hover);
 }
 
-.dsh-invest-watchlist-add-manual {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-  padding: 0 16px 10px;
-  border-bottom: 1px solid var(--wl-border);
-}
-
-.dsh-invest-watchlist-add-manual input {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 32px;
-  padding: 0 10px;
-  color: var(--wl-text);
-  background: var(--wl-bg-hover);
-  border: 1px solid var(--wl-border);
-  border-radius: 7px;
-  outline: none;
-  font: inherit;
-  font-size: 13px;
-}
-
-.dsh-invest-watchlist-add-manual input::placeholder {
-  color: var(--wl-text-mute);
-}
-
 .dsh-invest-watchlist-add-manual-action {
   flex: none;
   height: 32px;
@@ -20215,7 +20182,7 @@ const CSS = `
 .dsh-invest-watchlist-add-manual-error {
   flex: none;
   margin: 0;
-  padding: 0 16px 10px;
+  padding: 8px 16px;
   color: var(--dsw-alias-state-error-primary, #f6465d);
   font-size: 12px;
 }
@@ -20622,6 +20589,7 @@ const CSS = `
   cursor: pointer;
 }
 
+.dsh-invest-watchlist-add-venue[aria-current='true'],
 .dsh-invest-watchlist-add-venue.is-pick:hover {
   background: var(--wl-bg-hover);
 }
@@ -21201,33 +21169,8 @@ const CSS = `
 
 /* ── 图表对话框宿主（指标选择器等包共用） ───────────────────────── */
 .dsh-invest-chart-dialog-host {
-  position: fixed;
-  inset: 0;
-  z-index: 1300;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgba(0, 0, 0, 0.62);
-}
-
-.dsh-invest-chart-dialog-host.is-panel {
-  position: relative;
-  inset: auto;
-  z-index: auto;
   height: 100%;
   min-height: 0;
-  padding: 0;
-  background: transparent;
-}
-
-.dsh-invest-chart-dialog-host.is-panel .dsh-invest-indicator-dialog,
-.dsh-invest-indicator-dialog.is-panel {
-  width: 100%;
-  height: 100%;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
 }
 
 @media (pointer: coarse) {

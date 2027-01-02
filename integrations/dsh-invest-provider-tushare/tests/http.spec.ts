@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { classifyTushareError, errorOfApiCode, errorOfStatus, TushareError } from '../src/host/errors.ts';
 import { numberOf, optionalNumberOf, tableOf } from '../src/host/parse.ts';
 import { createTushareClient } from '../src/host/http.ts';
@@ -89,6 +89,73 @@ describe('tushare 错误码', () => {
 });
 
 describe('tushare 客户端', () => {
+  it('每个 Token 独立计量，同一 Token 跨接口共享滚动分钟额度', async () => {
+    let now = 0;
+    const client = createTushareClient({ now: () => now });
+    const port = portOf(() => okEnvelope([], []));
+    const read = (api: string, token = 'a') => client.call(port, { api, token });
+    for (let n = 0; n < 50; n++) await read('daily');
+    now = 59_999;
+    await expect(read('stock_basic')).rejects.toMatchObject({ code: 'rate-limited' });
+    await read('daily', 'b');
+    expect(port.calls).toHaveLength(51);
+    now++;
+    await read('stock_basic');
+    expect(port.calls).toHaveLength(52);
+  });
+
+  it.each([{ status: 429, body: null }, apiErrorEnvelope(429, ''), apiErrorEnvelope(40203, '每分钟限额')])(
+    '限频 $status 后拒绝同一 Token 的排队和后续请求，冷却后恢复', async response => {
+      let now = 0;
+      const client = createTushareClient({ now: () => now });
+      const port = portOf(() => now === 0 ? response : okEnvelope([], []));
+      const read = () => client.call(port, { api: 'daily', token: 'a' });
+      const jobs = [read(), read()];
+      await Promise.all(jobs.map(job => expect(job).rejects.toMatchObject({ code: 'rate-limited' })));
+      now = 59_999;
+      await expect(read()).rejects.toMatchObject({ code: 'rate-limited' });
+      expect(port.calls).toHaveLength(1);
+      now++;
+      await read();
+      expect(port.calls).toHaveLength(2);
+    },
+  );
+
+  it('成功信封必须同时包含有效 code 和 data，允许显式空表', async () => {
+    const client = createTushareClient({});
+    const read = (body: unknown) => client.call(portOf(() => ({ status: 200, body })), { api: 'daily', token: 'a' });
+    for (const body of [{ code: 0 }, { code: null, data: null }, { code: '', data: null }]) {
+      await expect(read(body)).rejects.toMatchObject({ code: 'upstream-error' });
+    }
+    await expect(read({ code: 0, data: null })).resolves.toEqual({ fields: [], rows: [] });
+  });
+
+  it('串行队列限长，取消和等待超时立即退出且不再出站', async () => {
+    vi.useFakeTimers();
+    const client = createTushareClient({});
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const port = portOf(async () => { await held; return okEnvelope([], []); });
+    const read = (signal?: AbortSignal) => client.call(port, { api: 'daily', token: 'a', signal });
+    try {
+      const active = read();
+      const controller = new AbortController();
+      const queued = Array.from({ length: 32 }, () => read(controller.signal));
+      await expect(read()).rejects.toMatchObject({ code: 'rate-limited' });
+      controller.abort();
+      await Promise.all(queued.map(job => expect(job).rejects.toMatchObject({ name: 'AbortError' })));
+      const timeout = expect(read()).rejects.toMatchObject({ code: 'rate-limited' });
+      await vi.advanceTimersByTimeAsync(5_000);
+      await timeout;
+      release();
+      await active;
+      expect(port.calls).toHaveLength(1);
+    } finally {
+      release();
+      vi.useRealTimers();
+    }
+  });
+
   it('串行：前一次没回来，后一次不发', async () => {
     const order: number[] = [];
     let release: () => void = () => { /* 在 handler 里被换成实际的 resolve */ };

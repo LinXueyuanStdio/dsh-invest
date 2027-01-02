@@ -371,7 +371,9 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
           identity: current.identity,
           list: {
             ...current.list,
-            charts: current.list.charts.map((chart) => (chart.slug === slug ? { ...chart, name } : chart)),
+            // `named` 也要跟着乐观置真：摘要在改名写回前重新打开改名弹窗时，
+            // 否则按「自动跟随标的」处理，会把刚起的名字显示成空。
+            charts: current.list.charts.map((chart) => (chart.slug === slug ? { ...chart, name, named: true } : chart)),
           },
         }));
       }

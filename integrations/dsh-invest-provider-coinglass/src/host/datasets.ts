@@ -48,7 +48,7 @@ import {
 /** 造 dataset 列表的选项。 */
 export interface CoinglassDatasetOptions {
   readonly auth: CoinglassAuthOptions;
-  /** 四个 dataset 共用的闸；缺省按 Hobbyist 的 30 次/分。 */
+  /** 基础和扩展 dataset 共用的闸；缺省按 Hobbyist 的 30 次/分。 */
   readonly gate?: RateGate;
 }
 
@@ -82,16 +82,21 @@ export async function readData(
     throw new CoinglassError('unconfigured', '未配置 CoinGlass API Key（COINGLASS_API_KEY）。');
   }
 
-  await gate.take();
+  const release = await gate.take(ctx.signal);
+  try {
+    ctx.signal.throwIfAborted();
+    return await fetchData(ctx.port, url, key, gate);
+  } finally {
+    release();
+  }
+}
 
+async function fetchData(port: EgressPort, url: string, key: string, gate: RateGate): Promise<unknown> {
   let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
   try {
-    response = await ctx.port.fetchJson(url, { headers: requestHeaders(key) });
-  } catch (error) {
-    throw new CoinglassError(
-      'upstream-error',
-      `CoinGlass 请求失败：${error instanceof Error ? error.message : String(error)}`,
-    );
+    response = await port.fetchJson(url, { headers: requestHeaders(key) });
+  } catch {
+    throw new CoinglassError('upstream-error', 'CoinGlass 请求失败，请检查网络或代理。');
   }
 
   if (response.status === 429) {
@@ -103,6 +108,9 @@ export async function readData(
   if (business !== undefined && business.code !== '0') {
     if (business.code === '429') gate.coolDown();
     throw errorOfBusinessCode(business.code, business.message);
+  }
+  if (response.status === 401 || response.status === 403) {
+    throw errorOfBusinessCode(String(response.status), '');
   }
   if (response.status < 200 || response.status >= 300) {
     throw new CoinglassError('upstream-error', `CoinGlass 返回 HTTP ${response.status}。`);

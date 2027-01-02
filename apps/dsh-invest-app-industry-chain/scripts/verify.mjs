@@ -22,18 +22,23 @@ const invest = {
   provideSceneBinding: register(bindings),
 };
 const stops = [];
+const services = {
+  invest,
+  investMarket: { catalog: () => undefined },
+  investReads: {
+    dataset: () => assert.fail('注册阶段不应取数'),
+    detail: () => assert.fail('注册阶段不应取详情'),
+  },
+  investActions: { register: register(actions) },
+};
 host.apply({
-  inject: ([name], cb) =>
-    stops.push(
-      cb({
-        get: (key) =>
-          key === 'investMarket'
-            ? { catalog: () => undefined }
-            : name === 'invest'
-              ? invest
-              : { register: register(actions) },
-      }),
-    ),
+  inject(deps, cb) {
+    const off = cb({ get: (key) => {
+      assert(deps.includes(key));
+      return services[key];
+    } });
+    if (off) stops.push(off);
+  },
 });
 assert.equal(scenes.size, 10);
 assert.deepEqual(datasets, new Set(['industry:instruments', 'industry:constituents', 'industry:evidence']));

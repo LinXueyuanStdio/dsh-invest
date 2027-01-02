@@ -3,9 +3,11 @@
  * 第二次上游失败时首个 sink 仍先拿到上一次成功投递的那一帧。
  */
 
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDatasetHub } from '../../../../src/host/invest/datasets/hub.ts';
 import type { DatasetReader, DatasetReadResult } from '../../../../src/host/invest/datasets/read.ts';
@@ -88,6 +90,48 @@ describe('hub × 落盘快照', () => {
 });
 
 describe('hub × 快照的 dataset / scene 身份', () => {
+  it('跨进程场景只回放相同版本、工作区和参数的旧值，恢复后写入新源', async () => {
+    const file = join(dir, 'datasets.sqlite');
+    const seed = fileURLToPath(new URL('./fixtures/seed-snapshot.ts', import.meta.url));
+    execFileSync(process.execPath, [seed, file], { timeout: 5_000 });
+    const offline = { ok: false as const, error: { code: 'rate-limited' as const, message: 'offline', retryable: true } };
+    const params = { symbol: 'A', limit: 1 };
+    let online = false;
+    const snapshots = track(createDatasetSnapshotStore({ file }));
+    const boot = (version: number) => track(createDatasetHub({
+      reader: readerOf(offline), providerOf: () => undefined, snapshots, schedule,
+      scenes: {
+        has: () => true, version: () => version, floorMs: () => 5_000,
+        read: async () => online ? { ok: true, source: 'demo:new', data: [99], asOf: 2_000 } : offline,
+      },
+    }));
+    const collect = async (hub: ReturnType<typeof boot>, workspace: string, symbol: string) => {
+      const events: Array<DatasetEvent | string> = [];
+      const sub = await hub.subscribe('market:sample', { ...params, symbol }, workspace, {
+        push: frame => { events.push(frame); return true; },
+        error: failure => { events.push(failure.code); },
+      }, 'scene');
+      return { events, sub };
+    };
+    const upgraded = boot(3);
+    expect((await collect(upgraded, 'work', 'A')).events).toEqual(['rate-limited']);
+    upgraded.dispose();
+    const hub = boot(2);
+    expect((await collect(hub, 'other', 'A')).events).toEqual(['rate-limited']);
+    expect((await collect(hub, 'work', 'B')).events).toEqual(['rate-limited']);
+    const { events, sub } = await collect(hub, 'work', 'A');
+    expect(events).toEqual([{ data: [42], source: 'demo:rows', stale: true, asOf: 1_000 }, 'rate-limited']);
+    online = true;
+    hub.refreshScenes({ scene: 'market:sample', workspace: 'work' });
+    await Promise.resolve();
+    const latest = { data: [99], source: 'demo:new', asOf: 2_000 };
+    expect(events.at(-1)).toEqual(latest);
+    hub.dispose();
+    snapshots.dispose();
+    const reopened = track(createDatasetSnapshotStore({ file }));
+    expect(reopened.get(sub.key, 2)).toEqual({ ...latest, stale: true });
+  });
+
   it('同名 dataset 与 scene 各回放自己那一帧', async () => {
     const file = join(dir, 'identity.sqlite');
     const sceneFrames: DatasetEvent[] = [];

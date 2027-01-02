@@ -10,6 +10,11 @@
  */
 
 import type { InvestReadsService, InvestScheduleService, InvestSeam, SceneDeclaration } from 'dsh-invest';
+import { dailyDataset } from './host/derivatives.ts';
+import { DAILY } from './shared/derivatives.ts';
+import { returnsDataset } from './host/world-returns.ts';
+import { crossBorderDataset } from './host/cross-border.ts';
+import { registerGlobal } from './host/global.ts';
 import { flowDataset } from './host/etf-dataset.ts';
 import { FLOW_SCENE, FLOW_SOURCE } from './shared/etf-flow.ts';
 import { MARKET_SCENES } from './shared/scenes.ts';
@@ -112,6 +117,11 @@ export function apply(ctx: HostCtx): void {
         log.warn(`场景 ${scene.id} 注册失败：${describeError(error)}`);
       }
     }
+    try {
+      registerGlobal(seam as InvestSeam, name, disposers);
+    } catch (error) {
+      log.warn(`全球行情注册失败：${describeError(error)}`);
+    }
     return () => {
       for (const dispose of disposers) dispose();
     };
@@ -146,6 +156,38 @@ export function apply(ctx: HostCtx): void {
       stop?.();
       scheduler = undefined;
     };
+  });
+  ctx.inject(['invest', 'investReads'], (injected) => {
+    const invest = injected.get('invest') as InvestSeam | undefined;
+    const reads = injected.get('investReads') as InvestReadsService | undefined;
+    if (!invest?.provideDataset || !invest.provideSceneBinding || !reads?.dataset || !reads.hasDataset) return;
+    const cleanup: (() => void)[] = [];
+    for (const dataset of [crossBorderDataset(reads, name), returnsDataset(reads, name)]) {
+      let remove: (() => void) | undefined;
+      try {
+        remove = invest.provideDataset(dataset);
+        const unbind = invest.provideSceneBinding({ scene: dataset.id, source: dataset.id, sceneVersion: 1, plugin: name });
+        cleanup.push(() => { unbind(); remove?.(); });
+      } catch (error) {
+        remove?.();
+        log.warn(`全球行情注册失败：${describeError(error)}`);
+      }
+    }
+    return () => cleanup.forEach(dispose => dispose());
+  });
+  ctx.inject(['invest', 'investReads'], (injected) => {
+    const invest = injected.get('invest') as InvestSeam | undefined;
+    const reads = injected.get('investReads') as InvestReadsService | undefined;
+    if (!invest?.provideDataset || !invest.provideSceneBinding || !reads?.dataset || !reads.hasDataset) return;
+    let removeDaily: (() => void) | undefined;
+    try {
+      removeDaily = invest.provideDataset(dailyDataset(reads, name));
+      const unbind = invest.provideSceneBinding({ scene: DAILY, source: DAILY, sceneVersion: 1, plugin: name });
+      return () => { unbind(); removeDaily?.(); };
+    } catch (error) {
+      removeDaily?.();
+      log.warn(`期货期权排行注册失败：${describeError(error)}`);
+    }
   });
   ctx.inject(['invest', 'investReads'], (injected) => {
     const invest = injected.get('invest') as InvestSeam | undefined;

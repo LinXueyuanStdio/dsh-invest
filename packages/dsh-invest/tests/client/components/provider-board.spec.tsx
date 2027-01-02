@@ -231,6 +231,8 @@ describe('数据源管理板', () => {
     expect(row.textContent).toContain(interpolate(DICT_ZH['providerPage.statusDatasets'], { count: 1 }));
     const docs = row.querySelector('a');
     expect(docs?.getAttribute('href')).toContain('/integrations/dsh-invest-provider-tushare');
+    expect(row.querySelector('a[href="https://tushare.pro/"]')).not.toBeNull();
+    expect(row.querySelector('a[href="https://tushare.pro/user/token"]')).not.toBeNull();
   });
 
   it('齿轮只在可配置的源上；点开是弹窗，里面有字段', async () => {
@@ -247,6 +249,7 @@ describe('数据源管理板', () => {
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog).not.toBeNull();
     expect(dialog?.textContent).toContain('Token');
+    expect(dialog?.querySelector('a[href="https://tushare.pro/user/token"]')).not.toBeNull();
     expect(dialog?.textContent).toContain(DICT_ZH['prefs.providers.save']);
   });
 

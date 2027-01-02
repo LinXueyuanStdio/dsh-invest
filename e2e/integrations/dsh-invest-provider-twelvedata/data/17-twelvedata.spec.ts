@@ -1,5 +1,5 @@
 /** provider 故事：Twelve Data 美股分钟线（需要 TWELVEDATA_API_KEY，否则跳过）。 */
-import { checkUnavailable } from '../../../support/upstream.ts';
+import { expectUnavailable } from '../../../support/upstream.ts';
 import { expect, test } from '@playwright/test';
 
 test.describe('provider / twelvedata', () => {
@@ -17,7 +17,10 @@ test.describe('provider / twelvedata', () => {
       const bars = body.data?.bars;
       return { status: response.status, code: body.code, message: body.message, count: Array.isArray(bars) ? bars.length : 0 };
     });
-    if (result.status === 429) checkUnavailable('Twelve Data 分钟线', result.status, result);
+    if (result.status === 429) {
+      expectUnavailable('Twelve Data 分钟线', result.status, result);
+      return;
+    }
     expect(result.status).toBe(200);
     expect(result.count).toBeGreaterThan(1);
   });

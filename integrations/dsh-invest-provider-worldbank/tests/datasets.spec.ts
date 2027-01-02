@@ -385,6 +385,26 @@ describe('parseCommodities', () => {
 });
 
 describe('read', () => {
+  it('非法月份在发现文件地址之前拒绝', async () => {
+    const { payload, calls } = readWith(() => ({}), { from: '2025-13' });
+    await expect(payload).rejects.toMatchObject({ code: 'bad-args' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('发现页遇到 429 或本地限流时不再请求备用地址', async () => {
+    const limited = readWith(() => ({ status: 429 }));
+    await expect(limited.payload).rejects.toMatchObject({ code: 'rate-limited' });
+    expect(limited.calls.map(call => call.url)).toEqual([PAGE_URL]);
+    let calls = 0;
+    const gate = worldbankDatasets({ fetch: async () => {
+      calls++;
+      throw Object.assign(new Error('blocked'), { code: 'rate-limited' });
+    } })[0]!;
+    await expect(gate.read({ params: {}, port: fakePort(() => ({})).port, signal: SIGNAL }))
+      .rejects.toMatchObject({ code: 'rate-limited' });
+    expect(calls).toBe(1);
+  });
+
   it('页面 → xlsx：只下载一次 xlsx，出站带 UA，载荷可读', async () => {
     const { payload, calls } = readWith((url) => (url === PAGE_URL
       ? { body: `<a href="${XLSX_FALLBACK_URL}">Monthly prices</a>` }

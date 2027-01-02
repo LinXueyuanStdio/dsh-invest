@@ -36,6 +36,7 @@ export type {
 } from '../../../../dsh-invest/src/client/symbol-search/surface.tsx';
 export { loadSymbolQuotes } from '../../../../dsh-invest/src/client/symbol-catalog.ts';
 export { quoteSparkUri, sparkDataUri } from '../../../../dsh-invest/src/client/spark.ts';
+export { QuoteTrendBackdrop } from '../../../../dsh-invest/src/client/components/quote-hover-plot.tsx';
 export { hydrateQuoteSparks, rememberQuoteSparks, stripQuoteSpark } from '../../../../dsh-invest/src/client/quote-spark-history.ts';
 export { QuoteHoverCard } from 'dsh-invest-ui-primitives';
 /**

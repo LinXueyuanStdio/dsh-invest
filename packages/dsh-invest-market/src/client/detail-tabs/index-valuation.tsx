@@ -83,7 +83,7 @@ function ValuationBody(props: {
   const state = useDataset<IndexFundamentalPayload>(
     deps.data,
     SCENE_INDEX_VALUATION,
-    { market: 'cn', index },
+    { market: 'cn', index, ...((index === '000300' || index === '000001') && { percentiles: true }) },
     0,
     
     {},

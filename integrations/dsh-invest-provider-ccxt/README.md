@@ -10,13 +10,17 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-ccxt/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-DSH 应用插件:用 [CCXT](https://github.com/ccxt/ccxt) 把多个加密交易所的公开 K 线
-注册进 [`dsh-invest`](../../packages/dsh-invest) 的微内核。
+[CCXT](https://ccxt.com/) 为多家加密货币交易所提供统一的行情和交易接口。本包可在图表中显示多个交易所的公开 K 线，也能连接支持的交易账户。
 
-它是微内核拆分后的**第二个**应用插件 —— 证明核心的接缝不只服务纯 REST 源:
-CCXT 是有状态客户端(自己维护 markets、分页、节流),所以本包把每个交易所注册成
-一份 manifest 的 `catalog` / `history` / `stream` / `lake` / `execution` / `detail`
-切面,出站面仍由核心的 `EgressPort` 提供(代理/超时/上限一处生效)。
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-ccxt
+```
+
+公开行情通常不需要密钥。查询账户或下单时，请在对应交易所创建凭据，按「设置 → 提供商配置」或交易所连接中的字段填写。CCXT 不统一发放 API Key，各交易所需要的 Secret、口令和账户标识也可能不同，详见 [CCXT 手册](https://docs.ccxt.com/docs/manual)。
+
+常用入口有 [Coinbase](https://portal.cdp.coinbase.com/api-keys/secret)、[OKX](https://www.okx.com/account/my-api)、[Bybit](https://www.bybit.com/app/user/api-management)、[Kraken Pro](https://support.kraken.com/articles/how-to-create-an-api-key-on-kraken-pro) 和 [Hyperliquid API 钱包](https://app.hyperliquid.xyz/API)。`ccxt.polymarket` 对应 [Polymarket 永续合约](https://docs.polymarket.com/perps/overview)，与预测市场的 CLOB 凭据分开。
 
 ## 默认源
 
@@ -114,11 +118,7 @@ provider:数据一律走宿主的 `/data/:venue/*`(前端不取数、不直连�
 `e2e/fixtures/mock-ccxt.mjs` 在真实 DSH 页面点出 `盘口` tab（截图 `s14-ccxt-depth.png`，
 由 `e2e/packages/stock-detail` 的故事写进 `artifacts/e2e/results-<executorSessionId>/`，不进仓库）。
 
-## 安装与 ccxt
-
-```bash
-pnpm add dsh-invest-provider-ccxt
-```
+## 运行时依赖
 
 `ccxt` 是**运行时依赖**(`dependencies`),装本包时一并装上(约 11 MB 下载、72 MB 解压)。
 本包不静态 import 它:说明符是变量,ccxt 因此不被打进 `lib/`,E2E 也能用
@@ -129,6 +129,18 @@ pnpm add dsh-invest-provider-ccxt
 - **ccxt 不烘焙进产物**:它写在 `dependencies`,但不静态 import,`lib/` 里没有它。
 - **凭据由 provider 自己读写**:公开 K 线不需要 Key;适配器的 `probe`/`cards` 与执行器通过宿主注入的凭据面读写，默认实现把记录写进 DSH 官方凭据域，并读 `<EXCHANGE>[_TESTNET]_API_KEY` / `_API_SECRET` 作为默认值。本包不落盘、不日志凭据；curated 交易所还会在「设置 → 提供商配置」里注册一张全局 API Key 卡片（写入官方凭据域，覆盖环境变量）。
 - **宿主半 + 浏览器半**:宿主注册 manifest;浏览器半只通过 `ctx.invest.charts` 登记周期表,不直连交易所、不打包 Vela 的 provider。
+
+## 永续模拟盘
+
+`linear-*` 和 `inverse-*` 按合约乘数和结算币计算保证金、资金费与盈亏。新仓采用账户配置的保证金模式，
+缺省全仓。模式变更不改已有仓位。持仓与未成交开仓单共同占用可用资金。
+
+每个 tick 先结算资金费。逐仓用本仓抵押金和浮盈亏判断风险，全仓共享扣除逐仓抵押金后的权益。
+权益小于或等于维持保证金时按标记价平掉该组仓位、撤销相关挂单并记录强平费和坏账。
+逐仓跳空不会扣其他仓位的抵押金。纯全仓强平后停止开仓。重启后未确认的事件沿用原编号。
+
+维持保证金率优先使用相应标的的最高杠杆档，缺省 0.5%，强平费率缺省 1.25%。
+这是模拟盘的单档全平模型，未模拟交易所的分档减仓和强平队列。
 
 ## 开发
 

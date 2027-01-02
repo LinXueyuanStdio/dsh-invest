@@ -377,120 +377,429 @@ export const ME_CSS = `
   background: var(--me-warn);
 }
 
-.dsh-invest-me-link {
-  color: var(--me-accent);
-  text-decoration: none;
+.dsh-invest-me-about {
+  --coast-ink: #103b46;
+  --coast-near: #287178;
+  --coast-mid: #65a3a1;
+  --coast-far: #a7cfc3;
+  --coast-foam: #fff6d9;
+  --coast-birds: var(--coast-ink);
+  --coast-sun: #ff9958;
+  --coast-cloud: #fffaec;
+  --coast-sky: linear-gradient(165deg, #e9f4ed, #fef0ce 72%, #ffd99f);
+  --coast-title: var(--coast-ink);
+  --coast-accent: #146968;
+  container-type: inline-size;
+  max-width: 768px;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
 }
 
-.dsh-invest-me-link:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.dsh-invest-me-about:where([data-ds-dark-theme] *) {
+  --coast-ink: #081b2d;
+  --coast-near: #184059;
+  --coast-mid: #36647c;
+  --coast-far: #658a9d;
+  --coast-foam: #b4d8db;
+  --coast-birds: #e3cda1;
+  --coast-sun: #ffe5a8;
+  --coast-cloud: #55768b;
+  --coast-sky: linear-gradient(162deg, #102436, #24465f 64%, #916a61);
+  --coast-title: #fff1d8;
+  --coast-accent: #8ed7cf;
 }
 
-.dsh-invest-me-about-hero {
+.dsh-invest-me-about-row,
+.dsh-invest-me-confirm {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 4px 18px;
 }
 
-.dsh-invest-me-about-mark {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  color: var(--me-accent);
-  background: var(--me-layer);
-  font: 600 13px/1 var(--me-text);
-  letter-spacing: 0.04em;
+.dsh-invest-me-about-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  box-sizing: border-box;
+  min-height: clamp(154px, 31.25cqi, 228px);
+  padding: clamp(16px, 4cqi, 32px) clamp(16px, 4.5cqi, 36px) 56px;
+  margin-top: 6px;
+  border-radius: 14px;
+  color: var(--coast-title);
+  background: var(--coast-sky);
+}
+
+.dsh-invest-me-about-hero:has(+ .dsh-invest-me-about-update) {
+  border-radius: 14px 14px 0 0;
+}
+
+.dsh-invest-me-coast {
+  position: absolute;
+  z-index: -1;
+  right: 0;
+  bottom: 0;
+  width: min(110%, max(100%, 416px));
+  max-width: none;
+  pointer-events: none;
+}
+
+.dsh-invest-me-coast-night {
+  display: none;
+}
+
+.dsh-invest-me-about:where([data-ds-dark-theme] *) .dsh-invest-me-coast-night {
+  display: inline;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dsh-invest-me-coast-ripples {
+    animation: dsh-invest-me-tide 4.6s ease-in-out -2s infinite alternate;
+  }
+
+  .dsh-invest-me-coast-swell {
+    animation: dsh-invest-me-tide 3.8s ease-in-out -1.2s infinite alternate-reverse;
+  }
+
+  .dsh-invest-me-coast-breaker {
+    animation: dsh-invest-me-tide 2.9s ease-in-out -0.6s infinite alternate;
+  }
+
+  @keyframes dsh-invest-me-tide {
+    from { transform: translate(-9px, 1.4px); }
+    to { transform: translate(9px, -1.4px); }
+  }
+
+  .dsh-invest-me-coast-reflection {
+    transform-origin: 423px 143px;
+    animation: dsh-invest-me-glint 2.2s ease-in-out -1s infinite alternate;
+  }
+
+  @keyframes dsh-invest-me-glint {
+    from { transform: scale(.94, .9); opacity: .64; }
+    to { transform: scale(1.04, 1.07); opacity: .96; }
+  }
+
+  .dsh-invest-me-coast-drift {
+    animation: dsh-invest-me-drift 8.5s ease-in-out -3s infinite alternate;
+  }
+
+  @keyframes dsh-invest-me-drift {
+    from { transform: translateX(-7px); }
+    to { transform: translateX(7px); }
+  }
+
+  .dsh-invest-me-coast-boat {
+    transform-origin: 367px 164px;
+    animation: dsh-invest-me-rock 5.8s ease-in-out -1.3s infinite;
+  }
+
+  @keyframes dsh-invest-me-rock {
+    from { transform: translateY(1.6px) rotate(-.5deg); }
+    25% { transform: translateY(0) rotate(-3deg); }
+    50% { transform: translateY(-1.8px) rotate(.5deg); }
+    75% { transform: translateY(0) rotate(2.6deg); }
+    to { transform: translateY(1.6px) rotate(-.5deg); }
+  }
+
+  .dsh-invest-me-coast-birds > g:nth-child(2) {
+    --wing-delay: -1.35s;
+    --glide-delay: -4s;
+  }
+
+  .dsh-invest-me-coast-birds > g:nth-child(3) {
+    --wing-delay: -3.7s;
+    --glide-delay: -2.3s;
+  }
+
+  .dsh-invest-me-coast-bird {
+    animation: dsh-invest-me-glide 6.4s ease-in-out var(--glide-delay, 0s) infinite alternate;
+  }
+
+  @keyframes dsh-invest-me-glide {
+    from { transform: translate(-6px, 3px); }
+    to { transform: translate(8px, -3px); }
+  }
+
+  .dsh-invest-me-coast-bird path {
+    transform-origin: 0 0;
+    animation: dsh-invest-me-wing 5.4s ease-in-out var(--wing-delay, 0s) infinite;
+  }
+
+  .dsh-invest-me-coast-bird path:last-child {
+    --wing-angle: 29deg;
+  }
+
+  @keyframes dsh-invest-me-wing {
+    from { transform: rotate(0deg); }
+    10%, 32% { transform: rotate(var(--wing-angle, -29deg)); }
+    21%, 46%, to { transform: rotate(0deg); }
+  }
+
+  .dsh-invest-me-coast-beam {
+    transform-origin: 524px 55px;
+    animation: dsh-invest-me-sweep 7.5s ease-in-out -2.6s infinite alternate;
+  }
+
+  @keyframes dsh-invest-me-sweep {
+    from { transform: rotate(1deg); opacity: .62; }
+    to { transform: rotate(-10deg); opacity: 1; }
+  }
 }
 
 .dsh-invest-me-about-name {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
+  display: grid;
+  justify-items: start;
+  width: 55%;
+  gap: 6px;
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.dsh-invest-me-about-name h2 {
+  margin: 0;
+  font: 500 clamp(28px, 7.6cqi, 48px)/1.1 Georgia, 'Times New Roman', serif;
+  letter-spacing: -0.045em;
 }
 
 .dsh-invest-me-about-name b {
-  color: var(--me-text);
-  font-size: 15px;
-  font-weight: 600;
+  font-weight: 400;
 }
 
 .dsh-invest-me-about-name span {
-  color: var(--me-muted);
-  font-size: 12px;
-}
-
-.dsh-invest-me-about-links {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  padding: 14px 4px 2px;
-}
-
-.dsh-invest-me-about-section {
-  display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 8px;
-  margin-top: 22px;
-  padding: 14px 4px 0;
-  border-top: 1px solid color-mix(in srgb, var(--me-border) 60%, transparent);
+  max-width: 100%;
 }
 
-.dsh-invest-me-about-section-title {
-  color: var(--me-muted);
-  font-size: 12px;
+.dsh-invest-me-about-name span::before {
+  content: "";
+  width: 24px;
+  height: 1px;
+  background: currentColor;
+}
+
+.dsh-invest-me-about-status {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  color: var(--me-text-soft);
+  font-size: 13px;
+}
+
+.dsh-invest-me-about-update {
+  padding: 0 16px;
+  border-radius: 0 0 14px 14px;
+  background: var(--me-layer);
+  border: 1px solid var(--me-border);
+  border-top: 0;
+}
+
+.dsh-invest-me-about-row,
+.dsh-invest-me-confirm {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 14px 0;
+}
+
+.dsh-invest-me-about-row + .dsh-invest-me-about-row,
+.dsh-invest-me-confirm + .dsh-invest-me-about-row {
+  border-top: 1px solid var(--me-border);
+}
+
+.dsh-invest-me-about-status strong {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--me-text);
+}
+
+.dsh-invest-me-about-status strong::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--coast-accent);
+}
+
+.dsh-invest-me-about-status[data-phase="error"] strong::before,
+.dsh-invest-me-about-status[data-phase="failed"] strong::before,
+.dsh-invest-me-about-status[data-phase="blocked"] strong::before {
+  background: var(--me-warn);
+}
+
+.dsh-invest-me-about-status[data-phase="up-to-date"] strong::before {
+  background: var(--dsw-alias-state-success-primary, #0ecb81);
+}
+
+.dsh-invest-me-about-status time,
+.dsh-invest-me-about-status span {
+  padding-inline-start: 16px;
+}
+
+.dsh-invest-me-about-update .dsh-invest-me-error {
+  margin: 0 0 12px;
+  color: var(--me-text-soft);
 }
 
 .dsh-invest-me-channel {
   display: inline-flex;
-  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--me-hover);
 }
 
 .dsh-invest-me-channel-button {
   min-height: 28px;
-  padding: 3px 10px;
-  border: 1px solid var(--me-border);
+  min-width: 64px;
+  border: 0;
   border-radius: 7px;
-  color: var(--me-muted);
+  color: var(--me-text-soft);
   background: transparent;
   font: inherit;
-  font-size: 12px;
   cursor: pointer;
 }
 
 .dsh-invest-me-channel-button[aria-pressed='true'] {
-  border-color: color-mix(in srgb, var(--me-accent) 50%, var(--me-border));
-  color: var(--me-accent);
-  background: color-mix(in srgb, var(--me-accent) 10%, transparent);
+  color: var(--me-text);
+  background: var(--me-bg);
+  box-shadow: 0 1px 3px var(--me-border);
+  font-weight: 500;
 }
 
 .dsh-invest-me-channel-button:disabled {
   cursor: default;
-  opacity: 0.55;
+  opacity: 0.65;
 }
 
 .dsh-invest-me-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  max-width: 100%;
+}
+
+.dsh-invest-me-actions button {
+  height: auto;
+  min-height: 36px;
+  padding-block: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .dsh-invest-me-confirm {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  padding-top: 0;
   color: var(--me-text-soft);
-  font-size: 12px;
-  line-height: 1.5;
+}
+
+.dsh-invest-me-about-section {
+  margin-top: 24px;
+}
+
+.dsh-invest-me-about-section h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 4px 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.dsh-invest-me-about-section h2::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(to right, var(--me-border), transparent);
+}
+
+.dsh-invest-me-about .dsh-invest-me-field {
+  grid-template-columns: minmax(92px, 20%) minmax(0, 1fr) auto;
+  grid-template-areas: "label value action";
+  padding: 10px 4px;
+  column-gap: 12px;
+}
+
+.dsh-invest-me-about .dsh-invest-me-label {
+  color: var(--me-text-soft);
+  font-size: 13px;
+}
+
+.dsh-invest-me-link {
+  color: var(--coast-accent);
+  text-decoration: none;
+}
+
+.dsh-invest-me-about-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
+  gap: 4px 16px;
+}
+
+.dsh-invest-me-about-links a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 4px;
+  border-radius: 6px;
+  color: var(--me-text-soft);
+  text-decoration: none;
+}
+
+.dsh-invest-me-about-links svg {
+  flex: none;
+}
+
+.dsh-invest-me-about button:focus-visible,
+.dsh-invest-me-about a:focus-visible {
+  outline: 2px solid var(--me-accent);
+  outline-offset: 2px;
+}
+
+@container (max-width: 440px) {
+  .dsh-invest-me-coast-birds {
+    transform: translate(36px, -8px);
+  }
+
+  .dsh-invest-me-about-update {
+    padding: 0 12px;
+  }
+
+  .dsh-invest-me-actions {
+    width: 100%;
+  }
+
+  .dsh-invest-me-actions button {
+    flex: 1 1 auto;
+  }
+
+  .dsh-invest-me-about .dsh-invest-me-field {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "label value";
+  }
+
+  .dsh-invest-me-about .dsh-invest-me-field:has(.dsh-invest-me-field-action) {
+    grid-template-areas: "label action" "value value";
+  }
 }
 
 @media (hover: hover) {
+  .dsh-invest-me-about-links a:hover svg:last-child {
+    transform: translate(1px, -1px);
+  }
+
+  .dsh-invest-me-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .dsh-invest-me-about-links a:hover,
+  .dsh-invest-me-channel-button[aria-pressed='false']:hover:not(:disabled) {
+    color: var(--me-text);
+    background: var(--me-hover);
+  }
+
   .dsh-invest-me-row:hover {
     background: var(--me-hover);
   }
@@ -592,6 +901,12 @@ export const ME_CSS = `
 }
 
 @media (pointer: coarse) {
+  .dsh-invest-me-about button,
+  .dsh-invest-me-about-links a {
+    box-sizing: border-box;
+    min-height: 40px;
+  }
+
   .dsh-invest-me-row {
     min-height: 68px;
   }

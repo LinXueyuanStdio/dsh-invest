@@ -87,7 +87,7 @@ export interface ClientChannelOptions {
    *
    * 页面据此重读自己那一份文档 —— 帧里只带动作名,不带文档:一张页面只该刷新
    * 自己正在画的那张图。
-   * @param action - 刚执行完的动作名(例如 `chart.set_symbol`)。
+   * @param action - 刚执行完的动作名(例如 `chart.set_instrument`)。
    */
   onDisplay?(action: string): void;
   /**

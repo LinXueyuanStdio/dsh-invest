@@ -76,14 +76,12 @@ export function apply(ctx: InvestHostCtx): void {
       adapt: limitUpCardOf,
     }), 'ths:card-limit-up');
 
-    // 行情页 A 股「涨停池」的第二家：同花顺有题材归因与板型，连板是文字（场景契约允许）。
-    ctx.effect(() => ctx.invest.provideSceneBinding!({
-      scene: 'market:a-share-limit-up',
-      sceneVersion: 1,
-      source: 'ths:limit-up',
-      plugin: name,
-      adapt: toLimitUpScene,
-    }), 'ths:scene-limit-up');
+    // 分时标注需要题材和封板时刻，不改变原涨停池的选源顺序。
+    for (const scene of ['market:a-share-limit-up', 'market:limit-timeline']) {
+      ctx.effect(() => ctx.invest.provideSceneBinding!({
+        scene, sceneVersion: 1, source: 'ths:limit-up', plugin: name, adapt: toLimitUpScene,
+      }), 'ths:' + scene);
+    }
 
     // 行情页「限售解禁日历」的第二家：载荷与场景同形（已归一成股 / 元 / 百分数），不另做 adapt。
     for (const scene of ['market:a-share-lockup', 'calendar:lockup', 'home:lockup']) {

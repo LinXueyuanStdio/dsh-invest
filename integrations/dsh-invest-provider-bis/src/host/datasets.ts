@@ -14,6 +14,7 @@
  * @module dsh-invest-provider-bis/host/datasets
  */
 
+import { crc32, inflateRawSync } from 'node:zlib';
 import type { DatasetProvider, EgressPort, LocalizedText } from 'dsh-invest';
 import {
   AREA_DEFAULT,
@@ -166,12 +167,18 @@ const SPECS: readonly DatasetSpec[] = [
 ];
 
 /**
- * `YYYY` / `YYYY-MM` / `YYYY-MM-DD` / `YYYY-Qn` —— 原样进载荷，不做日期换算。
+ * 按 series key 的频率检查日期，避免把错频数据误写成目标序列。
  *
  * 季频被写成 `YYYY-Qn` 是 BIS 的原始写法；把它变成某一天会让「同一季度的三个值」
  * 看上去像三个交易日。
  */
-const PERIOD = /^\d{4}(?:-Q[1-4]|-(?:0[1-9]|1[0-2])(?:-\d{2})?)?$/;
+function validPeriod(date: string, key: string): boolean {
+  if (key.startsWith('Q.')) return /^\d{4}-Q[1-4]$/.test(date);
+  if (key.startsWith('M.')) return /^\d{4}-(?:0[1-9]|1[0-2])$/.test(date);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const epoch = Date.parse(date);
+  return Number.isFinite(epoch) && new Date(epoch).toISOString().slice(0, 10) === date;
+}
 
 /** 规范化后的参数。 */
 export interface BisParams {
@@ -271,12 +278,12 @@ function csvRows(text: string): string[][] {
 /**
  * 有限数；上游把缺测值写成 `NaN`（实测印度政策利率），空串同理不当 0。
  * @param text - 一个 CSV 字段。
- * @returns 有限数，或 undefined。
+ * @returns 有限数，明确缺测为 null，格式异常为 undefined。
  */
-function numberOf(text: string | undefined): number | undefined {
+function observationOf(text: string | undefined): number | null | undefined {
   if (text === undefined) return undefined;
   const trimmed = text.trim();
-  if (trimmed === '' || trimmed === 'NaN' || trimmed === '.') return undefined;
+  if (trimmed === '' || trimmed === 'NaN' || trimmed === '.') return null;
   const value = Number(trimmed);
   return Number.isFinite(value) ? value : undefined;
 }
@@ -301,28 +308,25 @@ export function parseBisCsv(datasetId: string, area: string, text: string): Macr
   if (timeAt < 0 || valueAt < 0) return undefined;
 
   const buckets = spec.series.map(() => new Map<string, number>());
-  let dated = 0;
+  const key = spec.keyOf(area);
   let matched = 0;
   for (const row of rows.slice(1)) {
     if (row.length !== header.length) continue;
     const date = row[timeAt]!.trim();
-    if (!PERIOD.test(date)) continue;
-    dated += 1;
+    if (!validPeriod(date, key)) continue;
     const record: Record<string, string> = {};
     for (let index = 0; index < header.length; index += 1) record[header[index]!] = row[index]!;
     const at = spec.series.findIndex((series) => series.match(record));
     if (at < 0) continue;
-    matched += 1;
-    const value = numberOf(row[valueAt]);
+    const value = observationOf(row[valueAt]);
     if (value === undefined) continue;
+    matched += 1;
+    if (value === null) continue;
     // 同一期重复出现（上游修订）时留最后一行。
     buckets[at]!.set(date, value);
   }
 
-  if (rows.length > 1 && dated === 0) return undefined;
-  if (dated > 0 && matched === 0) return undefined;
-
-  const key = spec.keyOf(area);
+  if (rows.length > 1 && matched === 0) return undefined;
   return {
     readings: spec.series.map((series, index) => ({
       id: `${key}${series.suffix}`,
@@ -413,3 +417,57 @@ export function bisDatasets(
 ): readonly DatasetProvider[] {
   return SPECS.map((spec) => providerOf(spec, options));
 }
+
+// BIS 批量档只有一个宽表。带 data descriptor 的本地头没有长度，取中央目录。
+function policyCsv(bytes: Uint8Array): string {
+  const zip = Buffer.from(bytes);
+  const invalid = new DatasetError('upstream-error', 'Invalid BIS policy archive');
+  if (zip.length < 98 || zip.readUInt32LE(0) !== 0x04034b50 || zip.readUInt16LE(8) !== 8
+    || zip.readUInt32LE(zip.length - 22) !== 0x06054b50) throw invalid;
+  const dir = zip.readUInt32LE(zip.length - 6);
+  if (dir + 46 > zip.length || zip.readUInt32LE(dir) !== 0x02014b50) throw invalid;
+  const nameEnd = 30 + zip.readUInt16LE(26);
+  const start = nameEnd + zip.readUInt16LE(28);
+  const end = start + zip.readUInt32LE(dir + 20);
+  if (end > dir || zip.toString('utf8', 30, nameEnd) !== 'WS_CBPOL_csv_col.csv') throw invalid;
+  const csv = inflateRawSync(zip.subarray(start, end), { maxOutputLength: 12 << 20 });
+  if (csv.length !== zip.readUInt32LE(dir + 24) || crc32(csv) !== zip.readUInt32LE(dir + 16)) throw invalid;
+  return csv.toString('utf8');
+}
+
+export function policyRates(text: string) {
+  const [header, ...series] = csvRows(text.replace(/^\uFEFF/, ''));
+  if (!header || header[0] !== 'FREQ' || header[2] !== 'REF_AREA') return [];
+  const dates = header.flatMap((date, i) => /^\d{4}-\d{2}-\d{2}$/.test(date) ? [{ date, i }] : [])
+    .sort((a, b) => b.date.localeCompare(a.date));
+  return ['US', 'XM', 'CN', 'JP', 'GB'].flatMap(area => {
+    const row = series.find(r => r[0] === 'D' && r[2] === area);
+    if (!row) return [];
+    let last: { date: string; rate: number } | undefined;
+    let changed: string | undefined;
+    for (const { date, i } of dates) {
+      const rate = observationOf(row[i]);
+      if (rate == null) continue;
+      last ??= { date, rate };
+      if (rate !== last.rate) return [{ area, ...last, changed, previous: rate }];
+      changed = date;
+    }
+    return last ? [{ area, ...last }] : [];
+  });
+}
+
+export const policyBoard: DatasetProvider = {
+  id: 'bis:policy-board',
+  title: { zh: '主要央行政策利率', en: 'Central bank policy rates' },
+  description: { zh: 'BIS 日频政策利率和最近一次变动', en: 'Daily BIS policy rates and last changes' },
+  minIntervalMs: DAILY_INTERVAL_MS, cacheTtlMs: DAILY_INTERVAL_MS,
+  async read({ port }) {
+    const response = await port.fetchJson('https://data.bis.org/static/bulk/WS_CBPOL_csv_col.zip',
+      { binary: true, headers: { 'user-agent': USER_AGENT, accept: 'application/zip' }, timeoutMs: 20000 });
+    if (response.status === 429) throw new DatasetError('rate-limited', 'BIS HTTP 429');
+    if (response.status !== 200 || !response.bytes) throw new DatasetError('upstream-error', 'BIS HTTP ' + response.status);
+    const rows = policyRates(policyCsv(response.bytes));
+    if (!rows.length) throw new DatasetError('upstream-error', 'No daily BIS policy rates');
+    return { rows };
+  },
+};

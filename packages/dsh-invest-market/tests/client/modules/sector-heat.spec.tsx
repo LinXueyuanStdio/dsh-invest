@@ -95,6 +95,16 @@ describe('SectorHeatmap', () => {
     }));
   });
 
+  it('新浪热力格直接打开对应行业的详情页', async () => {
+    const open = vi.fn();
+    mounted = mountHeat({ value: { ...VALUE, rows: [{ name: '电子信息', code: 'new_dzxx', changePct: 1.25,
+      amount: 5e8 }] }, onOpen: open });
+    await flush(() => (mounted!.query('[data-board="new_dzxx"]') as HTMLButtonElement).click());
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({
+      venue: 'sina.board', ticker: 'new_dzxx', template: 'market:board', changePct: 1.25,
+    }));
+  });
+
   it('全是缺涨跌幅的行时给空态', () => {
     mounted = mountHeat({
       value: { boardType: 'industry', period: 'today', rows: [{ code: 'BK0475', name: '银行' }] },

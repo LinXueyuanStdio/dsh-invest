@@ -4,7 +4,7 @@
  */
 
 import type { ReactElement } from 'react';
-import { formatMoney } from '../format.ts';
+import { formatAmount } from '../format.ts';
 import type { Translate } from '../i18n.ts';
 import { ValueHoverChart } from 'dsh-invest-ui-primitives';
 
@@ -13,8 +13,9 @@ export interface PositionReturnPoint {
   readonly pnl: number;
 }
 
-export function PositionReturnChart({ points, cost, xs, t, locale }: {
+export function PositionReturnChart({ points, cost, currency, xs, t, locale }: {
   readonly points: readonly PositionReturnPoint[];
+  readonly currency: string;
   readonly cost: number | undefined;
   readonly xs?: readonly number[];
   readonly t: Translate;
@@ -22,9 +23,9 @@ export function PositionReturnChart({ points, cost, xs, t, locale }: {
 }): ReactElement {
   const format = (value: number | undefined): string => {
     if (value === undefined) return '—';
-    const normalized = Math.abs(value) < 0.005 ? 0 : value;
-    const amount = formatMoney(normalized, '');
-    return normalized > 0 ? `+${amount}` : amount;
+    const amount = formatAmount(value, currency);
+    if (amount === '0.00' || amount === '-0.00') return '0.00';
+    return value > 0 ? `+${amount}` : amount;
   };
   return (
     <ValueHoverChart

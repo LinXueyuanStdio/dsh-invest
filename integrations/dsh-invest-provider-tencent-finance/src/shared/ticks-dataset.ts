@@ -19,8 +19,8 @@ export const TICKS_DEFAULT_LIMIT = 2000;
 export const TICKS_LIMIT_MIN = 1;
 export const TICKS_LIMIT_MAX = 8000;
 
-/** 最多往回翻几批（每批 100 笔）；够 8000 笔再留余量。 */
-export const TICKS_MAX_PAGES = 90;
+/** 每批 100 笔，包含接缝和前后页重叠，续页通常只新增 79 笔。8000 笔需约 101 页。 */
+export const TICKS_MAX_PAGES = 110;
 
 /** 相邻两批的重叠：上游几份明细的序号差 3–8 笔，留 20 笔余量。 */
 export const TICKS_OVERLAP = 20;
@@ -29,8 +29,8 @@ export const TICKS_OVERLAP = 20;
 export const TICKS_MIN_INTERVAL_MS = 30_000;
 export const TICKS_CACHE_TTL_MS = 60_000;
 
-/** 载荷单份上限（默认 512KB 的十分之一量级，8000 笔约 1MB 会超限，按字节裁）。 */
-export const TICKS_PAYLOAD_MAX_BYTES = 500_000;
+/** 8000 笔约 1 MiB，完整保留数值与接缝，交给核心按整帧校验。 */
+export const TICKS_PAYLOAD_MAX_BYTES = 2 * 1024 * 1024;
 
 /** 一笔。 */
 export interface TickRow {
@@ -56,7 +56,7 @@ export interface TicksPayload {
   readonly symbol: string;
   /** 升序。 */
   readonly rows: readonly TickRow[];
-  /** 是否翻到了当日第一笔（false = 盘中调用或翻批到上限，前面还缺）。 */
+  /** 是否翻到了当日第一笔（false 包括已满足 limit 但没有继续回溯）。 */
   readonly complete: boolean;
   /** 实际请求的批数。 */
   readonly pages: number;

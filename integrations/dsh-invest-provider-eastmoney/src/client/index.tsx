@@ -255,7 +255,8 @@ function registerIntraday(ctx: ClientCtx): void {
     const offInvest = ctx.inject?.(['invest'], (injected) => {
       const invest = investOf(injected.get('invest'));
       if (invest === undefined) return;
-      if (!invest.features.includes('instrumentDetailSlots')) return;
+      if (!invest.features.includes('instrumentDetailSlots') || !invest.features.includes('datasets')
+        || typeof invest.data.scene?.subscribe !== 'function') return;
       const detail = invest.instrumentDetail;
       if (detail === undefined || typeof detail.slots?.registerTab !== 'function') return;
       disposeTab?.();

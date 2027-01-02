@@ -70,12 +70,12 @@ const CHART_ARG = {
   description: '图的 slug;省略 = 当前图(索引里的 active)',
 } as const;
 
-/** 画线锚点:时间取 `chart.bars` 的 time,价格用原始价。 */
+/** 画线锚点:时间取 `chart.read_bars` 的 time,价格用原始价。 */
 const DRAWING_POINT_ARGS = {
   type: 'object',
   required: ['time', 'price'],
   properties: {
-    time: { type: 'integer', description: 'bar 时间(epoch 毫秒,取 chart.bars 的 time)' },
+    time: { type: 'integer', description: 'bar 时间(epoch 毫秒,取 chart.read_bars 的 time)' },
     price: { type: 'number' },
   },
 } as const;
@@ -91,14 +91,14 @@ const DRAWING_POINTS_ARGS = {
 /** 画线 id。 */
 const DRAWING_ID_ARGS = {
   type: 'string',
-  description: 'chart.add_drawing 返回的 id',
+  description: 'chart.add_drawing 返回的 drawingId',
 } as const;
 
 /**
- * `chart.bars` 的缺省与上限。
+ * `chart.read_bars` 的缺省与上限。
  *
  * 一根 bar 约 100 字符,200 根就是 20KB —— 工具结果只有 4000 字符预算,超出会
- * 截成半段 JSON。默认给最近 30 根,`offset` 往更早翻页,单次 `limit` 上限 200。
+ * 截成半段 JSON。默认给最近 30 根,`barOffset` 往更早翻页,单次 `limit` 上限 200。
  */
 const BARS_DEFAULT = 30;
 const BARS_MAX = 200;
@@ -213,6 +213,17 @@ function optionalLabel(args: unknown, key: string): string | null | undefined {
   return value.trim() === '' ? null : value;
 }
 
+function drawingResult({ id, type, ...fields }: Drawing) {
+  return { drawingId: id, drawingType: type, ...fields };
+}
+
+function chartSection(doc: ChartDocument, key: 'drawings' | 'studies' | 'reports' | 'workspace' | 'config') {
+  if (key === 'drawings') return doc.drawings.map(drawingResult);
+  if (key === 'studies') return doc.studies.map(({ id, source, ...study }) => ({ studyId: id, scriptSource: source, ...study }));
+  if (key === 'reports') return doc.reports.map(({ id, name, ...report }) => ({ reportId: id, runName: name, ...report }));
+  return doc[key];
+}
+
 /** 一条新画线的 id;同一份文档里不重名。 */
 function newDrawingId(revision: number, drawings: readonly Drawing[]): string {
   const used = new Set(drawings.map((drawing) => drawing.id));
@@ -257,7 +268,7 @@ async function targetOf(
   const list = await listCharts(store, sessionId);
   const target = slug ?? list.active ?? list.charts[0]?.slug;
   if (target === undefined) {
-    throw codedError('bad-args', '这个工作区还没有任何一张图;先在界面上新建一张,或给出 chart 参数');
+    throw codedError('bad-args', '这个工作区还没有任何一张图;先在界面上新建一张,或给出 chartSlug 参数');
   }
   let documentStore: DocumentStore | undefined;
   try {
@@ -565,15 +576,15 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         const list = await listCharts(store, context?.sessionId);
         return {
           charts: list.charts.map((chart) => ({
-            slug: chart.slug,
+            chartSlug: chart.slug,
             name: chart.name,
             ...(chart.instrument === undefined ? {} : { instrument: chart.instrument }),
             timeframe: contractTimeframeOf(chart.timeframe),
             revision: chart.revision,
             ...(chart.broken === undefined ? {} : { broken: chart.broken }),
           })),
-          active: list.active,
-          open: list.open,
+          activeChartSlug: list.active,
+          openChartSlugs: list.open,
         };
       },
     },
@@ -585,21 +596,21 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       args: {
         type: 'object',
         properties: {
-          chart: CHART_ARG,
+          chartSlug: CHART_ARG,
           include: {
             type: 'array',
             items: { type: 'string', enum: [...STATE_INCLUDES] },
             description: '逐段放大:studies / drawings / reports / workspace / config / instruments(多 cell 的标的)',
           },
-          detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 整份 chart.json 文档' },
+          detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 完整图表 文档' },
         },
       },
       returns: {
         type: 'object',
-        required: ['chart', 'path', 'revision', 'instrument', 'timeframe', 'counts'],
+        required: ['chartSlug', 'path', 'revision', 'instrument', 'timeframe', 'counts'],
         properties: {
-          chart: { type: 'string', description: '图的 slug' },
-          path: { type: 'string', description: 'chart.json 的绝对路径;要全文直接读这个文件' },
+          chartSlug: { type: 'string', description: '图的 slug' }, name: { type: 'string' },
+          path: { type: 'string', description: '图表文件路径，完整内容可传 detail=full 获取' },
           revision: { type: 'integer' },
           instrument: { type: 'object' },
           timeframe: { type: 'string' },
@@ -620,20 +631,20 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           workspace: { description: 'include 带 workspace 时才有;Vela 的完整工作区状态' },
           config: { description: 'include 带 config 时才有;Vela 外观配置' },
           instruments: { type: 'object', description: 'include 带 instruments 时才有;多 cell 的标的名册' },
-          document: { description: 'detail:"full" 时才有;整份 chart.json' },
+          document: { description: 'detail:"full" 时才有;完整图表' },
         },
       },
       examples: [{}, { include: ['drawings'] }],
       idempotency: 'pure',
       async run(args, context) {
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
+        const target = await targetOf(store, optionalText(args, 'chartSlug'), context?.sessionId);
         const loaded = await loadChart(target.store);
         const detail = optionalEnum(args, 'detail', ['compact', 'full'] as const);
         const include = includeOf(args, [...STATE_INCLUDES]);
         const doc = loaded.doc;
         const summary: Record<string, unknown> = {
-          chart: target.slug,
+          chartSlug: target.slug,
           path: target.store.file,
           revision: doc.revision,
           instrument: doc.instrument,
@@ -652,12 +663,17 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         };
         if (detail === 'full') {
           // 整份文档已经包含下面每一段,再拆一遍只是把同一份内容发两次。
-          summary['document'] = doc;
+          summary['document'] = {
+            ...doc,
+            drawings: chartSection(doc, 'drawings'),
+            studies: chartSection(doc, 'studies'),
+            reports: chartSection(doc, 'reports'),
+          };
           return summary;
         }
         for (const key of ['studies', 'drawings', 'reports', 'workspace', 'config'] as const) {
           if (!include.has(key)) continue;
-          const value = doc[key];
+          const value = chartSection(doc, key);
           if (value !== undefined) summary[key] = value;
         }
         if (include.has('instruments') && doc.workspaceInstruments !== undefined) {
@@ -667,33 +683,36 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       },
     },
     {
-      name: 'chart.set_symbol',
+      name: 'chart.set_instrument',
       side: 'host',
       class: 'display',
       displayAt: 'chart',
       title: '切换标的并保存(后台可执行;用户打开图表页即可看到)',
       args: {
         type: 'object',
-        required: ['venue', 'ticker'],
+        required: ['instrument'],
         properties: {
-          chart: CHART_ARG,
-          venue: { type: 'string', description: '场所 id,例如 binance / tencent' },
-          ticker: { type: 'string', description: '源侧 ticker,例如 BTCUSDT / 000002' },
-          market: { type: 'string', description: '规范市场键,例如 spot / linear-usdt / stock' },
+          chartSlug: CHART_ARG,
+          instrument: { type: 'object', required: ['venue', 'ticker'], properties: {
+            venue: { type: 'string', description: '场所 id,例如 binance / tencent' },
+            ticker: { type: 'string', description: '源侧 ticker,例如 BTCUSDT / 000002' },
+            market: { type: 'string', description: '规范市场键,例如 spot / linear-usdt / stock' },
+          } },
         },
       },
       idempotency: 'mutable',
       async run(args, context) {
-        const market = optionalText(args, 'market');
+        const input = (args as { instrument?: unknown }).instrument;
+        const market = optionalText(input, 'market');
         const instrument: ChartInstrument = {
-          venue: requiredText(args, 'venue'),
-          ticker: requiredText(args, 'ticker'),
+          venue: requiredText(input, 'venue'),
+          ticker: requiredText(input, 'ticker'),
           ...(market === undefined ? {} : { market }),
         };
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
+        const target = await targetOf(store, optionalText(args, 'chartSlug'), context?.sessionId);
         const revision = await commitChart(target.store, { instrument });
-        return { chart: target.slug, revision, instrument };
+        return { chartSlug: target.slug, revision, instrument };
       },
     },
     {
@@ -706,7 +725,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         type: 'object',
         required: ['timeframe'],
         properties: {
-          chart: CHART_ARG,
+          chartSlug: CHART_ARG,
           timeframe: { type: 'string', description: '契约周期，例如 1h / 1d / 1y；旧 Vela 写法也接受' },
         },
       },
@@ -718,9 +737,9 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         const timeframe = velaTimeframe(core);
         if (timeframe === undefined) throw codedError('bad-args', `timeframe 没有 Vela 写法:${raw}`);
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
+        const target = await targetOf(store, optionalText(args, 'chartSlug'), context?.sessionId);
         const revision = await commitChart(target.store, { timeframe });
-        return { chart: target.slug, revision, timeframe: core };
+        return { chartSlug: target.slug, revision, timeframe: core };
       },
     },
     {
@@ -729,12 +748,12 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       class: 'display',
       displayAt: 'chart',
       title: '切到分时(1 分钟 + dsh-intraday 画法)并保存(后台可执行;用户打开图表页即可看到)',
-      args: { type: 'object', properties: { chart: CHART_ARG } },
+      args: { type: 'object', properties: { chartSlug: CHART_ARG } },
       returns: {
-        type: 'object',
+        type: 'object', required: ['chartSlug', 'revision', 'timeframe', 'instrument'],
         description: '切到分时后的画法、周期与进入前的一对值;close 用它恢复',
         properties: {
-          chart: { type: 'string', description: '图 slug' },
+          chartSlug: { type: 'string', description: '图 slug' },
           revision: { type: 'integer', description: '写入后的文档 revision' },
           instrument: { type: 'object', description: '图的标的(结构化身份)' },
           priceStyle: { type: 'string', description: `画法,固定 ${INTRADAY_PRICE_STYLE}` },
@@ -749,13 +768,13 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           },
         },
       },
-      examples: [{}, { chart: 'main' }],
+      examples: [{}, { chartSlug: 'main' }],
       errors: ['bad-args', 'stale-revision'],
-      links: ['chart.close_intraday', 'chart.get_state', 'chart.bars'],
+      links: ['chart.close_intraday', 'chart.get_state', 'chart.read_bars'],
       idempotency: 'mutable',
       async run(args, context) {
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
+        const target = await targetOf(store, optionalText(args, 'chartSlug'), context?.sessionId);
         const { revision, previous, instrument } = await commitIntraday(target.store, (doc) => {
           if (isIntradayPriceStyle(doc.priceStyle ?? '')) {
             throw codedError('bad-args', '这张图已经是分时;要回 K 线用 chart.close_intraday');
@@ -774,7 +793,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           };
         });
         return {
-          chart: target.slug,
+          chartSlug: target.slug,
           revision,
           instrument,
           priceStyle: INTRADAY_PRICE_STYLE,
@@ -789,25 +808,25 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       class: 'display',
       displayAt: 'chart',
       title: '从分时回到进入前的画法与周期(后台可执行;用户打开图表页即可看到)',
-      args: { type: 'object', properties: { chart: CHART_ARG } },
+      args: { type: 'object', properties: { chartSlug: CHART_ARG } },
       returns: {
-        type: 'object',
+        type: 'object', required: ['chartSlug', 'revision', 'timeframe', 'instrument'],
         description: '恢复后的画法与周期',
         properties: {
-          chart: { type: 'string', description: '图 slug' },
+          chartSlug: { type: 'string', description: '图 slug' },
           revision: { type: 'integer', description: '写入后的文档 revision' },
           instrument: { type: 'object', description: '图的标的(结构化身份)' },
           priceStyle: { type: 'string', description: '恢复后的画法' },
           timeframe: { type: 'string', description: '恢复后的周期' },
         },
       },
-      examples: [{}, { chart: 'main' }],
+      examples: [{}, { chartSlug: 'main' }],
       errors: ['bad-args', 'stale-revision'],
       links: ['chart.open_intraday', 'chart.get_state'],
       idempotency: 'mutable',
       async run(args, context) {
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
+        const target = await targetOf(store, optionalText(args, 'chartSlug'), context?.sessionId);
         const { revision, previous, instrument } = await commitIntraday(target.store, (doc) => {
           if (!isIntradayPriceStyle(doc.priceStyle ?? '')) {
             throw codedError('bad-args', '这张图不在分时模式');
@@ -829,7 +848,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           };
         });
         return {
-          chart: target.slug,
+          chartSlug: target.slug,
           revision,
           instrument,
           priceStyle: previous.priceStyle,
@@ -838,21 +857,21 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       },
     },
     {
-      name: 'chart.bars',
+      name: 'chart.read_bars',
       side: 'host',
       class: 'headless',
-      title: '读最近 N 根 K 线(默认 30 根;offset 往更早翻页)',
+      title: '读最近 N 根 K 线(默认 30 根;barOffset 往更早翻页)',
       args: {
         type: 'object',
         properties: {
-          chart: CHART_ARG,
+          chartSlug: CHART_ARG,
           limit: {
             type: 'integer',
             minimum: 1,
             maximum: BARS_MAX,
             description: `根数,缺省 ${BARS_DEFAULT},最大 ${BARS_MAX}`,
           },
-          offset: {
+          barOffset: {
             type: 'integer',
             minimum: 0,
             maximum: 4700,
@@ -862,14 +881,14 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       },
       returns: {
         type: 'object',
-        required: ['chart', 'instrument', 'timeframe', 'count', 'limit', 'offset', 'bars'],
+        required: ['chartSlug', 'instrument', 'timeframe', 'count', 'limit', 'barOffset', 'bars'],
         properties: {
-          chart: { type: 'string' },
+          chartSlug: { type: 'string' },
           instrument: { type: 'object' },
           timeframe: { type: 'string' },
           count: { type: 'integer', description: '本页实际根数' },
           limit: { type: 'integer' },
-          offset: { type: 'integer' },
+          barOffset: { type: 'integer' },
           bars: {
             type: 'array',
             items: {
@@ -886,24 +905,24 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           },
         },
       },
-      examples: [{}, { limit: 60 }, { limit: 60, offset: 60 }],
+      examples: [{}, { limit: 60 }, { limit: 60, barOffset: 60 }],
       idempotency: 'pure',
       async run(args, context) {
         const limit = optionalInteger(args, 'limit', 1, BARS_MAX) ?? BARS_DEFAULT;
-        const offset = optionalInteger(args, 'offset', 0, 4700) ?? 0;
+        const barOffset = optionalInteger(args, 'barOffset', 0, 4700) ?? 0;
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
+        const target = await targetOf(store, optionalText(args, 'chartSlug'), context?.sessionId);
         const loaded = await loadChart(target.store);
-        const fetched = await loadBars(deps, context ?? {}, loaded.doc, limit + offset);
-        const end = Math.max(0, fetched.bars.length - offset);
+        const fetched = await loadBars(deps, context ?? {}, loaded.doc, limit + barOffset);
+        const end = Math.max(0, fetched.bars.length - barOffset);
         const bars = fetched.bars.slice(Math.max(0, end - limit), end);
         return {
-          chart: target.slug,
+          chartSlug: target.slug,
           instrument: loaded.doc.instrument,
           timeframe: contractTimeframeOf(loaded.doc.timeframe),
           count: bars.length,
           limit,
-          offset,
+          barOffset,
           bars,
         };
       },
@@ -916,10 +935,10 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       title: '加一条画线并保存(后台可执行;用户打开图表页即可看到)',
       args: {
         type: 'object',
-        required: ['type', 'points'],
+        required: ['drawingType', 'points'],
         properties: {
-          chart: CHART_ARG,
-          type: {
+          chartSlug: CHART_ARG,
+          drawingType: {
             type: 'string',
             description: 'Vela 图形类型:trendline / hline / hray / text / parallelchannel / box 等',
           },
@@ -930,12 +949,12 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       },
       idempotency: 'mutable',
       async run(args, context) {
-        const type = requiredText(args, 'type');
+        const type = requiredText(args, 'drawingType');
         const points = readDrawingPoints(args);
         const label = optionalLabel(args, 'label');
         const color = optionalText(args, 'color');
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
+        const target = await targetOf(store, optionalText(args, 'chartSlug'), context?.sessionId);
         const { revision, value: drawing } = await commitDrawings(target.store, (doc) => {
           const drawing: Drawing = {
             id: newDrawingId(doc.revision, doc.drawings),
@@ -946,7 +965,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           };
           return { drawings: [...doc.drawings, drawing], value: drawing };
         });
-        return { chart: target.slug, revision, drawing };
+        return { chartSlug: target.slug, revision, drawing: drawingResult(drawing) };
       },
     },
     {
@@ -957,10 +976,10 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       title: '改一条画线的锚点/标注/颜色(后台可执行;用户打开图表页即可看到)',
       args: {
         type: 'object',
-        required: ['id'],
+        required: ['drawingId'],
         properties: {
-          chart: CHART_ARG,
-          id: DRAWING_ID_ARGS,
+          chartSlug: CHART_ARG,
+          drawingId: DRAWING_ID_ARGS,
           points: DRAWING_POINTS_ARGS,
           label: { type: 'string', description: '新的标注文字;空串表示摘掉' },
           color: { type: 'string', description: '新的线色,如 #2962ff' },
@@ -968,7 +987,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       },
       idempotency: 'mutable',
       async run(args, context) {
-        const id = requiredText(args, 'id');
+        const id = requiredText(args, 'drawingId');
         const points = isRecord(args) && Object.hasOwn(args, 'points') ? readDrawingPoints(args) : undefined;
         const label = optionalLabel(args, 'label');
         const color = optionalText(args, 'color');
@@ -976,7 +995,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           throw codedError('bad-args', '至少给出 points / label / color 之一');
         }
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
+        const target = await targetOf(store, optionalText(args, 'chartSlug'), context?.sessionId);
         const { revision, value: drawing } = await commitDrawings(target.store, (doc) => {
           const index = doc.drawings.findIndex((one) => one.id === id);
           if (index < 0) {
@@ -994,7 +1013,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           drawings[index] = next;
           return { drawings, value: next };
         });
-        return { chart: target.slug, revision, drawing };
+        return { chartSlug: target.slug, revision, drawing: drawingResult(drawing) };
       },
     },
     {
@@ -1005,17 +1024,17 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       title: '删一条画线(后台可执行;用户打开图表页即可看到)',
       args: {
         type: 'object',
-        required: ['id'],
+        required: ['drawingId'],
         properties: {
-          chart: CHART_ARG,
-          id: DRAWING_ID_ARGS,
+          chartSlug: CHART_ARG,
+          drawingId: DRAWING_ID_ARGS,
         },
       },
       idempotency: 'mutable',
       async run(args, context) {
-        const id = requiredText(args, 'id');
+        const id = requiredText(args, 'drawingId');
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
+        const target = await targetOf(store, optionalText(args, 'chartSlug'), context?.sessionId);
         const { revision } = await commitDrawings(target.store, (doc) => {
           if (!doc.drawings.some((one) => one.id === id)) {
             const available = doc.drawings.map((one) => one.id);
@@ -1026,7 +1045,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           }
           return { drawings: doc.drawings.filter((one) => one.id !== id), value: undefined };
         });
-        return { chart: target.slug, revision, removed: id };
+        return { chartSlug: target.slug, revision, drawingId: id };
       },
     },
     {
@@ -1036,24 +1055,24 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       title: '在当前图上运行脚本并返回投影(用宿主行情与指标引擎)',
       args: {
         type: 'object',
-        required: ['source'],
+        required: ['scriptSource'],
         properties: {
-          chart: CHART_ARG,
-          source: { type: 'string' },
-          inputs: { type: 'object' },
-          props: { type: 'object' },
-          last: { type: 'integer', minimum: 1, maximum: 500 },
+          chartSlug: CHART_ARG,
+          scriptSource: { type: 'string' },
+          inputs: { type: 'object', additionalProperties: true, description: '按脚本声明的输入名填写覆盖值' },
+          props: { type: 'object', additionalProperties: true, description: '按脚本声明的策略属性名填写覆盖值' },
+          lastBars: { type: 'integer', minimum: 1, maximum: 500 },
           include: { type: 'array', items: { type: 'string', enum: [...SCRIPT_DETAILS] } },
-          names: { type: 'array', items: { type: 'string' }, description: '按输出名筛选' },
+          outputNames: { type: 'array', items: { type: 'string' }, description: '按输出名筛选' },
         },
       },
       idempotency: 'pure',
       timeoutMs: 30000,
       async run(args, context) {
-        const source = requiredText(args, 'source');
-        const last = optionalInteger(args, 'last', 1, 500);
+        const source = requiredText(args, 'scriptSource');
+        const last = optionalInteger(args, 'lastBars', 1, 500);
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
+        const target = await targetOf(store, optionalText(args, 'chartSlug'), context?.sessionId);
         const loaded = await loadChart(target.store);
         const { bars, venue, ticker } = await loadBars(deps, context ?? {}, loaded.doc);
         if (bars.length === 0) {
@@ -1062,9 +1081,9 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           throw codedError('data-unavailable', `行情源 ${venue} 没有返回 ${ticker} 的 bars`);
         }
         const include = includeOf(args, SCRIPT_DETAILS);
-        const { names } = args as { names?: string[] };
+        const { outputNames: names } = args as { outputNames?: string[] };
         if (names !== undefined && (!Array.isArray(names) || names.some(n => typeof n !== 'string'))) {
-          throw codedError('bad-args', 'names 必须是字符串数组');
+          throw codedError('bad-args', 'outputNames 必须是字符串数组');
         }
         const { output } = await runEngine(requireEngine(deps), source, bars, deps, context ?? {}, loaded.doc, args, {
           names, fields: ['plots', 'warnings', ...SCRIPT_DETAILS.filter(field => include.has(field))],
@@ -1073,7 +1092,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         // 穿越序列随 bar 数线性增长:只留最近几条,总数单独报。
         const crossings = projection.crossings.slice(-CROSSINGS_MAX);
         return {
-          chart: target.slug,
+          chartSlug: target.slug,
           instrument: loaded.doc.instrument,
           timeframe: contractTimeframeOf(loaded.doc.timeframe),
           bars: bars.length,
@@ -1097,22 +1116,22 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       title: '把脚本指标加到图上并保存(后台可执行;用户打开图表页即可看到)',
       args: {
         type: 'object',
-        required: ['source'],
+        required: ['scriptSource'],
         properties: {
-          chart: CHART_ARG,
-          source: { type: 'string' },
-          inputs: { type: 'object' },
-          props: { type: 'object' },
+          chartSlug: CHART_ARG,
+          scriptSource: { type: 'string' },
+          inputs: { type: 'object', additionalProperties: true, description: '按脚本声明的输入名填写覆盖值' },
+          props: { type: 'object', additionalProperties: true, description: '按脚本声明的策略属性名填写覆盖值' },
           title: { type: 'string' },
         },
       },
       idempotency: 'mutable',
       timeoutMs: 30000,
       async run(args, context) {
-        const source = requiredText(args, 'source');
+        const source = requiredText(args, 'scriptSource');
         const title = optionalText(args, 'title');
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
+        const target = await targetOf(store, optionalText(args, 'chartSlug'), context?.sessionId);
         const loaded = await loadChart(target.store);
         const { bars, venue, ticker } = await loadBars(deps, context ?? {}, loaded.doc);
         if (bars.length === 0) {
@@ -1142,7 +1161,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           { studies: [...studies, study] },
           loaded.doc.revision,
         );
-        return { chart: target.slug, revision, study: study.id, projection };
+        return { chartSlug: target.slug, revision, studyId: study.id, projection };
       },
     },
   ];

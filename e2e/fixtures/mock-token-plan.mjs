@@ -159,14 +159,14 @@ function chatTurnOf(messages) {
         name: 'executor.submit',
         args: {
           executorSessionId: 'live',
-          name: 'order.place',
+          actionName: 'order.place',
           target,
           /*
            * 实盘账户只接受限价单（`market-not-allowed-live`）。价格取会穿价成交的
            * 一档：买 61,000（卖一 60,060），买入后 mock 标记价上行 10%，再以
            * 65,000 的限价卖出（买一 65,934）。
            */
-          args: close
+          actionArgs: close
             ? { instrument, side: 'sell', type: 'limit', qty: closeQty, price: 65_000 }
             : { instrument, side: 'buy', type: 'limit', qty: RSI_QTY, price: 61_000 },
           admission: 'immediate',

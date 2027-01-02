@@ -10,7 +10,16 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-krx/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-韩国交易所（KRX）的上市名录与日线。名录来自交易所自己的「상장법인목록」下载，免 Key；日线来自公共数据门户的「주식시세정보」，需要服务密钥。
+[韩国交易所（KRX）](https://www.krx.co.kr/) 的上市名录可直接搜索。图表日线取自韩国金融委员会在公共数据门户发布的股票行情，需向该门户申请服务密钥。
+
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-krx
+```
+
+1. 登录韩国公共数据门户，打开[股票行情服务（금융위원회_주식시세정보）](https://www.data.go.kr/data/15094808/openapi.do)，点击「활용신청」。
+2. 在「投资 → 设置 → 提供商配置」中保存 `일반 인증키(Decoding)`，或在启动宿主前设置环境变量 `DATA_GO_KR_KEY`，然后打开 `krx:005930`。插件会对密钥编码，填写 Encoding 版本会导致重复编码。
 
 ## 提供什么
 
@@ -21,14 +30,7 @@
 
 标的写法：`krx:005930`、`005930`、`005930.KS`、`005930.KQ`、`kr005930` 都认。
 
-## 日线要服务密钥
-
-KRX 自己的 Open API 于 2027-01-29 终止，2026-12-25 起不再发新密钥；官方公告把同一批数据项
-迁到公共数据门户（data.go.kr）。所以日线走公共数据门户的「금융위원회\_주식시세정보」：
-
-1. 在 data.go.kr 注册并申请该服务的「활용신청」；
-2. 把服务密钥配在启动环境的 `DATA_GO_KR_KEY` 里。**用「일반 인증키(Decoding)」那一串**：
-   用 Encoding 版本会被请求构造再编码一次，网关会判成无效密钥。
+## 未配置密钥
 
 没有密钥时目录照常可用，画图会明确报「缺少 DATA_GO_KR_KEY」。
 

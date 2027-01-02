@@ -19,7 +19,12 @@ function packet(type: string, parts: string[]) {
 }
 
 /** 验证完整出站帧，响应分割在包头、正文和尾标记内部。 */
-export function fixture(data: (method: string, page: number, args: string[]) => string[][], blocked = false, columns = '') {
+export function fixture(
+  data: (method: string, page: number, args: string[]) => string[][],
+  blocked = false,
+  columns = '',
+  pagedReply?: { type: string; method?: string },
+) {
   const checksums: number[] = [];
   const calls: string[][] = [];
   const close = vi.fn();
@@ -54,8 +59,8 @@ export function fixture(data: (method: string, page: number, args: string[]) => 
           const tail = type === '45' ? [...args, basic]
             : type === '33' ? [...args, 'calendar_date,is_trading_day']
             : type === '95' ? args : [...args, columns];
-          reply = packet(String(Number(type) + 1), [
-            '0', 'ok', method!, user!, page!, size!, JSON.stringify({ record: records }), ...tail,
+          reply = packet(pagedReply?.type ?? String(Number(type) + 1), [
+            '0', 'ok', pagedReply?.method ?? method!, user!, page!, size!, JSON.stringify({ record: records }), ...tail,
           ]);
         }
         chunks.push(reply.subarray(0, 7), reply.subarray(7, 24), reply.subarray(24, -5), reply.subarray(-5));

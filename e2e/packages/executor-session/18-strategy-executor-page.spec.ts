@@ -1,7 +1,7 @@
 /**
  * 用户故事 US-29：策略 tab 的 Executor Session 是**宿主页面栈**上的一页。
  *
- * 轨迹：用 host 路由种一条 Strategy/Executor Session → 返回策略列表 → 展开并点
+ * 轨迹：用 host 路由种一条 Strategy/Executor Session → 返回策略列表 → 从汇总表点
  * Executor Session → 整页盖住工作台（自带返回键，且不含工作区面包屑/会话菜单/
  * 待处理徽标）→ 返回键退回列表 → 从策略详情再进一次 → Esc 退回策略详情。
  *
@@ -89,8 +89,36 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
     await expect(list).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId(`strategy-row-${seeded.strategyId}`)).toBeVisible({ timeout: 20_000 });
 
-    // 从列表展开并点开这条 Executor Session。
-    await page.locator(`[data-testid="strategy-row-${seeded.strategyId}"] .dsh-invest-strategy-expand`).click();
+    await expect(list.locator('td[data-col="slug"]').filter({ hasText: seeded.strategyId })).toBeVisible();
+    const row = page.getByTestId(`session-row-${seeded.executorSessionId}`);
+    await expect(row.locator('[data-col="strategy"]')).toHaveText('Executor Page Strategy');
+    await expect(row.locator('[data-col="accounts"]')).toHaveText('binance/spot');
+    await expect(row.locator('[data-col="started"]')).not.toHaveText('—');
+    await expect(row.locator('[data-col="duration"]')).toHaveText(/\d+s/);
+    await expect(row.locator('[data-col="orders"]')).toHaveText('0');
+    await expect(row.locator('[data-col="trades"]')).toHaveText('0');
+    await page.screenshot({ path: testInfo.outputPath('us29-strategy-sessions.png'), fullPage: true });
+
+    const collapse = page.locator('[data-sidebar-toggle]').and(page.getByRole('button', { name: /Collapse sidebar|收起侧边栏/ }));
+    if (await collapse.isVisible()) await collapse.click();
+    await page.getByRole('button', { name: /^(Fullscreen|全屏)$/u }).first().click();
+    await expect(row.locator('[data-col="duration"]')).toBeVisible();
+    await expect(row.locator('[data-col="started"]')).toBeVisible();
+    await page.mouse.move(900, 600);
+    await page.locator('.dsh-invest-workspace-page').screenshot({ path: testInfo.outputPath('us29-strategy-wide.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(row.locator('[data-col="duration"]')).toBeVisible();
+    await expect(row.locator('[data-col="trades"]')).toBeVisible();
+    // 之前用例建的策略越来越多时，会话行会被推到折叠线以下；先滚到按钮再量。
+    const strategyButton = row.locator('[data-col="strategy"] button');
+    await strategyButton.scrollIntoViewIfNeeded();
+    await expect(strategyButton).toBeInViewport();
+    await strategyButton.click({ trial: true });
+    await page.screenshot({ path: testInfo.outputPath('us29-strategy-390.png'), fullPage: true });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole('button', { name: /^(Exit fullscreen|退出全屏)$/u }).first().click();
+
+    // 从汇总表点开这条 Executor Session。
     await page.evaluate(async () => {
       const key = Object.keys(localStorage).find((entry) => entry.startsWith('dsh-invest:session-workspace:'));
       const sessionId = key === undefined ? '' : key.slice('dsh-invest:session-workspace:'.length);
@@ -159,9 +187,9 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
 
     // 返回键退栈：回到列表，而不是把整页压回 tab 正文。
     await stack.locator('[data-session-back]').click();
-    // 退栈不是瞬间消失：AnimatePresence 的退出层还在，页面随后滑出。
+    // 退栈不是瞬间消失：AnimatePresence 的退出层还在，页面随后滑出。慢 runner 上
+    // 70ms 后退出层可能已经滑完，抓不到这一帧；不把「刚好抓到」当成通过条件。
     await page.waitForTimeout(70);
-    await expect(stack).toHaveCount(1);
     await page.screenshot({ path: testInfo.outputPath('us29-page-exit.png'), fullPage: true });
     await expect(stack).toHaveCount(0, { timeout: 15_000 });
     await expect(list).toBeVisible();
@@ -170,6 +198,10 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
     // 从策略详情进入：Esc 退栈后应该回到详情。
     await page.getByTestId(`strategy-open-${seeded.strategyId}`).click({ timeout: 20_000 });
     await expect(page.locator('.dsh-invest-strategy-detail')).toBeVisible({ timeout: 15_000 });
+    const detail = page.getByTestId(`detail-session-row-${seeded.executorSessionId}`);
+    await expect(detail.locator('[data-col="accounts"]')).toHaveText('binance/spot');
+    await expect(detail.locator('[data-col="orders"]')).toHaveText('0');
+    await page.locator('.dsh-invest-strategy-sessions-card').screenshot({ path: testInfo.outputPath('us29-strategy-detail.png') });
     await page.getByTestId(`detail-session-${seeded.executorSessionId}`).click({ timeout: 20_000 });
     await expect(stack).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('[data-executor-session-page]')).toBeVisible({ timeout: 25_000 });

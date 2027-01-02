@@ -56,10 +56,26 @@ describe('yahooManifests', () => {
 
   it('指数 venue 认 ^GSPC / GSPC', () => {
     expect(yahooIndexSymbolOf('GSPC')).toBe('^GSPC');
+    expect(yahooIndexSymbolOf('DX-Y.NYB')).toBe('DX-Y.NYB');
+    expect(yahooIndexSymbolOf('YAHOO:dx-y.nyb')).toBe('DX-Y.NYB');
+    expect(yahooIndexSymbolOf('DX-Y.BAD')).toBeUndefined();
     expect(yahooIndexSymbolOf('^GSPC')).toBe('^GSPC');
     expect(yahooIndexAccepts('^DJI')).toBe(true);
     expect(manifests[INDEX]!.markets[0]!.symbols).toMatchObject({ matches: expect.any(Function) });
     expect(manifests[INDEX]!.facets.history!.caps.planes).toEqual({ stock: 'index:us' });
+  });
+
+  it.each(['DX-Y.NYB', '^TNX'])('跨资产 %s 的历史接口保留原代码', async (symbol) => {
+    const page = await manifests[INDEX]!.facets.history!.fetch({
+      series: { venue: 'yahoo.index', family: 'stock', symbol, timeframe: '1d' },
+      from: NOW - 2 * 86_400_000, to: NOW, limit: 2,
+    } as HistoryQuery, {
+      async fetchJson(url) {
+        expect(decodeURIComponent(new URL(url).pathname)).toBe('/v8/finance/chart/' + symbol);
+        return { status: 200, body };
+      },
+    });
+    expect(page.bars.length).toBeGreaterThan(0);
   });
 
   it('全球指数 venue 认带地区后缀的代码并带时钟', () => {

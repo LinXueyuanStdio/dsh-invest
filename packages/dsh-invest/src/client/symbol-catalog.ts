@@ -9,6 +9,7 @@
  */
 
 import { ashareTickerOf } from '../shared/market/ashare.ts';
+import type { CatalogLookup } from '../shared/invest/catalog.ts';
 import { instrumentRefKey } from '../shared/invest/identity.ts';
 import { withSessionHeader } from './session.ts';
 import { loadSources, peekSources } from './sources-store.ts';
@@ -16,6 +17,7 @@ import type { WatchlistQuote } from '../shared/watchlist.ts';
 import type {
   SymbolCatalogPort,
   SymbolCatalogRow,
+  SymbolQuoteTarget,
   SymbolSearchResult,
   SymbolSourceInfo,
   SymbolStatusResult,
@@ -23,8 +25,15 @@ import type {
   SymbolWarmResult,
 } from './components/symbol-search-panel.tsx';
 
+export type { SymbolQuoteTarget };
+
 /** 造目录端口的入参。 */
 export interface SymbolCatalogApiOptions {
+  /** 仅查当前标的的跨市场分组。 */
+  readonly member?: CatalogLookup;
+  readonly signal?: AbortSignal;
+  /** 单一执行器的市场范围，在分页之前由目录过滤。 */
+  readonly market?: string;
   /** 覆盖 fetch(测试/宿主网络层)。 */
   readonly fetch?: typeof fetch;
 }
@@ -143,10 +152,17 @@ export function createSymbolCatalogApi(options: SymbolCatalogApiOptions = {}): S
       if (limit !== undefined) params.set('limit', String(limit));
       if (offset !== undefined && offset > 0) params.set('offset', String(offset));
       if (venues !== undefined) params.set('venues', venues.join(','));
-      if (grouped === true) params.set('group', '1');
+      if (options.market) params.set('market', options.market);
+      if (grouped === true || options.member) params.set('group', '1');
+      if (options.member) {
+        params.set('memberVenue', options.member.venue);
+        params.set('memberTicker', options.member.ticker);
+        if (options.member.market) params.set('memberMarket', options.member.market);
+      }
       if (grouped && region) params.set('region', region);
       const response = await send(`/dsh-invest/catalog/search?${params.toString()}`, {
         headers: withSessionHeader({ accept: 'application/json' }),
+        ...(options.signal ? { signal: options.signal } : {}),
       });
       if (!response.ok) {
         return {
@@ -266,10 +282,6 @@ export function createSymbolCatalogApi(options: SymbolCatalogApiOptions = {}): S
     },
   };
 }
-
-import type { SymbolQuoteTarget } from './components/symbol-search-panel.tsx';
-
-export type { SymbolQuoteTarget } from './components/symbol-search-panel.tsx';
 
 /** 一次报价请求最多带多少条;面板的可见窗口远小于它。 */
 const QUOTE_BATCH_MAX = 200;

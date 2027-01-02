@@ -130,25 +130,27 @@
 | 插件化 | 数据源、交易所、指标、回测、页面 |
 | Agent | 同一批动作、CLI、配套技能 |
 
-## 📦 安装
+<a id="-安装"></a>
 
-你可以直接安装整合包：
+## 安装投资工作台
+
+首次使用推荐安装 `dsh-invest-workbench`。它包含核心插件、首页、行情、自选、资产和内置数据源。
+
+**DSH Desktop** 在应用内打开「插件 → 添加插件」，输入 `dsh-invest-workbench`，安装并启用后重启应用。桌面版单独管理插件。
+
+**Web 版** 在运行 DSH 的机器上执行以下命令。如果使用自定义配置，把 `web` 换成启动服务时的配置名。
 
 ```bash
-# 整合包的包名是 dsh-invest-workbench 而不是 dsh-invest（后者是核心包）
 dsh plugin --profile web add dsh-invest-workbench
 ```
 
-装完**重启 DSH 并刷新页面**，右侧栏会出现 `投资` tab。
-偏好 `pinToSidebar`（默认开）还会在左侧栏注册一个**全局面板**：同一套工作台，两个入口，
-任选一个用就好。
+安装后重启 DSH 服务，再刷新浏览器。
 
-数据源、代理、账户与偏好都在界面里配，或者让 agent 帮你改。你不需要手改文件。
+两个版本都可以从右侧栏打开「投资」。默认也可以从左侧栏进入全页工作台（由 `pinToSidebar` 控制）。在投资设置里可以配置数据源、代理、账户和偏好。
 
-> 🖥️ **DSH Desktop**：`desktop` profile 由 Electron 应用独占管理，命令行改不了。
-> 用应用内的**插件**页 → 添加插件 → 填 `dsh-invest` 或本**包目录的绝对路径**。
+## 按需安装核心和数据源（可选）
 
-如果你不想安装多余的数据源插件 -- 比如你只投资 A 股，不炒币 -- 可以安装一个核心包 + 数据源插件包
+已安装工作台的用户可以跳过本节。如果只需要特定数据源，可以单独安装核心包，再添加所需的供应商插件。
 
 - 核心包（必装）：[`dsh-invest`](./packages/dsh-invest)
 - 供应商插件包（选装）：[`dsh-invest-provider-*`](./integrations)
@@ -177,18 +179,22 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 
 ## 整合包：预装的数据源、交易所、应用
 
+按市场查找数据源，点击包名查看安装步骤和配置字段。账户接入另见[券商与交易终端凭据](#券商与交易终端凭据)和 [CCXT 各交易所密钥入口](./integrations/dsh-invest-provider-ccxt/README.md#安装与配置)。已安装整合包的用户可直接配置已启用的插件。
+
+申请链接下方列出默认环境变量名。打开「投资 → 设置 → 提供商配置」或点击插件详情页的数据源齿轮，可查看当前使用的名称。CCXT 按交易所命名，例如 `COINBASE_API_KEY` 和 `COINBASE_API_SECRET`。使用网关的券商请在网关进程中设置变量。
+
 ### 🇨🇳 A 股
 
 | 名称 | 供应商插件包 | API KEY | 功能支持 |
 | ---- | ---- | ---- | ---- |
 | 腾讯财经 | [dsh-invest-provider-tencent-finance](./integrations/dsh-invest-provider-tencent-finance) | 免费 | 沪深京 A 股、指数与 ETF:目录、分钟～月 K 线、实时报价、盘口与分笔;港股日线;首页「成交趋势」卡 |
 | 东方财富 | [dsh-invest-provider-eastmoney](./integrations/dsh-invest-provider-eastmoney) | 免费 | 沪深京股票、ETF、板块、指数、港股、美股与全球指数;目录、分钟～月 K 线、详情分时;热榜、资金流、龙虎榜、涨停、可转债、财经日历等 38 张数据表;首页发现页卡片 |
-| [理杏仁](https://www.lixinger.com/) | [dsh-invest-provider-lixinger](./integrations/dsh-invest-provider-lixinger) | [申请 API KEY](https://www.lixinger.com/open/api/token) | 指数估值、成分、K 线、跟踪基金;个股估值、财务、分红、公告、质押;基金资料、净值、分红;共 15 张数据表 |
+| [理杏仁](https://www.lixinger.com/) | [dsh-invest-provider-lixinger](./integrations/dsh-invest-provider-lixinger) | [获取 Token](https://www.lixinger.com/open/api/token)<br>`LIXINGER_TOKEN` | 指数估值、成分、K 线、跟踪基金;个股估值、财务、分红、公告、质押;基金资料、净值、分红;共 15 张数据表 |
 | [BaoStock](https://www.baostock.com/) | [dsh-invest-provider-baostock](./integrations/dsh-invest-provider-baostock) | 免费 | 沪深 A 股盘后报价、分钟及日周月 K 线、财务分红、指数成分、日历与宏观数据 |
-| [TuShare](https://tushare.pro) | [dsh-invest-provider-tushare](./integrations/dsh-invest-provider-tushare) | [申请 API KEY](https://tushare.pro/user/token) | 沪、深、北三份行情:目录、日 / 周 / 月 K 线(前 / 后复权);每日指标、财务三表、财务指标、资金流、龙虎榜、股东户数、分红、指数估值、市场宽度共 9 张数据表,需 2000 积分 |
-| 同花顺 | [dsh-invest-provider-ths](./integrations/dsh-invest-provider-ths) | 免费 | 人气热榜、北向分钟、涨停揭秘 |
-| [KlineShare](https://klineshare.cn) | [dsh-invest-provider-klineshare](./integrations/dsh-invest-provider-klineshare) | 申请 API KEY | A 股与 ETF:目录、多周期 K 线、实时报价、个股 Tick 推送 |
-| [TickDB](https://tickdb.ai) | [dsh-invest-provider-tickdb](./integrations/dsh-invest-provider-tickdb) | 申请 API KEY | A 股:目录、多周期 K 线、实时报价、Tick 推送 |
+| [TuShare Pro](https://tushare.pro/) | [dsh-invest-provider-tushare](./integrations/dsh-invest-provider-tushare) | [获取 Token](https://tushare.pro/user/token)<br>`TUSHARE_TOKEN` | 沪深京 A 股行情、财务、资金流与交易日历，权限按接口划分 |
+| [同花顺金融数据](https://fuyao.aicubes.cn/) | [dsh-invest-provider-ths](./integrations/dsh-invest-provider-ths) | [官方接口申请 API Key](https://fuyao.aicubes.cn/admin/)<br>`HITHINK_FINANCE_API_KEY` | 5 项公开数据免密钥，官方行情、基本面和聚合日历需密钥 |
+| [KlineShare](https://klineshare.cn/) | [dsh-invest-provider-klineshare](./integrations/dsh-invest-provider-klineshare) | [签发 API Key](https://data.klineshare.cn/user)<br>`KLINESHARE_API_KEY` | A 股与 ETF:目录、多周期 K 线、实时报价、个股 Tick 推送 |
+| [TickDB](https://tickdb.ai/zh-cn/) | [dsh-invest-provider-tickdb](./integrations/dsh-invest-provider-tickdb) | [获取 API Key](https://tickdb.ai/login)<br>`TICKDB_API_KEY` | A 股:目录、多周期 K 线、实时报价、Tick 推送 |
 | 通达信 | [dsh-invest-provider-tdx](./integrations/dsh-invest-provider-tdx) | 免费 | 官网每日盘后包:沪深京全市场横截面,以及拼出来的单标的日线、目录与湖回填 |
 | [港交所](https://www.hkex.com.hk) | [dsh-invest-provider-hkex](./integrations/dsh-invest-provider-hkex) | 免费 | 每日市场统计:沪深股通(北向)与港股通(南向)的成交额、笔数、ETF 成交与十大活跃股 |
 | [申万宏源](https://www.swsresearch.com) | [dsh-invest-provider-sws](./integrations/dsh-invest-provider-sws) | 免费 | A 股行业分类变迁史:每只票每次行业调整一行,可按任意日期还原当时的行业 |
@@ -206,8 +212,8 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 
 | 名称 | 供应商插件包 | API KEY | 功能支持 |
 | ---- | ---- | ---- | ---- |
-| [长桥](https://longbridge.com) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | [申请 API KEY](https://open.longbridge.com/) | 港股与美股行情、盘口、资讯、简况、账户与交易 |
-| [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | [申请 API KEY](https://docs.infoway.io/getting-started/api-key-application) | 目录、多周期 K 线、盘口与模拟盘 |
+| [长桥](https://longbridge.com/) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | [开发者中心](https://open.longbridge.com/dashboard)<br>`LONGBRIDGE_APP_KEY`<br>`LONGBRIDGE_APP_SECRET`<br>`LONGBRIDGE_ACCESS_TOKEN`<br>`LONGBRIDGE_CLIENT_ID`<br>`LONGBRIDGE_OAUTH_TOKEN` | 港股与美股行情、盘口、资讯、简况、账户与交易 |
+| [Infoway](https://infoway.io/) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | [注册并获取套餐密钥](https://infoway.io/en/create-account)<br>`INFOWAY_API_KEY` | 目录、多周期 K 线、盘口与模拟盘 |
 | [Futu](https://www.futunn.com) | [dsh-invest-provider-futu](./integrations/dsh-invest-provider-futu) | 免费 | 港股、美股、沪股与深股的目录、分钟～日线,需本机 FutuOpenD |
 
 ### 🇺🇸 美股
@@ -215,28 +221,51 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | 名称 | 供应商插件包 | API KEY | 功能支持 |
 | ---- | ---- | ---- | ---- |
 | [Yahoo Finance](https://finance.yahoo.com) | [dsh-invest-provider-yahoo](./integrations/dsh-invest-provider-yahoo) | 免费 | 美股、港股与 A 股的目录、分钟～日线,非官方接口、不复权 |
-| [FMP](https://site.financialmodelingprep.com) | [dsh-invest-provider-fmp](./integrations/dsh-invest-provider-fmp) | [申请 API KEY](https://site.financialmodelingprep.com/developer/docs) | 日线、目录、简况、资讯、ETF 持仓、指数成分与涨跌榜 |
-| [Finnhub](https://finnhub.io) | [dsh-invest-provider-finnhub](./integrations/dsh-invest-provider-finnhub) | [申请 API KEY](https://finnhub.io/register) | 美股、外汇与加密:目录、分钟～月线、实时报价、简况、资讯、逐笔推送;财报与预期、股东、基金 / ETF、债券、宏观、另类数据等 107 张数据表,免费档不含 K 线 |
-| [长桥](https://longbridge.com) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | [申请 API KEY](https://open.longbridge.com/) | 港股与美股行情、盘口、资讯、简况、账户与交易 |
-| [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | [申请 API KEY](https://docs.infoway.io/getting-started/api-key-application) | 目录、多周期 K 线、盘口与模拟盘 |
+| [FMP](https://site.financialmodelingprep.com/) | [dsh-invest-provider-fmp](./integrations/dsh-invest-provider-fmp) | [注册获取 API Key](https://site.financialmodelingprep.com/register)<br>`FMP_API_KEY` | 日线、目录、简况、资讯、ETF 持仓、指数成分与涨跌榜 |
+| [Finnhub](https://finnhub.io/) | [dsh-invest-provider-finnhub](./integrations/dsh-invest-provider-finnhub) | [注册获取 API Key](https://finnhub.io/register)<br>`FINNHUB_API_KEY` | 美股、外汇与加密:目录、分钟～月线、实时报价、简况、资讯、逐笔推送;财报与预期、股东、基金 / ETF、债券、宏观、另类数据等 107 张数据表,免费档不含 K 线 |
+| [长桥](https://longbridge.com/) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | [开发者中心](https://open.longbridge.com/dashboard)<br>`LONGBRIDGE_APP_KEY`<br>`LONGBRIDGE_APP_SECRET`<br>`LONGBRIDGE_ACCESS_TOKEN`<br>`LONGBRIDGE_CLIENT_ID`<br>`LONGBRIDGE_OAUTH_TOKEN` | 港股与美股行情、盘口、资讯、简况、账户与交易 |
+| [Infoway](https://infoway.io/) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | [注册并获取套餐密钥](https://infoway.io/en/create-account)<br>`INFOWAY_API_KEY` | 目录、多周期 K 线、盘口与模拟盘 |
 | [Futu](https://www.futunn.com) | [dsh-invest-provider-futu](./integrations/dsh-invest-provider-futu) | 免费 | 港股、美股、沪股与深股的目录、分钟～日线,需本机 FutuOpenD |
-| [Polygon](https://polygon.io) | [dsh-invest-provider-polygon](./integrations/dsh-invest-provider-polygon) | [申请 API KEY](https://polygon.io/dashboard/api-keys) | 目录、分钟～日线,免费档 5 次/分、2 年历史,不复权 |
-| [Twelve Data](https://twelvedata.com) | [dsh-invest-provider-twelvedata](./integrations/dsh-invest-provider-twelvedata) | [申请 API KEY](https://twelvedata.com/account/api-keys) | 目录、分钟～日线,免费档 8 次/分,不复权 |
-| [Alpaca](https://alpaca.markets) | [dsh-invest-provider-alpaca](./integrations/dsh-invest-provider-alpaca) | [申请 API KEY](https://app.alpaca.markets/signup) | 目录、分钟～日线,免费档 IEX、最近 15 分钟受限 |
-| [Tiingo](https://www.tiingo.com) | [dsh-invest-provider-tiingo](./integrations/dsh-invest-provider-tiingo) | [申请 API KEY](https://www.tiingo.com/account/api/token) | 目录、分钟～日线,免费档 500 标的/月,不复权 |
+| [Polygon.io](https://massive.com/) | [dsh-invest-provider-polygon](./integrations/dsh-invest-provider-polygon) | [获取 Massive 密钥](https://massive.com/dashboard/keys)<br>`POLYGON_API_KEY` | 美股目录和未复权 K 线，配置项为 `POLYGON_API_KEY` |
+| [Twelve Data](https://twelvedata.com/) | [dsh-invest-provider-twelvedata](./integrations/dsh-invest-provider-twelvedata) | [获取 API Key](https://twelvedata.com/account/api-keys)<br>`TWELVEDATA_API_KEY` | 美股和外汇目录、分钟线与日线 |
+| [Alpaca](https://alpaca.markets/) | [dsh-invest-provider-alpaca](./integrations/dsh-invest-provider-alpaca) | [生成 API 密钥对](https://app.alpaca.markets/brokerage/dashboard/overview)<br>`APCA_API_KEY_ID`<br>`APCA_API_SECRET_KEY`<br>`APCA_PAPER_API_KEY_ID`<br>`APCA_PAPER_API_SECRET_KEY` | 美股目录、IEX 行情、本地模拟、券商 Paper 与实盘交易 |
+| [Tiingo](https://www.tiingo.com/) | [dsh-invest-provider-tiingo](./integrations/dsh-invest-provider-tiingo) | [获取 API Token](https://api.tiingo.com/account/api/token)<br>`TIINGO_API_KEY` | 美股和外汇目录、分钟线与日线 |
 
+
+### 券商与交易终端凭据
+
+点击券商名称访问官网，点击凭据名称查看申请或授权步骤。模拟与实盘请使用对应环境的凭据。
+
+| 券商或终端 | 插件配置 | 申请与授权 |
+|---|---|---|
+| [致富证券](https://www.chiefgroup.com.hk/) | [dsh-invest-provider-chief](./integrations/dsh-invest-provider-chief) | [APPID 与 SECRET](https://documents.chiefgroup.com.hk/open-link/) |
+| [东方财富量化终端](https://emt.18.cn/) | [dsh-invest-provider-emquant](./integrations/dsh-invest-provider-emquant) | [终端 Token](https://emt.18.cn/api/quant-help/guide/guide.html)<br>`EMQUANT_TOKEN` |
+| [中泰 XTP](https://xtp.zts.com.cn/) | [dsh-invest-provider-xtp](./integrations/dsh-invest-provider-xtp) | [软件开发代码](https://xtp.zts.com.cn/docs/xtp-api/交易Trader-API使用指南QuickStart.html)<br>`XTP_TESTNET_KEY`<br>`XTP_LIVE_KEY` |
+| [永丰金证券](https://www.sinotrade.com.tw/) | [dsh-invest-provider-shioaji](./integrations/dsh-invest-provider-shioaji) | [API Key 与 Secret Key](https://www.sinotrade.com.tw/newweb/PythonAPIKey/)<br>`SJ_API_KEY`<br>`SJ_SEC_KEY` |
+| [三菱 UFJ eSmart](https://kabu.com/) | [dsh-invest-provider-kabu](./integrations/dsh-invest-provider-kabu) | [终端 API 令牌](https://kabucom.github.io/kabusapi/ptal/howto.html) |
+| [韩国投资证券](https://securities.koreainvestment.com/) | [dsh-invest-provider-kis](./integrations/dsh-invest-provider-kis) | [App Key、App Secret 与访问令牌](https://apiportal.koreainvestment.com/about-howto) |
+| [老虎证券](https://www.itiger.com/) | [dsh-invest-provider-tiger](./integrations/dsh-invest-provider-tiger) | [Tiger ID 与签名私钥](https://developer.itigerup.com/profile) |
+| [盈立证券新加坡](https://www.usmart.sg/) | [dsh-invest-provider-usmart](./integrations/dsh-invest-provider-usmart) | [渠道号、签名私钥与令牌](https://www.usmart.sg/open-api) |
+| [E*TRADE](https://us.etrade.com/) | [dsh-invest-provider-etrade](./integrations/dsh-invest-provider-etrade) | [Consumer Key、Secret 与 OAuth 1.0 授权](https://developer.etrade.com/getting-started/) |
+| [Webull](https://www.webull.com/) | [dsh-invest-provider-webull](./integrations/dsh-invest-provider-webull) | [个人应用密钥或 Connect 授权](https://developer.webull.com/apis/docs/authentication/IndividualApplicationAPI/) |
+| [Trading 212](https://www.trading212.com/) | [dsh-invest-provider-trading212](./integrations/dsh-invest-provider-trading212) | [API Key 与 API Secret](https://helpcentre.trading212.com/hc/en-us/articles/14584770928157-Trading-212-API-key) |
+| [Tradier](https://tradier.com/) | [dsh-invest-provider-tradier](./integrations/dsh-invest-provider-tradier) | [Live 与 Sandbox 令牌](https://web.tradier.com/user/api)<br>`TRADIER_MARKET_TOKEN` |
+| [TradeStation](https://www.tradestation.com/) | [dsh-invest-provider-tradestation](./integrations/dsh-invest-provider-tradestation) | [应用密钥申请，插件使用 OAuth 令牌](https://api.tradestation.com/docs/faq/) |
+| [Saxo](https://www.home.saxo/) | [dsh-invest-provider-saxo](./integrations/dsh-invest-provider-saxo) | [应用授权，插件使用 OAuth 令牌与 AccountKey](https://www.developer.saxo/openapi/learn/request-app-access) |
+| [Robinhood](https://robinhood.com/) | [dsh-invest-provider-robinhood](./integrations/dsh-invest-provider-robinhood) | [Trading MCP 授权，只读](https://robinhood.com/us/en/support/articles/agentic-trading-overview/) |
 
 ### 🌍 全球多市场
 
 | 名称 | 供应商插件包 | API KEY | 功能支持 |
 | ---- | ---- | ---- | ---- |
-| [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | [申请 API KEY](https://docs.infoway.io/getting-started/api-key-application) | 美股、港股、A 股、日股、印股、韩股、台股、加密与外汇:目录、多周期 K 线、盘口、现货金银与模拟盘 |
+| [Massive](https://massive.com/) | [dsh-invest-provider-massive](./integrations/dsh-invest-provider-massive) | [获取 API Key](https://massive.com/dashboard/keys)<br>`MASSIVE_API_KEY` | 美股、指数、外汇、加密货币、期货与期权，配置项为 `MASSIVE_API_KEY` |
+| [Infoway](https://infoway.io/) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | [注册并获取套餐密钥](https://infoway.io/en/create-account)<br>`INFOWAY_API_KEY` | 美股、港股、A 股、日股、印股、韩股、台股、加密与外汇:目录、多周期 K 线、盘口、现货金银与模拟盘 |
 | [新浪财经](https://finance.sina.com.cn) | [dsh-invest-provider-sina](./integrations/dsh-invest-provider-sina) | 免费 | 全球指数、期货、贵金属、可转债、ETF、A 股异动、港股、美股、期权链与指数成分;期货日线 |
 | [OpenFIGI](https://www.openfigi.com) | [dsh-invest-provider-openfigi](./integrations/dsh-invest-provider-openfigi) | 免费 | 证券标识映射:TICKER / ISIN / CUSIP / SEDOL → FIGI |
 | [台湾证交所](https://www.twse.com.tw) | [dsh-invest-provider-twse](./integrations/dsh-invest-provider-twse) | 免费 | 台股上市公司目录、未复权日线与收盘快照 |
 | [印度 NSE](https://www.nseindia.com) | [dsh-invest-provider-nse](./integrations/dsh-invest-provider-nse) | 免费 | 印股上市名录、未复权日线与收盘快照(逐日归档文件拼历史) |
-| [日本 JPX](https://www.jpx.co.jp) | [dsh-invest-provider-jpx](./integrations/dsh-invest-provider-jpx) | 名录免费;日线要 [J-Quants](https://jpx.gitbook.io/j-quants-ja) KEY | 日股上市名录与未复权日线 |
-| [韩国 KRX](https://www.krx.co.kr) | [dsh-invest-provider-krx](./integrations/dsh-invest-provider-krx) | 名录免费;日线要 [data.go.kr](https://www.data.go.kr) 服务密钥 | 韩股上市名录与未复权日线 |
+| [日本 JPX](https://www.jpx.co.jp/) | [dsh-invest-provider-jpx](./integrations/dsh-invest-provider-jpx) | [日线申请 J-Quants 密钥](https://jpx-jquants.com/dashboard/quickstart)<br>`JQUANTS_API_KEY` | 上市名录免密钥，日线未复权 |
+| [韩国 KRX](https://www.krx.co.kr/) | [dsh-invest-provider-krx](./integrations/dsh-invest-provider-krx) | [日线申请服务密钥](https://www.data.go.kr/data/15094808/openapi.do)<br>`DATA_GO_KR_KEY` | 上市名录免密钥，日线未复权 |
 
 Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp` / `.in` /
 `.kr` / `.tw` / `.crypto` / `.fx`),ticker 用上游原生写法(带交易所后缀,如 `AAPL.US`、
@@ -281,14 +310,13 @@ Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp
 
 | 名称 | 供应商插件包 | API KEY | 功能支持 |
 | ---- | ---- | ---- | ---- |
-| [Polymarket](https://polymarket.com) | [dsh-invest-provider-polymarket](./integrations/dsh-invest-provider-polymarket) | 免费 | 目录、概率 K 线、快照、简况与模拟盘 |
-| [Kalshi](https://kalshi.com) | [dsh-invest-provider-kalshi](./integrations/dsh-invest-provider-kalshi) | 免费 | 目录、1 小时与日线概率 K 线、买一卖一,只读 |
+| [Polymarket](https://polymarket.com/) | [dsh-invest-provider-polymarket](./integrations/dsh-invest-provider-polymarket) | [实盘 CLOB 凭据](https://docs.polymarket.com/trading/quickstart)<br>`POLYMARKET_PRIVATE_KEY`<br>`POLYMARKET_API_KEY`<br>`POLYMARKET_API_SECRET`<br>`POLYMARKET_PASSPHRASE` | 公开行情和本地模拟免密钥，实盘需要钱包签名 |
+| [Kalshi](https://kalshi.com/) | [dsh-invest-provider-kalshi](./integrations/dsh-invest-provider-kalshi) | [Demo 与实盘密钥](https://docs.kalshi.com/getting_started/quick_start_authenticated_requests)<br>`KALSHI_API_KEY_ID`<br>`KALSHI_PRIVATE_KEY`<br>`KALSHI_DEMO_API_KEY_ID`<br>`KALSHI_DEMO_PRIVATE_KEY` | 公开行情免密钥，连接账户需要 Key ID 和私钥 |
 | [42.space](https://42.space) | [dsh-invest-provider-fortytwo](./integrations/dsh-invest-provider-fortytwo) | 免费 | 目录、价格 K 线、批量报价、简况,只读 |
 
 Polymarket 的标的是**事件合约**(`Yes` / `No` 之类的 outcome),价格就是 0–1 的概率。
 ticker 写作 `polymarket:<marketId>` 或 `polymarket:<marketId>.<outcomeIndex>`;目录按
-24h 成交额取前 300 个市场,概率 K 线由 CLOB 的点聚合而来(没有成交量)。本包不接实盘下单 ——
-下单要钱包签名,不在这一版里;只提供模拟盘。
+24h 成交额取前 300 个市场，概率 K 线由 CLOB 的点聚合而来（没有成交量）。实盘还需钱包签名和交易授权。
 
 Polymarket 的**永续**站是另一个产品:它由 ccxt provider 以 venue `ccxt.polymarket`
 (上游交易所 id 仍是 `polymarket`)提供,`PUSD` 结算。
@@ -307,14 +335,15 @@ Polymarket 的**永续**站是另一个产品:它由 ccxt provider 以 venue `cc
 | 巨潮资讯 | [dsh-invest-provider-cninfo](./integrations/dsh-invest-provider-cninfo) | 免费 | 沪深京上市公司公告,按标的检索 |
 | [CoinDesk](https://www.coindesk.com) | [dsh-invest-provider-coindesk](./integrations/dsh-invest-provider-coindesk) | 免费 | 加密资讯 |
 | [The Block](https://www.theblock.co) | [dsh-invest-provider-theblock](./integrations/dsh-invest-provider-theblock) | 免费 | 加密资讯 |
-| [CoinGecko](https://www.coingecko.com) | [dsh-invest-provider-coingecko](./integrations/dsh-invest-provider-coingecko) | 免费 | 币种资料、市场数据、相关链接、市值榜与全局统计 |
-| [CoinGlass](https://www.coinglass.com) | [dsh-invest-provider-coinglass](./integrations/dsh-invest-provider-coinglass) | 需 API Key（Hobbyist 起） | 加密永续的清算、未平仓合约、资金费率，以及加密 ETF 日流量 |
+| [CoinGecko](https://www.coingecko.com/) | [dsh-invest-provider-coingecko](./integrations/dsh-invest-provider-coingecko) | [可选 Demo 密钥](https://www.coingecko.com/en/developers/dashboard)<br>`COINGECKO_API_KEY` | 币种资料、市场数据、相关链接、市值榜与全局统计 |
+| [CoinGlass](https://www.coinglass.com/) | [dsh-invest-provider-coinglass](./integrations/dsh-invest-provider-coinglass) | [获取 API Key](https://www.coinglass.com/user)<br>`COINGLASS_API_KEY` | 加密永续的清算、未平仓合约、资金费率，以及加密 ETF 日流量 |
 | [Viben](https://viben.com) | [dsh-invest-provider-viben](./integrations/dsh-invest-provider-viben) | 免费 | 首页关注与推荐;匿名可读;只发 `next`,需单独安装 |
 
 ### 🪙 加密货币
 
 | 名称 | 供应商插件包 | API KEY | 功能支持 |
 | ---- | ---- | ---- | ---- |
+| [Binance](https://www.binance.com/) | [dsh-invest-provider-binance](./integrations/dsh-invest-provider-binance) | [账户与交易密钥](https://www.binance.com/en/my/settings/api-management)<br>`BINANCE_API_KEY`<br>`BINANCE_API_SECRET`<br>`BINANCE_TESTNET_API_KEY`<br>`BINANCE_TESTNET_API_SECRET` | 公开行情免密钥，现货与合约交易按环境配置 |
 | [DeFiLlama](https://defillama.com) | [dsh-invest-provider-defillama](./integrations/dsh-invest-provider-defillama) | 免费 | 链 TVL、单链历史、稳定币流通量 |
 | [DexScreener](https://dexscreener.com) | [dsh-invest-provider-dexscreener](./integrations/dsh-invest-provider-dexscreener) | 免费 | DEX 交易对搜索与快照 |
 | [Alternative.me](https://alternative.me/crypto/fear-and-greed-index/) | [dsh-invest-provider-alternative-me](./integrations/dsh-invest-provider-alternative-me) | 免费 | 恐慌贪婪指数 |
@@ -328,9 +357,7 @@ provider 注册的图表 venue 一律是 `ccxt.<上游 id>`(如 `CCXT.OKX`、`CC
 实际能选到的以源选择器为准。Binance 的现货 / 永续由原生 provider 提供(venue `BINANCE`),
 表里的 `binance*` 不会注册成 `ccxt.*`。
 
-这 104 家交易所的公开行情都不需要 API Key; 要用它们的账户与交易，才需要各交易所签发的 Key,请点击 图表 > 右上角设置 > 设置弹窗 > 交易账户 里进行添加。
-
-交易所之外,加密行情与交易由 [Binance](https://www.binance.com)([dsh-invest-provider-binance](./integrations/dsh-invest-provider-binance),现货 / 永续 / 执行器)提供;币种资料与市值榜由 [CoinGecko](https://www.coingecko.com)([dsh-invest-provider-coingecko](./integrations/dsh-invest-provider-coingecko))提供;链上 / 情绪 / DeFi 数据见上面的「加密货币」表。资讯、公告与社区源见上面的「资讯 · 公告 · 社区」一节。
+公开行情通常无需密钥。账户与交易凭据由各交易所签发，常用申请入口见 [CCXT 插件的安装与配置](./integrations/dsh-invest-provider-ccxt/README.md#安装与配置)。
 
 | 名称                                                                                        | logo                                                                                                                                                                                                | id                    | 供应商插件包                                                          | API 版本                                                                                |
 | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | --------------------------------------------------------------------- | :-------------------------------------------------------------------------------------- |
@@ -507,7 +534,7 @@ dsh plugin --profile web add dsh-invest-app-world
 
 - 从十个议题、七十个精选指标中选择，或**搜索世界银行发展指标目录**。悬停表格中的一行，地球会定位到对应国家。
 - 在档案里查看十二项发展指标和年度趋势，最多可**并排比较三个国家**。不同国家的最新数据可能来自不同年份。
-- 在对话中指定国家、指标和年份，或从当前视图**生成 AI 研究提示**。应用提供 `world.focus` 和 `world.compare` 两个动作。
+- 在对话中指定国家、指标和年份，或从当前视图**生成 AI 研究提示**。用 `world.focus` 定位国家，传 `compare` 对比多个国家。
 
 ## 🏗️ 架构：核心很小，能力都是注册进来的
 
@@ -536,7 +563,6 @@ dsh plugin --profile web add dsh-invest-app-world
    └─ invest/                     ← ★ 本插件的工作区数据目录，跟着项目走
       ├─ settings.json            ← 只有代理设置（其余设置在全机的 settings.json）
       ├─ strategies.json          ← 策略索引
-      ├─ allocations.json         ← 仓位归因（一笔持仓拆给多个策略）
       ├─ strategies/<slug>/       ← 一条策略一个目录
       │  ├─ strategy.md           ← 人读的策略说明
       │  ├─ signal.pine           ← 信号脚本（Pine）
@@ -632,9 +658,11 @@ dsh plugin --profile web add dsh-invest-app-world
 
 - **原子写**：写到一半断电不会留下半份文件；主文件坏了**不会被覆盖**，会先回退到 `.bak`，等你修好。
   `chart.json` 与 `watchlist.json` 有备份链；`settings.json` 坏掉直接回默认值。
+  全局和工作区自选首次读取有效的 v2 文件时，会先在同目录备份为 `watchlist.json.v2.bak`，
+  再自动升级到 v3。日常保存会保留这份迁移备份。
 - **密钥只存在 DSH 官方凭据域**（默认 `~/.dsh/.credentials.yaml`，`0600`；接口**永远不返回**它）。
   provider 在创建连接/账户时把值写入自己的凭据存储，启动环境与 `.env` 只作默认值；UI 的「提供商配置」页
-  可以覆盖环境变量，agent 也能通过 `provider.configure` 改。备份工作区不会带走密钥 —— 它本来就不在工作区里。
+  可以覆盖环境变量，agent 也能通过 `settings.configure_provider` 改。备份工作区不会带走密钥 —— 它本来就不在工作区里。
 - 这些接口只对**本机**开放，非本机一律 `403`。
 
 ## 🩺 诊断与遥测
@@ -717,6 +745,7 @@ pnpm run e2e            # Playwright 端到端
 公开文档在 [`apps/docs`](./apps/docs)（线上 [docs.dsh-invest.com](https://docs.dsh-invest.com)）：
 用户向的图表 / 自选 / 交易 / 数据源，加上从代码生成的 venue、动作、HTTP 路由与配置字段清单。
 命令行在 [`apps/dsh-invest-cli`](./apps/dsh-invest-cli)：`dsh-invest list` 看这台机器现在能做什么。
+Claude Code 和 Codex 可通过 [`dsh-invest-mcp`](./apps/dsh-invest-mcp) 连接正在运行的工作台。默认开放数据查询，其他宿主动作按名称授权。
 
 
 ## 🤝 参与贡献

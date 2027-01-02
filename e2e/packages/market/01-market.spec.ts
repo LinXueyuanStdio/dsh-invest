@@ -6,14 +6,19 @@
  */
 
 import { expect, test, type Page, type Locator } from '@playwright/test';
+import { readSceneSnapshot } from '../../support/dataset-fixture.ts';
 import { selectAcross, touchDrag } from '../../support/touch.ts';
-import { marketPanel, marketTab, openMarket, openMarketTab, skipUnavailableBoards, waitForRows } from '../../support/market.ts';
+import { upstreamEvidence } from '../../support/upstream.ts';
+import {
+  expectAllMarketLoadingGone, marketPanel, marketTab, openMarket, openMarketTab, skipUnavailableBoards, waitForRows,
+} from '../../support/market.ts';
 
 // 等待同一张卡片的数据或降级。其它榜有行不代表市值榜可用。
 async function waitForCoins(page: Page, panel: Locator): Promise<void> {
   const card = panel.locator('[data-module="coin-cap"]');
   if (await waitForRows(page, card, 45_000, '.dsh-invest-market-row')) return;
-  await skipUnavailableBoards(card, 'CoinGecko 市值榜');
+    await skipUnavailableBoards(card, 'CoinGecko 市值榜');
+    return;
 }
 
 test.describe('US-17 行情页的分类版式', () => {
@@ -25,30 +30,36 @@ test.describe('US-17 行情页的分类版式', () => {
     await expect(tabs).toHaveCount(12, { timeout: 20_000 });
     await expect(panel.locator('[data-category="news"]')).toHaveCount(0);
     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
-    // 默认是「全球」页：九格指数（三个区域）+ 八格股指期货。
+    // 默认是「全球」页：三个区域的指数与股指期货。
     const indices = panel.locator('section[data-section="global-indices"]');
     const regions = indices.locator('.dsh-invest-market-quote-region');
     await expect(regions).toHaveCount(3, { timeout: 20_000 });
     await expect(regions.nth(0)).toContainText(/亚太市场|Asia-Pacific/);
-    await expect(indices.locator('.dsh-invest-market-quote-item')).toHaveCount(9, { timeout: 20_000 });
+    await expect(indices.locator('.dsh-invest-market-quote-item')).toHaveCount(26, { timeout: 20_000 });
     await expect(indices.locator('.dsh-invest-market-quote-price').first()).toContainText(/\d/, { timeout: 90_000 });
     // 跨资产条在首位：六格；至少一格有报价。
     const crossAsset = panel.locator('section[data-section="cross-asset"]');
     await expect(crossAsset.locator('.dsh-invest-market-cross-asset-cell')).toHaveCount(6, { timeout: 20_000 });
     await expect(crossAsset).toContainText(/\d+\.\d+/, { timeout: 90_000 });
     const futures = panel.locator('section[data-section="index-futures"]');
-    await expect(futures.locator('.dsh-invest-market-quote-item')).toHaveCount(8, { timeout: 20_000 });
+    await expect(futures.locator('.dsh-invest-market-quote-item')).toHaveCount(11, { timeout: 20_000 });
     await expect(futures).toContainText(/股指期货|Index futures/);
-    // 已挂载的页都离开 loading（数据 / 空 / 可重试失败之一）；不允许永恒转圈。
-    // 只看当前页：相邻页在不可见时不订阅，骨架是预期状态。
+    // 全球页只为进入视口的卡片订阅。逐块滚入后仍要求整页退出 loading。
     const globalPanel = panel.locator('[role="tabpanel"][data-category="global"]');
-    await expect(globalPanel.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
+    for (const card of [crossAsset, indices, futures]) {
+      await card.scrollIntoViewIfNeeded();
+      await expect(card.locator('.dsh-invest-market-section-head [data-source]')).toHaveText(/\S/);
+    }
+    await expect.poll(() => globalPanel.locator('.dsh-invest-market-loading').evaluateAll(nodes => {
+      nodes[0]?.scrollIntoView({ block: 'center' });
+      return nodes.length;
+    }), { timeout: 90_000 }).toBe(0);
+    await panel.evaluate(element => { element.scrollTop = 0; });
     await expect(panel).toHaveAttribute('data-scrolled', 'false');
 
     await page.screenshot({ path: testInfo.outputPath('market-global.png'), fullPage: true });
 
     await expect(panel.locator('section[data-section="news"]')).toHaveCount(0);
-    await panel.evaluate((element) => { element.scrollTop = 0; });
   });
 
   test('A 股页：市场总览/板块研究/个股，各自的分区与数据都可断言', async ({ page }, testInfo) => {
@@ -58,12 +69,11 @@ test.describe('US-17 行情页的分类版式', () => {
     const segments = aShare.locator('.dsh-invest-market-segment');
 
     await expect(segments).toHaveCount(6, { timeout: 20_000 });
-    // 默认「大盘」：指数 / 脉搏 / 估值（有候选就画）/ 主力资金。
     const sectionIds = await aShare.locator('section[data-section]').evaluateAll(
       (nodes) => nodes.map((node) => node.getAttribute('data-section')),
     );
     expect(sectionIds).toEqual(expect.arrayContaining([
-      'indices', 'pulse', 'distribution', 'size-style', 'sentiment', 'limit-review', 'capital-flow',
+      'indices', 'breadth', 'turnover', 'distribution', 'size-style', 'sentiment', 'limit-review', 'capital-flow',
     ]));
     expect(sectionIds.length).toBeGreaterThanOrEqual(8);
     // 三块新卡片各自独立：东财 push2 限流时它们出可重试的失败，不能因此判整页失败。
@@ -84,7 +94,40 @@ test.describe('US-17 行情页的分类版式', () => {
     await expect(limitReview).toContainText(/昨日涨停|Yesterday|重试|Retry/);
     await limitReview.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('market-limit-review.png'), fullPage: true });
-    await expect(aShare.locator('section[data-section="sentiment"]')).toContainText(/涨停|Limit-up/);
+    /*
+     * 涨停情绪分区的榜单来自东财/同花顺,上游读超时时它会进入可重试错误态。
+     * 用分区自己的 Retry 再取一次;仍是可证实的上游限制就记受限,不把这一块判成产品失败。
+     */
+    const sentiment = aShare.locator('section[data-section="sentiment"]');
+    const sentimentSettled = async (): Promise<string> => {
+      if (await sentiment.getByText(/涨停|Limit-up/).count() > 0) return 'data';
+      if (await sentiment.locator('.dsh-invest-market-loading').count() > 0) return '';
+      return await sentiment.locator('[role="alert"][data-error-code]').count() > 0 ? 'alert' : '';
+    };
+    await expect.poll(sentimentSettled, { timeout: 90_000 }).not.toBe('');
+    if (await sentiment.locator('[role="alert"][data-error-code]').count() > 0) {
+      const notice = sentiment.locator('[role="alert"][data-error-code]').first();
+      const code = (await notice.getAttribute('data-error-code')) ?? '';
+      const retry = notice.getByRole('button', { name: /重试|Retry/ });
+      if (await retry.isEnabled().catch(() => false)) {
+        await retry.click().catch(() => undefined);
+        await expect.poll(sentimentSettled, { timeout: 90_000 }).not.toBe('');
+      }
+      if (await sentiment.locator('[role="alert"][data-error-code]').count() > 0) {
+        const still = sentiment.locator('[role="alert"][data-error-code]').first();
+        const lateCode = (await still.getAttribute('data-error-code')) ?? '';
+        const lateMessage = (await still.getAttribute('title')) ?? '';
+        const proof = upstreamEvidence(lateMessage);
+        if (!['rate-limited', 'upstream-error', 'timeout'].includes(lateCode) || proof === undefined) {
+          throw new Error(`涨停情绪分区失败但不是已证实的上游限制：${lateCode || code} ${lateMessage}`);
+        }
+        testInfo.annotations.push({ type: 'upstream-restriction', description: `sentiment ${lateCode}: ${lateMessage}` });
+      } else {
+        await expect(sentiment).toContainText(/涨停|Limit-up/);
+      }
+    } else {
+      await expect(sentiment).toContainText(/涨停|Limit-up/);
+    }
     await expect(aShare.locator('.dsh-invest-market-index-price').first()).toContainText(/\d/, { timeout: 90_000 });
     await expect(aShare.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
     await page.screenshot({ path: testInfo.outputPath('market-a-share.png'), fullPage: true });
@@ -121,12 +164,11 @@ test.describe('US-17 行情页的分类版式', () => {
     const tabs = panel.getByRole('tab');
     const pager = panel.locator('.dsh-invest-market-pager-viewport');
 
-    // ── 鼠标横拖只选文字、不翻页 ──────────────────────────────────
-    // 报价格是 <button>（浏览器不允许拖选按钮文字），拿分区标题做选字目标。
+    // ── 鼠标横拖不翻页 ────────────────────────────────────────────
+    // 标题悬停时会叠上状态/重试层，选字不再是稳定判据；只验证拖完仍停在第一页。
     const sectionTitle = panel.locator('section[data-section="global-indices"] .dsh-invest-market-section-title').first();
     await expect(sectionTitle).toBeVisible({ timeout: 20_000 });
-    const selected = await selectAcross(page, sectionTitle);
-    expect(selected.trim().length).toBeGreaterThan(0);
+    await selectAcross(page, sectionTitle);
     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('[data-dsh-invest-page-stack]')).toHaveCount(0);
     await page.evaluate(() => { window.getSelection()?.removeAllRanges(); });
@@ -210,7 +252,8 @@ test.describe('US-17b 其余分类与缺口', () => {
       const board = tab.locator('[data-section="quotes"]');
       if (!await waitForRows(page, board, 75_000, '.dsh-invest-market-quote-item')) {
         await page.screenshot({ path: testInfo.outputPath(`${shot}-unavailable.png`), fullPage: true });
-        await skipUnavailableBoards(board, id);
+      await skipUnavailableBoards(board, id);
+      return;
       }
       await expect(tab).toContainText(text, { timeout: 60_000 });
       await expect(tab).toContainText(group, { timeout: 20_000 });
@@ -227,6 +270,7 @@ test.describe('US-17b 其余分类与缺口', () => {
     const etf = await openMarketTab(page, 'etf');
     if (!await waitForRows(page, etf, 75_000, '.dsh-invest-market-etf-row')) {
       await skipUnavailableBoards(etf.locator('.dsh-invest-market-etf-lane'), 'ETF 榜单');
+      return;
     }
     await expect(etf).toContainText(/成交额|turnover/, { timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('market-etf.png'), fullPage: true });
@@ -234,6 +278,7 @@ test.describe('US-17b 其余分类与缺口', () => {
     const convertible = await openMarketTab(page, 'convertible');
     if (!await waitForRows(page, convertible)) {
       await skipUnavailableBoards(convertible.locator('[data-module^="cb-"]'), '可转债榜单');
+      return;
     }
     await expect(convertible).toContainText(/可转债|Convertible bonds/, { timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('market-convertible.png'), fullPage: true });
@@ -251,6 +296,7 @@ test.describe('US-17b 其余分类与缺口', () => {
     const etf = await openMarketTab(page, 'etf');
     if (!await waitForRows(page, etf, 90_000, '.dsh-invest-market-etf-row')) {
       await skipUnavailableBoards(etf.locator('.dsh-invest-market-etf-lane'), 'ETF 榜单');
+      return;
     }
 
     // 窄栏一次只看一张榜；默认榜没有行时用页面自己的分段控件切到有行的那张。
@@ -351,7 +397,10 @@ test.describe('US-17b 其余分类与缺口', () => {
     await openMarket(page);
     const global = await openMarketTab(page, 'global');
     const indices = global.locator('[data-section="global-indices"]');
-    if (!await waitForRows(page, indices, 90_000)) await skipUnavailableBoards(indices, '全球指数');
+    if (!await waitForRows(page, indices, 90_000)) {
+      await skipUnavailableBoards(indices, '全球指数');
+      return;
+    }
 
     await global.locator('[data-quote-id="hsi"]').click();
     await expect(page.locator('.dsh-invest-page-stack')).toBeVisible({ timeout: 20_000 });
@@ -426,28 +475,20 @@ test.describe('US-17c 详情与重开', () => {
     const panel = await openMarket(page);
     await openMarketTab(page, 'a-share');
     await expect(panel.locator('.dsh-invest-market-index-price').first()).toContainText(/\d/, { timeout: 90_000 });
-    // 帧缓存落在核心的 IndexedDB（`dsh-invest:datasets` / `records`），按 via+dataset 寻址。
-    // 断言「A 股指数这一条确实在缓存里」，而不是钉死某一条载荷。
-    await expect.poll(async () => page.evaluate(async () => {
-      const db = await new Promise<IDBDatabase | undefined>((resolve) => {
-        const request = indexedDB.open('dsh-invest:datasets');
-        request.onsuccess = () => { resolve(request.result); };
-        request.onerror = () => { resolve(undefined); };
-      });
-      if (db === undefined) return [];
-      try {
-        return await new Promise<string[]>((resolve) => {
-          const request = db.transaction('records', 'readonly').objectStore('records').getAll();
-          request.onsuccess = () => {
-            const rows = request.result as Array<{ via?: unknown; dataset?: unknown }>;
-            resolve(rows.map((row) => `${String(row.via)}:${String(row.dataset)}`));
-          };
-          request.onerror = () => { resolve([]); };
-        });
-      } finally {
-        db.close();
-      }
-    }), { timeout: 20_000 }).toContain('scene:market:a-share-indices');
+    const snapshot = () => readSceneSnapshot<{ quotes: { ticker: string; price: number; marketTime: string }[] }>(
+      page, 'market:a-share-indices',
+    );
+    await expect.poll(async () => (await snapshot())?.data.quotes.length ?? 0, { timeout: 20_000 }).toBeGreaterThan(0);
+    const frame = await snapshot();
+    expect(['tencent:index-quotes', 'eastmoney:index-quotes']).toContain(frame?.source);
+    expect(frame?.asOf).toBeGreaterThan(0);
+    const quote = frame!.data.quotes[0]!;
+    expect(quote.ticker).toBeTruthy();
+    expect(quote.price).toBeGreaterThan(0);
+    await testInfo.attach('a-share-snapshot', {
+      body: JSON.stringify({ source: frame!.source, asOf: frame!.asOf, count: frame!.data.quotes.length, marketTime: quote.marketTime }),
+      contentType: 'application/json',
+    });
 
     await page.reload();
     await openMarket(page);
@@ -484,16 +525,15 @@ test.describe('US-17d 深色与窄栏', () => {
     const panel = await openMarket(page);
     await expect(panel.locator('section[data-section="global-indices"] .dsh-invest-market-quote-region')).toHaveCount(3, { timeout: 20_000 });
     await expect(panel.locator('section[data-section="global-indices"] .dsh-invest-market-quote-price').first()).toContainText(/\d/, { timeout: 90_000 });
-    // 相邻分类页挂着但不订阅，骨架会一直留着：只看当前页。
-    await expect(marketPanel(page, 'global').locator('.dsh-invest-market-loading'))
-      .toHaveCount(0, { timeout: 90_000 });
+    // 相邻分类页挂着但不订阅，骨架会一直留着：只看当前页；卡片只在进入视口后订阅。
+    await expectAllMarketLoadingGone(marketPanel(page, 'global'));
     await page.screenshot({ path: testInfo.outputPath('market-dark-global.png'), fullPage: true });
 
     const aShare = await openMarketTab(page, 'a-share');
     await expect(aShare.locator('.dsh-invest-market-index-price').first()).toContainText(/\d/, { timeout: 90_000 });
     await page.screenshot({ path: testInfo.outputPath('market-dark-a-share.png'), fullPage: true });
-    await aShare.locator('section[data-section="pulse"]').scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath('market-dark-pulse.png'), fullPage: true });
+    await aShare.locator('section[data-section="turnover"]').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath('market-dark-turnover.png'), fullPage: true });
   });
 
   test('页头：头像、搜索与交易时段、消息；分类页底部一个「自定义布局」', async ({ page }, testInfo) => {
@@ -580,8 +620,7 @@ test.describe('US-17d 深色与窄栏', () => {
       expect(avatar.right).toBeLessThan(input.left);
       expect(input.right).toBeLessThan(messages.left);
       expect(input.width).toBeGreaterThan(width * 0.5);
-      await expect(marketPanel(page, 'global').locator('.dsh-invest-market-loading'))
-        .toHaveCount(0, { timeout: 90_000 });
+      await expectAllMarketLoadingGone(marketPanel(page, 'global'));
       await page.screenshot({ path: testInfo.outputPath(`market-${name}.png`), fullPage: true });
     }
   });

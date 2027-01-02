@@ -241,6 +241,24 @@ describe('createProxyFetch:HTTP 目标', () => {
     }
   });
 
+  it('限制代理响应的传输大小与解压后大小', async () => {
+    const target = await listen(http.createServer((_request, response) => {
+      response.writeHead(200, { 'content-encoding': 'gzip' });
+      response.end(gzipSync(Buffer.alloc(4096)));
+    }));
+    const proxy = await proxyServer();
+    try {
+      const fetch = createProxyFetch(parseProxyUrl(`http://127.0.0.1:${proxy.port}`)!);
+      const url = `http://127.0.0.1:${target.port}/file`;
+      await expect(fetch(url, { maxBytes: 1 })).rejects.toThrow(/大小上限/);
+      const compressed = await fetch(url, { maxBytes: 128 });
+      await expect(compressed.arrayBuffer()).rejects.toThrow(/解压失败/);
+    } finally {
+      await proxy.close();
+      await target.close();
+    }
+  });
+
   it('代理凭据出现在 Proxy-Authorization 里', async () => {
     const target = await jsonTarget();
     const proxy = await proxyServer();

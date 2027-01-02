@@ -13,7 +13,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { openChartSlug } from '../../support/chart.ts';
+import { openChartSlugOrUpstream } from '../../support/chart.ts';
 import { unique, workspaceDir } from '../../support/env.ts';
 
 const SYMBOL = 'sina.cn:sh600519';
@@ -62,13 +62,15 @@ async function seedIntradayChart(slug: string): Promise<void> {
   await writeFile(join(charts, slug, 'chart.json'), JSON.stringify(document, null, 2));
 }
 
-/** 打开种子图，等图和标的都就绪。 */
-async function openSeeded(page: Page, slug: string): Promise<void> {
+/** 打开种子图，等图和标的都就绪；上游拒绝首屏时返回受限证据。 */
+async function openSeeded(page: Page, slug: string): Promise<string | undefined> {
   await seedIntradayChart(slug);
-  await openChartSlug(page, slug);
+  const upstream = await openChartSlugOrUpstream(page, slug);
+  if (upstream !== undefined) return upstream;
   await expect(page.locator('.vela-widget-symbol').first()).toContainText(/600519|贵州茅台|Kweichow/i, {
     timeout: 60_000,
   });
+  return undefined;
 }
 
 function detailPanel(page: Page) {
@@ -95,7 +97,11 @@ test.describe('US 分时自动打开标的详情', () => {
   test('宽屏点分时出现详情；退出分时不强行关', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     const slug = unique('intraday-detail-wide');
-    await openSeeded(page, slug);
+    const upstream = await openSeeded(page, slug);
+    if (upstream !== undefined) {
+      testInfo.annotations.push({ type: 'upstream-restriction', description: upstream });
+      return;
+    }
     await goFullscreen(page);
     await expect.poll(async () => (await chartRoot(page, slug).boundingBox())?.width ?? 0, {
       timeout: 15_000,
@@ -124,7 +130,11 @@ test.describe('US 分时自动打开标的详情', () => {
     test.setTimeout(240_000);
     await page.setViewportSize({ width: 900, height: 900 });
     const slug = unique('intraday-detail-medium');
-    await openSeeded(page, slug);
+    const upstream = await openSeeded(page, slug);
+    if (upstream !== undefined) {
+      testInfo.annotations.push({ type: 'upstream-restriction', description: upstream });
+      return;
+    }
     await goFullscreen(page);
     await expect.poll(async () => (await chartRoot(page, slug).boundingBox())?.width ?? 0, {
       timeout: 15_000,
@@ -146,7 +156,11 @@ test.describe('US 分时自动打开标的详情', () => {
     test.setTimeout(240_000);
     await page.setViewportSize({ width: 390, height: 844 });
     const slug = unique('intraday-detail-narrow');
-    await openSeeded(page, slug);
+    const upstream = await openSeeded(page, slug);
+    if (upstream !== undefined) {
+      testInfo.annotations.push({ type: 'upstream-restriction', description: upstream });
+      return;
+    }
 
     await expect(page.locator('.dsh-invest-chart-canvas .vela-workspace')).toHaveAttribute('data-layout', 'mobile', {
       timeout: 30_000,
@@ -171,7 +185,11 @@ test.describe('US 分时自动打开标的详情', () => {
   test('画法菜单进入分时（与 chart.open_intraday 同一事件路径）也自动打开详情', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     const slug = unique('intraday-detail-action');
-    await openSeeded(page, slug);
+    const upstream = await openSeeded(page, slug);
+    if (upstream !== undefined) {
+      testInfo.annotations.push({ type: 'upstream-restriction', description: upstream });
+      return;
+    }
     await goFullscreen(page);
     await expect.poll(async () => (await chartRoot(page, slug).boundingBox())?.width ?? 0, {
       timeout: 15_000,

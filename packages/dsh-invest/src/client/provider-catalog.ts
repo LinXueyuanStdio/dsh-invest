@@ -38,8 +38,16 @@ export interface ProviderCatalogEntry {
   readonly docs: string;
   /** 是否注册了 provider 配置后端（决定行页里有没有字段）。 */
   readonly configurable?: boolean;
-  /** Optional official credential application link for the shared secret form. */
-  readonly credentialGuide?: { readonly url: string; readonly action: LocalizedText; readonly instructions: LocalizedText };
+  /** 公开入口不依赖配置服务。可编辑字段的环境变量名由后端字段提供。 */
+  readonly credentialGuide?: {
+    readonly homepage: string;
+    readonly url: string;
+    readonly action?: LocalizedText;
+    readonly instructions?: LocalizedText;
+    readonly envLabel?: LocalizedText;
+    readonly env?: readonly string[];
+    readonly variants?: Readonly<Record<string, { readonly url: string; readonly action: LocalizedText }>>;
+  };
   /**
    * 只在「首页 / 自己的路由」里工作、**不注册 invest 数据面**（venue / dataset / 配置都没有）。
    *
@@ -103,6 +111,11 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '沪深京 A 股目录与日/周/月 K 线（前/后复权），需 Token；另有估值、财务与资金面数据面。', en: 'Shanghai/Shenzhen/Beijing A-share directory and daily/weekly/monthly bars (qfq/hfq), token required; plus valuation, fundamentals and money-flow datasets.' },
     coverage: { zh: '沪深京 A 股（沪 / 深 / 北三份 venue）；日线 / 周线 / 月线（前复权、后复权），估值、财务三表、财务指标、资金流、龙虎榜、股东户数、分红', en: 'Shanghai/Shenzhen/Beijing A-shares (three venues); daily/weekly/monthly (qfq and hfq), valuation, three statements, indicators, money flow, top list, holder count and dividends' },
     docs: `${REPO}/integrations/dsh-invest-provider-tushare`,
+    credentialGuide: {
+      homepage: 'https://tushare.pro/',
+      url: 'https://tushare.pro/user/token',
+      action: { zh: '获取 Token', en: 'Get token' },
+    },
     configurable: true,
   },
   {
@@ -144,6 +157,11 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: 'KlineShare 的 A 股与 ETF 目录、实时行情、多周期 K 线与个股 Tick 推送；需 API Key。', en: 'KlineShare A-share and ETF directory, real-time quotes, multi-timeframe bars and stock tick push; API key required.' },
     coverage: { zh: '沪深京 A 股与沪深 ETF；目录、实时报价、1 / 5 / 15 / 30 / 60 分钟与日 / 周 / 月 K 线；个股 Tick WebSocket', en: 'Shanghai/Shenzhen/Beijing A-shares and Shanghai/Shenzhen ETFs; directory, real-time quotes, 1/5/15/30/60-minute and daily/weekly/monthly bars; stock tick WebSocket' },
     docs: 'https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations/dsh-invest-provider-klineshare',
+    credentialGuide: {
+      homepage: 'https://klineshare.cn/',
+      url: 'https://data.klineshare.cn/user',
+      instructions: { zh: '登录用户中心后签发密钥，注册需要邀请链接。', en: 'Sign in to the user center to issue a key. Registration requires an invitation link.' },
+    },
     configurable: true,
   },
   {
@@ -155,6 +173,10 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: 'TickDB 的 A 股目录、实时行情、多周期 K 线与A 股 Tick 推送；需 API Key。', en: 'TickDB A-share directory, real-time quotes, multi-timeframe bars and full-market tick push; API key required.' },
     coverage: { zh: '沪深京 A 股；目录、实时报价、1 / 5 / 15 / 30 / 60 分钟与 2 / 4 小时、日 / 周 / 月 K 线；A 股 Tick WebSocket', en: 'Shanghai/Shenzhen/Beijing A-shares; directory, real-time quotes, 1/5/15/30/60-minute, 2/4-hour and daily/weekly/monthly bars; full-market A-share tick WebSocket' },
     docs: 'https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations/dsh-invest-provider-tickdb',
+    credentialGuide: {
+      homepage: 'https://tickdb.ai/zh-cn/',
+      url: 'https://tickdb.ai/login',
+    },
     configurable: true,
   },
   {
@@ -167,6 +189,7 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     coverage: { zh: '沪深京 A 股日周月线、指数及 ETF 日线、财报、龙虎榜、资讯公告、新股、公募基金、期货与期权数据集', en: 'Daily, weekly and monthly A-share bars, daily index and ETF bars, financials, trading leaderboards, news, filings, IPOs, funds, futures and options datasets' },
     docs: `${REPO}/integrations/dsh-invest-provider-ths`,
     credentialGuide: {
+      homepage: 'https://fuyao.aicubes.cn/',
       url: 'https://fuyao.aicubes.cn/admin/',
       action: { zh: '前往同花顺申请 API Key', en: 'Get a HiThink API key' },
       instructions: {
@@ -185,6 +208,11 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '指数估值/成分/跟踪基金与个股估值、财务、分红、质押、公告、基金净值；需 Token。', en: 'Index valuation/constituents/tracking funds plus company valuation, financials, dividends, pledges, filings and fund NAV; token required.' },
     coverage: { zh: 'cn / hk / us 的指数与个股；估值与历史分位、成分、K 线、财务三表与指标、分红、股本变动、股权质押、公告，公募基金净值与分红', en: 'CN/HK/US indices and companies; valuation and percentiles, constituents, bars, financial statements and indicators, dividends, share changes, pledges, filings, fund NAV and distributions' },
     docs: `${REPO}/integrations/dsh-invest-provider-lixinger`,
+    credentialGuide: {
+      homepage: 'https://www.lixinger.com/',
+      url: 'https://www.lixinger.com/open/api/token',
+      action: { zh: '获取 Token', en: 'Get token' },
+    },
     configurable: true,
   },
   {
@@ -206,6 +234,11 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '九个市场（美/港/A/日/印/韩/台/加密/外汇）的目录、多周期 K 线与盘口；需 API Key。', en: 'Nine markets (US/HK/CN/JP/IN/KR/TW/crypto/FX): directory, multi-timeframe bars and depth; API key required.' },
     coverage: { zh: '美股 / 港股 / A 股 / 日股 / 印股 / 韩股 / 台股 / 加密货币 / 外汇；标的目录、多周期 K 线与买卖盘', en: 'US / HK / A-share / Japan / India / Korea / Taiwan / crypto / FX; symbol directory, multi-timeframe bars and order book' },
     docs: `${REPO}/integrations/dsh-invest-provider-infoway`,
+    credentialGuide: {
+      homepage: 'https://infoway.io/',
+      url: 'https://infoway.io/en/create-account',
+      instructions: { zh: '请在控制台复制对应套餐的密钥。', en: 'Copy the key for your plan from the dashboard.' },
+    },
     configurable: true,
   },
   {
@@ -217,6 +250,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '美股分钟与日线 K 线，附静态蓝筹目录；需 API Key，免费档 5 次/分钟。', en: 'US intraday and daily bars plus a static blue-chip directory; API key required, free tier 5 req/min.' },
     coverage: { zh: '美股；静态蓝筹目录、1 / 5 / 15 / 30 / 60 分钟与日线（不复权）', en: 'US equities; static blue-chip directory, 1/5/15/30/60-minute and daily bars (unadjusted)' },
     docs: `${REPO}/integrations/dsh-invest-provider-polygon`,
+    credentialGuide: {
+      homepage: 'https://massive.com/',
+      url: 'https://massive.com/dashboard/keys',
+      action: { zh: '获取 Massive API Key', en: 'Get a Massive API key' },
+    },
+    configurable: true,
   },
   {
     package: 'dsh-invest-provider-twelvedata',
@@ -227,6 +266,11 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '美股与外汇的分钟至日线 K 线；需 API Key，免费档 8 credits/分钟。', en: 'US and FX intraday-to-daily bars; API key required, free tier 8 credits/min.' },
     coverage: { zh: '美股与 1399 个外汇货币对；目录、1 / 5 / 15 / 30 / 60 分钟与日线（不复权）', en: 'US equities and 1399 FX pairs; directories, 1/5/15/30/60-minute and daily bars (unadjusted)' },
     docs: `${REPO}/integrations/dsh-invest-provider-twelvedata`,
+    credentialGuide: {
+      homepage: 'https://twelvedata.com/',
+      url: 'https://twelvedata.com/account/api-keys',
+    },
+    configurable: true,
   },
   {
     package: 'dsh-invest-provider-alpaca',
@@ -237,6 +281,13 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '美股分钟与日线 K 线，附静态蓝筹目录；需双 Key，免费档走 IEX。', en: 'US intraday and daily bars plus a static blue-chip directory; two keys required, free tier uses IEX.' },
     coverage: { zh: '美股；静态蓝筹目录、1 / 5 / 15 / 30 / 60 分钟与日线（不复权）', en: 'US equities; static blue-chip directory, 1/5/15/30/60-minute and daily bars (unadjusted)' },
     docs: `${REPO}/integrations/dsh-invest-provider-alpaca`,
+    credentialGuide: {
+      homepage: 'https://alpaca.markets/',
+      url: 'https://app.alpaca.markets/brokerage/dashboard/overview',
+      action: { zh: '生成密钥对', en: 'Generate keys' },
+      instructions: { zh: '请在对应的 Live 或 Paper 账户中生成密钥对。', en: 'Generate keys in the matching Live or Paper account.' },
+    },
+    configurable: true,
   },
   // 券商账户。只读连接不展示交易标签。
   {
@@ -248,6 +299,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '测试与实盘账户，支持限价委托。', en: 'Test and live accounts with limit orders.' },
     coverage: { zh: 'A 股 · C++ SDK', en: 'A shares · C++ SDK' },
     docs: `${REPO}/integrations/dsh-invest-provider-xtp`,
+    credentialGuide: {
+      homepage: 'https://xtp.zts.com.cn/',
+      url: 'https://xtp.zts.com.cn/docs/xtp-api/交易Trader-API使用指南QuickStart.html',
+      action: { zh: '获取软件开发代码', en: 'Get software developer code' },
+      env: ['XTP_TESTNET_KEY', 'XTP_LIVE_KEY'],
+    },
   },
   {
     package: 'dsh-invest-provider-emt',
@@ -268,6 +325,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '仅实盘账户，支持限价委托。', en: 'Live accounts only with limit orders.' },
     coverage: { zh: 'A 股 · 掘金终端', en: 'A shares · GM terminal' },
     docs: `${REPO}/integrations/dsh-invest-provider-emquant`,
+    credentialGuide: {
+      homepage: 'https://emt.18.cn/',
+      url: 'https://emt.18.cn/api/quant-help/guide/guide.html',
+      action: { zh: '查看终端 Token 指南', en: 'Find the terminal token' },
+      env: ['EMQUANT_TOKEN'],
+    },
   },
   {
     package: 'dsh-invest-provider-xtquant',
@@ -288,6 +351,11 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '测试与实盘账户，支持限价委托。', en: 'Test and live accounts with limit orders.' },
     coverage: { zh: '美股 · 签名认证', en: 'US equities · signed API' },
     docs: `${REPO}/integrations/dsh-invest-provider-tiger`,
+    credentialGuide: {
+      homepage: 'https://www.itiger.com/',
+      url: 'https://developer.itigerup.com/profile',
+      action: { zh: '生成签名密钥', en: 'Generate signing keys' },
+    },
   },
   {
     package: 'dsh-invest-provider-usmart',
@@ -298,6 +366,11 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '仅实盘账户，支持限价委托。', en: 'Live accounts only with limit orders.' },
     coverage: { zh: '美股 · 新加坡交易会话', en: 'US equities · Singapore session' },
     docs: `${REPO}/integrations/dsh-invest-provider-usmart`,
+    credentialGuide: {
+      homepage: 'https://www.usmart.sg/',
+      url: 'https://www.usmart.sg/open-api',
+      action: { zh: '申请 Open API 权限', en: 'Request Open API access' },
+    },
   },
   {
     package: 'dsh-invest-provider-chief',
@@ -308,6 +381,11 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '仅实盘账户，支持限价委托。', en: 'Live accounts only with limit orders.' },
     coverage: { zh: '港股 · Open Link 本机网关', en: 'HK equities · local Open Link' },
     docs: `${REPO}/integrations/dsh-invest-provider-chief`,
+    credentialGuide: {
+      homepage: 'https://www.chiefgroup.com.hk/',
+      url: 'https://documents.chiefgroup.com.hk/open-link/',
+      action: { zh: '申请 Open Link 权限', en: 'Request Open Link access' },
+    },
   },
   {
     package: 'dsh-invest-provider-vbkr',
@@ -348,6 +426,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '仅实盘账户，支持限价委托。', en: 'Live accounts only with limit orders.' },
     coverage: { zh: '台股 · Shioaji SDK', en: 'Taiwan equities · Shioaji SDK' },
     docs: `${REPO}/integrations/dsh-invest-provider-shioaji`,
+    credentialGuide: {
+      homepage: 'https://www.sinotrade.com.tw/',
+      url: 'https://www.sinotrade.com.tw/newweb/PythonAPIKey/',
+      action: { zh: '申请 API 密钥对', en: 'Get API keys' },
+      env: ['SJ_API_KEY', 'SJ_SEC_KEY'],
+    },
   },
   {
     package: 'dsh-invest-provider-kabu',
@@ -358,6 +442,11 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '测试与实盘账户，支持限价委托。', en: 'Test and live accounts with limit orders.' },
     coverage: { zh: '日股 · 本机 kabu Station', en: 'Japanese equities · local kabu Station' },
     docs: `${REPO}/integrations/dsh-invest-provider-kabu`,
+    credentialGuide: {
+      homepage: 'https://kabu.com/',
+      url: 'https://kabucom.github.io/kabusapi/ptal/howto.html',
+      action: { zh: '开通终端 API', en: 'Enable the terminal API' },
+    },
   },
   {
     package: 'dsh-invest-provider-kis',
@@ -368,6 +457,11 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '测试与实盘账户，支持限价委托。', en: 'Test and live accounts with limit orders.' },
     coverage: { zh: '韩股 · KIS Open API', en: 'Korean equities · KIS Open API' },
     docs: `${REPO}/integrations/dsh-invest-provider-kis`,
+    credentialGuide: {
+      homepage: 'https://securities.koreainvestment.com/',
+      url: 'https://apiportal.koreainvestment.com/about-howto',
+      action: { zh: '申请 App Key', en: 'Request an app key' },
+    },
   },
   {
     package: 'dsh-invest-provider-ibkr',
@@ -388,6 +482,11 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '测试与实盘账户，支持限价委托。', en: 'Test and live accounts with limit orders.' },
     coverage: { zh: '美元股票 · 使用 UIC', en: 'USD stocks · UIC' },
     docs: `${REPO}/integrations/dsh-invest-provider-saxo`,
+    credentialGuide: {
+      homepage: 'https://www.home.saxo/',
+      url: 'https://www.developer.saxo/openapi/learn/request-app-access',
+      action: { zh: '申请应用授权', en: 'Request app access' },
+    },
   },
   {
     package: 'dsh-invest-provider-webull',
@@ -398,6 +497,11 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '测试与实盘账户，支持限价委托。', en: 'Test and live accounts with limit orders.' },
     coverage: { zh: '美股 · 个人 API 或 Connect', en: 'US stocks · individual API or Connect' },
     docs: `${REPO}/integrations/dsh-invest-provider-webull`,
+    credentialGuide: {
+      homepage: 'https://www.webull.com/',
+      url: 'https://developer.webull.com/apis/docs/authentication/IndividualApplicationAPI/',
+      action: { zh: '申请 App Key', en: 'Request an app key' },
+    },
   },
   {
     package: 'dsh-invest-provider-tradier',
@@ -408,6 +512,13 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '测试与实盘账户，支持限价委托。', en: 'Test and live accounts with limit orders.' },
     coverage: { zh: '美股 · 券商令牌', en: 'US stocks · brokerage token' },
     docs: `${REPO}/integrations/dsh-invest-provider-tradier`,
+    credentialGuide: {
+      homepage: 'https://tradier.com/',
+      url: 'https://web.tradier.com/user/api',
+      action: { zh: '获取行情令牌', en: 'Get market data token' },
+      instructions: { zh: '行情使用 Live 令牌，交易账户需单独授权。', en: 'Use a Live token for market data. Authorize the trading account separately.' },
+    },
+    configurable: true,
   },
   {
     package: 'dsh-invest-provider-tradestation',
@@ -418,6 +529,11 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '测试与实盘账户，支持限价委托。', en: 'Test and live accounts with limit orders.' },
     coverage: { zh: '美股 · OAuth', en: 'US stocks · OAuth' },
     docs: `${REPO}/integrations/dsh-invest-provider-tradestation`,
+    credentialGuide: {
+      homepage: 'https://www.tradestation.com/',
+      url: 'https://api.tradestation.com/docs/faq/',
+      action: { zh: '申请 WebAPI Key', en: 'Request a WebAPI key' },
+    },
   },
   {
     package: 'dsh-invest-provider-trading212',
@@ -428,6 +544,11 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '测试与实盘账户，支持限价委托。', en: 'Test and live accounts with limit orders.' },
     coverage: { zh: '美元账户 · Public API', en: 'USD accounts · Public API' },
     docs: `${REPO}/integrations/dsh-invest-provider-trading212`,
+    credentialGuide: {
+      homepage: 'https://www.trading212.com/',
+      url: 'https://helpcentre.trading212.com/hc/en-us/articles/14584770928157-Trading-212-API-key',
+      action: { zh: '生成 API 密钥对', en: 'Generate API keys' },
+    },
   },
   {
     package: 'dsh-invest-provider-etrade',
@@ -438,6 +559,11 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '测试与实盘账户，支持限价委托。', en: 'Test and live accounts with limit orders.' },
     coverage: { zh: '美股 · OAuth 1.0a', en: 'US stocks · OAuth 1.0a' },
     docs: `${REPO}/integrations/dsh-invest-provider-etrade`,
+    credentialGuide: {
+      homepage: 'https://us.etrade.com/',
+      url: 'https://developer.etrade.com/getting-started/',
+      action: { zh: '申请 Consumer Key', en: 'Request a consumer key' },
+    },
   },
   {
     package: 'dsh-invest-provider-robinhood',
@@ -448,6 +574,11 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '只读查询资金与持仓。', en: 'Read-only cash and positions.' },
     coverage: { zh: '美股 · 需 OAuth 和 MCP 字段映射，实验性', en: 'US stocks · experimental, requires OAuth and MCP mapping' },
     docs: `${REPO}/integrations/dsh-invest-provider-robinhood`,
+    credentialGuide: {
+      homepage: 'https://robinhood.com/',
+      url: 'https://robinhood.com/us/en/support/articles/agentic-trading-overview/',
+      action: { zh: '授权 Trading MCP', en: 'Authorize Trading MCP' },
+    },
   },
   {
     package: 'dsh-invest-provider-tiingo',
@@ -458,6 +589,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '美股与外汇的分钟至日线 K 线；需 API Key，免费档 50 次/小时。', en: 'US and FX intraday-to-daily bars; API key required, free tier 50 req/hour.' },
     coverage: { zh: '美股与 290 个外汇货币对；目录、1 / 5 / 15 / 30 / 60 分钟与日线（不复权）', en: 'US equities and 290 FX pairs; directories, 1/5/15/30/60-minute and daily bars (unadjusted)' },
     docs: `${REPO}/integrations/dsh-invest-provider-tiingo`,
+    credentialGuide: {
+      homepage: 'https://www.tiingo.com/',
+      url: 'https://api.tiingo.com/account/api/token',
+      action: { zh: '获取 API Token', en: 'Get API token' },
+    },
+    configurable: true,
   },
   {
     package: 'dsh-invest-provider-finnhub',
@@ -468,6 +605,10 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '美股、外汇、加密三个 venue；107 个 dataset 覆盖财报、预期、股东、基金、债券、宏观、公告与 AI。', en: 'Three venues (US equities, FX, crypto) and 107 datasets covering financials, estimates, ownership, funds, bonds, macro, filings and AI.' },
     coverage: { zh: '美股 / 外汇 / 加密；目录、K 线、报价、简况、新闻、财报与一致预期、股东与内部人、ETF/基金/债券、宏观与另类数据、全球公告搜索与 AI Copilot', en: 'US equities / FX / crypto; directory, bars, quotes, profiles, news, financials and estimates, ownership, ETF/fund/bond, macro and alternative data, global filings search and AI Copilot' },
     docs: `${REPO}/integrations/dsh-invest-provider-finnhub`,
+    credentialGuide: {
+      homepage: 'https://finnhub.io/',
+      url: 'https://finnhub.io/register',
+    },
     configurable: true,
   },
   {
@@ -479,6 +620,10 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '美股、指数、外汇、加密、期货和期权的 K 线、批量报价与可选推送，需 MASSIVE_API_KEY。', en: 'Bars, quotes and optional streaming for US equities, indices, FX, crypto, futures and options. Requires MASSIVE_API_KEY.' },
     coverage: { zh: '1 分钟至月线、美股简况与新闻、美股模拟盘、六类市场行情湖、逐笔与涨跌榜、期权分析、宏观与财务数据', en: 'Minute to monthly bars, US profiles, news and paper trading, backfill for all six markets, ticks, movers, option analytics, macro and financial data' },
     docs: `${REPO}/integrations/dsh-invest-provider-massive`,
+    credentialGuide: {
+      homepage: 'https://massive.com/',
+      url: 'https://massive.com/dashboard/keys',
+    },
     configurable: true,
   },
   {
@@ -490,6 +635,10 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '美股与外汇的日 / 周 / 月 K 线；简况与新闻，需 FMP API Key。', en: 'US and FX daily/weekly/monthly bars; profiles and news, FMP API key required.' },
     coverage: { zh: '美股 EOD、股票 / ETF 目录、1551 个外汇货币对；简况、新闻、指数成分与 ETF 持仓', en: 'US EOD bars, stock/ETF directories, 1551 FX pairs; profiles, news, index constituents and ETF holdings' },
     docs: `${REPO}/integrations/dsh-invest-provider-fmp`,
+    credentialGuide: {
+      homepage: 'https://site.financialmodelingprep.com/',
+      url: 'https://site.financialmodelingprep.com/register',
+    },
     configurable: true,
   },
   {
@@ -521,6 +670,13 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '日本上市名录免 Key；日线走 J-Quants，需要 API Key（免费档延迟 12 周）。', en: 'JPX listed companies need no key; daily bars go through J-Quants and need an API key (free plan delayed 12 weeks).' },
     coverage: { zh: '日股四位数代码；プライム / スタンダード / グロース 名录与 J-Quants 日线', en: 'JPX four-digit codes; Prime / Standard / Growth directory and J-Quants daily bars' },
     docs: `${REPO}/integrations/dsh-invest-provider-jpx`,
+    credentialGuide: {
+      homepage: 'https://www.jpx.co.jp/',
+      url: 'https://jpx-jquants.com/dashboard/quickstart',
+      action: { zh: '申请日线 API Key', en: 'Get a daily data key' },
+      instructions: { zh: '登录 J-Quants，在控制台的 API Keys 页面创建密钥。', en: 'Sign in to J-Quants and create a key under API Keys.' },
+    },
+    configurable: true,
   },
   {
     package: 'dsh-invest-provider-krx',
@@ -531,6 +687,13 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '韩国上市名录免 Key；日线走公共数据门户，需要 DATA_GO_KR_KEY。', en: 'KRX listed companies need no key; daily bars go through the public data portal and need DATA_GO_KR_KEY.' },
     coverage: { zh: '韩股六位代码；유가 / 코스닥 / 코넥스 名录与公共数据门户日线', en: 'KRX six-character codes; KOSPI / KOSDAQ / KONEX directory and public-data-portal daily bars' },
     docs: `${REPO}/integrations/dsh-invest-provider-krx`,
+    credentialGuide: {
+      homepage: 'https://www.krx.co.kr/',
+      url: 'https://www.data.go.kr/data/15094808/openapi.do',
+      action: { zh: '申请日线服务密钥', en: 'Request a daily data key' },
+      instructions: { zh: '在韩国公共数据门户申请股票行情服务，填写 Decoding 版本的密钥。', en: 'Apply for stock prices on the Korean open data portal and use the Decoding key.' },
+    },
+    configurable: true,
   },
   {
     package: 'dsh-invest-provider-nse',
@@ -561,6 +724,13 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '港股/美股行情、静态蓝筹目录、账户与交易；需要长桥凭据。', en: 'HK/US quotes, a static blue-chip directory, accounts and trading; Longbridge credentials required.' },
     coverage: { zh: '港股 / 美股 / 新加坡行情与静态目录；账户与交易执行', en: 'HK / US / Singapore quotes and static directory; accounts and trade execution' },
     docs: `${REPO}/integrations/dsh-invest-provider-longbridge`,
+    credentialGuide: {
+      homepage: 'https://longbridge.com/',
+      url: 'https://open.longbridge.com/dashboard',
+      action: { zh: '获取应用凭据', en: 'Get app credentials' },
+      envLabel: { zh: '使用 OAuth 2.0 时', en: 'For OAuth 2.0' },
+      env: ['LONGBRIDGE_CLIENT_ID', 'LONGBRIDGE_OAUTH_TOKEN'],
+    },
     configurable: true,
   },
   {
@@ -572,6 +742,14 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '加密现货/永续 K 线、24h 快照与盘口；可接实盘或测试网账户下单。', en: 'Crypto spot/perpetual bars, 24h snapshots and depth; connect a live or testnet account to trade.' },
     coverage: { zh: '现货、USDⓈ-M 永续、COIN-M；K 线、24h 快照、详情与交易', en: 'Spot, USDⓈ-M perpetuals, COIN-M; bars, 24h snapshots, detail and trading' },
     docs: `${REPO}/integrations/dsh-invest-provider-binance`,
+    credentialGuide: {
+      homepage: 'https://www.binance.com/',
+      url: 'https://www.binance.com/en/my/settings/api-management',
+      action: { zh: '管理 API Key', en: 'Manage API keys' },
+      variants: {
+        'binance-testnet': { url: 'https://testnet.binance.vision/', action: { zh: '申请现货测试网密钥', en: 'Get spot testnet keys' } },
+      },
+    },
     configurable: true,
   },
   {
@@ -583,6 +761,19 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: 'CCXT 接入的加密交易所；精选 6 家，长尾自动发现。', en: 'Crypto exchanges through CCXT; six curated venues plus long-tail discovery.' },
     coverage: { zh: '精选 6 家 + 运行时发现的长尾交易所；目录、K 线、盘口与交易', en: 'Six curated exchanges plus long-tail venues discovered at runtime; directory, bars, depth and trading' },
     docs: `${REPO}/integrations/dsh-invest-provider-ccxt`,
+    credentialGuide: {
+      homepage: 'https://ccxt.com/',
+      url: 'https://docs.ccxt.com/docs/manual',
+      action: { zh: '交易所授权指南', en: 'Exchange access guide' },
+      variants: {
+        'ccxt-coinbase': { url: 'https://portal.cdp.coinbase.com/api-keys/secret', action: { zh: '申请 Coinbase 密钥', en: 'Get Coinbase keys' } },
+        'ccxt-okx': { url: 'https://www.okx.com/account/my-api', action: { zh: '申请 OKX 密钥', en: 'Get OKX keys' } },
+        'ccxt-bybit': { url: 'https://www.bybit.com/app/user/api-management', action: { zh: '申请 Bybit 密钥', en: 'Get Bybit keys' } },
+        'ccxt-kraken': { url: 'https://support.kraken.com/articles/how-to-create-an-api-key-on-kraken-pro', action: { zh: '申请 Kraken 密钥', en: 'Get Kraken keys' } },
+        'ccxt-hyperliquid': { url: 'https://app.hyperliquid.xyz/API', action: { zh: '管理 API 钱包', en: 'Manage API wallets' } },
+      },
+      instructions: { zh: '密钥由各交易所签发。请选择对应交易所和账户环境。', en: 'Create keys at your exchange for the selected environment.' },
+    },
     configurable: true,
   },
   {
@@ -594,6 +785,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '币种简介、市场数据与相关链接；免 Key。', en: 'Coin profiles, market data and links; no key needed.' },
     coverage: { zh: '币种概况、市场数据与相关链接', en: 'Coin overview, market data and links' },
     docs: `${REPO}/integrations/dsh-invest-provider-coingecko`,
+    credentialGuide: {
+      homepage: 'https://www.coingecko.com/',
+      url: 'https://www.coingecko.com/en/developers/dashboard',
+      action: { zh: '获取 Demo Key（可选）', en: 'Get a Demo key (optional)' },
+      instructions: { zh: '可匿名访问。使用密钥时请选 Demo 方案。', en: 'Anonymous requests are supported. Use a Demo key for authenticated requests.' },
+    },
     configurable: true,
   },
   {
@@ -605,6 +802,10 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '加密永续的清算、未平仓合约、资金费率历史与加密 ETF 日流量；需自备 CoinGlass API Key（数据来源 CoinGlass）。', en: 'Crypto perpetual liquidation, open interest, funding-rate history and daily crypto ETF flows; bring your own CoinGlass API key (Data Source: CoinGlass).' },
     coverage: { zh: '按币种聚合的清算与未平仓合约、按交易所 / 交易对的资金费率、加密 ETF 日流量', en: 'Coin-aggregated liquidations and open interest, per-exchange and per-pair funding rates, and daily crypto ETF flows' },
     docs: `${REPO}/integrations/dsh-invest-provider-coinglass`,
+    credentialGuide: {
+      homepage: 'https://www.coinglass.com/',
+      url: 'https://www.coinglass.com/user',
+    },
     configurable: true,
   },
   {
@@ -616,6 +817,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '事件合约价格的目录、K 线与简况；只读。', en: 'Event-contract price directory, bars and profiles; read-only.' },
     coverage: { zh: '事件合约；价格 K 线、目录与简况（只读，不含下单）', en: 'Event contracts; price bars, directory and profiles (read-only, no orders)' },
     docs: `${REPO}/integrations/dsh-invest-provider-polymarket`,
+    credentialGuide: {
+      homepage: 'https://polymarket.com/',
+      url: 'https://docs.polymarket.com/trading/quickstart',
+      action: { zh: '创建或派生交易密钥', en: 'Create or derive trading keys' },
+      env: ['POLYMARKET_PRIVATE_KEY', 'POLYMARKET_API_KEY', 'POLYMARKET_API_SECRET', 'POLYMARKET_PASSPHRASE'],
+    },
   },
   {
     package: 'dsh-invest-provider-kalshi',
@@ -626,6 +833,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '事件合约的目录、价格 K 线与报价；只读，免 Key。', en: 'Event-contract directory, price bars and quotes; read-only, no key needed.' },
     coverage: { zh: 'Kalshi 事件合约：目录、1 小时 / 日线价格 K 线与最新买一卖一（只读，不含下单）', en: 'Kalshi event contracts: directory, 1h/daily price bars and top-of-book quotes (read-only, no orders)' },
     docs: `${REPO}/integrations/dsh-invest-provider-kalshi`,
+    credentialGuide: {
+      homepage: 'https://kalshi.com/',
+      url: 'https://docs.kalshi.com/getting_started/quick_start_authenticated_requests',
+      action: { zh: '创建交易密钥', en: 'Create trading keys' },
+      env: ['KALSHI_API_KEY_ID', 'KALSHI_PRIVATE_KEY', 'KALSHI_DEMO_API_KEY_ID', 'KALSHI_DEMO_PRIVATE_KEY'],
+    },
   },
   {
     package: 'dsh-invest-provider-fortytwo',

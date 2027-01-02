@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement, type ReactElement } from 'react';
 import type { DatasetEvent, InvestDataApi } from 'dsh-invest/client/service';
 import { RankingPanel } from '../../../src/client/rankings/panel.tsx';
+import { homeRankingBuiltins } from '../../../src/client/rankings/builtin.ts';
 import type { RankingEntry, RankingPanelComponent, RankingPanelProps } from '../../../src/client/rankings/types.ts';
 import { DICT_ZH } from '../../../src/client/i18nZh.ts';
 import type { HomeRankingView } from '../../../src/shared/rankings.ts';
@@ -85,7 +86,7 @@ function makeData(options: {
     subscribe,
     subscribeScene,
     off,
-    emit(data) { onData?.({ data, asOf: Date.parse('2026-11-28T15:30:00+08:00') }); },
+    emit(data) { onData?.({ data, asOf: Date.now() }); },
     fail(error) { onError?.(error); },
   };
 }
@@ -114,7 +115,7 @@ describe('榜单面板', () => {
     (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = FakeIntersectionObserver;
   });
 
-  it('ready 画名次/名称/涨跌，行数不足一段时表尾说全部加载', async () => {
+  it('最新的短榜显示名次、名称和涨跌，不挂状态栏', async () => {
     const fake = makeData();
     mounted = render(fake);
     await flush(() => {
@@ -126,7 +127,7 @@ describe('榜单面板', () => {
     expect(mounted.queryAll('.dsh-invest-home-ranking-row')).toHaveLength(2);
     expect(mounted.text()).toContain('九阳股份');
     expect(mounted.text()).toContain('+3.70%');
-    expect(mounted.text()).toContain(DICT_ZH['ranking.allLoaded'].replace('{count}', '2'));
+    expect(mounted.query('.dsh-invest-home-ranking-foot')).toBeNull();
   });
 
   it('行点击走 openInstrument', async () => {
@@ -136,6 +137,21 @@ describe('榜单面板', () => {
     await flush(() => { fake.emit({ items: [{ id: 'a', name: 'A', changePct: 1 }] }); });
     (mounted.query('.dsh-invest-home-ranking-row') as HTMLElement).click();
     expect(open).toHaveBeenCalledWith({ venue: 'inst', ticker: 'a' }, undefined, 'A');
+  });
+
+  it('人气榜从旧快照到实时帧，缺名称和价格也能点击打开行情', async () => {
+    const hot = homeRankingBuiltins().find(one => one.entry.id === 'dsh-invest-home:ths-hot')!;
+    const fake = makeData({
+      peekScene: () => ({ data: { items: [{ ticker: '601360', rank: 1 }] }, asOf: 1, stale: true }),
+    });
+    const open = vi.fn();
+    mounted = render(fake, { ...hot, openInstrument: open });
+    await flush(() => undefined);
+    (mounted.query('.dsh-invest-home-ranking-row') as HTMLElement).click();
+    expect(open).toHaveBeenLastCalledWith({ venue: 'tencent', ticker: 'sh601360' }, undefined, undefined);
+    await flush(() => { fake.emit({ items: [{ ticker: '000938', market: 'sz', rank: 1 }] }); });
+    (mounted.query('.dsh-invest-home-ranking-row') as HTMLElement).click();
+    expect(open).toHaveBeenLastCalledWith({ venue: 'tencent', ticker: 'sz000938' }, undefined, undefined);
   });
 
   it('没有标的映射的行不是按钮,也不画成可点', async () => {
@@ -217,9 +233,18 @@ describe('榜单面板', () => {
     mounted = render(fake);
     await flush(() => undefined);
     expect(mounted.text()).toContain('缓存行');
-    expect(mounted.text()).toContain(DICT_ZH['ranking.cachedAt'].replace('{time}', '14:00'));
+    const overlay = '.dsh-invest-home-ranking-sources .dsh-invest-home-card-status';
+    expect(mounted.query(overlay + ' small')?.getAttribute('title')).toContain(DICT_ZH['ranking.cachedAt'].replace('{time}', '14:00'));
+    expect(mounted.query('.dsh-invest-home-ranking-foot')).toBeNull();
+    await flush(() => { (mounted!.query(overlay + ' button') as HTMLElement).click(); });
+    expect(fake.api.scene.refresh).toHaveBeenCalledOnce();
+    expect(mounted.text()).toContain('缓存行');
     await flush(() => { fake.emit({ items: [{ id: 'live', name: '实时行', changePct: 2 }] }); });
     expect(mounted.text()).toContain('实时行');
+    expect(mounted.query(overlay)).toBeNull();
+    expect(mounted.query('.dsh-invest-home-ranking-foot')).toBeNull();
+    await flush(() => fake.fail({ code: 'upstream-error', message: '连接断开' }));
+    expect(mounted.text()).toContain(DICT_ZH['ranking.stale']);
   });
 
   it('空数据的兼容列不画，剩下的列按优先级给唯一档位', async () => {

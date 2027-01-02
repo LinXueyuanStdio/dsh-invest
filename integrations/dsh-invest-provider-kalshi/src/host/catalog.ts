@@ -57,9 +57,16 @@ async function readPage(port: EgressPort, url: string): Promise<MarketPage> {
   }
   const page = parseMarketPage(response.body);
   if (page === undefined) {
-    throw new KalshiError('upstream-error', 'kalshi /markets 的形状不认识（缺 markets 数组），接口可能已变');
+    throw new KalshiError('upstream-error', 'kalshi /markets 缺 markets 数组或整页记录缺少 ticker');
   }
   return page;
+}
+
+export async function readActivePage(port: EgressPort, cursor?: string, base = BASE): Promise<MarketPage> {
+  const page = await readPage(port, marketsUrl(cursor, base));
+  const markets = page.markets.filter(market => !market.ticker.startsWith(MVE_TICKER_PREFIX)
+    && (market.status === undefined || market.status === 'active'));
+  return { ...page, markets };
 }
 
 /**
@@ -104,11 +111,9 @@ export async function fetchActiveMarkets(
   let read = 0;
 
   for (let page = 0; page < pages; page += 1) {
-    const parsed = await readPage(port, marketsUrl(cursor, base));
+    const parsed = await readActivePage(port, cursor, base);
     read += 1;
     for (const market of parsed.markets) {
-      if (market.ticker.startsWith(MVE_TICKER_PREFIX)) continue;
-      if (market.status !== undefined && market.status !== 'active') continue;
       if (seen.has(market.ticker)) continue;
       seen.add(market.ticker);
       rows.push(market);

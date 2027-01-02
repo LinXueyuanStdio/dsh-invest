@@ -370,13 +370,13 @@ td,th{min-width:0;padding:4px}
 <tr><th scope="row"><code>executor.unlink</code><small>协同</small></th><td data-label="主要参数">agentSessionId 可省</td><td data-label="作用与限制">只解除一个 Agent 时显式传入其 ID。<strong>省略 ID 会解除该执行会话的全部 Agent 关联。</strong></td></tr>
 <tr><th scope="row"><code>executor.read_snapshot</code><small>读取</small></th><td data-label="主要参数">detail、include、limit</td><td data-label="作用与限制">账户、仓位、订单、成交与收件箱。精简视图尾页默认 20，最多 200。可加 actions、activity、turns 或读 full。</td></tr>
 <tr><th scope="row"><code>executor.list_actions</code><small>发现</small></th><td data-label="主要参数">name 或 detail = full</td><td data-label="作用与限制">列该会话可用的目标和动作。按 name 只取首个匹配，跨账户要读 full。</td></tr>
-<tr><th scope="row"><code>executor.read_market</code><small>行情</small></th><td data-label="主要参数">instrument 或 accountId + query</td><td data-label="作用与限制">按标的查现价、规格，或按账户选择市场与环境，从共享行情服务读取 K 线和公开数据集。</td></tr>
-<tr><th scope="row"><code>executor.read_order_form</code><small>读取</small></th><td data-label="主要参数">accountId、ticker</td><td data-label="作用与限制">读取账户对该标的的下单表单。结合动作定义、可用余额和合约规则校验参数。</td></tr>
+<tr><th scope="row"><code>executor.read_market</code><small>行情</small></th><td data-label="主要参数">executorSessionId、symbol 或 accountId + kind，按需加 symbol、timeframe、from、to、limit</td><td data-label="作用与限制">按标的查现价、规格，或按账户选择市场与环境，从共享行情服务读取 K 线和公开数据集。</td></tr>
+<tr><th scope="row"><code>executor.read_order_form</code><small>读取</small></th><td data-label="主要参数">executorSessionId、accountId、symbol</td><td data-label="作用与限制">读取账户对该标的的下单表单。结合动作定义、可用余额和合约规则校验参数。</td></tr>
 <tr><th scope="row"><code>executor.submit</code><small>交易</small></th><td data-label="主要参数">name、target、args，可附 actionId、rationale、actor、agentSessionId、admission</td><td data-label="作用与限制">提交具体动作，缺省 agent 和 next-step。执行桥成功返回 queued 和 actionId，失败返回错误。后续执行与成交另查。</td></tr>
 <tr><th scope="row"><code>executor.list_inbox</code><small>读取</small></th><td data-label="主要参数">status、detail、limit</td><td data-label="作用与限制">默认 pending，另有 claimed / settled。尾页默认 20，最多 200。full 包含 admission 和 target。</td></tr>
 <tr><th scope="row"><code>executor.list_events</code><small>读取</small></th><td data-label="主要参数">fromSeq、toSeq、types、includeData、limit</td><td data-label="作用与限制">脱敏日志。起止均含，默认尾页 20，最多 200。类型支持精确值或 order/*。默认不带正文。</td></tr>
-<tr><th scope="row"><code>executor.subscribe</code><small>行情</small></th><td data-label="主要参数">kind、key、agentSessionId</td><td data-label="作用与限制">Agent 和外部策略按身份排队提交。策略的 bars 订阅可用 key.symbols 批量指定标的，选 key.closedOnly 只收收线，或 key.boundariesOnly 收首帧和明确收线。筛选只影响当前订阅。</td></tr>
-<tr><th scope="row"><code>executor.unsubscribe</code><small>行情</small></th><td data-label="主要参数">subscriptionId、agentSessionId</td><td data-label="作用与限制">取消当前身份持有的订阅。</td></tr>
+<tr><th scope="row"><code>executor.subscribe</code><small>行情</small></th><td data-label="主要参数">executorSessionId、kind、symbol、timeframe 或 datasetId / sceneId、params</td><td data-label="作用与限制">Agent 按当前会话身份订阅。外部策略通过 POST /subscribe 订阅 bars，可用 key.symbols 批量指定标的，选 key.closedOnly 只收收线，或 key.boundariesOnly 收首帧和明确收线。筛选只影响当前订阅。</td></tr>
+<tr><th scope="row"><code>executor.unsubscribe</code><small>行情</small></th><td data-label="主要参数">executorSessionId、subscriptionId</td><td data-label="作用与限制">取消当前身份持有的订阅。</td></tr>
 <tr><th scope="row"><code>executor.reconcile</code><small>交易</small></th><td data-label="主要参数">仅会话 ID</td><td data-label="作用与限制">请求执行会话与交易场所对账。对账后重读快照，检查未决委托。</td></tr>
 <tr><th scope="row"><code>executor.read_paths</code><small>读取</small></th><td data-label="主要参数">仅会话 ID</td><td data-label="作用与限制">宿主诊断用的 SQLite 和锁文件路径。外部策略不需要获取这些路径。</td></tr>
 <tr><th scope="row"><code>executor.stop</code><small>建会话</small></th><td data-label="主要参数">仅会话 ID</td><td data-label="作用与限制">停止整个执行会话，会影响其他参与者。宿主拒绝用此动作停止 Live。单个策略退出不应调用此动作。</td></tr>
@@ -396,7 +396,7 @@ td,th{min-width:0;padding:4px}
 <tr><th scope="row">策略模板与风控</th><td data-label="字段与执行语义">strategyId 可带入规则、限额、标的和初始 Pine 脚本。显式 riskMode 优先。符合条件的纯 Paper 会话可按初始资金推导限额。宿主内部 policies 对象没有作为 executor.create 参数透出。建好后核对实际快照。</td></tr>
 <tr><th scope="row">环境</th><td data-label="字段与执行语义">create 仅接收 paper / testnet。live 是保留会话，实盘账户从资产页连接。不能用 purpose 或 sessionId 另造 Live。接入策略时复用已有会话与审批。</td></tr>
 </tbody></table></div>
-<p class="sourceLine">继续核对　<a href="../../packages/dsh-invest/src/host/trading/executor-session-create.ts">创建默认值</a> · <a href="../../packages/dsh-invest/src/host/trading/executor-session-risk.ts">执行风控</a>。另有 risk.list、account.summary、account.positions 等宿主入口。strategy.attach 处理策略档案关联，无法注册运行中的进程。</p></section>
+<p class="sourceLine">继续核对　<a href="../../packages/dsh-invest/src/host/trading/executor-session-create.ts">创建默认值</a> · <a href="../../packages/dsh-invest/src/host/trading/executor-session-risk.ts">执行风控</a>。另有 executor.list_risk_rules、executor.read_account、executor.list_positions 等宿主入口。strategy.attach 处理策略档案关联，无法注册运行中的进程。</p></section>
 
 <section class="unit" id="targets"><h3><a class="number" href="#targets">02.4</a>动作提交到哪一个目标</h3>
 <p>对照完整清单，原样保留 <code>target</code>。同名动作可能来自多个账户，单凭 name 不能选路。下表列出源码定义的动作族，注册情况和字段按目标发现。</p>

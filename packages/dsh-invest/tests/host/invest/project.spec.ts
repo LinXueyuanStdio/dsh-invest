@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createHostFeed } from '../../../src/host/feed/index.ts';
 import { projectVenue } from '../../../src/host/invest/project.ts';
 import { InvestError } from '../../../src/shared/invest/errors.ts';
 import { sampleManifest } from '../../shared/invest/helpers.ts';
@@ -228,6 +229,30 @@ describe('projectVenue', () => {
     expect(projectVenue(sampleManifest({ markets: [base.markets[0]!, perp] }))?.clock).toBeDefined();
     const different = { ...perp, clock: { timezone: 'UTC', sessions: [{ open: '00:00', close: '23:59' }] } };
     expect(projectVenue(sampleManifest({ markets: [base.markets[0]!, different] }))?.clock).toBeUndefined();
+  });
+
+  it('按市场读现货不请求故障合约，也不把局部结果缓存为全市场', async () => {
+    const base = sampleManifest();
+    const calls: string[] = [];
+    const venue = projectVenue(sampleManifest({
+      markets: [
+        { ...base.markets[0]!, family: 'spot' },
+        { ...base.markets[0]!, family: 'perp', contract: { margin: 'linear', settle: 'USDT' } },
+      ],
+      facets: {
+        history: base.facets.history!,
+        catalog: { caps: {}, list: async market => {
+          calls.push(market);
+          if (market !== 'spot') throw new Error('offline');
+          return [{ ticker: 'X' }];
+        } },
+      },
+    }))!;
+    const feed = createHostFeed({ ...port, venues: [venue] });
+    expect((await feed.symbols(venue.id, 'spot')).symbols).toMatchObject([{ ticker: 'X', market: 'spot' }]);
+    await feed.symbols(venue.id, 'spot');
+    expect(calls).toEqual(['spot']);
+    await expect(feed.symbols(venue.id)).rejects.toMatchObject({ code: 'upstream-error' });
   });
 
   it('多市场目录合并：同 ticker 首行胜出，各带自己的时钟', async () => {

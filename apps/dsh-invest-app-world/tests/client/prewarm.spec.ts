@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { snapshotParams, warmDataset, warmOpening } from '../../src/client/prewarm.ts';
-import { worldData } from './helpers/world-data.ts';
+import { TEST_SHAPES_PAYLOAD, worldData } from './helpers/world-data.ts';
 
 describe('世界页数据预热', () => {
   afterEach(() => { vi.useRealTimers(); });
@@ -8,7 +8,7 @@ describe('世界页数据预热', () => {
   it('启动错峰，只订阅未缓存的首页数据，收到同步首帧后立即释放', () => {
     vi.useFakeTimers();
     const fake = worldData();
-    fake.api.scene.peek = id => id === 'world:boundaries' ? { data: {}, asOf: 123 } : undefined;
+    fake.api.scene.peek = id => id === 'world:boundaries' ? { data: TEST_SHAPES_PAYLOAD, asOf: 123 } : undefined;
     const release = vi.fn();
     const subscribe = fake.api.scene.subscribe;
     fake.api.scene.subscribe = (...args) => {

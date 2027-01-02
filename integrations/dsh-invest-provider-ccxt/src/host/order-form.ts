@@ -26,11 +26,19 @@ export interface CcxtOrderFormInput {
   readonly reduceOnly: boolean;
   readonly derivative: boolean;
   readonly instrument?: PaperInstrument;
-  readonly leverageMax?: number;
+  readonly leverage?: ReturnType<typeof leverageRange>;
 }
 
 function positive(value: number | undefined): number | undefined {
   return value !== undefined && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+export function leverageRange(
+  limits: { readonly min?: number; readonly max?: number } | undefined, tierMax?: number,
+) {
+  const min = Math.max(1, Math.ceil(positive(limits?.min) ?? 1));
+  const max = Math.floor(Math.min(positive(limits?.max) ?? Infinity, positive(tierMax) ?? Infinity));
+  return { min, max: Number.isFinite(max) ? max : 125, step: 1, estimated: !Number.isFinite(max) };
 }
 
 function fieldsFor(type: string, input: CcxtOrderFormInput): OrderFormField[] {
@@ -38,7 +46,7 @@ function fieldsFor(type: string, input: CcxtOrderFormInput): OrderFormField[] {
   const tif: OrderFormField[] = limitLike && input.timeInForces.length > 1 ? ['timeInForce'] : [];
   const postOnly: OrderFormField[] = type === 'limit' && input.postOnly ? ['postOnly'] : [];
   const reduceOnly: OrderFormField[] = input.reduceOnly ? ['reduceOnly'] : [];
-  const leverage: OrderFormField[] = input.derivative ? ['leverage'] : [];
+  const leverage: OrderFormField[] = input.leverage ? ['leverage'] : [];
   if (type === 'limit') return ['price', ...tif, ...postOnly, ...reduceOnly, ...leverage];
   if (type === 'stop-limit' || type === 'take-profit-limit') return ['price', 'triggerPrice', ...tif, ...reduceOnly, ...leverage];
   if (type === 'stop-market' || type === 'take-profit-market') return ['triggerPrice', ...reduceOnly, ...leverage];
@@ -90,9 +98,13 @@ export function ccxtOrderFormOf(input: CcxtOrderFormInput): OrderForm | undefine
       ...(tick === undefined ? {} : { tick }),
     },
     settlement: { days: 0, ...(settlement && { currency: settlement }) },
-    ...(input.derivative
-      ? { leverage: { min: 1, max: positive(input.leverageMax) ?? 125, step: 1 } }
-      : {}),
+    ...(input.leverage && {
+      leverage: { min: input.leverage.min, max: input.leverage.max, step: input.leverage.step },
+      ...(input.leverage.estimated && { hints: [{
+        zh: '未取得此合约的杠杆档位，显示的是执行器上限。',
+        en: 'Leverage tiers unavailable for this contract. The maximum shown is the executor limit.',
+      }] }),
+    }),
     feeds: input.derivative
       ? ['book', 'ticker', 'markPrice', 'fundingRate']
       : ['book', 'ticker'],

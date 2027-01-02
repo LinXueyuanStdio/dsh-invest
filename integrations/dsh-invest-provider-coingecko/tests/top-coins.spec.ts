@@ -210,6 +210,16 @@ describe('parseTopCoins', () => {
 });
 
 describe('读取', () => {
+  it('市值榜区分空页和全坏页，非法排序不出站', async () => {
+    const [dataset] = coingeckoDatasets();
+    const empty = fakePort(() => ({ body: [] }));
+    await expect(dataset!.read(readOf(empty.port, { sort: 'other' }))).rejects.toMatchObject({ code: 'bad-args' });
+    expect(empty.calls).toHaveLength(0);
+    await expect(dataset!.read(readOf(empty.port))).resolves.toEqual({ rows: [] });
+    const bad = fakePort(() => ({ body: [{ id: 'bitcoin' }] }));
+    await expect(dataset!.read(readOf(bad.port))).rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
   it('缺省 limit=12；URL 带市值降序、24h 涨幅与 page=1', async () => {
     const { port, calls } = fakePort(() => ({ body: SAMPLE }));
     const [dataset] = coingeckoDatasets();
@@ -291,7 +301,22 @@ describe('失败分类', () => {
       .rejects.toMatchObject({ code: 'rate-limited' });
   });
 
-  it('其它非 2xx → upstream-error', async () => {
+  it('仅带 Key 的 401 / 403 提示检查配置，拒绝后不降级重发或暴露密钥', async () => {
+    for (const key of [undefined, KEY]) {
+      for (const dataset of coingeckoDatasets({ auth: fixedAuth(key) })) {
+        for (const status of [401, 403]) {
+          const { port, calls } = fakePort(() => ({ status, body: { message: KEY } }));
+          const failure = await dataset.read(readOf(port)).catch((error: unknown) => error);
+          expect(failure).toBeInstanceOf(DatasetError);
+          expect(dataset.classifyError!(failure)).toBe(key ? 'unconfigured' : 'upstream-error');
+          expect(String(failure)).not.toContain(KEY);
+          expect(calls).toHaveLength(1);
+        }
+      }
+    }
+  });
+
+  it('匿名请求其它非 2xx → upstream-error', async () => {
     for (const status of [401, 404, 500, 503]) {
       const { port } = fakePort(() => ({ status, body: {} }));
       const [dataset] = coingeckoDatasets();
@@ -352,6 +377,13 @@ describe('全球总览', () => {
     // 缺字段 → undefined，不拿 0 顶替。
     expect(parseGlobalStats({ data: { total_market_cap: { usd: 1 } } })).toBeUndefined();
     expect(parseGlobalStats([])).toBeUndefined();
+    expect(parseGlobalStats({ data: {
+      active_cryptocurrencies: '   ',
+      total_market_cap: { usd: '1' },
+      total_volume: { usd: '2' },
+      market_cap_percentage: { btc: '3' },
+      market_cap_change_percentage_24h_usd: '0',
+    } })).toBeUndefined();
   });
 
   it('读取走 /api/v3/global，非 2xx 与结构错误都折成 upstream-error', async () => {

@@ -174,14 +174,43 @@ test.describe('US-14 标的详情主从布局', () => {
 
     // 鼠标划词不能触发切 tab:横向拖动是选区手势。
     const body = page.getByTestId('instrument-detail-body').last();
-    const bodyBox = await body.boundingBox();
-    expect(bodyBox).not.toBeNull();
-    await page.mouse.move(bodyBox!.x + bodyBox!.width * 0.8, bodyBox!.y + 80);
-    await page.mouse.down();
-    await page.mouse.move(bodyBox!.x + bodyBox!.width * 0.2, bodyBox!.y + 82, { steps: 8 });
-    await page.mouse.up();
-    await expect(page.getByTestId('instrument-detail-page').last()).toHaveAttribute('data-tab', 'core:depth');
-    expect(await page.evaluate(() => (globalThis.getSelection()?.toString() ?? '').length)).toBeGreaterThan(0);
+    // 盘口按帧更新、晚于布局到达；等列头出现后从稳定文字上起手划词，
+    // 否则起手落在尚未出数的空白处，选不到任何字符。
+    const head = body.getByTestId('stock-detail-depth-head');
+    await expect(head).toBeVisible({ timeout: 25_000 });
+    const label = head.locator('span').first();
+    /*
+     * 列头第一格有两行（价格 / (USDT)）。span 包围盒的垂直中心落在两行之间，
+     * 在缺中文字体、行盒不同的 runner 上点不进任何文本行，拖完选区为空。
+     * 取第一行文字的矩形中线起手；盘口每秒刷新，版面移动时最多重试四次。
+     */
+    let selected = '';
+    for (let attempt = 0; attempt < 4 && selected === ''; attempt += 1) {
+      if (attempt > 0) await page.waitForTimeout(500);
+      const headBox = await head.boundingBox();
+      expect(headBox).not.toBeNull();
+      const line = await label.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const rect = [...range.getClientRects()].find((one) => one.width > 2 && one.height > 2);
+        return rect === undefined ? null : { x: rect.x, y: rect.y, height: rect.height };
+      });
+      if (line === null) continue;
+      const startX = line.x + 2;
+      const startY = line.y + line.height / 2;
+      const onHead = await page.evaluate(({ x, y }) => {
+        const element = document.elementFromPoint(x, y);
+        return element !== null && element.closest('[data-testid="stock-detail-depth-head"]') !== null;
+      }, { x: startX, y: startY });
+      if (!onHead) continue;
+      await page.mouse.move(startX, startY);
+      await page.mouse.down();
+      await page.mouse.move(headBox!.x + headBox!.width - 4, startY, { steps: 8 });
+      await page.mouse.up();
+      selected = await page.evaluate(() => globalThis.getSelection()?.toString() ?? '');
+      await expect(page.getByTestId('instrument-detail-page').last()).toHaveAttribute('data-tab', 'core:depth');
+    }
+    expect(selected.length).toBeGreaterThan(0);
 
     // tab 内容横向 swipe 只认触屏/手写笔:鼠标拖动留给选字。
     await body.evaluate((element) => {

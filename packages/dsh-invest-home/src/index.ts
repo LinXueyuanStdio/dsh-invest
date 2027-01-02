@@ -36,6 +36,7 @@ import { createHomeRankingCatalog, createHomeRankingsService } from './host/rank
 import { createRankingDataset, rankingScenes } from './host/ranking-dataset.ts';
 import { NEWS_SCENES } from './shared/news.ts';
 import { HOME_CARD_SCENES } from './shared/card-scenes.ts';
+import { TURNOVER_DATASET } from './shared/catalog.ts';
 import { HOME_RANKING_SEED, RANKING_SCENE_VERSION } from './shared/rankings.ts';
 import {
   handleHomeRoute,
@@ -320,7 +321,7 @@ export function apply(ctx: HostCtx): void {
     }),
     service.register(ctx, {
       local: 'turnover',
-      dataset: { id: 'tencent:turnover', scene: 'home:turnover', params: { limit: 30 } },
+      dataset: TURNOVER_DATASET,
       target: { kind: 'detail' },
     }),
     service.register(ctx, {

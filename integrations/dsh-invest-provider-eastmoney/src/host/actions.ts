@@ -62,22 +62,22 @@ function isPdf(bytes: Uint8Array): boolean {
 }
 
 /**
- * 把 `dir` 收成工作区内的绝对路径。
+ * 把 `outputDir` 收成工作区内的绝对路径。
  *
  * 只接受相对路径，且解析后必须仍在 `cwd` 之下 —— 两个判断缺一不可：绝对路径会
  * 直接跳过 `cwd`，`..` 会在 `resolve` 之后才露出来。
  * @param cwd - 工作区绝对路径。
- * @param dir - 调用方给的目录（相对）。
+ * @param outputDir - 调用方给的目录（相对）。
  * @returns 绝对路径。
  */
-function resolveDir(cwd: string, dir: string): string {
-  if (dir.startsWith('/') || dir.startsWith('\\') || /^[A-Za-z]:/.test(dir)) {
-    throw codedError('bad-args', 'dir 必须是相对工作区的路径。');
+function resolveDir(cwd: string, outputDir: string): string {
+  if (outputDir.startsWith('/') || outputDir.startsWith('\\') || /^[A-Za-z]:/.test(outputDir)) {
+    throw codedError('bad-args', 'outputDir 必须是相对工作区的路径。');
   }
-  const target = resolve(cwd, dir);
+  const target = resolve(cwd, outputDir);
   const root = resolve(cwd);
   if (target !== root && !target.startsWith(root + sep)) {
-    throw codedError('bad-args', 'dir 不能跳出工作区。');
+    throw codedError('bad-args', 'outputDir 不能跳出工作区。');
   }
   return target;
 }
@@ -89,7 +89,7 @@ function resolveDir(cwd: string, dir: string): string {
  */
 export function researchPdfAction(seams: ResearchPdfSeams): InvestAction {
   return {
-    name: 'research.download_pdf',
+    name: 'research.eastmoney.download_pdf',
     side: 'host',
     class: 'headless',
     title: '下载东财研报 PDF 到工作区',
@@ -98,7 +98,7 @@ export function researchPdfAction(seams: ResearchPdfSeams): InvestAction {
       properties: {
         infoCode: { type: 'string', description: '研报条目的 id（个股/行业研报 dataset 的 items[].id）' },
         url: { type: 'string', description: '完整 PDF 地址；只接受 pdf.dfcfw.com（与 infoCode 二选一）' },
-        dir: { type: 'string', description: `相对工作区的目录，缺省 ${DEFAULT_DIR}` },
+        outputDir: { type: 'string', description: `相对工作区的目录，缺省 ${DEFAULT_DIR}` },
       },
       required: [],
     },
@@ -107,7 +107,7 @@ export function researchPdfAction(seams: ResearchPdfSeams): InvestAction {
       const input = recordOf(args) ?? {};
       const infoCode = textOf(input['infoCode']);
       const rawUrl = textOf(input['url']);
-      const dir = textOf(input['dir']) ?? DEFAULT_DIR;
+      const outputDir = textOf(input['outputDir']) ?? DEFAULT_DIR;
       const cwd = context?.cwd;
       if (cwd === undefined) {
         throw codedError('bad-args', '这个调用没有工作区（cwd 缺席），无法决定落盘位置。');
@@ -129,7 +129,7 @@ export function researchPdfAction(seams: ResearchPdfSeams): InvestAction {
       const filename = infoCode === undefined
         ? basename(new URL(url).pathname)
         : `H3_${infoCode}_1.pdf`;
-      const target = join(resolveDir(cwd, dir), filename);
+      const target = join(resolveDir(cwd, outputDir), filename);
       let response: Awaited<ReturnType<FetchBytesSeam>>;
       try {
         response = await fetchBytes(url, {
@@ -149,7 +149,7 @@ export function researchPdfAction(seams: ResearchPdfSeams): InvestAction {
       if (!isPdf(bytes)) {
         throw codedError('data-unavailable', '返回内容不是 PDF（可能是错误页）。');
       }
-      await mkdir(resolveDir(cwd, dir), { recursive: true });
+      await mkdir(resolveDir(cwd, outputDir), { recursive: true });
       await writeFile(target, bytes);
       return { file: target, bytes: bytes.byteLength, url, ...(infoCode === undefined ? {} : { infoCode }) };
     },

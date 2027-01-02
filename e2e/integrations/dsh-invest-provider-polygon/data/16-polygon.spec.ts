@@ -1,5 +1,5 @@
 /** provider 故事：Polygon 美股分钟线（需要 POLYGON_API_KEY，否则跳过）。 */
-import { checkUnavailable } from '../../../support/upstream.ts';
+import { expectUnavailable } from '../../../support/upstream.ts';
 import { expect, test } from '@playwright/test';
 
 test.describe('provider / polygon', () => {
@@ -24,7 +24,10 @@ test.describe('provider / polygon', () => {
       await page.waitForTimeout(61_000);
       result = await request();
     }
-    if (result.status !== 200) checkUnavailable('Polygon', result.status, result);
+    if (result.status !== 200) {
+      expectUnavailable('Polygon', result.status, result);
+      return;
+    }
     expect(result.status).toBe(200);
     expect(result.count).toBeGreaterThan(1);
   });

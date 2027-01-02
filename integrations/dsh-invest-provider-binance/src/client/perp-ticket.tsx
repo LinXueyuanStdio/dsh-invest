@@ -12,10 +12,12 @@
  * @module dsh-invest-provider-binance/client/perp-ticket
  */
 
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import {
   createOrderFormDraft,
   CryptoOrderBook,
+  executorText,
   LOCAL_TRANSLATE,
   numberLocale,
   orderFormCall,
@@ -39,9 +41,6 @@ type OrderType = Extract<TicketOrderType,
   'limit' | 'market' | 'stop-limit' | 'stop-market' | 'take-profit-limit' | 'take-profit-market' | 'trailing-stop'>;
 
 type Side = 'buy' | 'sell';
-
-/** 币安永续的杠杆档位；1–125，与 order.place 的 leverage 校验一致。 */
-const LEVERAGES = [1, 2, 3, 5, 10, 20, 25, 50, 75, 100, 125] as const;
 
 interface Copy {
   readonly open: string;
@@ -68,6 +67,7 @@ interface Copy {
   readonly liveInfo: string;
   readonly estimate: string;
   readonly inverseEstimate: string;
+  readonly retryQuote: string;
   readonly missingFaceValue: string;
   readonly makerHint: string;
   readonly sizeHint: string;
@@ -119,6 +119,7 @@ const ZH: Copy = {
   cashInfo: '资金说明',
   liveInfo: '余额由交易账户同步。请在交易所管理资金。',
   inverseEstimate: '按整张向下取整。预估保证金为张数 × 每张面值 ÷ 参考价 ÷ 杠杆，未计手续费。',
+  retryQuote: '合约报价不可用，点击重试',
   missingFaceValue: '暂时无法获取合约面值，请刷新后重试。',
   estimate: '可开金额按余额和杠杆估算，未计手续费。',
   makerHint: '仅挂单，若会立即成交则取消。',
@@ -187,6 +188,7 @@ const EN: Copy = {
   cashInfo: 'Balance details',
   liveInfo: 'Balance is synced from your trading account. Manage funds at the exchange.',
   inverseEstimate: 'Rounded down to whole contracts. Estimated margin = contracts × face value ÷ reference price ÷ leverage, before fees.',
+  retryQuote: 'Contract quote unavailable. Retry',
   missingFaceValue: 'Contract size unavailable. Refresh and try again.',
   estimate: 'The estimate uses balance and leverage before fees.',
   makerHint: 'Only add liquidity. Cancel if the order would fill immediately.',
@@ -332,6 +334,12 @@ function modeLabel(mode: string, t: TicketUiProps['t']): string {
   return t?.('executor.ticket.mode.paper') ?? '模拟';
 }
 
+function leverageFor(value: number | undefined, range: TicketUiProps['form']['leverage']) {
+  if (value === undefined || !range) return value;
+  const bounded = Math.max(range.min, Math.min(range.max, value));
+  return range.min + Math.floor((bounded - range.min) / range.step) * range.step;
+}
+
 function positiveQty(props: TicketUiProps, instrument: string): number | undefined {
   if (props.position === undefined || props.position.instrument !== instrument) return undefined;
   const qty = numeric(props.position.qty);
@@ -435,16 +443,22 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   const available = numeric(props.account.availableCash);
   const balance = inverse && props.account.currency && props.account.currency !== settlement
     ? undefined : available ?? numeric(props.account.equity);
-  const accountLeverage = props.account.leverage ?? (props.account.mode === 'paper' ? form.leverage?.min ?? 1 : undefined);
-  const [leverage, setLeverage] = useState<number | undefined>(accountLeverage);
-  const [showBalance, setShowBalance] = useState(false);
-  const typeDialog = useRef<HTMLDialogElement>(null);
   const range = form.leverage;
-  const leverageOptions = range === undefined ? [] : Array.from(new Set<number>([
-    range.min, ...LEVERAGES, range.max, ...(leverage === undefined ? [] : [leverage]),
-  ])).filter(value => value >= range.min && value <= range.max
-    && (range.step <= 0 || Number.isInteger((value - range.min) / range.step))).sort((a, b) => a - b);
-  useEffect(() => { setLeverage(accountLeverage); }, [accountLeverage]);
+  const leverageOptions = useMemo(() => {
+    if (!range || range.step <= 0) return [];
+    const count = Math.floor((range.max - range.min) / range.step) + 1;
+    return Array.from({ length: count }, (_, i) => {
+      const value = range.min + i * range.step;
+      return <option key={value} value={value}>{value}x</option>;
+    });
+  }, [range]);
+  const accountLeverage = form.effectiveLeverage ?? props.account.leverage
+    ?? (props.account.mode === 'paper' ? range?.min ?? 1 : undefined);
+  const [selectedLeverage, setLeverage] = useState<number>();
+  const requested = selectedLeverage ?? accountLeverage;
+  const leverage = leverageFor(requested, range);
+  const [showBalance, setShowBalance] = useState(false);
+  const [typeOpen, setTypeOpen] = useState(false);
   const marginMode = props.account.marginMode ?? 'cross';
   const positionMode = props.account.positionMode ?? 'one-way';
   const positionQty = positiveQty(props, draft.instrument);
@@ -723,14 +737,14 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
                   value={leverage === undefined ? '' : String(leverage)}
                   onChange={(event) => {
                     const next = Number(event.target.value);
-                    if (Number.isFinite(next) && next > 0) {
+                    if (leverageFor(next, range) === next) {
                       setLeverage(next);
                       setTouched(true);
                     }
                   }}
                 >
                   {leverage === undefined ? <option value="">—</option> : null}
-                  {leverageOptions.map((value) => <option key={value} value={value}>{value}x</option>)}
+                  {leverageOptions}
                 </select>
               </div>
             ) : null}
@@ -771,7 +785,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
               className="dsh-invest-binance-perp-type-info"
               aria-label={copy.orderTypeInfo}
               aria-haspopup="dialog"
-              onClick={() => typeDialog.current?.showModal()}
+              onClick={() => setTypeOpen(true)}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                 <circle cx="12" cy="12" r="9" />
@@ -780,30 +794,23 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
             </button>
             <svg className="dsh-invest-binance-perp-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           </div>
-          <dialog ref={typeDialog} className="dsh-invest-binance-perp-sheet" aria-label={copy.orderTypeInfo}
-            onKeyDown={event => {
-              if (event.key !== 'Escape') return;
-              // 页面栈也监听 Escape，只关最上层的订单说明。
-              event.preventDefault();
-              event.currentTarget.close();
-            }}
-            onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+          <Modal open={typeOpen} headless className="dsh-invest-binance-perp-sheet" title={copy.orderTypeInfo} onClose={() => setTypeOpen(false)}>
             <div>
               <header>
                 <strong>{copy.orderTypeInfo}</strong>
-                <button type="button" aria-label={copy.dismiss} onClick={() => typeDialog.current?.close()}>
+                <button type="button" aria-label={copy.dismiss} onClick={() => setTypeOpen(false)}>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
                 </button>
               </header>
               {entries.map(({ type }) => (
                 <button type="button" key={type} data-ticket-type-choice={type} aria-pressed={type === orderType}
-                  onClick={() => { if (type !== orderType) chooseType(type); typeDialog.current?.close(); }}>
+                  onClick={() => { if (type !== orderType) chooseType(type); setTypeOpen(false); }}>
                   <b>{copy.types[type as OrderType]}</b>
                   <span>{copy.typeHelp[type as OrderType]}</span>
                 </button>
               ))}
             </div>
-          </dialog>
+          </Modal>
 
           {protectionEnabled && orderType !== 'market' && orderType !== 'limit' ? (
             <ProtectionEditor value={options} change={patch => setOptions(current => ({ ...current, ...patch }))}
@@ -919,6 +926,13 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
               <b data-ticket-order-qty>{nativeQty === undefined ? '—' : `${formatNumber(nativeQty, t, 8)} ${nativeUnit}`}</b>
               {closeMode ? null : <><span>{copy.margin}</span><b data-ticket-margin-value>{marginValue}</b></>}
             </div>
+            {form.hints?.map((hint, index) => (
+              <p key={index} className="dsh-invest-binance-perp-notice" role="note">{executorText(hint, t.locale ?? 'zh')}</p>
+            ))}
+            {quotes.retryPremium && (
+              <button type="button" className="dsh-invest-binance-perp-notice" data-ticket-retry-quote
+                onClick={quotes.retryPremium}>{copy.retryQuote}</button>
+            )}
             {error === undefined ? null : <p className="dsh-invest-binance-perp-error" data-ticket-error role="status">{error}</p>}
             {props.submitIssue ? (
               <p className="dsh-invest-binance-perp-error" data-ticket-submit-issue role="alert">{props.submitIssue}</p>
@@ -952,8 +966,10 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
             priceUnit={quoteUnit}
             instrument={draft.instrument}
             loading={book.loading}
-            {...(draft.instrument !== '' && hasPrice ? { onPickPrice: (price: string) => {
-              if (Date.now() < quotes.bookUntil) editPrice(price);
+            {...(form.price.tick !== undefined && { tick: form.price.tick })}
+            {...(!props.disabled && draft.instrument !== '' && hasPrice ? { onPickPrice: (price, source) => {
+              const until = source === 'last' ? quotes.lastUntil : source === 'mark' ? quotes.markUntil : quotes.bookUntil;
+              if (Date.now() < until) editPrice(price);
             } } : {})}
             {...(effectiveLast === undefined ? {} : { last: effectiveLast })}
             lastTone={lastTone}

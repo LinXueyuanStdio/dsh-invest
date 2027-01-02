@@ -282,6 +282,33 @@ describe('binanceManifests', () => {
     expect(lake.maps!['inverse-btc' as keyof typeof lake.maps]).toMatchObject({ venue: 'binance', marketType: 'inverse-btc' });
   });
 
+  it('自选报价只读取目标市场，支持裸代码且保留原始身份', async () => {
+    const { port: egress, urls } = port({
+      '/api/v3/ticker/24hr': [{ symbol: 'BTCUSDT', lastPrice: '100' }],
+    });
+    const targets = [
+      { venue: 'binance', ticker: 'BTCUSDT', market: 'spot' },
+      { venue: 'binance', ticker: 'BTC/USDT' },
+    ];
+    const result = await main.facets.quote!.quote(targets, egress);
+    expect(result.rows).toMatchObject(targets.map(target => ({ ...target, price: 100 })));
+    expect(urls.map(url => new URL(url).pathname)).toEqual(['/api/v3/ticker/24hr']);
+    expect(new URL(urls[0]!).searchParams.get('symbols')).toBe('["BTCUSDT"]');
+  });
+
+  it('相同裸代码分别读取现货与合约价格', async () => {
+    const { port: egress, urls } = port({
+      '/api/v3/ticker/24hr': [{ symbol: 'BTCUSDT', lastPrice: '100' }],
+      '/fapi/v1/ticker/24hr': [{ symbol: 'BTCUSDT', lastPrice: '101' }],
+    });
+    const result = await main.facets.quote!.quote([
+      { venue: 'binance', ticker: 'BTCUSDT', market: 'spot' },
+      { venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' },
+    ], egress);
+    expect(result.rows).toMatchObject([{ market: 'spot', price: 100 }, { market: 'linear-usdt', price: 101 }]);
+    expect(urls).toHaveLength(2);
+  });
+
   it('snapshot 合并现货与 USDⓈ-M 两份 ticker，永续行加市场键前缀', async () => {
     const { port: egress, urls } = port({
       '/api/v3/ticker/24hr': [{ symbol: 'BTCUSDT', lastPrice: '100', priceChangePercent: '1.5', quoteVolume: '9' }],

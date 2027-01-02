@@ -2,8 +2,9 @@
  * 插件入口:九个 venue + 一张配置卡片;任一块缺席都不该抛。
  */
 
-import { describe, expect, it } from 'vitest';
-import type { ProviderConfigBackend, VenueManifest } from 'dsh-invest';
+import { describe, expect, it, vi } from 'vitest';
+import type { DatasetProvider, ProviderConfigBackend, VenueManifest } from 'dsh-invest';
+import { portOf } from './helpers.ts';
 import { apply, inject, name } from '../src/index.ts';
 import { PLUGIN_NAME } from '../src/shared/descriptor.ts';
 
@@ -12,11 +13,11 @@ import { PLUGIN_NAME } from '../src/shared/descriptor.ts';
  * @param options - 关掉配置面,模拟旧核心。
  * @returns ctx 与三本账。
  */
-function fakeCtx(options: { providerConfig?: boolean } = {}) {
+function fakeCtx(options: { providerConfig?: boolean; key?: string } = {}) {
   const venues: VenueManifest[] = [];
   const backends: ProviderConfigBackend[] = [];
-  const datasets: Array<{ id: string }> = [];
-  const bindings: Array<{ scene: string; source: string; available?: () => boolean | Promise<boolean> }> = [];
+  const datasets: DatasetProvider[] = [];
+  const bindings: Array<{ scene: string; source: string; available?: (ctx?: { workspace?: string }) => boolean | Promise<boolean> }> = [];
   const disposers: Array<() => void> = [];
   const effects: string[] = [];
   const warnings: string[] = [];
@@ -41,15 +42,15 @@ function fakeCtx(options: { providerConfig?: boolean } = {}) {
             };
           },
         }),
-    provideDatasets: (batch: readonly { id: string }[]) => {
+    provideDatasets: (batch: readonly DatasetProvider[]) => {
       datasets.push(...batch);
       return () => {};
     },
-    provideSceneBinding: (binding: { scene: string; source: string; available?: () => boolean | Promise<boolean> }) => {
+    provideSceneBinding: (binding: { scene: string; source: string; available?: (ctx?: { workspace?: string }) => boolean | Promise<boolean> }) => {
       bindings.push(binding);
       return () => {};
     },
-    credentials: { resolve: async () => undefined },
+    credentials: { resolve: async () => options.key },
   };
   const ctx = {
     invest,
@@ -64,6 +65,38 @@ function fakeCtx(options: { providerConfig?: boolean } = {}) {
 }
 
 describe('apply', () => {
+  it('金银和行情使用同一 Key 时共享冷却，跨工作区强读也不会多发', async () => {
+    const { ctx, venues, datasets } = fakeCtx({ key: 'test' });
+    apply(ctx as never);
+    const port = portOf(() => ({ status: 429, body: null }));
+    const read = (workspace: string) =>
+      datasets[0]!.read({ workspace, port, params: {}, signal: new AbortController().signal });
+    await expect(read('one')).rejects.toMatchObject({ code: 'rate-limited' });
+    await expect(read('two')).rejects.toMatchObject({ code: 'rate-limited' });
+    const fx = venues.find(v => v.id === 'infoway.fx')!;
+    await expect(fx.facets.history!.fetch({
+      series: { venue: fx.id, family: 'fx', symbol: 'XAUUSD', timeframe: '1d' },
+    }, port)).rejects.toMatchObject({ code: 'rate-limited' });
+    expect(port.calls).toHaveLength(1);
+  });
+
+  it('并发 26 个工作区，首请求挂起后全取消不会出站下一笔', async () => {
+    const { ctx, datasets } = fakeCtx({ key: 'test' });
+    apply(ctx as never);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const port = portOf(async () => { await held; return { status: 200, body: { ret: 200, data: [] } }; });
+    const controller = new AbortController();
+    const jobs = Promise.allSettled(Array.from({ length: 26 }, (_, n) => datasets[0]!.read({
+      workspace: 'ws' + n, params: {}, port, signal: controller.signal,
+    })));
+    await vi.waitFor(() => expect(port.calls).toHaveLength(1));
+    controller.abort();
+    release();
+    await jobs;
+    expect(port.calls).toHaveLength(1);
+  });
+
   it('注册现货金银 dataset 与首页黄金白银绑定', async () => {
     const fake = fakeCtx();
     apply(fake.ctx as never);
@@ -122,4 +155,22 @@ describe('apply', () => {
     expect(venues).toHaveLength(9);
     expect(warnings.join('\n')).toMatch(/配置面/);
   });
+});
+
+it('每条场景绑定按当前工作区检查凭据，不沿用其他工作区的可用性', async () => {
+  vi.stubEnv('INFOWAY_API_KEY', '');
+  try {
+    const { ctx, bindings } = fakeCtx();
+    Object.assign(ctx.invest, {
+      credentials: { resolve: (_: string, root?: string) => root === '/configured' ? { value: 'fixture' } : undefined },
+    });
+    apply(ctx as never);
+    expect(bindings.length).toBeGreaterThan(0);
+    for (const binding of bindings) {
+      expect(await binding.available!({ workspace: '/configured' })).toBe(true);
+      expect(await binding.available!({ workspace: '/empty' })).toBe(false);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

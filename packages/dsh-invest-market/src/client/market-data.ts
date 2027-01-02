@@ -164,6 +164,7 @@ export interface GlobalStatsPayload {
  * `dividendYield*` 缺就是没有，不补 0。
  */
 export interface IndexFundamentalPayload {
+  readonly history?: { date: string; peTtm?: number; pb?: number }[];
   readonly market: 'cn' | 'hk' | 'us';
   readonly index: string;
   readonly asOf?: string;
@@ -253,21 +254,27 @@ export type {
  * 涨停池的一行 / 载荷：直接用场景契约
  * （`market:a-share-limit-up` 由东财与同花顺共同供数，形状归应用）。
  */
+import type { LimitUpRow } from '../shared/limit-up-scene.ts';
 export type { LimitUpRow, LimitUpPayload } from '../shared/limit-up-scene.ts';
+
+export interface PoolStock extends LimitUpRow {
+  readonly firstSeal?: string;
+  readonly limitPrice?: number;
+}
 
 // ── eastmoney:limit-pools ────────────────────────────────────────────────
 
 /**
- * 涨停四池的汇总面：只取界面会读的计数与情绪，不把四个池子的全部行搬进页面。
+ * 涨停四池。仅有汇总的来源不提供异动明细。
  *
  * `ladder` 的键是连板数（`'1'` 是首板），值是家数；`maxStreak` 与 `promotionPct`
  * 由 provider 在**全部行**上算，不受本次返回行数截断影响。
  */
 export interface LimitPoolsPayload {
   readonly date: string;
-  readonly limitUp: { readonly count: number };
-  readonly broken: { readonly count: number };
-  readonly limitDown: { readonly count: number };
+  readonly limitUp: { readonly count: number; readonly rows?: readonly PoolStock[] };
+  readonly broken: { readonly count: number; readonly rows?: readonly PoolStock[] };
+  readonly limitDown: { readonly count: number; readonly rows?: readonly PoolStock[] };
   readonly yesterday: { readonly count: number; readonly promoted: number };
   readonly sentiment: {
     readonly breakRatePct?: number;
@@ -281,6 +288,8 @@ export interface LimitPoolsPayload {
 
 /** 板块行情。成交额和主力净额分别传递，单位均为元。 */
 export interface BoardFlowRow {
+  readonly leaderTicker?: string;
+  readonly leaderPct?: number;
   readonly amount?: number;
   readonly code: string;
   readonly name: string;
@@ -304,10 +313,15 @@ export interface BoardFlowPayload {
 export interface IndexTrendPoint {
   readonly time: string;
   readonly price: number;
+  /** 当前分钟的开、高、低。历史缓存仅保留点位与均价。 */
+  readonly open?: number;
+  readonly high?: number;
+  readonly low?: number;
   readonly averagePrice?: number;
 }
 
 export interface IndexTrend {
+  readonly date?: string;
   readonly venue?: string;
   readonly id: string;
   readonly previousClose: number;
@@ -374,6 +388,8 @@ export interface IndexConstituentsPayload {
 
 /** 一条带市场前缀的批量行情（`tencent:quotes`）。 */
 export interface BatchQuote {
+  readonly limitUp?: number;
+  readonly limitDown?: number;
   /** `sh600519` / `sz000001` / `bj430047`。 */
   readonly symbol: string;
   readonly price: number;

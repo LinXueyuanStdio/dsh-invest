@@ -128,6 +128,18 @@ describe('SessionApprovalDialog', () => {
     view.unmount();
   });
 
+  test('Escape 关闭宿主弹窗时拒绝后台请求并进入冷却', async () => {
+    requestApproval({ caller: 'sess-a', onScreen: 'sess-b', kind: 'dsh-invest' });
+    const view = mount(<SessionApprovalDialog t={t} />);
+    expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('approval.title');
+    await flush(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    expect(getApproval()).toBeUndefined();
+    expect(isDeclined('sess-a')).toBe(true);
+    view.unmount();
+  });
+
   test('拒绝:清掉状态并进冷却,不开任何东西', async () => {
     const openTab = vi.fn();
     const face = { canSwitch: () => true, switchOnScreen: async () => true, openTab };

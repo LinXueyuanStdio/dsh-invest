@@ -18,6 +18,7 @@ import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { generateRouteIndex } from './generate-route-index.mjs';
 import {
+  ACTIONS_BUILD,
   BUILD_STAMP,
   CLIENT_BUILD,
   CLIENT_EXTERNAL,
@@ -272,6 +273,7 @@ await build(HOST_BUILD);
 await build(CLIENT_BUILD);
 await build(TESTING_BUILD);
 await build(IDENTITY_BUILD);
+await build(ACTIONS_BUILD);
 
 // ---------- 产物自检 ----------
 
@@ -279,9 +281,11 @@ const problems = [];
 const indexJs = await readFile('lib/index.js', 'utf8');
 const clientJs = await readFile('lib/client.js', 'utf8');
 const testingJs = await readFile('lib/testing.js', 'utf8');
+const actionsJs = await readFile('lib/actions.js', 'utf8');
 if (indexJs.trim() === '') problems.push('lib/index.js 为空');
 if (clientJs.trim() === '') problems.push('lib/client.js 为空');
 if (testingJs.trim() === '') problems.push('lib/testing.js 为空');
+if (actionsJs.trim() === '') problems.push('lib/actions.js 为空');
 
 // Desktop 校验 ModuleLoader id === package.json name;写错就等于插件永远不注册。
 const expectedBanner = `window.__ModuleLoader__.load({ id: ${JSON.stringify(pkg.name)}, factory: (require) => {`;

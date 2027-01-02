@@ -1,5 +1,5 @@
 /**
- * ETF 概况按六位代码逐只订阅资料和最新单位净值，所有来源都不可用时隐藏。
+ * ETF 概况按六位代码逐只订阅资料和最新单位净值，缺少凭据时显示配置入口。
  * 版式是一张「基金事实表」：一只一行，左边是名称/代码/类型，右边是净值与净值日。
  * 原来三张各自带 dt/dd 的盒子在 640px 面板里会把「最新净值」挤成两行，而且三张
  * 卡之间没有任何列对齐。
@@ -7,6 +7,8 @@
  * @module dsh-invest-market/client/components/modules/etf-profiles
  */
 
+import { SourceSetup } from '../source-setup.tsx';
+import { FrameSources } from '../card-sources.tsx';
 import type { ReactNode } from 'react';
 import type { DictKey, LocaleSource, Translate } from '../../i18n.ts';
 import type { FundNetValuePayload, FundProfilePayload } from '../../market-data.ts';
@@ -87,12 +89,12 @@ export function EtfProfiles(props: {
   const { t, locale } = useLocale(localeSource);
 
   const states = [p300, n300, p588, n588, p518, n518] as const;
-  /*
-   * 只有真的拿到一条资料才画。加载中画三行 `—` 会在没 Token 的部署里先闪出一段
-   * 「ETF 概况」再整段消失 —— 那段时间里用户看到的是一张假表。
-   */
-  const visible = states.some((one) => one.status === 'ready');
-  if (!visible) return null;
+  if (!states.some(state => state.status === 'ready')) {
+    if (!states.some(state => state.status === 'unconfigured')) return null;
+    return <Section kind="etf-profiles" title={t('etf.profile.title')}>
+      <SourceSetup t={t} states={states} />
+    </Section>;
+  }
 
   const read = <T,>(state: { status: string; value?: T }): T | undefined =>
     state.status === 'ready' ? state.value : undefined;
@@ -105,6 +107,7 @@ export function EtfProfiles(props: {
 
   return (
     <Section kind="etf-profiles" title={t('etf.profile.title')}>
+      <FrameSources t={t} states={states} />
       <div className="dsh-invest-market-etf-profiles">
         {rows.map((row) => (
           <ProfileRow

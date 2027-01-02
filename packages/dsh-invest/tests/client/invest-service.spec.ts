@@ -10,6 +10,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { fakeDetailFace } from './helpers/detail-face.ts';
+import { applyColorScheme, currentColorScheme, upDownColorsOf } from '../../src/client/color-scheme.ts';
 import { instrumentId } from '../../src/shared/market/ids.ts';
 import { createElement } from 'react';
 import type { InvestDataApi } from '../../src/client/data-api.ts';
@@ -95,6 +96,33 @@ describe('作用域', () => {
 });
 
 describe('注册表', () => {
+  it('配色服务与已有导出共用快照来源，重复应用与退订后均不通知', () => {
+    const { service } = makeService();
+    expect(service.features).toContain('colorScheme');
+    const colors = service.colorScheme!;
+    const initial = colors.getSnapshot();
+    const element = document.createElement('div');
+    const next = initial.scheme === 'cn' ? 'intl' : 'cn';
+    const notify = vi.fn();
+    const off = colors.subscribe(notify);
+    try {
+      expect(colors.getSnapshot()).toBe(initial);
+      expect(Object.isFrozen(initial)).toBe(true);
+      applyColorScheme(next, element);
+      applyColorScheme(next, element);
+      expect(colors.getSnapshot()).toEqual({ scheme: currentColorScheme(), ...upDownColorsOf() });
+      expect(colors.getSnapshot().scheme).toBe(next);
+      expect(notify).toHaveBeenCalledTimes(1);
+      off();
+      applyColorScheme(initial.scheme, element);
+      expect(colors.getSnapshot()).toBe(initial);
+      expect(notify).toHaveBeenCalledTimes(1);
+    } finally {
+      off();
+      applyColorScheme(initial.scheme, element);
+    }
+  });
+
   it('三张注册表各自独立,重复 id 抛错', () => {
     const { service } = makeService();
     service.registerWindowType(windowType());

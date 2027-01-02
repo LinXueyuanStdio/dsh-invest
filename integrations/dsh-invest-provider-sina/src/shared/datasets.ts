@@ -11,6 +11,8 @@
  * @module dsh-invest-provider-sina/shared/datasets
  */
 
+import { SINA_FUTURES_SYMBOLS } from './futures.ts';
+
 /** dataset id（`<plugin>:<local>`）。 */
 export const SINA_GLOBAL_DATASET = 'sina:global';
 
@@ -243,46 +245,13 @@ export const SINA_WORLD_INDICES: readonly SinaQuoteAsset[] = [
   { id: 'sp500', symbol: 'int_sp500' },
 ];
 
-/**
- * 期货：股指期货在前（中金所 `nf_` 与外盘 `hf_`），然后国内商品（`nf_`）、外盘商品（`hf_`）。
- *
- * 中金所的 `nf_*` 与商品列序不同（字段 0 就是开盘价），解析按「字段 0 是否纯数字」分派。
- */
-export const SINA_FUTURES_ASSETS: readonly SinaQuoteAsset[] = [
-  { id: 'a50', symbol: 'hf_CHA50CFD' },
-  { id: 'hsiF', symbol: 'hf_HSI' },
-  { id: 'ym', symbol: 'hf_YM' },
-  { id: 'nkF', symbol: 'hf_NK' },
-  { id: 'if', symbol: 'nf_IF0' },
-  { id: 'ic', symbol: 'nf_IC0' },
-  { id: 'ih', symbol: 'nf_IH0' },
-  { id: 'im', symbol: 'nf_IM0' },
-  { id: 't', symbol: 'nf_T0' },
-  { id: 'tf', symbol: 'nf_TF0' },
-  { id: 'ts', symbol: 'nf_TS0' },
-  { id: 'tl', symbol: 'nf_TL0' },
-  { id: 'au', symbol: 'nf_AU0' },
-  { id: 'ag', symbol: 'nf_AG0' },
-  { id: 'cu', symbol: 'nf_CU0' },
-  { id: 'rb', symbol: 'nf_RB0' },
-  { id: 'i', symbol: 'nf_I0' },
-  { id: 'sc', symbol: 'nf_SC0' },
-  { id: 'ru', symbol: 'nf_RU0' },
-  { id: 'm', symbol: 'nf_M0' },
-  // 郑商所主力连续：新浪的 `nf_` 行情同样覆盖，补上后期货榜四家都能有第二源。
-  { id: 'ta', symbol: 'nf_TA0' },
-  { id: 'ma', symbol: 'nf_MA0' },
-  { id: 'sr', symbol: 'nf_SR0' },
-  { id: 'cf', symbol: 'nf_CF0' },
-  { id: 'fg', symbol: 'nf_FG0' },
-  { id: 'rm', symbol: 'nf_RM0' },
-  { id: 'oi', symbol: 'nf_OI0' },
-  { id: 'sa', symbol: 'nf_SA0' },
-  { id: 'gc', symbol: 'hf_GC' },
-  { id: 'si', symbol: 'hf_SI' },
-  { id: 'cl', symbol: 'hf_CL' },
-  { id: 'oil', symbol: 'hf_OIL' },
-];
+// 保留快照中已有的大小写。伦敦金银现货只在贵金属板供数。
+export const SINA_FUTURES_ASSETS: readonly SinaQuoteAsset[] = Object.entries(SINA_FUTURES_SYMBOLS)
+  .filter(([id]) => id !== 'xau' && id !== 'xag')
+  .map(([id, entry]) => ({
+    id: id === 'hsif' ? 'hsiF' : id === 'nkf' ? 'nkF' : id,
+    symbol: (entry.service === 'inner' ? 'nf_' : 'hf_') + entry.symbol,
+  }));
 
 /** 黄金 / 白银：伦敦现货在前，纽约期货与沪金沪银在后。 */
 export const SINA_METALS_ASSETS: readonly SinaQuoteAsset[] = [
@@ -389,6 +358,13 @@ export interface SinaEtfQuotesPayload {
 /** 指数成分（GBK HTML 回退源）。 */
 export const SINA_INDEX_CONSTITUENTS_DATASET = 'sina:index-constituents';
 
+export const SINA_BOARD_MEMBERS_DATASET = 'sina:board-members';
+export const SINA_BOARD_QUOTE_DATASET = 'sina:board-quote';
+
+export function isSinaBoard(code: unknown): code is string {
+  return typeof code === 'string' && /^(?:new|gn)_[A-Za-z0-9]{1,48}$/.test(code);
+}
+
 /** 成分页的基础 URL；`indexid=` 后面接 6 位指数代码。 */
 export const SINA_COMPONENT_URL =
   'https://vip.stock.finance.sina.com.cn/corp/view/vII_NewestComponent.php';
@@ -407,6 +383,10 @@ export interface SinaConstituentRow {
 export interface SinaIndexConstituentsPayload {
   readonly index: string;
   readonly rows: readonly SinaConstituentRow[];
+  /** 新浪分页间有重复代码，不能保证覆盖全部成分。 */
+  readonly partial?: true;
+  /** 跨页去重移除的行数，不能据此推算缺少哪些成分。 */
+  readonly duplicateCount?: number;
 }
 
 /** ETF 期权链（新浪；含希腊字母与隐含波动率，可点名月份或一次取全部）。 */
@@ -575,12 +555,16 @@ export const SINA_CONCEPT_BOARDS_URL = 'https://vip.stock.finance.sina.com.cn/q/
 
 /** 一个行业板块。 */
 export interface SinaSectorRow {
-  /** 新浪的行业代码（如 `new_blhy`）；不是 `BKxxxx`，不能打开东财板块详情。 */
+  /** 成分股均价，非指数点位。 */
+  readonly price?: number;
+  /** 新浪行业或概念节点，保留原始大小写。 */
   readonly code: string;
   readonly name: string;
   readonly changePct: number;
-  /** 领涨股名称。 */
+  /** 领涨股名称和沪深六位代码。 */
   readonly leader?: string;
+  readonly leaderTicker?: string;
+  readonly leaderPct?: number;
   /** 板块成交额（元）。 */
   readonly amount?: number;
 }

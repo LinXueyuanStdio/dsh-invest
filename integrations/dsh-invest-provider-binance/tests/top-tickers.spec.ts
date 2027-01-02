@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { DatasetReadContext, EgressPort } from 'dsh-invest';
+import { createDatasetGate } from '../src/host/dataset-http.ts';
 import { longShort, supportsRatio } from '../src/host/long-short.ts';
 import { createTopTickersDataset, supportsRanking } from '../src/host/top-tickers.ts';
 
@@ -40,6 +41,31 @@ const FIXTURE = [
 ];
 
 describe('binance:top-tickers', () => {
+  it('即使只展示一行也要下载全市场，读取与出站都留足 12 秒且只发包一次', async () => {
+    const calls: Array<number | undefined> = [];
+    const dataset = createDatasetGate()(createTopTickersDataset());
+    const result = await dataset.read({
+      params: { limit: 1 },
+      signal: new AbortController().signal,
+      port: { async fetchJson(_url, init) {
+        calls.push(init?.timeoutMs);
+        return { status: 200, body: FIXTURE };
+      } },
+    });
+    expect(result).toMatchObject({ rows: [{ symbol: 'AAA' }] });
+    expect(dataset.readTimeoutMs).toBe(12_000);
+    expect(calls).toEqual([12_000]);
+  });
+
+  it('区分空表、无目标交易对与全坏行，行数越界不出站', async () => {
+    const fake = portOf([]);
+    await expect(read({ limit: 0 }, fake.port)).rejects.toMatchObject({ code: 'bad-args' });
+    expect(fake.calls).toHaveLength(0);
+    await expect(read({}, fake.port)).resolves.toEqual({ rows: [] });
+    await expect(read({}, portOf([FIXTURE[1]]).port)).resolves.toEqual({ rows: [] });
+    await expect(read({}, portOf([{ symbol: 'BTCUSDT' }]).port)).rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
   it('过滤 USDT 对、按涨幅排序、同一币种只留一行', async () => {
     const fake = portOf(FIXTURE);
     const payload = await read({ limit: 50, sort: 'gainers' }, fake.port) as {

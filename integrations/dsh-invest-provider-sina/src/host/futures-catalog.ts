@@ -17,7 +17,7 @@ import { SINA_FUTURES_SYMBOLS } from '../shared/futures.ts';
 
 /**
  * 期货目录切面。
- * @returns 一页静态行（24 个连续合约，无需出站）。
+ * @returns 一页静态行，无需出站。
  */
 export function sinaFuturesCatalogFacet(): CatalogFacet {
   return {

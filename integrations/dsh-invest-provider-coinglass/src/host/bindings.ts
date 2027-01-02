@@ -4,13 +4,13 @@
  * 每个绑定只声明「我用哪个 dataset 供哪个场景」；场景的载荷契约与 validator 归
  * `dsh-invest-market` 所有，不在这里重复。
  *
- * 这里**不**给 `available`：场景的可用性检查拿不到 workspace，而用户的 Key 可能只
- * 写在当前工作区的 `.env` 里。缺 Key 时读取会给出 `unconfigured`，卡片照常隐藏。
+ * 绑定注册时接入与 dataset 相同的凭据面，每次选源都按当前工作区判断。
  *
  * @module dsh-invest-provider-coinglass/host/bindings
  */
 
 import type { SceneBinding } from 'dsh-invest';
+import { resolveKey, type CoinglassAuthOptions } from './auth.ts';
 import { PLUGIN_NAME } from '../shared/descriptor.ts';
 import {
   BASIS_DATASET,
@@ -34,3 +34,14 @@ export const COINGLASS_SCENE_BINDINGS: readonly SceneBinding[] = [
   { scene: 'market:crypto-exchange-balance', sceneVersion: 1, source: EXCHANGE_BALANCE_LIST_DATASET, plugin: PLUGIN_NAME },
   { scene: 'market:crypto-basis', sceneVersion: 1, source: BASIS_DATASET, plugin: PLUGIN_NAME },
 ];
+
+/** 旧宿主无参调用时无法判断工作区 .env，保留候选，等 dataset 读取时再校验。 */
+export function coinglassSceneBindings(auth: CoinglassAuthOptions): readonly SceneBinding[] {
+  const available: SceneBinding['available'] = async ctx => {
+    if (ctx === undefined) return true;
+    return (await resolveKey({
+      ...auth, ...(ctx.workspace === undefined ? {} : { workspaceRoot: ctx.workspace }),
+    })) !== undefined;
+  };
+  return COINGLASS_SCENE_BINDINGS.map(binding => ({ ...binding, available }));
+}

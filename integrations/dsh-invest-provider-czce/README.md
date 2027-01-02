@@ -48,7 +48,12 @@ dataset:  czce:position-rank    会员成交量 / 持买单 / 持卖单前 20 �
 `czce:option-daily` 与 `czce:position-rank` **必须给 `product`**：这两个面整表会超过 512 KiB 的载荷上限。
 `czce:position-rank` 另接受 `level`（`product` / `contract`，缺省 `contract`），决定按品种还是按单个合约排名。
 
+## 请求频率
+
+每个接口的轮询下限和读缓存均为 6 小时。指定日期只读一个文件，缺省依次检查当天和之前 14 天，最多请求 15 个文件。找到符合条件的数据、被限流或被取消后停止回看。
+
 ## 已知边界
 
 - 只有日频横截面：没有按合约铺开的历史序列（那是 venue 的 `history` 面，本包不注册）。
 - 排名只取上游的前 20 名，不做全会员统计。
+- 指定日期的文件已发布但缺少所选品种或粒度时返回 `not-covered`。排名文件缺少品种或合约分段标记时返回 `upstream-error`。

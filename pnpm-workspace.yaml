@@ -31,7 +31,7 @@ overrides:
   ws@8.22.0: 8.23.1
   path-to-regexp@6.1.0: 6.3.0
   '@tailwindcss/typography@0.5.20>postcss-selector-parser': 6.1.6
-  tar@7.5.24: 8.0.2
+  tar@7.5.24: 8.2.3
   cross-spawn@7.0.6: 7.1.2
   css-what@7.0.0: 8.1.0
   # Blume 2.3.2 的 EPUB 与 SVGO 仍依赖旧选择器。domutils 4 不再导出 isTag，
@@ -40,9 +40,9 @@ overrides:
   epub-gen-memory@1.1.2>htmlparser2: 12.0.0
   epub-gen-memory@1.1.2>domutils: 4.1.2
   svgo@4.1.0>css-select: 7.0.0
-  minimatch@5.1.9: 11.0.10
-  minimatch@9.0.9: 11.0.10
-  minimatch@11.0.9: 11.0.10
+  minimatch@5.1.9: 11.0.30
+  minimatch@9.0.9: 11.0.30
+  minimatch@11.0.9: 11.0.30
 
 # pnpm 11 的 `minimumReleaseAge` 默认 24 小时:发布不足一天的版本**不会被解析**,
 # 已经写进 lockfile 的也会让 `--frozen-lockfile` 直接红。

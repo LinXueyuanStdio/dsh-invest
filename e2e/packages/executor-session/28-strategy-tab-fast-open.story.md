@@ -24,7 +24,7 @@ Owner: 待认领
 | 用户 | 右侧栏「投资」tab → 一级导航「策略」（`data-nav-id="strategy"`） | 点下去就“有反应” |
 | 用户 | 上次停在某个策略 / 某个 Executor Session | 回来时路径恢复，但**先有内容再有恢复** |
 | 界面 | `TradingWorkspacePage` → 列表 / 策略详情；`pages.open` → Executor Session 整页 | 每一层都有自己的首帧，不等下一层 |
-| agent | `invest_action list_actions {auto_open_path:'strategy'}` | 面板打开不应依赖某一次慢请求 |
+| agent | `invest_action list_actions {autoOpenPath:'strategy'}` | 面板打开不应依赖某一次慢请求 |
 
 这个故事的边界：**打开路径**。下单、审批、账本正确性不在本故事里。
 

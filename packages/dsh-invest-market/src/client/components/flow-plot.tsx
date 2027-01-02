@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { MarketArt } from './market-art.tsx';
 import { formatAmount, formatPct, toneOf } from '../format.ts';
 import type { Translate } from '../i18n.ts';
 
@@ -12,6 +13,7 @@ function quadrant(p: Point) {
 /** Keep indices in source order, including rows without both measures in the default view. */
 export function useFlowPlot<T extends { name: string; changePct?: number }>(
   rows: readonly T[], flowOf: (row: T) => number | undefined, t: Translate, locale: string,
+  kind: 'flow' | 'netBuy' | 'sector' = 'flow',
 ) {
   const [key, select] = useState('');
   const points = rows.map(row => {
@@ -27,17 +29,18 @@ export function useFlowPlot<T extends { name: string; changePct?: number }>(
   if (valid.length < 3) return { visible, plot: null };
   const x = Math.max(...valid.map(p => Math.abs(p.changePct)));
   const y = Math.max(...valid.map(p => Math.abs(p.flow)));
-  const plot = <div className="dsh-invest-market-lens">
-    <div className="dsh-invest-market-lens-caption">
-      <b>{t('lens.flow')}</b>
-      <span>±{x.toFixed(2)}% × ±{formatAmount(y, locale)}</span>
+  const plot = <div className="dsh-invest-market-lens" data-market="flow">
+    <div className="dsh-invest-market-feature">
+      <MarketArt motif="flow"/>
+      <span>→ {t('lens.change')} ±{x.toFixed(2)}%</span>
+      <span>↑ {t('lens.' + kind)} ±{formatAmount(y, locale)}</span>
     </div>
     <div className="dsh-invest-market-plot">
       <svg viewBox="0 0 220 108" aria-hidden="true">
         <path d="M5 54H215M110 4V104" stroke="var(--market-muted)" strokeDasharray="3 2" />
         <path d="M106 8l4 -4 4 4M211 50l4 4 -4 4" fill="none" stroke="var(--market-muted)" />
         {valid.map((p, i) => <circle key={i} cx={110 + 98 * p.changePct / (x || 1)} cy={54 - 44 * p.flow / (y || 1)}
-          r="4.4" data-tone={toneOf(p.flow)} stroke="var(--market-card)" fill="currentColor"
+          r="4" data-tone={toneOf(p.flow)} stroke="var(--market-sheet)" fill="currentColor"
           opacity={!active || quadrant(p) === active ? .85 : .15}>
           <title>{p.name} · {formatPct(p.changePct)} · {formatAmount(p.flow, locale)}</title>
         </circle>)}

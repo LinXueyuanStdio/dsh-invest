@@ -16,16 +16,18 @@
  */
 
 import { ModuleGrid, ModuleTile } from './module-slot.tsx';
-import { CARD_SCENES } from '../card-scenes.ts';
+import type { ModulePrefsView } from '../module-prefs.ts';
+import { useDatasetSources } from './card-sources.tsx';
+import { ModuleHandle } from './module-handle.tsx';
 import { PriceBars } from './rank-bars.tsx';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { DayRange } from './day-range.tsx';
 import { formatAmount, formatEtfPrice, formatPct, toneOf, type Tone } from '../format.ts';
-import type { Translate } from '../i18n.ts';
+import type { LocaleSource, Translate } from '../i18n.ts';
 import type { DatasetState } from '../use-dataset.ts';
 import type { EtfQuoteRow, EtfQuotesPayload } from '../market-data.ts';
 import {
-  Chip,
+  CardHeading,
   EmptyState,
   SectionBody,
   SkeletonRows,
@@ -125,27 +127,26 @@ function Lane(props: {
 }): ReactNode {
   const { lane, active, locale, t, onOpen } = props;
   const tone = laneTone(lane.id);
+  const sources = useDatasetSources([lane.state], t);
   const chip = dataChip(t, lane.state, locale);
   const retry = retryActionOf(t, lane.state);
   return (
     <section
       className="dsh-invest-market-etf-lane"
+      {...sources.events}
       data-lane={lane.id}
       data-module={lane.module}
       data-active={active ? 'true' : 'false'}
       aria-label={lane.title}
+      aria-busy={lane.state.status === 'loading' || undefined}
     >
       <header className="dsh-invest-market-etf-lane-head">
         <span className={`dsh-invest-market-etf-lane-mark ${toneClass(tone)}`} aria-hidden="true" />
-        <h4 className="dsh-invest-market-etf-lane-title">{lane.title}</h4>
-        <span className="dsh-invest-market-etf-lane-tools">
-          {chip === undefined ? null : <Chip spec={chip} />}
-          {retry === undefined ? null : (
-            <button type="button" className="dsh-invest-market-chip is-action" onClick={retry.onClick}>
-              {retry.label}
-            </button>
-          )}
-        </span>
+        <CardHeading source={sources.label} chips={chip ? [chip] : []} retry={retry}>
+          <h4 className="dsh-invest-market-etf-lane-title">{lane.title}</h4>
+        </CardHeading>
+        {sources.menu}
+        <ModuleHandle title={lane.title} />
       </header>
       <PriceBars rows={rowsOf(lane.state)} t={t} locale={locale} turnover={lane.id === 'amount'} />
       <LaneColumns t={t} />
@@ -268,6 +269,8 @@ function BoardSummary(props: {
  * @returns 行情板。
  */
 export function EtfBoard(props: {
+  readonly prefs: ModulePrefsView;
+  readonly localeSource: LocaleSource;
   readonly lanes: readonly EtfLaneSpec[];
   readonly locale: string;
   readonly t: Translate;
@@ -300,9 +303,9 @@ export function EtfBoard(props: {
         </div>
       )}
       <div className="dsh-invest-market-etf-lanes" data-lanes={String(lanes.length)}>
-        <ModuleGrid columns={lanes.length}>
+        <ModuleGrid columns={lanes.length} localeSource={props.localeSource}>
           {lanes.map((lane) => (
-            <ModuleTile key={lane.id} id={`etf.${lane.id}`} scenes={CARD_SCENES[`etf.${lane.id}`]} current={lane.id === active.id}>
+            <ModuleTile key={lane.id} id={`etf.${lane.id}` as const} prefs={props.prefs} current={lane.id === active.id}>
               <Lane
                 lane={lane}
                 active={lane.id === active.id}

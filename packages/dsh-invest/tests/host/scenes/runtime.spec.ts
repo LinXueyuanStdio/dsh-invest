@@ -66,6 +66,7 @@ function makeRuntime(options: {
     stats,
     reader,
     providerOf: (id) => byId.get(id),
+    credentialProvider: source => source.split(':')[0],
     now: clock,
     ...(options.excluded === undefined
       ? {}
@@ -103,6 +104,61 @@ describe('SceneRuntime', () => {
       .toEqual([{ at: 0, ms: 0, outcome: 'ok' }]);
     harness.reader.dispose();
     harness.stats.dispose();
+  });
+
+  it.each([
+    { reason: '只有一个绑定', bindings: [binding('sina:global')], excluded: [] },
+    {
+      reason: '备选未配置',
+      bindings: [binding('sina:global'), { ...binding('alt:global'), available: () => false }],
+      excluded: [],
+    },
+    {
+      reason: '备选不覆盖当前参数',
+      bindings: [binding('sina:global'), { ...binding('alt:global'), supports: () => false }],
+      excluded: [],
+    },
+    {
+      reason: '用户排除备选',
+      bindings: [binding('sina:global'), binding('alt:global')],
+      excluded: ['alt:global'],
+    },
+  ])('$reason：强刷失败只尝试一次，保留原错误且只记一次失败', async ({ bindings, excluded }) => {
+    const first = vi.fn(async () => { throw new FeedError('rate-limited', 'quota'); });
+    const other = vi.fn(async () => ({ ok: true }));
+    const harness = makeRuntime({
+      providers: [provider('sina:global', first), provider('alt:global', other)],
+      bindings,
+      excluded,
+    });
+    try {
+      const result = await harness.runtime.read('market:global', {}, { topic: 't1', force: true });
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(other).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ ok: false, error: { code: 'rate-limited', providerId: 'sina:global' } });
+      expect(harness.stats.window('market:global', 1, 'sina:global', 10, 0)).toHaveLength(1);
+    } finally {
+      harness.reader.dispose();
+      harness.stats.dispose();
+    }
+  });
+
+  it('用户排除全部候选时仍可强刷，首源失败只回退到另一源', async () => {
+    const first = vi.fn(async () => { throw new Error('down'); });
+    const other = vi.fn(async () => ({ ok: true }));
+    const harness = makeRuntime({
+      providers: [provider('sina:global', first), provider('alt:global', other)],
+      excluded: ['sina:global', 'alt:global'],
+    });
+    try {
+      const result = await harness.runtime.read('market:global', {}, { topic: 't1', force: true });
+      expect(result).toMatchObject({ ok: true, source: 'alt:global', degraded: true });
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(other).toHaveBeenCalledTimes(1);
+    } finally {
+      harness.reader.dispose();
+      harness.stats.dispose();
+    }
   });
 
   it('首选失败时顺序回退第二个候选，两次尝试各记一条样本', async () => {
@@ -474,7 +530,7 @@ describe('SceneRuntime 候选可用性', () => {
       availabilityTimeoutMs: 20,
     });
     const result = await harness.runtime.read('market:global', {}, { topic: 't-hang' });
-    expect(result).toMatchObject({ ok: false, error: { code: 'unconfigured' } });
+    expect(result).toMatchObject({ ok: false, error: { code: 'upstream-error' } });
     expect(readA).not.toHaveBeenCalled();
     harness.reader.dispose();
     harness.stats.dispose();
@@ -519,6 +575,69 @@ describe('SceneRuntime 配置快照', () => {
 });
 
 describe('SceneRuntime 可用性诊断', () => {
+  it('工作区凭据独立，预检、读端和诊断使用同一个工作区，变更后重新检查', async () => {
+    const ready = new Set(['ws-a']);
+    const read = vi.fn(async ({ workspace }: { workspace?: string }) => ({ ok: true, workspace }));
+    const harness = makeRuntime({
+      providers: [{ ...provider('a:one', async () => ({})), read }],
+      bindings: [{ ...binding('a:one'), available: async ctx => ready.has(ctx?.workspace ?? '') }],
+    });
+    const { runtime } = harness;
+    expect(await runtime.configured?.('market:global', {}, 'ws-b')).toBe(false);
+    expect(await runtime.read('market:global', {}, { topic: 'a', workspace: 'ws-a' }))
+      .toMatchObject({ ok: true, data: { workspace: 'ws-a' } });
+    expect(runtime.report('market:global', 'ws-a')?.next).toBe('a:one');
+    expect(runtime.reports('ws-b')[0]).toMatchObject({ next: null, reason: 'unconfigured' });
+    expect(await runtime.read('market:global', {}, { topic: 'b', workspace: 'ws-b' }))
+      .toMatchObject({ ok: false, error: { code: 'unconfigured' } });
+    expect(await runtime.configured?.('market:global', {})).toBe(false);
+    expect(read).toHaveBeenCalledTimes(1);
+    ready.add('ws-b');
+    expect(await runtime.configured?.('market:global', {}, 'ws-b')).toBe(true);
+    expect(runtime.report('market:global', 'ws-b')?.next).toBe('a:one');
+    expect(runtime.report('market:global')?.next).toBeNull();
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
+  it.each(['auto', 'declared', 'pinned'] as const)('%s 所有候选或手动源不覆盖时，不误报缺凭据', async mode => {
+    const read = vi.fn(async () => ({ ok: true }));
+    const harness = makeRuntime({
+      providers: [provider('a:one', read), provider('b:two', read)],
+      bindings: [
+        { ...binding('a:one'), supports: () => false },
+        { ...binding('b:two'), available: () => mode === 'pinned', supports: () => mode === 'pinned' },
+      ],
+      ...(mode === 'pinned' ? { pinned: 'a:one' } : { mode }),
+    });
+    expect(await harness.runtime.configured?.('market:global', {})).toBeUndefined();
+    expect(await harness.runtime.read('market:global', {}, { topic: 't', force: true }))
+      .toMatchObject({ ok: false, error: { code: 'not-covered' } });
+    expect(read).not.toHaveBeenCalled();
+    expect(harness.stats.window('market:global', 1, 'a:one', 10, 0)).toEqual([]);
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
+  it('免费源不覆盖，但另一个覆盖的源只缺 Key 时可引导配置，保存后可直接读取', async () => {
+    let configured = false;
+    const read = vi.fn(async () => ({ ok: true }));
+    const { runtime, reader, stats } = makeRuntime({
+      providers: [provider('a:one', read), provider('b:two', read)],
+      bindings: [
+        { ...binding('a:one'), supports: () => false },
+        { ...binding('b:two'), available: () => configured },
+      ],
+    });
+    try {
+      expect(await runtime.configured?.('market:global', {})).toBe(false);
+      expect(await runtime.read('market:global', {}, { topic: 't' })).toMatchObject({ ok: false, error: { code: 'unconfigured' } });
+      expect(read).not.toHaveBeenCalled();
+      configured = true;
+      expect(await runtime.read('market:global', {}, { topic: 't' })).toMatchObject({ ok: true, source: 'b:two' });
+    } finally { reader.dispose(); stats.dispose(); }
+  });
+
   it('全未配置：report 标 configured=false、next=null、reason=unconfigured', async () => {
     const harness = makeRuntime({
       providers: [provider('sina:global', async () => ({ ok: true }))],
@@ -609,8 +728,40 @@ describe('SceneRuntime 手动指定', () => {
     const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
     expect(result.ok).toBe(false);
     expect(result.ok ? '' : result.error.code).toBe('unconfigured');
+    expect(await harness.runtime.configured?.('market:global', {})).toBe(false);
+    const report = harness.runtime.report('market:global');
+    expect(report).toMatchObject({ pinned: 'alt:global', next: null, reason: 'unconfigured' });
+    expect(report?.candidates.find(c => c.source === 'alt:global')?.configured).toBe(false);
     expect(other).not.toHaveBeenCalled();
     harness.reader.dispose();
     harness.stats.dispose();
   });
+});
+
+it('菜单保留缺凭据的来源，逐组检查参数，区分检查失败且不发起行情读取', async () => {
+  const read = vi.fn(async () => ({ ok: true }));
+  const { runtime, reader, stats } = makeRuntime({
+    providers: ['a', 'b', 'c', 'd', 'e'].map(id => provider(id + ':data', read)),
+    bindings: [
+      binding('a:data'),
+      { ...binding('b:data'), available: ({ workspace } = {}) => workspace !== '/ws' },
+      { ...binding('c:data'), supports: ({ params }) => (params as { id: string }).id === 'hk' },
+      { ...binding('d:data'), available: () => { throw new Error('offline'); } },
+      binding('e:data'), binding('missing:data'),
+    ],
+    pinned: 'a:data', excluded: ['e:data'],
+  });
+  try {
+    const options = await runtime.choices('market:global', [{ id: 'hk' }, { id: 'cn' }], '/ws');
+    expect(options).toEqual({ mode: 'auto', pinned: 'a:data', candidates: [
+      { source: 'a:data', status: 'available' },
+      { source: 'b:data', status: 'unconfigured', providerId: 'b' },
+      { source: 'c:data', status: 'unsupported' },
+      { source: 'd:data', status: 'blocked' },
+      { source: 'e:data', status: 'excluded' },
+      { source: 'missing:data', status: 'blocked' },
+    ] });
+    expect((await runtime.choices('market:global', [{ id: 'hk' }], '/other'))?.candidates[1]?.status).toBe('available');
+    expect(read).not.toHaveBeenCalled();
+  } finally { reader.dispose(); stats.dispose(); }
 });

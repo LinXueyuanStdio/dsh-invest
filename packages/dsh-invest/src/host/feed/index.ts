@@ -43,7 +43,7 @@ import type { BarsDiskCache } from './bars-cache.ts';
 import { createFlightLedger, type Flight } from './flight.ts';
 import { createLru } from './lru.ts';
 import type { TrafficMeter } from './meter.ts';
-import type { OutboundGuard, Semaphore } from './guard.ts';
+import { QueueLimitError, WORKSPACE_QUEUE_LIMITS, type OutboundGuard, type Semaphore } from './guard.ts';
 import { HostGateError, type HostGate } from './host-gate.ts';
 import { createProxyFetch, parseProxyUrl, type ProxyEndpoint } from './proxy.ts';
 import { openWindows, sessionAt } from './session.ts';
@@ -214,6 +214,8 @@ export class FeedError extends Error {
 
 /** `fetch` 请求的最小面。 */
 export interface FetchJsonInit {
+  /** 读取取消或超时后，排队和重拨都要停止。 */
+  signal?: AbortSignal;
   /** 由调用方核验跳转目的地，避免跨域转发认证头。 */
   redirect?: 'manual';
   method?: string;
@@ -221,6 +223,8 @@ export interface FetchJsonInit {
   body?: string;
   /** 只要原始字节；不解析 JSON/文本。 */
   binary?: true;
+  /** 二进制下载的响应上限，包含解压后的字节。 */
+  maxBytes?: number;
   /**
    * 本次请求的超时（毫秒）；缺省用宿主统一的 {@link DEFAULT_TIMEOUT_MS}。
    *
@@ -230,12 +234,13 @@ export interface FetchJsonInit {
   timeoutMs?: number;
 }
 
-/** `fetch` 的可注入面(比 {@link FetchJson} 多一个 signal)。 */
+/** `fetch` 的可注入面。 */
 export type FetchImpl = (
   input: string,
-  init?: FetchJsonInit & { signal?: AbortSignal },
+  init?: FetchJsonInit,
 ) => Promise<{
   readonly status: number;
+  readonly body?: ReadableStream<Uint8Array> | null;
   readonly headers?: { get(name: string): string | null };
   json(): Promise<unknown>;
   /**
@@ -314,6 +319,23 @@ function transportDetailOf(error: unknown): string {
   return typeof code === 'string' && !base.includes(code) ? `${base}:${code}` : base;
 }
 
+/** 直连的 fetch 会自动解压，按实际读取量限流，不能只看 Content-Length。 */
+async function readLimitedBytes(stream: ReadableStream<Uint8Array>, max: number): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const next = await reader.read();
+    if (next.done) return Buffer.concat(chunks, size);
+    size += next.value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      throw new Error('下载超过大小上限');
+    }
+    chunks.push(next.value);
+  }
+}
+
 /**
  * 用 `fetch` 造一个 {@link FetchJson}。
  *
@@ -385,17 +407,6 @@ export function createFetchJson(
     if (wait !== undefined) {
       throw new FeedError('rate-limited', `${prior}上游请求正在退避，下一轮自动重试。`, { retryAfterMs: wait });
     }
-    if (hostGate !== undefined) {
-      try {
-        await hostGate.acquire(url);
-      } catch (error) {
-        if (error instanceof HostGateError) {
-          throw new FeedError('rate-limited', error.message, { retryAfterMs: error.retryAfterMs });
-        }
-        throw error;
-      }
-    }
-    let signal: AbortSignal | undefined;
     let status = 0;
     let location: string | undefined;
     let raw: string | undefined;
@@ -416,10 +427,23 @@ export function createFetchJson(
        * 十秒的那批就会「还没发出去就超时」—— 而它们还会把这条端点推进 60 秒冷却,
        * 于是慢链路上图表会整分钟不动。这正是要消灭的那种假失败。
        */
-      const dial = (): Promise<Awaited<ReturnType<FetchImpl>>> => {
-        signal = AbortSignal.timeout(requestTimeoutMs);
+      const dial = async (): Promise<Awaited<ReturnType<FetchImpl>>> => {
+        init?.signal?.throwIfAborted();
+        // 排并发队列期间，同主机的其它请求可能刚收到 429。
+        const remaining = hostGate?.cooling(url) || guard?.admit(url);
+        if (remaining) {
+          throw new FeedError('rate-limited', '上游请求正在退避，下一轮自动重试。', { retryAfterMs: remaining });
+        }
+        const timeout = AbortSignal.timeout(requestTimeoutMs);
+        const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
         dials += 1;
-        return doFetch(url, { ...init, signal });
+        const response = await doFetch(url, { ...init, signal });
+        // 在释放并发名额前记退避，不等响应体读取完毕。
+        if (response.status === 429 || response.status >= 500) {
+          guard?.fail(url, `HTTP ${response.status}`);
+          hostGate?.fail(url, `HTTP ${response.status}`, response.headers?.get('retry-after'));
+        }
+        return response;
       };
       /*
        * 重拨在 `guard.fail` 之前:一次抖动不该把这条端点关进 2 秒冷却,否则
@@ -433,7 +457,11 @@ export function createFetchJson(
       const dialWithRetry = async (): Promise<Awaited<ReturnType<FetchImpl>>> => {
         for (let left = attempts; ; left -= 1) {
           try {
-            return await (semaphore === undefined ? dial() : semaphore.run(dial));
+            if (hostGate) await hostGate.acquire(url, init?.signal);
+            // 有读取预算的任务在工作区并发队列中同样需要有界等待。
+            return await (semaphore === undefined
+              ? dial()
+              : semaphore.run(dial, init?.signal, init?.signal ? WORKSPACE_QUEUE_LIMITS : undefined));
           } catch (error) {
             if (left <= 1 || !isDroppedConnection(error)) throw error;
           }
@@ -449,11 +477,13 @@ export function createFetchJson(
          * 官方文件（xls/xlsx/GBK HTML）不是 JSON：`text()` 会按 UTF-8 解码，
          * 中文字节与二进制都会丢。这里只要原始字节，body 保持 undefined。
          */
-        if (typeof response.arrayBuffer === 'function') {
+        if (init.maxBytes !== undefined && response.body) {
+          bytes = await readLimitedBytes(response.body, init.maxBytes);
+        } else if (typeof response.arrayBuffer === 'function') {
           try {
             bytes = new Uint8Array(await response.arrayBuffer());
           } catch (error) {
-            if (isAbortError(error)) throw error;
+            if (isAbortError(error) || init.maxBytes !== undefined) throw error;
             bytes = undefined;
           }
         } else if (typeof response.text === 'function') {
@@ -463,6 +493,9 @@ export function createFetchJson(
             if (isAbortError(error)) throw error;
             bytes = undefined;
           }
+        }
+        if (init.maxBytes !== undefined && bytes !== undefined && bytes.byteLength > init.maxBytes) {
+          throw new Error('下载超过大小上限');
         }
       } else if (typeof response.text === 'function') {
         try {
@@ -488,6 +521,14 @@ export function createFetchJson(
         }
       }
     } catch (error) {
+      if (init?.signal?.aborted) throw new FeedError('cancelled', '上游请求已取消');
+      if (error instanceof QueueLimitError) {
+        throw new FeedError('rate-limited', error.message, { retryAfterMs: WORKSPACE_QUEUE_LIMITS.queueWaitMs });
+      }
+      if (error instanceof HostGateError) {
+        throw new FeedError('rate-limited', error.message, { retryAfterMs: error.retryAfterMs });
+      }
+      if (error instanceof FeedError && error.code === 'rate-limited') throw error;
       // 超时与网络错误都是「暂时性」:退避它,别让 5 秒一轮的调用方把它变成风暴。
       const detail = transportDetailOf(error);
       const failure = isAbortError(error) ? '上游请求超时'
@@ -517,30 +558,24 @@ export function createFetchJson(
           // 替身没有 `text()`:只能按序列化后的长度估,量级对了就够诊断。
           ? (body === undefined ? 0 : Buffer.byteLength(JSON.stringify(body), 'utf8'))
           : Buffer.byteLength(raw, 'utf8');
-      meter?.record({
+      if (dials > 0) meter?.record({
         host: hostOf(url),
         route,
         requestBytes: typeof init?.body === 'string' ? Buffer.byteLength(init.body, 'utf8') : 0,
         responseBytes,
         ok: status >= 200 && status < 300,
       });
-      telemetry?.('feed.request', {
+      if (dials > 0) telemetry?.('feed.request', {
         host: hostOf(url),
         route,
         ok: status >= 200 && status < 300,
         bytes: responseBytes,
       });
     }
-    /*
-     * 状态码也是失败的一种:429 是交易所明说「别来了」,5xx 是它自己坏了。
-     * 4xx 里的其余(400/404)是调用方的错 —— 退避它只会把参数错误藏起来。
-     */
+    // 并发的旧响应不能清掉另一条请求刚触发的退避。
     if (status >= 200 && status < 300) {
-      guard?.succeed(url);
-      hostGate?.succeed(url);
-    } else if (status === 429 || status >= 500) {
-      guard?.fail(url, `HTTP ${status}`);
-      hostGate?.fail(url, `HTTP ${status}`);
+      if (guard?.admit(url) === undefined) guard?.succeed(url);
+      if (hostGate?.cooling(url) === 0) hostGate.succeed(url);
     }
     return {
       status, body,
@@ -819,7 +854,7 @@ export interface HostFeed {
    * 失败以 `FeedError` reject:源不可枚举是 `not-covered`,上游挂了是
    * `upstream-error` —— 两者在界面上是「这个源没有列表」与「稍后重试」的区别。
    */
-  symbols(venue: string): Promise<FeedSymbolsResult>;
+  symbols(venue: string, market?: string): Promise<FeedSymbolsResult>;
   /**
    * 一个标的的元数据(最小价格变动等),给引擎的 `syminfo.*` 与价格轴小数位用。
    *
@@ -1388,13 +1423,14 @@ async function fetchSymbols(
  */
 async function fetchSymbolsSdk(
   venue: Venue,
-  symbols: (ports: { readonly fetchJson: FetchJson }) => Promise<readonly VenueSymbol[]>,
+  symbols: NonNullable<Venue['symbols']>,
   fetchJson: FetchJson,
   now: () => number,
+  market?: string,
 ): Promise<FeedSymbolsResult> {
   let list: readonly VenueSymbol[];
   try {
-    list = await symbols({ fetchJson });
+    list = await symbols({ fetchJson }, market);
   } catch (error) {
     // 出站守卫已经给出退避时间，交给 SDK 再分类会丢掉 429 和重试提示。
     if (error instanceof FeedError) throw error;
@@ -1465,7 +1501,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
    * @param venueId - venue id。
    * @returns 标的列表与缓存时刻。
    */
-  const symbolsOf = async (venueId: string): Promise<FeedSymbolsResult> => {
+  const symbolsOf = async (venueId: string, market?: string): Promise<FeedSymbolsResult> => {
     const venue = venues.find((candidate) => candidate.id === venueId);
     // 多市场的 slot 独立刷新，单个市场到齐并不意味着整份 venue 目录已就绪。
     if (options.catalogSymbols !== undefined && venue?.markets?.length === 1) {
@@ -1480,10 +1516,13 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
       throw new FeedError('not-covered', `${venue.id} 不提供标的列表。`);
     }
     const request = sdkSymbols === undefined ? venue.symbolsRequest!() : undefined;
-    const key = request === undefined ? `sdk:${venue.id}` : symbolKeyOf(request);
+    // 只给多市场 SDK 分开枚举和缓存。全量目录与单个市场不能共用单飞结果。
+    const scope = venue.markets && venue.markets.length > 1 ? market : undefined;
+    if (scope && !venue.markets?.includes(scope)) throw new FeedError('not-covered', '未知市场 ' + scope);
+    const key = request === undefined ? 'sdk:' + JSON.stringify([venue.id, scope]) : symbolKeyOf(request);
     /* 没有目录快照时：同步取一次，内存缓存 1 小时。 */
     const fetchAndStore = (): Promise<FeedSymbolsResult> => flights.run(`symbols\u0000${key}`, () => (request === undefined
-      ? fetchSymbolsSdk(venue, sdkSymbols!, fetchJsonFor(venue.id), now)
+      ? fetchSymbolsSdk(venue, sdkSymbols!, fetchJsonFor(venue.id), now, scope)
       : fetchSymbols(venue, request, fetchJsonFor(venue.id), now))
       .then(async (result) => {
         symbolCache.set(key, {
@@ -1502,7 +1541,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
      * 「图能画的」天然一致;空或失败才落回磁盘/上游。
      */
     const lakeMap = venue.lake;
-    if (lakeMap !== undefined && options.lakeIndex !== undefined) {
+    if (scope === undefined && lakeMap !== undefined && options.lakeIndex !== undefined) {
       try {
         const rows = await options.lakeIndex({ venue: lakeMap.venue, marketType: lakeMap.marketType });
         if (rows !== undefined && rows.length > 0) {
@@ -1651,7 +1690,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
       || (venue.symbolsRequest !== undefined && venue.parseSymbols !== undefined);
     if (enumerable) {
       try {
-        const result = await symbolsOf(venueId);
+        const result = await symbolsOf(venueId, wantedMarket);
         /*
          * 目录行没声明市场的源（腾讯的 `Venue.symbols` 就是）不该因为给了市场就
          * 查不到：只有**行上写了别的市场**才算不匹配。
@@ -1792,8 +1831,8 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
       return symbolInfoOf(venueId, ticker, market);
     },
 
-    symbols(venueId) {
-      return symbolsOf(venueId);
+    symbols(venueId, market) {
+      return symbolsOf(venueId, market);
     },
 
     /*

@@ -84,7 +84,7 @@ export async function packPlugin(cwd, destination, env) {
 }
 
 /** 启动 dsh web 并解析带 token 的 URL。 */
-export function startDsh({ dshHome, workspace, pnpmDir, env = process.env, root = process.cwd(), tls }) {
+export function startDsh({ dshHome, workspace, pnpmDir, env = process.env, tls }) {
   const launch = launchCommand(resolveDshBin(env), ['web', '--no-open', '--port', '0',
     ...(tls ? ['--tls-cert', tls.cert, '--tls-key', tls.key] : [])]);
   const child = spawn(launch.command, launch.args, {
@@ -97,10 +97,8 @@ export function startDsh({ dshHome, workspace, pnpmDir, env = process.env, root 
       DSH_INVEST_WORKSPACE: workspace,
       // 一拍 5 分钟太长：e2e 的每条用例都在等下一拍结算。
       DSH_INVEST_LAKE_TICK_MS: env['DSH_INVEST_LAKE_TICK_MS'] ?? '3000',
-      // 指标库官方源用仓库里的 fixture，避免 e2e 首次打开去 GitHub 拉 143 份 Pine。
+      // 第三方指标库用本地 fixture，官方指标从插件包读取。
       DSH_E2E_ALLOW_LOOPBACK_SOURCES: '1',
-      DSH_INVEST_INDICATOR_OFFICIAL_INDEX: env['DSH_INVEST_INDICATOR_OFFICIAL_INDEX']
-        ?? join(root, 'packages', 'dsh-invest-indicator', 'tests', 'fixtures', 'official', 'index.json'),
       ...(pnpmDir === undefined ? {} : { PATH: `${pnpmDir}${delimiter}${env.PATH ?? ''}` }),
     },
     stdio: ['ignore', 'pipe', 'pipe'],

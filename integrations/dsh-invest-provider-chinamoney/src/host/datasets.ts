@@ -30,7 +30,7 @@ import {
   type ShiborRow,
   type RepoKind,
 } from '../shared/datasets.ts';
-import { ChinamoneyError, parseRepoFixingCsv } from './parse.ts';
+import { ChinamoneyError, isDay, parseRepoFixingCsv } from './parse.ts';
 
 /** 出站面只用到 fetchJson。 */
 type Port = Pick<EgressPort, 'fetchJson'>;
@@ -149,7 +149,7 @@ export function parseCcpr(body: unknown): CcprPayload {
   const match = typeof lastDate === 'string'
     ? /^(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})$/u.exec(lastDate.trim())
     : null;
-  if (match === null) {
+  if (match === null || !isDay(match[1]!) || Number(match[2]) > 23 || Number(match[3]) > 59) {
     throw new ChinamoneyError('upstream-error', `中国货币网中间价的发布时间认不出：${String(lastDate)}`);
   }
 
@@ -196,7 +196,7 @@ export function parseShibor(body: unknown): ShiborPayload {
   const match = typeof showDate === 'string'
     ? /^(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})$/u.exec(showDate.trim())
     : null;
-  if (match === null) {
+  if (match === null || !isDay(match[1]!) || Number(match[2]) > 23 || Number(match[3]) > 59) {
     throw new ChinamoneyError('upstream-error', `中国货币网 SHIBOR 的发布时刻认不出：${String(showDate)}`);
   }
 

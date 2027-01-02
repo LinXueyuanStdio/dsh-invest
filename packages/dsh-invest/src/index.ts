@@ -35,7 +35,7 @@
 
 import type { VenueInfo } from './shared/invest/index.ts';
 import type { HostGateSnapshot } from './host/feed/host-gate.ts';
-import type { OnboardingState, InvestmentProfile, OnboardingAnswers, OnboardingTemplate } from './shared/onboarding.ts';
+import { preferredMarketsOf, type OnboardingState, type InvestmentProfile, type OnboardingAnswers, type OnboardingTemplate } from './shared/onboarding.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import { readdir, readFile, rm } from 'node:fs/promises';
@@ -64,7 +64,7 @@ import {
   provideTelemetry,
 } from './host/observability/index.ts';
 import { trackHttpActions } from './host/observability/actions.ts';
-import { createBroker, thrownCode } from './host/actions/broker.ts';
+import { actionFailure, createBroker } from './host/actions/broker.ts';
 import { validateArgs } from './host/actions/args.ts';
 import { provideInvestActions } from './host/actions/invest-actions.ts';
 import { createActionRegistry, type ActionRegistry } from './host/actions/registry.ts';
@@ -106,6 +106,7 @@ import { createInvestAlertStream } from './host/invest/alerts.ts';
 import { createDatasetHub } from './host/invest/datasets/hub.ts';
 import { createDatasetSnapshotStore } from './host/invest/datasets/snapshot-store.ts';
 import { createDatasetReader } from './host/invest/datasets/read.ts';
+import { createDatasetPort } from './host/invest/datasets/port.ts';
 import { createSceneRuntime } from './host/invest/scenes/runtime.ts';
 import { createSceneArbiter } from './host/invest/scenes/arbiter.ts';
 import { detailReports } from './host/detail/reports.ts';
@@ -116,7 +117,7 @@ import { handleSceneRoute, type SceneRouteDeps } from './host/invest/scenes/rout
 import { handleDatasetRoute, type DatasetRouteDeps } from './host/invest/datasets/routes.ts';
 import { createManifestLive } from './host/invest/live.ts';
 import { openProxiedSocket } from './host/feed/proxy-socket.ts';
-import { createInvestRouter, createRouterStats, type RouterStats } from './host/invest/router.ts';
+import { createInvestRouter, createRouterStats, type QuoteUnavailable, type RouterStats } from './host/invest/router.ts';
 import { createIntradayWatch, type IntradayWatch } from './host/invest/intraday-watch.ts';
 import { createRouterQueryFacade } from './host/invest/feed-facade.ts';
 import { handleRouterRoute } from './host/invest/routes.ts';
@@ -141,6 +142,10 @@ import { createRuntimeSources } from './host/sources/runtime.ts';
 import { createMergedDetailRegistry } from './host/detail/merged.ts';
 import { registerDetailActions } from './host/detail/actions.ts';
 import { registerCatalogActions } from './host/catalog/actions.ts';
+import { registerDataSearch } from './host/data/search.ts';
+import { registerResourceActions } from './host/data/resources.ts';
+import { readUnderlyings } from './host/data/underlyings.ts';
+import { rateLimitDataset, registerDataSubscriptionActions } from './host/data/subscriptions.ts';
 import { createDetailService, type DetailService } from './host/detail/service.ts';
 import { providePageScenes } from './host/invest/page-scenes.ts';
 import { createDetailDatasets } from './host/detail/datasets.ts';
@@ -238,7 +243,7 @@ import { createExecutorMembership } from './host/trading/executor-session-servic
 import { createExecutorSessionHost, type ExecutorSessionHost } from './host/trading/executor-session-host.ts';
 import { pruneDeadLinks } from './host/trading/executor-link-view.ts';
 import { buildExecutorSessionHeader, scheduleOfHeader } from './host/trading/executor-session-header.ts';
-import { defaultPaperRiskLimits, strategySessionDefaults } from './host/trading/executor-session-create.ts';
+import { defaultPaperRiskLimits, strategySessionDefaults, strategySessionPolicies } from './host/trading/executor-session-create.ts';
 import { recordStrategySession } from './host/trading/strategy-sessions.ts';
 import { createExecutorSessionMarket, type ExecutorSessionMarket } from './host/trading/executor-session-market.ts';
 import { createPineSignalWatch, type PineSignalWatch } from './host/trading/executor-session-pine.ts';
@@ -254,7 +259,7 @@ import { timeframeMsOf } from './shared/timeframe.ts';
 import { createLiveBarRecorder, type LiveBarRecorder } from './host/trading/live-bar-recorder.ts';
 import { EQUITY_LIVE_POINTS, buildEquityHistory, pageEquity, positionMarksOf, type AccountEquityPoint, type EquityPage, type EquityQuery } from './host/trading/executor-session-equity.ts';
 import { reconcileSession } from './host/trading/executor-session-reconcile.ts';
-import { paperTradingAccountOf } from './host/trading/executor-session-paper-account.ts';
+import { paperMarginModes, paperTradingAccountOf } from './host/trading/executor-session-paper-account.ts';
 import { createExecutorRiskGate } from './host/trading/executor-session-risk.ts';
 import { shouldWakeOnSubmit } from './host/trading/executor-session-contract.ts';
 import { executorIdentityOf } from './host/trading/executor-host.ts';
@@ -292,7 +297,6 @@ import { createInvestUpdateService } from './host/update/index.ts';
 import type { InvestUpdateSnapshot } from './shared/update.ts';
 import { hostProviderOf, isHttpUrl, providerProxyOf, type InvestSettings, type ProxySettings } from './shared/settings.ts';
 import { testProxyConnection } from './host/feed/egress.ts';
-import { InvestStore, storageDomainFaceOf, type StorageStatus } from './host/storage/index.ts';
 import {
   createWorkspaceResolver,
   sessionQueryOf,
@@ -521,6 +525,8 @@ export type {
   VenueId, MarketFamily, ContractSpec, InstrumentRef, SeriesKey, MarketKey,
 } from './shared/invest/index.ts';
 export type { InvestRuntime, InvestSeam, InvestStats, VenueHandle, InvestHostCtx } from './host/invest/runtime.ts';
+/** ctx.investMarket 的只读服务，目录可能晚于服务就绪。 */
+export type { InvestMarketCatalog, InvestMarketSeam } from './host/invest/index.ts';
 export type {
   InvestLogger,
   LoggerHolderLike,
@@ -990,13 +996,12 @@ export function actionFaceOf(registry: ActionRegistry): HostActionFace {
       if (action === undefined || action.side !== 'host') {
         return failure('action-unknown', `没有这个宿主动作:${name}。`);
       }
-      const invalid = validateArgs(action.args, args);
+      const invalid = validateArgs(action.args, args, name);
       if (invalid !== undefined) return failure('bad-args', invalid);
       try {
         return { ok: true, result: await action.run(args, context) };
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        return failure(thrownCode(error) ?? 'script-error', `${action.name} 执行失败:${message}`);
+        return actionFailure(name, error);
       }
     },
   };
@@ -1032,7 +1037,7 @@ export interface InvestHandlerExtras {
       readonly market?: string;
     },
     workspace?: string,
-  ) => Promise<{ readonly ticker: string; readonly price: number; readonly changePct?: number; readonly quoteVolume?: number; readonly open?: number; readonly high?: number; readonly low?: number; readonly prevClose?: number; readonly volume?: number } | undefined>;
+  ) => Promise<{ readonly ticker: string; readonly price: number; readonly changePct?: number; readonly quoteVolume?: number; readonly open?: number; readonly high?: number; readonly low?: number; readonly prevClose?: number; readonly volume?: number } | QuoteUnavailable | undefined>;
   /**
    * 观测层快照(`/telemetry`)。缺席时该路由回 503。
    */
@@ -2036,7 +2041,7 @@ async function adoptDefaultChartInstrument(
     const charts = await extras?.charts?.(hints);
     if (charts === undefined) return;
     if (await charts.adoptDefaultInstrument()) {
-      extras?.notifyDisplay?.(typeof hints.sessionId === 'string' ? hints.sessionId : undefined, 'chart.set_symbol');
+      extras?.notifyDisplay?.(typeof hints.sessionId === 'string' ? hints.sessionId : undefined, 'chart.set_instrument');
     }
   } catch (error) {
     log.warn(`按市场偏好更新默认图表失败：${describeError(error)}`);
@@ -2272,6 +2277,22 @@ function sendError(
   sendJson(res, status, { error: { code, message } });
 }
 
+/** 保留包根 createInvestHandler 的第二个参数和诊断页读取的旧域状态。 */
+interface StorageStatus {
+  readonly state: 'uninitialized' | 'ready' | 'unavailable';
+  readonly persistent: boolean;
+  readonly storageError: string | null;
+  readonly lastWriteError: string | null;
+}
+
+/** 核心不再打开 dsh_invest。此状态不反映文件读写或自动化任务的存储能力。 */
+const unopenedStorage: StorageStatus = {
+  state: 'uninitialized',
+  persistent: false,
+  storageError: null,
+  lastWriteError: null,
+};
+
 /**
  * /dsh-invest/* 的处理器。
  *
@@ -2296,7 +2317,7 @@ function sendError(
  * 看到的行为不变。
  * @param prefs - 解析后的入口偏好(健康检查里回报**生效值**,便于诊断
  *   「我在设置里改了,到底有没有生效」)。
- * @param storageStatus - 存储状态读取面(可选)。
+ * @param storageStatus - 旧域的诊断状态，省略时响应不含 storage。
  * @param extras - 文档存储等可选依赖。
  * @returns 路由处理器。
  */
@@ -2825,6 +2846,7 @@ export function createInvestHandler(
             const reply = await runChartBacktest(deps, slug, {
               study: body['study'],
               stage: body['stage'],
+              fillMode: body['fillMode'],
               margin: body['margin'],
               source: body['source'],
               inputs: body['inputs'],
@@ -3245,11 +3267,6 @@ export function createInvestHandler(
         stages: LIFECYCLE_STAGES.length,
         locales: SUPPORTED_LOCALES,
         prefs,
-        // 存储状态**恒在**(接上时)。三态自己表达区别,而不是靠字段的有无:
-        //   · `uninitialized` —— 服务还没到,从没尝试打开;
-        //   · `unavailable`   —— 尝试过,失败(原因在 `storageError`);
-        //   · `ready`         —— 打开了。
-        // 消费方因此不需要"字段在不在"这种分支,而那正是最容易写错的一种分支。
         ...(storageStatus === undefined ? {} : { storage: storageStatus() }),
         ...(extras?.executorHealth === undefined ? {} : { executorHealth: extras.executorHealth() }),
         /*
@@ -3565,12 +3582,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      * 指向 dataset 端口：同一份代理/重试/退避，不另开一条。
      */
     fetchBytes: async (url, init) => {
-      const response = await datasetPort.fetchJson(url, {
-        ...(init?.headers === undefined ? {} : { headers: init.headers }),
-        binary: true,
-      });
+      const { workspace, headers, redirect, timeoutMs, maxBytes } = init ?? {};
+      const port = workspace === undefined ? datasetPort : datasetPortFor(workspace);
+      const response = await port.fetchJson(url, { headers, redirect, timeoutMs, maxBytes, binary: true });
       return {
         status: response.status,
+        ...(response.location === undefined ? {} : { location: response.location }),
         ...(response.bytes === undefined ? {} : { bytes: response.bytes }),
       };
     },
@@ -3673,14 +3690,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 「成功返回空」的假端口，那会把配置错误藏起来。
    */
   const datasetFetch: EgressPort['fetchJson'] = async (url, init) => (await runtime.fetchJson())(url, init);
-  const datasetPortFor = (workspace?: string): EgressPort => ({
-    openTcp: async (host, port) => {
-      const { openTcp } = await runtime.fetchJson(workspace === undefined ? {} : { workspace });
-      if (!openTcp) throw new Error('当前工作区没有 TCP 出站能力');
-      return openTcp(host, port);
-    },
-    fetchJson: datasetFetch,
-  });
+  const datasetPortFor = (workspace?: string, signal?: AbortSignal) => createDatasetPort(
+    () => runtime.fetchJson(workspace === undefined ? {} : { workspace }), signal,
+  );
   const datasetPort = datasetPortFor();
   const datasetReader = createDatasetReader({
     port: datasetPort,
@@ -3700,6 +3712,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   });
   const sceneRuntime = createSceneRuntime({
     registry: investRuntime.sceneRegistry(),
+    credentialProvider(source, plugin) {
+      const configs = providerConfigs.list().filter(config =>
+        config.fields.some(field => field.kind === 'secret') && (!plugin || config.plugin === plugin));
+      return configs.find(config => config.id === source.split(':')[0])?.id
+        ?? (plugin && configs.length === 1 ? configs[0]?.id : undefined);
+    },
     stats: sceneStats,
     reader: datasetReader,
     providerOf: (id) => investRuntime.datasetOf(id),
@@ -3814,7 +3832,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     log.info('ctx.inject 不可用,/dsh-invest 路由未注册(右侧栏界面不受影响)。');
     return;
   }
-  const store = new InvestStore();
   /*
    * 通道是**进程级**的单例,不是 apply 级:它回答「同一 workspace 里哪个页面是活动
    * 页面」,而同一进程里 apply 可能跑不止一次(会话切换/重载)。每次 apply 各建一个
@@ -3935,14 +3952,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   const tradingRuntimes = new Map<string, TradingRuntime>();
   /*
-   * 账户/策略/归因是 runtime 与执行会话装配共享的文件事实。
+   * 账户和策略是 runtime 与执行会话装配共享的文件事实。
    * 每个 `.dsh/invest` 只能有一个 `CollectionStore` 实例，否则两边各自缓存
    * revision，后写的会覆盖先写的。
    */
   const tradingStoresByPath = new Map<string, TradingStores>();
   /*
    * 账户是全机的：`~/.dsh/invest/accounts.json` 一份，所有工作区共用同一个 store。
-   * 策略与归因仍是工作区文件。
+   * 策略仍是工作区文件。
    */
   let globalAccounts: TradingStores['accounts'] | undefined;
   const globalAccountsStore = (workspaceRoot: string): TradingStores['accounts'] => {
@@ -4460,6 +4477,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         wakeup: () => wakeupSink,
         executors: executorsForRoot(root),
         stores: tradingStoresFor(root),
+        instrumentName: (instrument) => catalogService?.get(instrument)?.row.name,
         riskRules,
         egress: () => egressForRoot(root),
         executorFailure: (executorId) => {
@@ -4492,23 +4510,18 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             for (const row of await host.list()) {
               if (seen.has(row.sessionId)) continue;
               seen.add(row.sessionId);
-              const [detail, view] = await Promise.all([
-                host.inspect(row.sessionId).catch(() => undefined),
-                executorApiFor(root, row.sessionId).then((api) => api.snapshot(row.sessionId)).catch(() => undefined),
-              ]);
-              if (view === undefined) continue;
+              const view = await executorApiFor(root, row.sessionId)
+                .then(api => api.snapshot(row.sessionId)).catch(() => undefined);
+              if (view === undefined) {
+                const detail = await host.inspect(row.sessionId).catch(() => undefined);
+                projections.push({ executorSessionId: row.sessionId, strategyId: detail?.strategyId,
+                  createdAt: row.createdAt, failed: true, accounts: [], positions: [], fills: [] });
+                continue;
+              }
               projections.push({
-                executorSessionId: row.sessionId,
-                ...(detail?.strategyId === undefined ? {} : { strategyId: detail.strategyId }),
-                createdAt: row.createdAt,
-                accounts: view.accounts.map((account) => ({
-                  ...account,
-                  ...(detail?.header.accounts.find((entry) => entry.accountId === account.accountId)?.initialCash === undefined
-                    ? {}
-                    : { initialCash: detail.header.accounts.find((entry) => entry.accountId === account.accountId)!.initialCash }),
-                })),
-                positions: view.positions,
-                fills: view.fills,
+                executorSessionId: row.sessionId, strategyId: view.strategyId, title: view.title, createdAt: row.createdAt,
+                executors: view.executors, reconcile: view.reconcile,
+                accounts: view.accounts, positions: view.positions, fills: view.fills,
               });
             }
           };
@@ -4715,14 +4728,17 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     ): Promise<readonly Executor[]> => {
       // 账本恢复必须先于装配：执行器在第一次下单时才读自己的 state。
       // 初建阶段日志可能尚未物化。已有日志损坏时不能用空账本继续交易。
-      const states = executorStatesOf(await persistence.read(header.sessionId).catch((error: unknown) => {
+      const history = await persistence.read(header.sessionId).catch((error: unknown) => {
         if (error instanceof PersistenceError && error.code === 'not-found') return [];
         throw error;
-      }));
+      });
+      const states = executorStatesOf(history);
+      const paperModes = paperMarginModes(history);
       const executors: Executor[] = [];
       for (const account of header.accounts) {
         if (account.mode === 'backtest') { executors.push(inertExecutorOf(account)); continue; }
-        const opened = await openTradingExecution(account);
+        const mode = account.mode === 'paper' ? paperModes.get(account.accountId) : undefined;
+        const opened = await openTradingExecution(mode === undefined ? account : { ...account, marginMode: mode });
         const state = states.get(account.executorId);
         if (state !== undefined) opened.trading.restoreState?.(header.sessionId, state);
         executors.push(adaptTradingExecutor({
@@ -4809,6 +4825,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       },
       deliver: deliverInjection,
       agentDeny: agentDenyOf,
+      rateLimitDataset,
       warn: (message) => log.warn(message),
     });
     /** 每个会话一个包装端口：记录下来源，投递才知道该往哪条日志写。 */
@@ -5204,7 +5221,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   void cleanupLegacyLiveDirectory(liveDataDir()).catch((error: unknown) => {
     log.warn(`[dsh-invest] 清理旧实盘会话目录失败:${describeError(error)}`);
   });
-  let livePersistence: ExecutorSessionPersistence | undefined;
+  let livePersistence: ReturnType<typeof createSqliteExecutorSessionPersistence> | undefined;
   const livePersistenceFor = (): ExecutorSessionPersistence => {
     livePersistence ??= createSqliteExecutorSessionPersistence({
       root: liveDataDir(),
@@ -5546,7 +5563,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       }
     },
   });
-  const executorSessionsFor = async (hints: WorkspaceHints): Promise<ExecutorSessionApi & ExecutorSessionReads> => {
+  const executorSessionsFor = async (hints: WorkspaceHints, includeLive = false): Promise<ExecutorSessionApi & ExecutorSessionReads> => {
     const root = await resolveWorkspace.resolve({
       ...(hints.sessionId === undefined ? {} : { sessionId: hints.sessionId as string }),
       ...(hints.cwd === undefined ? {} : { cwd: hints.cwd }),
@@ -5569,12 +5586,18 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return {
       async list() {
         const host = executorHostFor(root);
-        const entries = await host.list();
+        const entries = await host.list({ figures: true });
         const strategyItems = await tradingRuntimeFor(root).strategies.read()
           .then((snapshot) => snapshot.items)
           .catch(() => []);
         const attachedByStrategy = new Map(strategyItems.map((strategy) => [strategy.id, strategy.attachedSessionId]));
         const rows: ExecutorSessionSummaryView[] = [];
+        // 常驻实盘存放于全局栈。只枚举已有会话，查询不能触发开户或关联。
+        if (includeLive && existsSync(join(liveDataDir(), 'session.sqlite'))) {
+          const live = (await liveStackFor(root)).host;
+          const entry = (await live.list()).find(item => isLiveExecutorSession(item.sessionId));
+          if (entry) rows.push(executorSessionSummaryOf(entry, await live.inspect(entry.sessionId).catch(() => undefined)));
+        }
         for (const entry of entries) {
           const inspection = await host.inspect(entry.sessionId).catch(() => undefined);
           rows.push(executorSessionSummaryOf(
@@ -5763,12 +5786,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 value: { mode: input.riskMode ?? 'full-access', limits: derivedPaperLimits },
               },
             };
-          const riskDefaults = strategySessionDefaults({
-            strategy,
-            accountInstruments: undefined,
-            riskMode: input.riskMode,
-            providedPolicies: effectivePolicies,
-          });
           const header = buildExecutorSessionHeader({
             sessionId: input.sessionId ?? `es_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
             by: input.by ?? 'human',
@@ -5782,6 +5799,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 strategy,
                 accountInstruments: account.instruments,
                 accountVenue: account.venue,
+                accountMarket: strategy && account.instruments === undefined
+                  ? tradingRuntimeFor(root).executors.get(account.executorId)?.marketType
+                  : undefined,
                 riskMode: input.riskMode,
                 providedPolicies: effectivePolicies,
               });
@@ -5804,8 +5824,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               ? {}
               : { strategy: { strategyId: input.strategyId, revision: 1, digest: 'runtime' } }),
             policies: {
-              ...providedPolicies,
-              risk: riskDefaults.risk,
+              ...strategySessionPolicies({ strategy, riskMode: input.riskMode, providedPolicies: effectivePolicies }),
               scheduler: providedPolicies['scheduler'] ?? {
                 version: 1,
                 value: input.scheduler ?? { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS },
@@ -6074,7 +6093,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     if (record === undefined) return 'no-endpoint';
     const base = record.origin.replace(/\/+$/u, '');
     try {
-      const response = await fetch(`${base}/dsh-invest/actions/${encodeURIComponent('live.detach')}`, {
+      const response = await fetch(`${base}/dsh-invest/actions/${encodeURIComponent('executor.detach_live')}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-dsh-invest-token': record.token },
         body: JSON.stringify({ args: {}, cwd: workspace }),
@@ -6270,7 +6289,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 本机 DSH 之间唯一带 token 鉴权的调用面。
    */
   ctx.effect(() => hostActions.register({
-    name: 'live.detach',
+    name: 'executor.detach_live',
     side: 'host',
     title: '释放实盘执行会话的写锁（让另一个 DSH 实例接管）',
     idempotency: 'mutable',
@@ -6286,7 +6305,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         if (!key.startsWith(prefix)) continue;
         await stack.host.close(LIVE_EXECUTOR_SESSION_ID);
       }
-      return { ok: true, sessionId: LIVE_EXECUTOR_SESSION_ID };
+      return { ok: true, executorSessionId: LIVE_EXECUTOR_SESSION_ID };
     },
   }), 'dsh-invest: live detach action');
   /* v8 ignore stop */
@@ -6316,10 +6335,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 新执行会话的 agent 面。与界面共用同一套 ExecutorSessionApi（list/create/
    * snapshot/submit/control），不再让 agent 走旧 session.* 的写路径。
    */
-  ctx.effect(() => registerExecutorBridgeActions(hostActions, (context) => executorSessionsFor({
+  const agentExecutors = (context?: ActionRunContext) => executorSessionsFor({
     ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
     ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
-  }), {
+  }, true);
+  ctx.effect(() => registerExecutorBridgeActions(hostActions, agentExecutors, {
     automationsFor: (context, id) => automationsFor(context ?? {}, id),
     confirmLiveAutomation: (context, input) => confirmLiveAutomation(agentsService, questionsService, context, input),
   }), 'dsh-invest: executor actions');
@@ -6493,7 +6513,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     if (sources.length === 0) return undefined;
     const profile = await onboardingStore.readProfile();
     const onboarding = profile === undefined ? await onboardingStore.readOnboarding() : undefined;
-    const markets = profile?.markets ?? onboarding?.answers?.markets ?? [];
+    const markets = preferredMarketsOf(profile, onboarding?.answers);
     const credentialPlugins = new Set<string>();
     for (const source of sources) {
       if (source.venue?.requiresApiKey === true && source.plugin !== undefined) {
@@ -6702,10 +6722,20 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 目录也进动作面:agent 找标的、看覆盖、显式刷新不必去点搜索面板。
    * 刷新按调用方会话的工作区取出站面(代理/凭据/退避),与页面发起的刷新一致。
    */
-  ctx.effect(() => registerCatalogActions(hostActions, (context) => ({
+  const resources = { runtime: investRuntime, reader: datasetReader, scenes: sceneRuntime };
+  ctx.effect(() => registerResourceActions(hostActions, resources), 'dsh-invest: financial resources');
+  ctx.effect(() => registerDataSearch(hostActions, resources), 'dsh-invest: financial search');
+  ctx.effect(() => registerDataSubscriptionActions(hostActions, {
+    runtime: investRuntime, workspace: context => resolveWorkspace.resolve(context ?? {}),
+    broker: () => muxBrokerRef, agents: () => agentsService, apiFor: agentExecutors,
+    onAgentDisposed: listener => ctx.on?.('agent/disposed', listener),
+  }), 'dsh-invest: data subscriptions');
+  const catalogDeps = (context?: ActionRunContext) => ({
     service,
     ...(context?.cwd === undefined ? {} : { workspace: context.cwd }),
-  })), 'dsh-invest: catalog actions');
+  });
+  ctx.effect(() => registerCatalogActions(hostActions, catalogDeps,
+    (venue, context) => readUnderlyings(resources, venue, context)), 'dsh-invest: catalog actions');
   openHubSocket = async (url, opts) => {
     let proxy: ProxySettings = { enabled: false, url: '' };
     try {
@@ -6858,7 +6888,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 所以这里不新增任何市场知识。
    */
   ctx.effect(() => {
-    const disposeActions = registerDetailActions(hostActions, detailService, detailRegistry);
+    const disposeActions = registerDetailActions(hostActions, detailService, detailRegistry, {
+      resources, catalog: catalogDeps,
+    });
     /*
      * 详情内容 section 也收进 dataset：目录/版本/组合订阅走同一条面；
      * `DetailService` 仍是 resolver，depth 仍走 market 的 orderbook。
@@ -6891,8 +6923,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 把面板切到本会话。工作区走与交易动作同一条解析,代理/启用源按会话生效。
    */
   ctx.effect(() => registerQuoteActions(hostActions, quoteService, {
+    feed: routerFeedFor,
+    mux: () => muxBrokerRef,
     workspaceOf: async (context) => {
-      if (context?.cwd === undefined) return undefined;
+      if (context?.cwd === undefined && context?.sessionId === undefined) return undefined;
       return resolveWorkspace.resolve({
         cwd: context.cwd,
         ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
@@ -7014,19 +7048,22 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     title: '在工作区文件上跑一次回测（指标脚本按信号线模拟，带 strategy() 的脚本按其券商账本结算），写出 result.json 并把报告追加进指定图的 chart.json（缺省是当前图）',
     args: {
       type: 'object',
-      required: ['name'],
+      required: ['runName'],
       properties: {
-        name: { type: 'string' },
-        chart: { type: 'string' },
+        runName: { type: 'string' },
+        chartSlug: { type: 'string' },
         from: { type: 'number' },
         to: { type: 'number' },
       },
     },
     idempotency: 'mutable',
     // `context.cwd` 来自工具执行上下文里的 `exec.agent.session.header.cwd`。
-    run: async (args, context) => backtestFor(
-      await resolveWorkspace.resolve({ cwd: context?.cwd }),
-    ).run(args),
+    run: async (args, context) => {
+      const { runName, chartSlug, ...range } = args as Record<string, unknown>;
+      const { name, chart, ...result } = await backtestFor(await resolveWorkspace.resolve({ cwd: context?.cwd }))
+        .run({ name: runName, chart: chartSlug, ...range });
+      return { runName: name, chartSlug: chart, ...result };
+    },
       }),
       /*
        * 回测引擎的「看」与「估」也在动作面里：界面能选引擎、看费用/滑点估算，
@@ -7038,24 +7075,25 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         title: '列出已注册的回测引擎（含它们覆盖的数据源）',
         args: { type: 'object' },
         idempotency: 'pure',
-        run: async () => backtestEngines.list(),
+        run: async () => backtestEngines.list().map(({ id, sources, ...info }) => ({ engineId: id, sourceIds: sources, ...info })),
       }),
       hostActions.register({
         name: 'backtest.estimate',
         side: 'host',
         title: '估算一组数据源的回测成本（费用/滑点）',
         args: {
-          type: 'object', required: ['sources'],
-          properties: { sources: { type: 'array', minItems: 1, items: { type: 'string' } } },
+          type: 'object', required: ['sourceIds'],
+          properties: { sourceIds: { type: 'array', minItems: 1, items: { type: 'string' } } },
         },
         idempotency: 'pure',
         run: async (args) => {
-          const sources = (args as { sources: string[] }).sources;
+          const sources = (args as { sourceIds: string[] }).sourceIds;
           // 与 `/backtest/run` 同一个「谁覆盖这组数据源」的答案：两处各自挑引擎，
           // 界面上看到的成本就可能不是这次回测实际会用的那一套。
           const engine = backtestEngines.find(sources);
           if (engine === undefined) throw new Error('engine-not-found: 没有引擎覆盖这组数据源');
-          return { engine: engine.info, estimate: await engine.estimate({ sources }) };
+          const { id: engineId, sources: sourceIds, ...info } = engine.info;
+          return { engine: { engineId, sourceIds, ...info }, estimate: await engine.estimate({ sources }) };
         },
       }),
     ];
@@ -7102,8 +7140,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             source: {
               kind: 'dsh-invest.backtest',
               jobId: prompt.jobId,
-              chart: prompt.chart,
-              ...(prompt.run === undefined ? {} : { run: prompt.run }),
+              chartSlug: prompt.chartSlug,
+              ...(prompt.runName === undefined ? {} : { runName: prompt.runName }),
             },
           });
         } catch {
@@ -7194,7 +7232,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         path: ROUTE_PREFIX,
         auth: (request) => (isCliTokenRequest(request, token) ? 'anonymous' : executorAuth(request)),
         // 只对白名单里的写操作发 `user.action`:GET 与自动保存/下单刻意不埋。
-        handler: trackHttpActions(createInvestHandler(prefs, () => store.status, {
+        handler: trackHttpActions(createInvestHandler(prefs, () => unopenedStorage, {
           outbox,
           watchlistFields: () => {
             const fields = new Set<string>();
@@ -7245,7 +7283,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               ticker: target.ticker,
               ...(target.market === undefined ? {} : { market: target.market }),
             }], { ...(workspace === undefined ? {} : { workspace }) });
-            if (!result.ok) return undefined;
+            if (!result.ok) {
+              /*
+               * 切面抛了临时故障时把原因交给 Router:回落快照也没有时,用户该看到
+               * 可重试的上游错误,而不是「这个源没有报价能力」。
+               */
+              return result.code === 'quote-failed' && result.transient === true
+                ? { code: 'upstream-error' as const, message: result.message }
+                : undefined;
+            }
             const row = result.quotes[0];
             if (row === undefined || !Number.isFinite(row.price)) return undefined;
             return {
@@ -7343,6 +7389,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           },
           sceneRoutes: {
             mode: () => sceneSelection,
+            choices: (scene, queries, workspace) => sceneRuntime.choices(scene, queries, workspace),
             reports: (workspace) => [
               ...sceneRuntime.reports(workspace),
               ...detailReports(detailRegistry, planeArbiter, workspace),
@@ -7569,7 +7616,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             equityOf: (sessionId, agentSessionId, workspace) => executorEquitySeriesFor(agentSessionId, sessionId, workspace),
           });
           /*
-           * 资产页的组合视图：首帧读一次 `portfolioViews()`，之后由成交 append 与
+           * 资产页的组合视图：首帧读一次 `portfolioViews()`，之后由持仓快照、成交与
            * 账户/策略写入触发重算。现价走 `quotes` 订阅，和这里不是一条上游。
            */
           const portfoliosPlanner = createPortfoliosPlanner({
@@ -7781,31 +7828,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     log.warn(`路由接线失败(右侧栏界面不受影响):${String(error)}`);
   }
   /*
-   * 存储:与 webServer 分开一条可选注入。
-   *
-   * 分开的理由是**失败要互不牵连**:存储打不开时路由照常服务(health 里那条
-   * `storage` 会如实说 `persistent: false` 与原因),反过来也一样。
-   * `open` 是异步的而 inject 回调是同步的,所以 promise 挂在这里不等它 ——
-   * **等它会把整条激活链变成一个会 pending 的异步边界**,而"打开失败"本来就是
-   * 一条正常路径(降级到内存态),不是异常。
-   */
-  try {
-    const fiber = ctx.inject(['storageDomain'], (injected) => {
-      const face = storageDomainFaceOf(injected.get('storageDomain'));
-      ctx.effect(() => {
-        void store.open(face);
-        return () => { void store.close(); };
-      }, 'dsh-invest: storage');
-    });
-    if (fiber !== undefined && typeof fiber.dispose === 'function') {
-      disposers.push(() => fiber.dispose?.());
-    }
-  } catch (error) {
-    log.warn(`存储接线失败(界面不受影响,数据只存在内存里):${String(error)}`);
-  }
-  /*
-   * 工具:与路由、存储第三条独立的可选注入。
-   *
    * `tools` 不是每个部署都有的服务,所以用动态 inject:缺席只少一个 agent 入口,
    * 绝不能让插件 pending。broker 的客户端面就是上面那个 channel:动作清单来自活动
    * 页面 ready 时 self-report 的 actions,没有页面时客户端动作回 `client-unavailable`,
@@ -8012,6 +8034,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       try { stack.dispose(); } catch { /* 已释放 */ }
     }
     executorStacks.clear();
+    // 探测常驻账户的只读连接独立于执行栈，卸载时一并释放。
+    livePersistence?.closeIdle();
     executorApis.clear();
     executorApprovals.clear();
     // 工作区级的 runtimes / 缓存也属于这次 apply:不关库，重挂后旧 sqlite 句柄会一直留着。

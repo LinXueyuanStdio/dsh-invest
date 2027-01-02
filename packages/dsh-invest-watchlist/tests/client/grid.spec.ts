@@ -613,23 +613,26 @@ describe('列定义', () => {
 describe('默认显隐', () => {
   it('涨跌额/换手/量比默认隐藏;24H 成交额可见', () => {
     const resolved = resolveColumns(builtInColumns(() => t), undefined);
-    expect(resolved.filter((column) => column.visible)).toHaveLength(5);
-    expect(kinds(resolved.filter((column) => !column.visible))).toEqual(['pct', 'chg', 'turnover', 'vr', 'funding']);
+    expect(resolved.filter((column) => column.visible)).toHaveLength(6);
+    expect(kinds(resolved.filter((column) => !column.visible))).toEqual(['pct', 'chg', 'turnover', 'vr', 'funding', 'exchange', 'board', 'settle', 'tradeType']);
     expect(kinds(resolved.filter((column) => column.visible)))
-      .toEqual(['name', 'price', 'amount', 'spark', 'status']);
+      .toEqual(['name', 'spark', 'price', 'amount', 'status', 'source']);
   });
 
-  it('显式 view 优先于默认值', () => {
+  it('名称列固定显示但允许移动，其他列按显式 view 决定显隐', () => {
     const resolved = resolveColumns(builtInColumns(() => t), {
       sort: { key: 'order', dir: 'asc' },
       columns: [
         { id: 'dsh-invest-watchlist:amount', order: 0, width: 96, visible: true },
         { id: 'dsh-invest-watchlist:name', order: 1, width: 148, visible: false },
+        { id: 'dsh-invest-watchlist:spark', order: 2, width: 96, visible: false },
       ],
     });
+    expect(kinds(resolved).slice(0, 2)).toEqual(['amount', 'name']);
     const byId = new Map(resolved.map((column) => [column.contribution.id, column.visible]));
     expect(byId.get('dsh-invest-watchlist:amount')).toBe(true);
-    expect(byId.get('dsh-invest-watchlist:name')).toBe(false);
+    expect(byId.get('dsh-invest-watchlist:name')).toBe(true);
+    expect(byId.get('dsh-invest-watchlist:spark')).toBe(false);
   });
 });
 
@@ -727,10 +730,10 @@ describe('buildGridPayload', () => {
     expect(payload.data['vr']?.[0]).toBe(0.88);
     expect(payload.data['spark']?.[0]).toBe('1,2,3;;;z:10');
     expect(payload.data['status']?.[0]).toBe('status.live');
-    expect(payload.data['name']?.[0]).toBe('股票0\u00000\u0000CN\u0000live');
+    expect(payload.data['name']?.[0]).toBe('股票0\u00000\u0000\u0000live');
   });
 
-  it('名称单元格带市场与状态(第三、四段)', () => {
+  it('行情的市场字段回填来源时，名称格不再显示来源', () => {
     const payload = buildGridPayload(
       [item(0)],
       new Map([[keyOf(0), { ...quote(0), market: 'CN' }]]),
@@ -739,18 +742,19 @@ describe('buildGridPayload', () => {
       undefined,
       NOW,
     );
-    expect(payload.data['name']?.[0]).toBe('股票0\u00000\u0000CN\u0000live');
+    expect(payload.data['name']?.[0]).toBe('股票0\u00000\u0000\u0000live');
   });
 
   it('A 股名称单元格的第七段是板块与交收', () => {
     const ashare: WatchlistItem = {
       ...item(0),
+      venue: 'tencent',
       ticker: '600519',
       name: '贵州茅台',
       family: 'stock',
       market: 'stock',
     };
-    const ashareKey = instrumentRefKey({ venue: 'cn', ticker: '600519', market: 'stock' });
+    const ashareKey = instrumentRefKey(ashare);
     const payload = buildGridPayload(
       [ashare],
       new Map([[ashareKey, { ...quote(0), key: ashareKey, ticker: '600519', code: '600519', market: 'TENCENT' }]]),
@@ -760,7 +764,7 @@ describe('buildGridPayload', () => {
       NOW,
     );
     expect(payload.data['name']?.[0]).toBe(
-      '贵州茅台\u0000600519\u0000TENCENT\u0000live\u0000stock\u0000\u0000main:tag.board.main,t1:tag.settle.t1',
+      '贵州茅台\u0000600519\u0000SH\u0000live\u0000\u0000\u0000main:tag.board.main,t1:tag.settle.t1',
     );
   });
 
@@ -789,7 +793,7 @@ describe('buildGridPayload', () => {
       undefined,
       NOW,
     );
-    expect(cryptoPayload.data['name']?.[0]).toBe('股票0\u0000BTC/USDT\u0000BINANCE\u0000live\u0000spot');
+    expect(cryptoPayload.data['name']?.[0]).toBe('股票0\u0000BTC/USDT\u0000BINANCE\u0000live\u0000\u0000filter.spot');
   });
 
   it('走势格按真实时间把横坐标写成第三段(均价缺席时留空段)', () => {

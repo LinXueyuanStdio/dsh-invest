@@ -73,7 +73,7 @@ export function LhbBoard(props: {
 }): ReactNode {
   const { value, t, locale, closed } = props;
   const rows = useMemo(() => listOf(value.rows).map((row) => ({ ...row, target: aShareStockTargetOf(row) })), [value.rows]);
-  const { plot, visible } = useFlowPlot(rows, row => row.netBuy, props.t, props.locale);
+  const { plot, visible } = useFlowPlot(rows, row => row.netBuy, props.t, props.locale, 'netBuy');
   if (rows.length === 0) return <EmptyState t={t} closed={closed} />;
   return (
     <div className="dsh-invest-market-limit-up">

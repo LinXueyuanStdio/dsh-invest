@@ -309,34 +309,6 @@ describe('trading routes', () => {
       .resolves.toMatchObject({ status: 500, body: { code: 'estimate-down' } });
   });
 
-  it('reads and replaces the allocation table', async () => {
-    const calls: unknown[] = [];
-    const stub = {
-      allocations: { async read() { return { items: [], revision: 3 }; } },
-      async replaceAllocations(items: unknown, baseRevision: number) {
-        calls.push({ items, baseRevision });
-        return { items, revision: baseRevision + 1 };
-      },
-    } as unknown as TradingRuntime;
-    const listed = await call('/trading/allocations', { runtime: stub });
-    expect(listed.status).toBe(200);
-    expect(listed.body).toMatchObject({ allocations: [], revision: 3 });
-
-    const item = {
-      strategyId: 's1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, share: 0.5,
-    };
-    const written = await call('/trading/allocations', { method: 'PUT', body: { allocations: [item], baseRevision: 3 }, runtime: stub });
-    expect(written.status).toBe(200);
-    expect(written.body).toMatchObject({ revision: 4 });
-    expect(calls).toEqual([{ items: [item], baseRevision: 3 }]);
-
-    // 非法 JSON 与缺字段都要 400,而不是把半张表写进去。
-    expect((await call('/trading/allocations', { method: 'PUT', rawBody: '{ bad', runtime: stub })).status).toBe(400);
-    expect((await call('/trading/allocations', { method: 'PUT', body: { allocations: [] }, runtime: stub })).status).toBe(400);
-    expect((await call('/trading/allocations', { method: 'PUT', body: { allocations: [{ ...item, share: 'x' }], baseRevision: 3 }, runtime: stub })).status).toBe(400);
-    expect((await call('/trading/allocations', { method: 'POST', runtime: stub })).status).toBe(405);
-  });
-
   it('serves the strategy NAV series with its range and sampling options', async () => {
     const seen: unknown[] = [];
     const stub = {

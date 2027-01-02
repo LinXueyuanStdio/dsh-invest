@@ -56,7 +56,8 @@ export async function agentDriver() {
         content: [{ type: 'text', text: marker }], clientTimeZone: 'UTC' });
       const reply = await eventually(() => record.result, name + ' ' + action);
       const text = reply.content.map(part => part.text).join('');
-      const failed = !!reply.is_error || text.includes('失败(');
+      // 目录等成功结果中可能包含单个来源的失败消息，判定只看工具回执。
+      const failed = !!reply.is_error || text.startsWith('失败(');
       receipts.push({ name, action, executorSessionId: args.executorSessionId ?? args.sessionId, actionId: args.actionId, failed });
       assert.equal(failed, expectFailure, name + ' ' + action + ' ' + (action === 'executor.api_key.create' ? '' : text.slice(0, 150)));
       return text;

@@ -25,8 +25,19 @@ async function openDetail(page: Page): Promise<Locator> {
     items: [{ id: 'i-600036', venue: 'sina.cn', ticker: detailTicker, family: 'stock', groupId: 'g-core', order: 0, addedAt: 1 }],
   });
   await openWatchlist(page);
-  await clickRow(page, /600036|招商银行/);
-  return page.getByTestId('instrument-detail-chart').last();
+  const detail = page.getByTestId('instrument-detail-chart').last();
+  const grid = page.getByTestId('watchlist-grid').last();
+  /*
+   * 点行后详情要等一帧才挂载；这期间指标条/报价晚到让表格再挪一段时，按旧坐标
+   * 落下的点击就没了反应。详情还没出现、列表仍可见时重新量坐标再点。
+   */
+  await expect(async () => {
+    if (!(await detail.isVisible().catch(() => false)) && await grid.isVisible().catch(() => false)) {
+      await clickRow(page, /600036|招商银行/);
+    }
+    await expect(detail).toBeVisible({ timeout: 4_000 });
+  }).toPass({ timeout: 30_000, intervals: [400, 800, 1_200] });
+  return detail;
 }
 
 async function openMain(page: Page): Promise<Locator> {

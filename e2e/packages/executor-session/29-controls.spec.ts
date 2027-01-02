@@ -1,20 +1,14 @@
-import { streamPerpBook } from '../../support/perp-book.ts';
+import { requireServices } from '../../support/upstream.ts';
 import { expect, test } from '@playwright/test';
-import { appUrl, createExecutorSession, createStrategy, openTrading, unique } from '../../support/trading.ts';
-import { dismissStartupGates } from '../../support/gates.ts';
+import { createExecutorSession, createStrategy, openTrading, unique } from '../../support/trading.ts';
+import { pickTicketSymbol } from '../../journey/workbench/helpers.ts';
 
-test('perp ticket controls react', async ({ page }) => {
+test('perp ticket controls react', async ({ page }, testInfo) => {
   test.setTimeout(240_000);
-  await streamPerpBook(page);
-  await page.route('**/dsh-invest/catalog/search**', (route) => route.fulfill({
-    status: 200, contentType: 'application/json',
-    body: JSON.stringify({ ok: true, rows: [{ ticker: 'BTCUSDT', venue: 'binance', market: 'linear-usdt', description: 'BTC / USDT' }] }),
-  }));
-  await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(2200);
-  for (let i = 0; i < 4; i += 1) { await dismissStartupGates(page); await page.waitForTimeout(400); }
+    if (!(await requireServices('linearData', 'linearBook'))) return;
+  const ticker = 'BTC/USDT:USDT';
   await openTrading(page);
-  const id = await createStrategy(page, unique('e2e-ctl'), 'E2E Controls');
+  const id = await createStrategy(page, unique('e2e-ctl'), 'E2E Controls', ticker);
   await createExecutorSession(
     page,
     'E2E Controls',
@@ -27,29 +21,21 @@ test('perp ticket controls react', async ({ page }) => {
   await page.locator('[data-dock-tab="order"]').click();
   const ticket = page.locator('[data-ticket]');
   await expect(ticket).toBeVisible({ timeout: 20_000 });
-  const picker = ticket.locator('[data-ticket-instrument-picker]');
-  if (await picker.count() > 0) {
-    await picker.click();
-    const dialog = page.getByRole('dialog', { name: /搜索标的|Search symbol/i });
-    await expect(dialog).toBeVisible({ timeout: 15_000 });
-    await dialog.getByTestId('batch-input').fill('BTC');
-    await dialog.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: /BTC\/?USDT/ }).first().click({ timeout: 10_000 });
-    await expect(dialog).toBeHidden({ timeout: 10_000 });
-  }
+  await pickTicketSymbol(page, ticker);
   await expect(ticket.locator('[data-ticket-best-price]')).toBeEnabled({ timeout: 60_000 });
 
   const chips = ticket.locator('.dsh-invest-binance-perp-chip');
   const notice = ticket.locator('.dsh-invest-binance-perp-notice');
-  await ticket.locator('[data-ticket-margin-select]').selectOption('isolated', { force: true });
+  await ticket.locator('[data-ticket-margin-select]').selectOption('isolated');
   await expect(chips.nth(0)).toContainText(/Isolated|逐仓/);
-  await ticket.locator('[data-ticket-position-select]').selectOption('hedge', { force: true });
+  await ticket.locator('[data-ticket-position-select]').selectOption('hedge');
   await expect(chips.nth(2)).toContainText(/Hedge|双向/);
   await ticket.locator('.dsh-invest-binance-perp-plus').click();
   await expect(notice).toBeVisible();
 
   const info = ticket.locator('.dsh-invest-binance-perp-type-info');
   await info.click();
-  const choices = ticket.getByRole('dialog');
+  const choices = page.getByRole('dialog');
   await expect(choices.locator('[data-ticket-type-choice="limit"]')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
   await expect(choices).toBeHidden();
@@ -89,12 +75,12 @@ test('perp ticket controls react', async ({ page }) => {
   await ticket.locator('[data-ticket-exit="takeProfit"]').fill(tp);
   await ticket.locator('[data-ticket-exit="stopLoss"]').fill(sl);
   await ticket.locator('[data-ticket-source="stopLossSource"]').click();
-  await ticket.locator('[data-ticket-source-choice="mark"]').click();
+  await page.getByRole('dialog').locator('[data-ticket-source-choice="mark"]').click();
   await expect(ticket.locator('[data-ticket-submit-short]')).toBeDisabled();
   await expect(ticket.locator('[data-ticket-submit-long]')).toBeEnabled();
 
   await ticket.locator('.dsh-invest-binance-perp-plus').click();
-  await ticket.screenshot({ path: '.tmp/controls.png' });
+  await ticket.screenshot({ path: testInfo.outputPath('controls.png') });
   const action = page.waitForRequest((request) => request.method() === 'POST' && request.url().includes('/actions'));
   await ticket.locator('[data-ticket-submit]').click();
   const body = (await action).postDataJSON() as { args?: Record<string, unknown> };

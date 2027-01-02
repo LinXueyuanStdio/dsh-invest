@@ -83,18 +83,14 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
     sectionRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return;
-      /*
-       * 菜单与 Modal 的 Esc 在 capture 阶段先跑，并用 `preventDefault()` 表示
-       * 「这一下归我」。页面里几乎每一页都有菜单（标的详情、执行会话的面包屑），
-       * 不挡这一下就会「关菜单的同时把整页也退了」。
-       */
-      if (event.defaultPrevented) return;
+      // 宿主 Modal 在 document 冒泡阶段处理 Escape，页面最后在 window 接收。
+      if (event.defaultPrevented || event.isComposing || event.repeat) return;
       event.preventDefault();
       pages.back();
     };
-    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown);
       // 下一帧再还焦点：父层刚在本帧清掉 inert，立刻 focus 会被拒。
       const previous = previousFocus.current;
       requestAnimationFrame(() => { previous?.focus(); });

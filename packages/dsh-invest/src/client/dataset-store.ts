@@ -24,7 +24,10 @@
 import { canonicalParams, type DatasetEvent, type DatasetVia } from '../shared/invest/dataset.ts';
 import type { DataError } from '../shared/market/result.ts';
 import {
+  DATASET_CACHE_MAX_AGE_MS,
   createIdbDatasetCachePersistence,
+  datasetCacheEvictions,
+  measureDatasetCacheRecord,
   type DatasetCachePersistence,
   type DatasetCacheRecord,
 } from './dataset-cache-persistence.ts';
@@ -150,9 +153,12 @@ interface Entry {
   readonly params: unknown;
   readonly consumers: Set<Consumer>;
   handle: DatasetStreamHandle | undefined;
+  generation: number;
   releaseTimer: ReturnType<typeof setTimeout> | undefined;
   /** 首帧计时器；跟着句柄走，句柄停掉时必须撤掉。 */
   firstFrameTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 只在同一条活动 scene 订阅内保留。后加入的视图也需要展示配置入口。 */
+  unconfigured?: DataError | undefined;
   last: DatasetEvent | undefined;
   lastAt: number | undefined;
 }
@@ -191,13 +197,6 @@ const FIRST_FRAME_TIMEOUT_MS = 12_000;
 /** 缓存写回延迟：一屏卡片几乎同时出数据时只写一次。 */
 const PERSIST_DELAY_MS = 250;
 
-/** 一份已读进内存的旧数据。 */
-interface CachedDataset {
-  readonly event: DatasetEvent;
-  readonly savedAt: number;
-  readonly version?: number;
-}
-
 /**
  * 造一份浏览器侧账本。
  * @param options - 推送面、宽限/旧值参数与时钟。
@@ -214,10 +213,10 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     : (options.persistence ?? createIdbDatasetCachePersistence());
 
   const entries = new Map<string, Entry>();
-  /** 缓存读进内存的旧数据；`peek` 的第二次机会。 */
-  const cached = new Map<string, CachedDataset>();
+  /** 快照镜像包含本次页面新收到的场景，切页后不必等下一次整库加载。 */
+  const cached = new Map<string, DatasetCacheRecord>();
   let disposed = false;
-  const pendingRecords = new Map<string, DatasetCacheRecord>();
+  const pendingRecords = new Map<string, Omit<DatasetCacheRecord, 'bytes'>>();
   let flushTimer: ReturnType<typeof setTimeout> | undefined;
   /** dataset id → 落盘前转换（不常驻，按需注册；见 `setSnapshotTransform`）。 */
   const snapshotTransforms = new Map<string, (data: unknown) => unknown>();
@@ -241,6 +240,11 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     ...(record.version === undefined ? {} : { version: record.version }),
   });
 
+  const mirror = (batch: readonly DatasetCacheRecord[]): void => {
+    for (const record of batch) cached.set(record.key, record);
+    for (const key of datasetCacheEvictions(cached.values(), now())) cached.delete(key);
+  };
+
   /** 把缓存里的旧数据读进内存；失败只当没有缓存。 */
   const hydrate = async (): Promise<void> => {
     if (persistence === undefined) return;
@@ -251,15 +255,12 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
       return;
     }
     if (disposed) return;
-    for (const record of loaded) {
-      const previous = cached.get(record.key);
-      if (previous !== undefined && previous.savedAt >= record.savedAt) continue;
-      cached.set(record.key, {
-        event: eventOf(record),
-        savedAt: record.savedAt,
-        ...(record.version === undefined ? {} : { version: record.version }),
-      });
-    }
+    mirror(loaded.filter(record =>
+      !pendingRecords.has(record.key)
+      && !cached.has(record.key)
+      && !entries.get(record.key)?.last
+      && record.key === keyOf(record.via, record.dataset, record.params)
+    ));
   };
   /** 构造即开始读；消费方在第一次种子前等 {@link DatasetStore.ready}。 */
   const readyPromise = hydrate();
@@ -268,9 +269,17 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
   const flushRecords = (): void => {
     flushTimer = undefined;
     if (persistence === undefined || pendingRecords.size === 0) return;
-    const batch = [...pendingRecords.values()];
+    const batch: DatasetCacheRecord[] = [];
+    for (const record of pendingRecords.values()) {
+      const measured = measureDatasetCacheRecord(record);
+      if (measured !== undefined) batch.push(measured);
+    }
     pendingRecords.clear();
-    void persistence.write(batch).catch(() => undefined);
+    // 先裁掉本批注定留不下的条目，避免 IndexedDB 在写后淘汰之前就耗尽配额。
+    const dropped = new Set(datasetCacheEvictions(batch, now()));
+    const kept = dropped.size === 0 ? batch : batch.filter(record => !dropped.has(record.key));
+    if (!disposed) mirror(kept);
+    void persistence.write(kept).catch(() => undefined);
   };
 
   const scheduleFlush = (): void => {
@@ -282,7 +291,16 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
   const persist = (key: string, entry: Entry, event: DatasetEvent): void => {
     if (persistence === undefined || disposed) return;
     const transform = snapshotTransforms.get(entry.dataset);
-    const data = transform === undefined ? event.data : transform(event.data);
+    let data = event.data;
+    if (transform) {
+      try {
+        data = transform(data);
+      } catch {
+        // 快照转换属于可丢的缓存，不能阻断实时扇出或写回上一版的待发帧。
+        pendingRecords.delete(key);
+        return;
+      }
+    }
     pendingRecords.set(key, {
       key,
       via: entry.via,
@@ -290,7 +308,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
       params: entry.params,
       data,
       asOf: event.asOf,
-      savedAt: now(),
+      savedAt: event.stale ? Math.min(event.asOf, now()) : now(),
       ...(event.version === undefined ? {} : { version: event.version }),
       ...(event.source === undefined ? {} : { source: event.source }),
       ...(event.degraded === true ? { degraded: true as const } : {}),
@@ -323,6 +341,8 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
    * 卡片，用户切个标签页就会看到一次假故障。
    */
   const stopHandle = (entry: Entry): void => {
+    entry.generation += 1;
+    entry.unconfigured = undefined;
     clearFirstFrame(entry);
     for (const consumer of entry.consumers) {
       consumer.statusOff?.();
@@ -348,14 +368,6 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     if (event.version !== undefined && previous?.version !== undefined && previous.version !== event.version) {
       cached.delete(key);
       void persistence?.remove([key]).catch(() => undefined);
-    }
-    // 只刷新已经在镜像里的 key：新 key 的旧值由 `last` 提供，别让镜像无限长大。
-    if (previous !== undefined) {
-      cached.set(key, {
-        event,
-        savedAt: now(),
-        ...(event.version === undefined ? {} : { version: event.version }),
-      });
     }
     persist(key, entry, event);
     if (maxKeys <= 0 || lastTtlMs <= 0) return;
@@ -396,6 +408,8 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
    */
   const openHandle = (key: string, entry: Entry): void => {
     if (disposed || entry.handle !== undefined || entry.consumers.size === 0) return;
+    // 重连复用 Entry，但旧句柄排队中的回调不再属于新订阅。
+    const generation = entry.generation;
     /*
      * 首帧计时器（规格 §7.2）：订阅开出去 12s 还没有一帧，就给一次**可重试的失败**，
      * 但**不拆订阅** —— 下一帧到了卡片自己会好。
@@ -406,7 +420,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     clearFirstFrame(entry);
     entry.firstFrameTimer = setTimeout(() => {
       entry.firstFrameTimer = undefined;
-      if (disposed || entry.consumers.size === 0) return;
+      if (disposed || generation !== entry.generation || entry.consumers.size === 0) return;
       const error = {
         code: 'upstream-error' as const,
         // 订阅仍在等首帧。消费方可区分本地等待提示与真正的上游失败。
@@ -428,7 +442,9 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
       entry.params,
       entry.via,
       (event) => {
+        if (disposed || generation !== entry.generation) return;
         clearFirstFrame(entry);
+        entry.unconfigured = undefined;
         remember(key, entry, event);
         for (const consumer of [...entry.consumers]) {
           // 某个 listener 在回调里 dispose 了 store：剩下的不该再收到这一帧。
@@ -445,7 +461,9 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
         }
       },
       (error: DataError) => {
+        if (disposed || generation !== entry.generation) return;
         clearFirstFrame(entry);
+        entry.unconfigured = entry.via === 'scene' && error.code === 'unconfigured' ? error : undefined;
         for (const consumer of [...entry.consumers]) {
           if (disposed) break;
           try {
@@ -524,6 +542,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
         params: normalized,
         consumers: new Set(),
         handle: undefined,
+        generation: 0,
         releaseTimer: undefined,
         firstFrameTimer: undefined,
         last: undefined,
@@ -537,8 +556,11 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     cancelRelease(entry);
     if (entry.handle === undefined) {
       openHandle(key, entry);
-    } else if (onStatus !== undefined) {
-      consumer.statusOff = entry.handle.onStatus(onStatus);
+    } else {
+      if (onStatus !== undefined) consumer.statusOff = entry.handle.onStatus(onStatus);
+      if (entry.unconfigured) {
+        try { onError?.(entry.unconfigured); } catch { /* 与实时通知一样隔离 listener。 */ }
+      }
     }
 
     let active = true;
@@ -560,7 +582,9 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     if (entry !== undefined && entry.last !== undefined && expired(entry)) dropLast(key, entry);
     const live = entries.get(key)?.last;
     if (live !== undefined) return live;
-    return cached.get(key)?.event;
+    const record = cached.get(key);
+    if (record === undefined || now() - record.savedAt > DATASET_CACHE_MAX_AGE_MS) return undefined;
+    return eventOf(record);
   }
 
   return {
@@ -629,6 +653,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
         stopHandle(entry);
       }
       entries.clear();
+      cached.clear();
     },
   };
 }

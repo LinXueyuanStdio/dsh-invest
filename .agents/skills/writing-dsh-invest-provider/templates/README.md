@@ -1,7 +1,9 @@
 # 模板：一个能跑起来的 provider
 
+使用 dataset 或 scene 示例时，先读[全链路规范](../references/02-provide-data/dataset-chain.md)，按[宿主示例](provider/src/host/README.md)接入共享限流入口，并按[强制清单 D1–D9](../references/10-checklists/06-dataset-and-config.md)验收。模板不预设上游额度。
+
 `provider/` 是一个需要替换占位符并补齐随包文件的最小包：host 单入口、
-一份带 history 切面的 manifest、一致性用例，以及构建与打包自检。把它复制到技能目录
+一份带 history 切面的 manifest、注册撤销和一致性用例，以及构建与打包自检。把它复制到技能目录
 之外，改成你的包：
 
 ```bash
@@ -12,12 +14,12 @@ pnpm install
 pnpm approve-builds   # pnpm 默认不跑依赖的安装脚本；允许 esbuild
 ```
 
-`dsh-invest` 从 npm 装（模板的 `peerDependencies` / `devDependencies` 都是 `^0.20.0`）；
+`dsh-invest` 从 npm 装（模板的 `peerDependencies` / `devDependencies` 都是 `^1.0.0`）；
 不需要核心源码 checkout，也没有 workspace 协议。`pnpm approve-builds` 只需做一次：
 没有 esbuild 的二进制，`pnpm run build` 会失败。
 
 > 如果你的包放在用 pnpm workspace 管理核心的 monorepo 里，把这两处核心版本换成
-> `workspace:^` / `workspace:*`，并参照同类包修改 `scripts/verify-pack.mjs`，校验打包后的
+> `workspace:^1.0.0` / `workspace:*`，并参照同类包修改 `scripts/verify-pack.mjs`，校验打包后的
 > semver 范围。独立发布到 npm 的包用 semver。
 
 ## 1 · 复制后必须改的 6 处
@@ -40,23 +42,24 @@ grep -rln '__slug__\|__display_zh__\|__display_en__\|__MARKER_' . \
   | xargs sed -i '' -e 's/__slug__/acme/g' -e 's/__display_zh__/Acme 行情/g' -e 's/__display_en__/Acme quotes/g'
 ```
 
-## 2 · 还要自己写四份文件
+## 2 · 还要自己写五份文件
 
 模板不放它们，因为它们是**每个包自己的事**：
 
+- `icon.svg`（独立设计的包图标，和 README 一起按[交付材料](../references/04-package.md#交付材料)验收）
 - `LICENSE`（provider 默认 MIT 全文）
 - `THIRD-PARTY-NOTICES.md`（上游数据来源、许可、ToS；公开端点要写「借用」）
 - `README.md`（源、市场、周期、复权、凭据、限速、已知限制）
 - `CHANGELOG.md`（写用户能感知的行为）
 
-`verify-pack.mjs` 会检查 `LICENSE` 与 `README.md`/`CHANGELOG.md`/`THIRD-PARTY-NOTICES.md`
+`verify-pack.mjs` 会检查 `icon.svg`、`LICENSE` 与 `README.md`/`CHANGELOG.md`/`THIRD-PARTY-NOTICES.md`
 在包里 —— 少了会红。
 
 ## 3 · 文件清单与它的判据
 
 | 文件 | 判据 |
 |---|---|
-| `package.json` | 核心是 semver 范围的 peer（`^0.20.0`，不是 `workspace:`）；无运行期 `dependencies`；`files` 不含 `*.map`/`src`/`tests`/`scripts` |
+| `package.json` | 核心是 semver 范围的 peer（`^1.0.0`，不是 `workspace:`）；无运行期 `dependencies`；`files` 不含 `*.map`/`src`/`tests`/`scripts` |
 | `cordis.patch.yml` | `id` === `name` === 包名；形状只有 `- insert:` / `- id:` / `name:` |
 | `tsconfig.json` | 类型从已安装的 `dsh-invest` 解析；`types: ["node"]`；`verbatimModuleSyntax` |
 | `tsconfig.tests.json` | 继承 Node 类型，检查测试和 Vitest 配置 |
@@ -67,6 +70,7 @@ grep -rln '__slug__\|__display_zh__\|__display_en__\|__MARKER_' . \
 | `src/index.ts` | `name` / `inject = ['invest']` / `apply` 里 `ctx.effect(provideVenues)` |
 | `src/index.guarded.ts` | 同上 + logger 探测 + 注册失败降级（二选一） |
 | `src/shared/manifest.ts` | `plugin` 归属 + 一个真能跑的 history 切面：取尾分页、空页合法、日线 `00:00 UTC` |
+| `tests/index.spec.ts` | 验证 apply 注册和卸载。切换成 dataset 时同步替换注册面与断言，另加接口行为用例 |
 | `tests/conformance.spec.ts` | `describeVenue` 的一致性检查 |
 | `src/host/` | **数据交付的样例**（quote / dataset / scene / home-card）；默认不参与构建，会过 typecheck |
 | `src/client/` | **界面交付的样例**（首页 tab/卡片、详情 tab）；默认既不打进产物也不 typecheck，启用步骤见 `src/client/README.md` |
@@ -104,8 +108,8 @@ dsh --profile web --dump-config | grep -E '^\s*- id: dsh-invest'
 ## 5 · 验证顺序
 
 ```bash
-pnpm exec vitest run tests/conformance.spec.ts   # 1) 一致性套件，不接宿主
-pnpm run check:all                               # 2) 构建 → 类型 → 清单 → 打包 → 测试
+pnpm exec vitest run tests/index.spec.ts tests/conformance.spec.ts  # 1) venue 示例，另加对应业务测试
+pnpm run build && pnpm run typecheck && pnpm run verify:pack       # 2) 产物、类型、包内容
 dsh plugin --profile web add .                   # 3) 装进 profile 后重启 DSH
 ```
 

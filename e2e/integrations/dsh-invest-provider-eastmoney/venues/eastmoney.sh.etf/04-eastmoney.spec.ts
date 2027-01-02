@@ -4,7 +4,7 @@
  * 搜到它的一只标的 → 点中 → 图上画出 K 线,每一步一张截图(在
  * `artifacts/e2e/results-<executorSessionId>/` 下)。判据与截图说明见 `../../../../support/provider-story.ts`。
  */
-import { checkUnavailable } from '../../../../support/upstream.ts';
+import { expectUnavailable } from '../../../../support/upstream.ts';
 import { expect, test } from '@playwright/test';
 import { runProviderStory, type ProviderStory } from '../../../../support/provider-story.ts';
 
@@ -52,7 +52,10 @@ test.describe('provider / eastmoney 分钟线', () => {
         const bars = body.data?.bars;
         return { status: response.status, code: body.code, message: body.message, count: Array.isArray(bars) ? bars.length : 0 };
       }, one);
-      if (result.status !== 200) checkUnavailable(`东财 ${one.label}`, result.status, result);
+      if (result.status !== 200) {
+        expectUnavailable(`东财 ${one.label}`, result.status, result);
+        return;
+      }
       expect(result.status, `${one.label} 的 HTTP 状态`).toBe(200);
       expect(result.count, `${one.label} 的 K 线根数`).toBeGreaterThan(1);
     });

@@ -10,7 +10,8 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-coindesk/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-把 **CoinDesk** 的公开加密资讯注册进核心 `dsh-invest` 的详情面板。
+**CoinDesk** 为「首页 → 资讯 → 分类快讯 → 加密」提供全站 RSS（`coindesk:headlines`），
+也为标的详情提供按币种筛选的资讯。
 
 装上它,加密标的的「标的详情 → 资讯」会多一个来源:
 

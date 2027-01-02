@@ -125,8 +125,8 @@ function sameInstrument(instrument: TicketInstrument, restore: TicketInstrumentR
  */
 export function ticketInstrumentsOf(input: TicketInstrumentsInput): readonly TicketInstrument[] {
   const market = input.marketType?.trim() ?? '';
-  const scoped = market === '' ? input.rows : input.rows.filter((row) => row.market === undefined || row.market === market);
-  const byMarket = scoped.length > 0 ? scoped : input.rows;
+  const matchesMarket = (row: { readonly market?: string }) => !market || !row.market || row.market === market;
+  const byMarket = input.rows.filter(matchesMarket);
   const tradable = byMarket.filter((row) => !UNTRADABLE.has((row.status ?? '').trim().toLowerCase()));
   const usable = tradable.length > 0 ? tradable : byMarket;
   const preferredQuote = quoteKey(input.settleCurrency) || dominantQuoteOf(usable);
@@ -156,6 +156,7 @@ export function ticketInstrumentsOf(input: TicketInstrumentsInput): readonly Tic
    * 可信的「本市场」信号。目录里有这一行就用它的 label 与结构化字段。
    */
   for (const preferred of [...(input.preferred ?? [])].reverse()) {
+    if (!matchesMarket(preferred)) continue;
     const ticker = preferred.ticker.trim();
     if (ticker === '') continue;
     const index = out.findIndex((entry) => sameInstrument(entry, preferred));
@@ -172,7 +173,7 @@ export function ticketInstrumentsOf(input: TicketInstrumentsInput): readonly Tic
     out.unshift(name && name !== ticker && !entry.label ? { ...entry, label: name } : entry);
   }
   const restore = input.restore;
-  if (restore === undefined) return out;
+  if (restore === undefined || !matchesMarket(restore)) return out;
   const selected = out.find((instrument) => sameInstrument(instrument, restore));
   if (selected !== undefined) return [selected, ...out.filter((instrument) => instrument !== selected)];
   /*

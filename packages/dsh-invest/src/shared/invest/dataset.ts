@@ -23,6 +23,12 @@ export const DATASET_PARAMS_MAX_BYTES = 2048;
 /** 单份载荷（JSON 序列化后）的上限；超限是失败，不截断、不静默丢字段。 */
 export const DATASET_PAYLOAD_MAX_BYTES = 524288;
 
+/** 全市场截面等显式放宽上限的载荷也需要 last-good，默认读上限仍为 512 KiB。 */
+export const DATASET_READER_ENTRY_BYTES = 6 * 1024 * 1024;
+
+/** 快照和下行帧还要容纳元数据、参数及带转义的身份键。 */
+export const DATASET_CACHE_ENTRY_BYTES = DATASET_READER_ENTRY_BYTES + 16 * 1024;
+
 /** 参数允许的最大嵌套层数，根对象算第 1 层。 */
 export const DATASET_MAX_DEPTH = 8;
 
@@ -103,6 +109,8 @@ export interface DatasetVersionDeclaration {
 export type DatasetDelivery = 'latest' | 'journal';
 
 export interface DatasetProvider {
+  /** <venue>:instrument-context 提供的公开标的分区，按市场声明，未覆盖的市场不参与分区读取。 */
+  readonly instrumentSections?: Readonly<Record<string, readonly string[]>>;
   /** Opt in only for public feeds that need no caller-supplied parameters or credentials. */
   readonly strategyPublic?: boolean;
   /** `<plugin>:<local>`，见 {@link isDatasetId}。 */

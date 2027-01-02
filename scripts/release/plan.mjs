@@ -19,6 +19,7 @@ function plannedChannels(manifest) {
   return channelDeclarationProblem(manifest) === undefined ? declaredChannels(manifest) : [...CHANNELS];
 }
 import { INSTALL_SECTIONS, PEER_SECTIONS, internalEdges, publishOrder } from './order.mjs';
+import { corePeerRange } from './core-peer.mjs';
 
 /** 能被 npm 接受的版本形态。 */
 const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u;
@@ -46,6 +47,11 @@ export function planRelease(members, options = {}) {
   for (const member of publishable) {
     const problem = channelDeclarationProblem(member.manifest);
     if (problem !== undefined) failures.push(`${member.name}: ${problem}`);
+    const core = byName.get('dsh-invest');
+    const peer = member.manifest.peerDependencies?.['dsh-invest'];
+    if (core && peer !== undefined && !corePeerRange(peer, core.version)) {
+      failures.push(`${member.name}: dsh-invest peer 必须显式覆盖核心 ${core.version}，例如 workspace:^1.0.0`);
+    }
   }
 
   // 依赖的通道必须覆盖使用者的通道:通道是子集的语义,不是标签。
@@ -53,7 +59,7 @@ export function planRelease(members, options = {}) {
     const channels = plannedChannels(member.manifest).filter((one) => CHANNELS.includes(one));
     for (const dependency of internalEdges(member, [...INSTALL_SECTIONS, ...PEER_SECTIONS], byName)) {
       const target = dependency.target;
-      if (target.private) continue; // 私有的“不能被依赖”由下面的检查报
+      if (target.private) continue; // 公开包安装依赖私有包由下面的检查报
       const targetChannels = plannedChannels(target.manifest).filter((one) => CHANNELS.includes(one));
       const missing = channels.filter((one) => !targetChannels.includes(one));
       if (missing.length > 0) {
@@ -84,7 +90,7 @@ export function planRelease(members, options = {}) {
     }
 
     if (member.private) {
-      const consumers = members.filter((other) => other.name !== member.name
+      const consumers = publishable.filter((other) => other.name !== member.name
         && internalEdges(other, INSTALL_SECTIONS, byName).some((edge) => edge.target.name === member.name));
       if (consumers.length > 0) {
         failures.push(`${member.name}: 是 private,却仍被 ${consumers.map((one) => one.name).join('、')} 安装依赖`);
@@ -94,7 +100,8 @@ export function planRelease(members, options = {}) {
 
   const eligible = channel === undefined
     ? publishable
-    : publishable.filter((member) => plannedChannels(member.manifest).includes(channel));
+    : publishable.filter((member) => plannedChannels(member.manifest).includes(channel)
+      && !(only === undefined && options.unchanged?.has(member.name)));
   const excluded = publishable
     .filter((member) => !eligible.includes(member))
     .map((member) => member.name);

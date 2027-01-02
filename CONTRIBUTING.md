@@ -156,7 +156,8 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
 - **CI 发**：Actions 手动跑 [`release.yml`](./.github/workflows/release.yml)，选通道（默认 `latest`）。
   正式上传 `latest` 前（包括单包），Release 会先调用同一提交的 [E2E](./.github/workflows/e2e.yml)，
   在 Linux、macOS 和 Windows 上跑全部套件及打包安装验证。缺凭据导致套件不全、矩阵为空、
-  任务失败、取消或意外跳过时都会阻止发布。`next` 和 `dry_run` 不触发这轮 E2E。
+  任务失败、取消、[非预期跳过](./scripts/e2e/policy.mjs)或用例重试后才通过都会阻止发布。
+  手动验证同一标准时选择 `require_full`。`next` 和 `dry_run` 不触发这轮 E2E。
   各通道仍执行完整 `check:all` 和安装验证，公开仓库上传时附带 `--provenance`。
   `latest` 在 CI 里同样要求 tag 与 `package.json` 一致、且 tag 在 `main` 上；`next` 跳过 tag
   校验，也不建 GitHub Release。打包与装一遍都按所选通道走各自的目录。

@@ -8,7 +8,7 @@
  */
 import { kindOfExecutor } from './execution-kind.ts';
 
-import { parseAccount, parseAllocation, parseStrategy, type Allocation, type TradingAccount } from '../../shared/trading/index.ts';
+import { parseAccount, parseStrategy, type TradingAccount } from '../../shared/trading/index.ts';
 import { RECONCILE_POLICIES } from './reconcile-policy.ts';
 import type { TradingRuntime } from './runtime.ts';
 import { LOCALE_HEADER } from '../../shared/session.ts';
@@ -665,40 +665,6 @@ export async function handleTradingRoute(
       return true;
     }
 
-    if (path === '/allocations') {
-      if (method === 'GET' || method === 'HEAD') {
-        const snapshot = await runtime.allocations.read();
-        send(res, 200, { allocations: snapshot.items, revision: snapshot.revision });
-        return true;
-      }
-      if (method === 'PUT') {
-        const body = await readJson(req);
-        if (!body.ok) {
-          send(res, 400, { code: 'bad-args', message: body.message });
-          return true;
-        }
-        const raw = typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
-        if (!Array.isArray(raw.allocations) || typeof raw.baseRevision !== 'number') {
-          send(res, 400, { code: 'bad-args', message: 'allocations/baseRevision are required' });
-          return true;
-        }
-        const items: Allocation[] = [];
-        for (const entry of raw.allocations) {
-          const parsed = parseAllocation(entry);
-          if (!parsed.ok) {
-            send(res, 400, { code: 'bad-args', message: parsed.message });
-            return true;
-          }
-          items.push(parsed.value);
-        }
-        const result = await runtime.replaceAllocations(items, raw.baseRevision);
-        send(res, 200, { allocations: result.items, revision: result.revision });
-        return true;
-      }
-      send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-      return true;
-    }
-
     const accountTestMatch = /^\/accounts\/([^/]+)\/test$/.exec(path);
     if (accountTestMatch !== null) {
       if (method !== 'POST') {
@@ -707,28 +673,6 @@ export async function handleTradingRoute(
       }
       const result = await runtime.testAccount(decodeURIComponent(accountTestMatch[1]!));
       send(res, result.ok ? 200 : statusOf(result.code), result);
-      return true;
-    }
-
-    const accountSummaryMatch = /^\/accounts\/([^/]+)\/summary$/.exec(path);
-    if (accountSummaryMatch !== null) {
-      if (method !== 'GET' && method !== 'HEAD') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      // executorSessionId 是可选的 PnL 基线:同一账户在不同 Executor Session 里的初始资金可以不同。
-      const executorSessionId = new URL(req.url ?? '/', 'http://localhost').searchParams.get('executorSessionId') ?? undefined;
-      send(res, 200, { summary: await runtime.accountSummary(decodeURIComponent(accountSummaryMatch[1]!), executorSessionId) });
-      return true;
-    }
-
-    const accountPositionsMatch = /^\/accounts\/([^/]+)\/positions$/.exec(path);
-    if (accountPositionsMatch !== null) {
-      if (method !== 'GET' && method !== 'HEAD') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      send(res, 200, { positions: await runtime.accountPositions(decodeURIComponent(accountPositionsMatch[1]!)) });
       return true;
     }
 

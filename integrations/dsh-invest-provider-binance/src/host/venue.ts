@@ -18,6 +18,7 @@ import {
 } from '../shared/market.ts';
 import {
   exchangeEntriesOf,
+  isUsdmPerpetual,
   normalizeBars,
   numberOf,
   optionalNumberOf,
@@ -141,8 +142,13 @@ function binanceSymbolOf(entry: Record<string, unknown>, perpetual: boolean): Ve
 function binanceSymbols(payload: unknown, perpetual: boolean): VenueSymbol[] {
   return exchangeEntriesOf(payload)
     .filter((entry) => entry['status'] === 'TRADING'
-      && (!perpetual || entry['contractType'] === 'PERPETUAL' || entry['contractType'] === 'TRADIFI_PERPETUAL'))
+      && (!perpetual || isUsdmPerpetual(entry['contractType'])))
     .map((entry) => binanceSymbolOf(entry, perpetual));
+}
+
+/** 全市场响应有数 MB。目录只读标的、状态和交易规则，无需逐标的账户权限列表。 */
+export function spotCatalogRequest(baseUrl: string) {
+  return { url: baseUrl + '/api/v3/exchangeInfo?showPermissionSets=false', init: { timeoutMs: 30_000 } };
 }
 
 /**
@@ -177,7 +183,7 @@ export function binanceVenue(baseUrl: string): Venue {
     },
 
     symbolsRequest() {
-      return { url: `${baseUrl}/api/v3/exchangeInfo` };
+      return spotCatalogRequest(baseUrl);
     },
 
     parseSymbols(payload) {

@@ -9,6 +9,7 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
+import { usdCnyRates } from './host/fx-history.ts';
 import { ecbDatasets } from './host/datasets.ts';
 import { ecbManifests } from './shared/manifest.ts';
 
@@ -24,7 +25,7 @@ export const inject = ['invest'];
  */
 export function apply(ctx: InvestHostCtx): void {
   ctx.effect(() => ctx.invest.provideDatasets(
-    ecbDatasets().map((provider) => ({ ...provider, plugin: name })),
+    [...ecbDatasets(), usdCnyRates].map((provider) => ({ ...provider, plugin: name })),
   ), 'ecb:datasets');
   // 旧核心没有 venue 注册面时只少外汇 K 线，三个 dataset 照常。
   if (typeof ctx.invest.provideVenues === 'function') {

@@ -1,9 +1,13 @@
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { ThsClient } from '../src/host/api-client.ts';
 import { apiDatasets } from '../src/host/api-datasets.ts';
 import { bindings } from '../src/host/api-scenes.ts';
 
-const client = new ThsClient(() => undefined, () => 'key');
+let client: ThsClient;
+beforeEach(() => {
+  // Isolate each scenario's quota window, including tests that replace the clock.
+  client = new ThsClient(() => undefined, () => 'key');
+});
 const stock = { ticker: '600519', name: 'A', thscode: '600519.SH' };
 const params = { market: 'cn', ticker: stock.ticker };
 
@@ -16,10 +20,92 @@ async function scene(id: string, params: Record<string, unknown>, data: unknown)
   return { payload: match.adapt!(value), query: new URL(fetchJson.mock.calls[0]![0]).searchParams };
 }
 
-it('does not select unconfigured or incompatible targets', async () => {
-  const scoped = new ThsClient(() => ({ set: vi.fn(), resolve: async (_, workspace) => workspace ? { value: 'key' } : undefined }), () => undefined);
-  const binding = bindings(scoped).find(b => b.scene === 'instrument:financials')!;
-  expect(await binding.supports!({ params })).toBe(false);
+it('竞价按可选交易日查询，保留重复标的、零值和分页终点', async () => {
+  const day = '2026-10-12';
+  const dates = await scene('market:auction-dates', {}, { dates: ['2026-10-09', day], latest_date: day });
+  expect(dates.payload).toEqual({ date: day, rows: [{ name: day }, { name: '2026-10-09' }] });
+  const result = await scene('market:auction-opportunities', { day, board: 'growth', page: 2, excludeSt: true }, {
+    trade_date: day, pagination: { has_next: false }, item: [
+      { ...stock, warn_type: '68710', warn_name: '试盘', bid_change_ratio: 0.01, bid_price: 0 },
+      { ...stock, warn_type: '68711', warn_name: null, bid_change_ratio: null },
+    ],
+  });
+  expect(Object.fromEntries(result.query)).toEqual({ date: day, market: 'gem', page: '2', size: '20', exclude_st: 'true' });
+  expect(result.payload).toMatchObject({ hasNext: false, rows: [
+    { name: 'A', changePct: 1, facts: [{ value: 0 }, { value: null }] },
+    { note: '68711', changePct: undefined },
+  ] });
+});
+
+it('基金走势按指标位置与时间轴对齐，回撤保留字符串精度，诊断按年限对齐同类', async () => {
+  const fund = '000001.OF';
+  const line = await scene('market:fund-rsi', { fund, days: 90 }, {
+    indexes: [{ index_id: 'other' }, { index_id: 'rsi_pct' }],
+    time_range: [Date.parse('2026-10-11T16:00Z'), Date.parse('2026-10-12T16:00Z')],
+    data: [null, { thscode: fund, values: [{ idx: 1, values: [0, null] }] }],
+  });
+  expect(JSON.parse(line.query.get('indexes')!)).toEqual([{ thscodes: [fund], index_info: [{ index_id: 'rsi_pct' }] }]);
+  const range = JSON.parse(line.query.get('time_range')!);
+  expect(range.end - range.start).toBe(90 * 86400000);
+  expect(line.payload).toMatchObject({ rows: [
+    { name: '2026-10-12', facts: [{ value: 0, trend: true }] },
+    { name: '2026-10-13', facts: [{ value: null }] },
+  ] });
+  const funds = [fund, '110011.OF'];
+  const table = await scene('market:fund-drawdown-comparison', { funds }, {
+    indexes: [{ index_id: 'maxDrawDownWeek' }], data: [{ thscode: fund, values: [{ idx: 0, value: '3.134500' }] }],
+  });
+  expect(JSON.parse(table.query.get('code_selectors')!)).toEqual({ include: [{ type: 'fund_code', thscodes: funds }] });
+  expect(table.payload).toMatchObject({ rows: [{ name: fund, facts: [{ value: '3.134500' }] }] });
+  const scores = await scene('market:fund-diagnosis', { fund }, { item: [{
+    thscode: fund, dimensions: [{ year: '3', integrate_score: '42' }],
+    peer_dimensions: [{ year: '1', integrate_score: '22' }, { year: '3', integrate_score: '51' }],
+  }] });
+  expect(scores.query.get('thscode')).toBe(fund);
+  expect(scores.payload).toMatchObject({ rows: [{ name: '3', code: fund, facts: expect.arrayContaining([
+    expect.objectContaining({ value: '42' }), expect.objectContaining({ value: '51' }),
+  ]) }] });
+});
+
+it.each([
+  ['auction-dates', { date: '2026-01-01' }, { dates: [] }, { dates: ['2026-02-30'] }],
+  ['auction-opportunities', { day: '2026-02-29', board: 'all', page: 1, excludeSt: false }, { item: [] }, { item: [{}] }],
+  ['fund-rsi', { fund: '000001.OF', days: 2 }, { time_range: [], data: [] },
+    { indexes: [{ index_id: 'rsi_pct' }], time_range: [], data: [{ thscode: '000001.OF', values: [{ idx: 0, values: [3] }] }] }],
+  ['fund-drawdown-comparison', { funds: ['000001.OF', '000001.OF'] }, { data: [] }, { data: [{ values: [] }] }],
+  ['fund-diagnosis', { fund: '000001.SH' }, { item: [] }, { item: [{ thscode: '000001.OF', dimensions: 'broken' }] }],
+] as const)('market:%s 拒绝无效参数和错误容器，保留合法空表', async (name, params, empty, broken) => {
+  const match = bindings(client).find(b => b.scene === 'market:' + name)!;
+  expect(await match.supports!({ params })).toBe(false);
+  expect(match.adapt!(empty)).toMatchObject({ rows: [] });
+  for (const value of [null, {}, broken]) expect(() => match.adapt!(value)).toThrow(expect.objectContaining({ code: 'upstream-error' }));
+});
+
+it('指标响应含错误基金、重复代码或损坏的数值容器时拒绝写入场景缓存', async () => {
+  const fund = '000001.OF';
+  const row = { thscode: fund, values: [{ idx: 0, value: null }] };
+  for (const data of [[row, row], [{ ...row, thscode: '000002.OF' }], [{ ...row, values: [{}] }]]) {
+    await expect(scene('market:fund-drawdown-comparison', { funds: [fund] }, {
+      indexes: [{ index_id: 'maxDrawDownWeek' }], data,
+    })).rejects.toMatchObject({ code: 'upstream-error' });
+  }
+  await expect(scene('market:fund-rsi', { fund, days: 30 }, {
+    indexes: [{ index_id: 'rsi_pct' }], data: [{ thscode: fund, values: [{ idx: 0, values: [] }] }], time_range: [1704729600000],
+  })).rejects.toMatchObject({ code: 'upstream-error' });
+});
+
+it('官方场景按工作区检查凭据，标的覆盖不依赖凭据', async () => {
+  const scoped = new ThsClient(() => ({
+    set: vi.fn(), resolve: async (_, workspace) => workspace === 'A' ? { value: 'key' } : undefined,
+  }), () => undefined);
+  const candidates = bindings(scoped);
+  for (const candidate of candidates) {
+    expect(await candidate.available!()).toBe(false);
+    expect(await candidate.available!({ workspace: 'A' })).toBe(true);
+    expect(await candidate.available!({ workspace: 'B' })).toBe(false);
+  }
+  const binding = candidates.find(b => b.scene === 'instrument:financials')!;
+  expect(await binding.supports!({ params })).toBe(true);
   expect(await binding.supports!({ params, workspace: 'A' })).toBe(true);
   expect(await binding.supports!({ params: { ...params, market: 'hk' }, workspace: 'A' })).toBe(false);
 });
@@ -93,6 +179,38 @@ it('uses Friday at Shanghai midnight for weekend limit-up scenes and respects ex
     const date_ms = Date.parse('2026-12-23T00:00:00+08:00');
     const explicit = await scene('market:a-share-limit-up', { limit: 20, date_ms }, page);
     expect(explicit.query.get('date_ms')).toBe(String(date_ms));
+  } finally { vi.useRealTimers(); }
+});
+
+it.each([
+  ['2027-01-01T00:30:00+08:00', '2026-12-31'],
+  ['2026-10-07T14:00:00+08:00', '2026-09-30'],
+  ['2027-01-04T09:24:59+08:00', '2026-12-31'],
+  ['2027-01-04T09:25:00+08:00', '2027-01-04'],
+])('竞价和涨停池在 %s 默认取已结束集合竞价的最近交易日', async (now, expected) => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(Date.parse(now));
+    const auction = await scene('home:auction', { latest: true }, { item: [] });
+    expect(auction.query.get('date')).toBe(expected);
+    const pool = await scene('market:a-share-limit-up', { limit: 20 }, { pagination: { total: 0 }, item: [] });
+    expect(pool.query.get('date_ms')).toBe(String(Date.parse(expected + 'T00:00:00+08:00')));
+  } finally { vi.useRealTimers(); }
+});
+
+it('期货日持仓在休市和日盘收盘前查询上一交易日，保留手选日期', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(Date.parse('2027-01-04T14:59:00+08:00'));
+    const positions = await scene('market:futures-positions', { latest: true }, { item: [] });
+    expect(positions.query.get('date')).toBe('2026-12-31');
+    expect(positions.query.has('latest')).toBe(false);
+    const contract = 'CU2702.SHF';
+    const latest = await scene('market:futures-contract-positions', { contract, latest: true }, { position_item: [] });
+    expect(latest.query.get('date')).toBe('2026-12-31');
+    expect(latest.query.get('variety')).toBe('CU');
+    const explicit = await scene('market:futures-positions', { date: '2027-01-01' }, { item: [] });
+    expect(explicit.query.get('date')).toBe('2027-01-01');
   } finally { vi.useRealTimers(); }
 });
 
@@ -261,4 +379,22 @@ it('rejects a report attributed to the wrong member', async () => {
   expect(() => match.adapt!({ item: [{ thscode: '000858.SZ', item: [
     { thscode: '600519.SH', period: 'annual', period_end_ms: Date.parse('2025-12-31') },
   ] }] })).toThrow();
+});
+
+it.each([
+  ['hk-issue', { issue_code: 'HK2636' }, { issue_code: '' }, undefined],
+  ['department-record', { department_id: '012', classic_record: { name: 'A', thscode: '600519.SH' } },
+    { department_id: '012', classic_record: [] }, { department_id: '012', classic_record: null }],
+  ['futures-contract', { thscode: 'CU2601.SHF' }, { thscode: '' }, { thscode: null }],
+  ['options-contract', { thscode: 'IO2601-C-4000.CFE' }, { thscode: 1 }, { thscode: null }],
+  ['notice', { seq: '012', summary: { items: [{ title: 'A' }] } },
+    { seq: '012', summary: {} }, { seq: '012', summary: null }],
+] as const)('ths:api-%s 拒绝无关载荷，仅在明确无数据时给空行', (slug, normal, broken, empty) => {
+  const adapt = bindings(client).find(b => b.source === 'ths:api-' + slug)!.adapt!;
+  for (const bad of [null, { unrelated: true }, broken]) {
+    expect(() => adapt(bad)).toThrow(expect.objectContaining({ code: 'upstream-error' }));
+  }
+  expect(adapt(normal)).toMatchObject({ rows: [expect.any(Object)] });
+  if (empty) expect(adapt(empty)).toEqual({ rows: [] });
+  if (slug === 'notice') expect(adapt({ seq: '012', summary: { items: [] } })).toEqual({ rows: [] });
 });

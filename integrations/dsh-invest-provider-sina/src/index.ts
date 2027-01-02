@@ -11,7 +11,9 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
-import { sinaDatasets } from './host/datasets.ts';
+import { boardQuoteDataset } from './host/board-quote.ts';
+import { signalPrices } from './host/signal-prices.ts';
+import { sinaDatasets, worldSnapshots } from './host/datasets.ts';
 import {
   homeSourceDatasets,
   marketCapitalFlowOf,
@@ -19,7 +21,6 @@ import {
   marketHotspotsIndustryOf,
 } from './host/home-sources.ts';
 import {
-  type SinaSectorPayload,
   SINA_A_SHARE_INFLOW_DATASET,
   SINA_A_SHARE_LOSERS_DATASET,
   SINA_A_SHARE_RANKINGS_DATASET,
@@ -27,6 +28,9 @@ import {
   SINA_A_SHARE_OUTFLOW_DATASET,
   SINA_CONCEPT_BOARDS_DATASET,
   SINA_HOTSPOTS_DATASET,
+  SINA_BOARD_MEMBERS_DATASET,
+  SINA_BOARD_QUOTE_DATASET,
+  isSinaBoard,
   SINA_CROSS_ASSET_DATASET,
   SINA_ETF_QUOTES_DATASET,
   SINA_FUTURES_MOVERS_DATASET,
@@ -50,6 +54,7 @@ import {
   netOutflowOf,
   sectorConceptOf,
   sectorIndustryOf,
+  sectorRowsOf,
 } from './host/rankings.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
@@ -64,7 +69,7 @@ export const inject = ['invest'];
  */
 export function apply(ctx: InvestHostCtx): void {
   ctx.effect(() => ctx.invest.provideDatasets(
-    [...sinaDatasets(), ...homeSourceDatasets()].map((provider) => ({ ...provider, plugin: name })),
+    [...sinaDatasets(), ...homeSourceDatasets(), ...worldSnapshots(), ...signalPrices(), boardQuoteDataset()].map((provider) => ({ ...provider, plugin: name })),
   ), 'sina:datasets');
   // 旧核心没有 venue 注册面时只少期货 K 线，快照照常。
   if (typeof ctx.invest.provideVenues === 'function') {
@@ -86,31 +91,40 @@ export function apply(ctx: InvestHostCtx): void {
         && (p.limit === undefined || (Number.isInteger(p.limit) && p.limit > 0 && p.limit <= 100));
     },
     adapt(data: unknown) {
-      const { rows } = data as SinaSectorPayload;
-      const priced = rows.filter(row => row.amount !== undefined && row.amount >= 0);
+      const priced = sectorRowsOf(data).filter(({ amount }) =>
+        typeof amount === 'number' && Number.isFinite(amount) && amount >= 0);
       if (!priced.length) throw new Error('Missing board turnover');
       return { boardType, period: 'today', weight: 'turnover', rows: priced };
     },
   });
   if (typeof ctx.invest.provideSceneBinding === 'function') {
+    const supportsBoard = ({ params }: { params: unknown }) => isSinaBoard((params as { board?: unknown } | null)?.board);
     const bindings: ReadonlyArray<{
       scene: string;
       source: string;
       adapt?: (data: unknown) => unknown;
       supports?: (query: { readonly params: unknown }) => boolean;
     }> = [
+      { scene: 'instrument:board-members', source: SINA_BOARD_MEMBERS_DATASET, supports: supportsBoard },
+      { scene: 'instrument:board-quote', source: SINA_BOARD_QUOTE_DATASET, supports: supportsBoard },
       { scene: 'market:global', source: 'sina:global' },
       // 跨资产条：四格共用一份数据集，靠 `asset` 参数各取各的。
       { scene: 'market:cross-asset:dxy', source: SINA_CROSS_ASSET_DATASET, supports: crossAssetSupports('dxy') },
       { scene: 'market:cross-asset:wti', source: SINA_CROSS_ASSET_DATASET, supports: crossAssetSupports('wti') },
       { scene: 'market:cross-asset:brent', source: SINA_CROSS_ASSET_DATASET, supports: crossAssetSupports('brent') },
       { scene: 'market:cross-asset:gold', source: SINA_CROSS_ASSET_DATASET, supports: crossAssetSupports('gold') },
+      { scene: 'market:world-fx', source: 'sina:world-fx' },
+      { scene: 'market:world-extra', source: 'sina:world-extra' },
+      { scene: 'market:world-contracts', source: 'sina:futures' },
       { scene: 'market:world-indices', source: 'sina:world-indices' },
       { scene: 'market:hk-quotes', source: 'sina:hk' },
       { scene: 'market:us-quotes', source: 'sina:us' },
       { scene: 'market:etf-ranking', source: SINA_ETF_QUOTES_DATASET },
       { scene: 'market:convertible-ranking', source: 'sina:convertibles' },
       // 行情页单源槽位：期货 / 黄金 / 期权链。
+      { scene: 'market:futures-closes', source: 'sina:futures-closes' },
+      { scene: 'market:signal-minutes', source: 'sina:signal-minutes' },
+      { scene: 'market:reverse-repo-closes', source: 'sina:reverse-repo-closes' },
       { scene: 'market:futures', source: 'sina:futures' },
       { scene: 'market:metals', source: 'sina:metals' },
       { scene: 'instrument:option-chain', source: 'sina:option-chain' },

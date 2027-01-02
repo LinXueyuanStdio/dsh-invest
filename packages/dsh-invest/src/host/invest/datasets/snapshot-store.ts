@@ -23,13 +23,12 @@
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { DatasetEvent } from '../../../shared/invest/dataset.ts';
+import { DATASET_CACHE_ENTRY_BYTES, type DatasetEvent } from '../../../shared/invest/dataset.ts';
 
 /** 一个 topic 最多存多少条。 */
 export const DATASET_SNAPSHOT_MAX_ENTRIES = 256;
 
-/** 单条载荷上限；与 dataset 单份载荷上限同值。 */
-export const DATASET_SNAPSHOT_MAX_ENTRY_BYTES = 512 * 1024;
+export const DATASET_SNAPSHOT_MAX_ENTRY_BYTES = DATASET_CACHE_ENTRY_BYTES;
 
 /** 整表上限。 */
 export const DATASET_SNAPSHOT_MAX_TOTAL_BYTES = 24 * 1024 * 1024;
@@ -74,6 +73,7 @@ export interface DatasetSnapshotStoreOptions {
 
 /** 待写的一条。 */
 interface PendingWrite {
+  readonly bytes: number;
   readonly payload: string;
   readonly asOf: number;
   readonly savedAt: number;
@@ -99,12 +99,19 @@ const UPSERT = 'INSERT INTO dataset_snapshot (key, payload, as_of, saved_at, ver
   + ' payload = excluded.payload, as_of = excluded.as_of,'
   + ' saved_at = excluded.saved_at, version = excluded.version';
 
-const SELECT_ONE = 'SELECT payload, saved_at, version FROM dataset_snapshot WHERE key = ?';
+const SELECT_ONE = 'SELECT payload, saved_at, version FROM dataset_snapshot'
+  + ' WHERE key = ? AND LENGTH(CAST(payload AS BLOB)) <= ?';
 
 const PRAGMAS = 'PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 3000;';
 
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** 仅 SQLITE_CORRUPT 和 SQLITE_NOTADB 允许重建，锁冲突、权限或空间问题不能移动原库。 */
+function isCorrupt(error: unknown): boolean {
+  const code = (error as { errcode?: unknown } | null)?.errcode;
+  return typeof code === 'number' && ((code & 0xff) === 11 || (code & 0xff) === 26);
 }
 
 /** 载荷里能活下来的那几段；`stale` 不写，回放时统一标旧。 */
@@ -150,13 +157,14 @@ export function createDatasetSnapshotStore(options: DatasetSnapshotStoreOptions)
   const { file } = options;
   const now = options.now ?? (() => Date.now());
   const maxEntries = Math.max(1, options.maxEntries ?? DATASET_SNAPSHOT_MAX_ENTRIES);
-  const maxEntryBytes = Math.max(1, options.maxEntryBytes ?? DATASET_SNAPSHOT_MAX_ENTRY_BYTES);
   const maxTotalBytes = Math.max(1, options.maxTotalBytes ?? DATASET_SNAPSHOT_MAX_TOTAL_BYTES);
+  const maxEntryBytes = Math.min(maxTotalBytes, Math.max(1, options.maxEntryBytes ?? DATASET_SNAPSHOT_MAX_ENTRY_BYTES));
   const maxAgeMs = Math.max(1, options.maxAgeMs ?? DATASET_SNAPSHOT_MAX_AGE_MS);
   const flushMs = Math.max(0, options.flushMs ?? DATASET_SNAPSHOT_FLUSH_MS);
   const warn = options.warn ?? (() => {});
 
   const pending = new Map<string, PendingWrite>();
+  let pendingBytes = 0;
   let db: DatabaseSync | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
@@ -175,23 +183,25 @@ export function createDatasetSnapshotStore(options: DatasetSnapshotStoreOptions)
     if (!create && !existsSync(file)) return undefined;
     try {
       if (create) mkdirSync(dirname(file), { recursive: true });
-      const database = new DatabaseSync(file);
-      database.exec(PRAGMAS);
-      db = database;
-      return database;
+      db = new DatabaseSync(file);
+      db.exec(PRAGMAS);
+      return db;
     } catch (error) {
+      // PRAGMA 就可能发现坏库。Windows 上必须先释放句柄，写路径才能重建。
+      closeQuietly();
+      if (create) throw error;
       report(`打不开(${describeError(error)})`);
       return undefined;
     }
   };
 
   /** 坏库不是用户数据：改名留一份现场后重建。 */
-  const moveAside = (): void => {
+  const moveAside = (): boolean => {
     const target = `${file}.corrupt-${Date.now()}`;
     try {
       renameSync(file, target);
     } catch {
-      return;
+      return false;
     }
     for (const suffix of ['-wal', '-shm']) {
       try {
@@ -200,6 +210,7 @@ export function createDatasetSnapshotStore(options: DatasetSnapshotStoreOptions)
         // 没有 sidecar 是常态。
       }
     }
+    return true;
   };
 
   const closeQuietly = (): void => {
@@ -223,18 +234,16 @@ export function createDatasetSnapshotStore(options: DatasetSnapshotStoreOptions)
     database.exec(DDL_INDEX);
   };
 
-  const writeBatch = (): void => {
+  const writeBatch = (recover = true): void => {
     if (pending.size === 0) return;
-    const batch = [...pending.entries()];
-    pending.clear();
-    let database = open(true);
-    if (database === undefined) return;
-    const at = now();
     try {
+      const database = open(true);
+      if (database === undefined) return;
+      const at = now();
       ensureSchema(database);
       database.exec('BEGIN IMMEDIATE');
       const statement = database.prepare(UPSERT);
-      for (const [key, entry] of batch) {
+      for (const [key, entry] of pending) {
         statement.run(key, entry.payload, entry.asOf, entry.savedAt, entry.version);
       }
       database.prepare('DELETE FROM dataset_snapshot WHERE saved_at < ?').run(at - maxAgeMs);
@@ -264,16 +273,18 @@ export function createDatasetSnapshotStore(options: DatasetSnapshotStoreOptions)
       warned = false;
     } catch (error) {
       try {
-        database.exec('ROLLBACK');
+        db?.exec('ROLLBACK');
       } catch {
         // 事务可能已经因为错误自己回滚了。
       }
-      // 坏库只重建一次：下一次写会重新打开。
-      if (/malformed|not a database|corrupt/i.test(describeError(error))) {
+      if (recover && isCorrupt(error)) {
         closeQuietly();
-        moveAside();
+        if (moveAside()) return writeBatch(false);
       }
       report(`写回失败(${describeError(error)})`);
+    } finally {
+      pending.clear();
+      pendingBytes = 0;
     }
   };
 
@@ -284,7 +295,7 @@ export function createDatasetSnapshotStore(options: DatasetSnapshotStoreOptions)
       if (database === undefined) return undefined;
       let row: { payload?: unknown; saved_at?: unknown; version?: unknown } | undefined;
       try {
-        row = database.prepare(SELECT_ONE).get(key) as
+        row = database.prepare(SELECT_ONE).get(key, maxEntryBytes) as
           | { payload?: unknown; saved_at?: unknown; version?: unknown }
           | undefined;
       } catch {
@@ -312,7 +323,16 @@ export function createDatasetSnapshotStore(options: DatasetSnapshotStoreOptions)
       // 按 UTF-8 字节算，和 SQL 侧的整表预算同一把尺。
       const bytes = Buffer.byteLength(payload, 'utf8');
       if (bytes > maxEntryBytes) return;
-      pending.set(key, { payload, asOf: event.asOf, savedAt: now(), version: version ?? 1 });
+      // 多个大场景可能在同一写回窗口完成。让待写队列也受整表预算约束。
+      pendingBytes -= pending.get(key)?.bytes ?? 0;
+      pending.delete(key);
+      pending.set(key, { bytes, payload, asOf: event.asOf, savedAt: now(), version: version ?? 1 });
+      pendingBytes += bytes;
+      for (const [oldest, entry] of pending) {
+        if (pendingBytes <= maxTotalBytes && pending.size <= maxEntries) break;
+        pending.delete(oldest);
+        pendingBytes -= entry.bytes;
+      }
       if (timer !== undefined) return;
       timer = setTimeout(() => {
         timer = undefined;

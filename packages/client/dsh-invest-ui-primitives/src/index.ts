@@ -7,6 +7,8 @@
  * @module dsh-invest-ui-primitives
  */
 
+export { useReorderHandle } from './reorder-handle.ts';
+export { useTurnoverSeries, type TurnoverPoint } from './turnover-series.ts';
 export { MASONRY_ROW_HEIGHT, spanOf, useMasonrySpan } from './masonry.ts';
 export { TabList, type TabListItem, type TabListProps } from './tab-list.tsx';
 export { SwipePager, decideSwipe, decideWheel, tallerOf, wheelPixels, type SwipeDirection, type SwipePagerProps } from './swipe-pager.tsx';

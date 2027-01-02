@@ -2,7 +2,7 @@
  * 用户故事 10：表格设置（列 / 外观 / 工具栏 / 自选分组）是一次连贯的调表。
  *
  * 行为轨迹：打开自选 → 加 BTC/ETH → 打开「表格设置」→ 在列里勾上换手/排序
- * → 外观里切单色、全名、symbol 面板、配色 → 工具栏里把「更多」提前再复位
+ * → 外观里切单色、全名、状态栏成交额、配色 → 工具栏里把「更多」提前再复位
  * → 自选分组里新建分组、选中它、用 Playwright 文件选择器导入 TradingView
  * 列表、设「首先打开」、重开页面、再把分组拖到最前 → 整页截图。
  *
@@ -25,8 +25,10 @@ import {
   gridRows,
   openWatchlist,
   resetWatchlist,
+  restorePreferences,
   rowOf,
   surface,
+  useChinese,
   watchlistDocument,
 } from '../../support/watchlist.ts';
 
@@ -39,7 +41,7 @@ import {
 const SHOTS = 'artifacts/e2e';
 
 /** 默认工具栏顺序（与 HOTBAR_KEYS 同序）。 */
-const DEFAULT_HOTBAR = ['group', 'search', 'filter', 'rowmode', 'columns', 'more'];
+const DEFAULT_HOTBAR = ['search', 'filter', 'rowmode', 'columns', 'more'];
 
 /** 新建分组的名字；只用于测试，不依赖界面语言。 */
 const GROUP_NAME = 'E2E TV';
@@ -81,9 +83,9 @@ async function closeSettings(page: Page): Promise<void> {
   await expect(dialog).toBeHidden();
 }
 
-/** 某个布尔呈现开关的 input。 */
+/** 列宽用复选框，外观使用宿主开关。 */
 function toggle(dialog: Locator, key: string): Locator {
-  return dialog.getByTestId(`settings-toggle-${key}`).locator('input[type="checkbox"]');
+  return dialog.getByTestId(`settings-toggle-${key}`).getByRole(key === 'resizable' ? 'checkbox' : 'switch');
 }
 
 /** 工具栏上的键顺序（data-hotbar-key 是顺序表的 DOM 投影；只看最后一张自选面）。 */
@@ -100,7 +102,7 @@ async function columnRowIds(page: Page): Promise<string[]> {
 
 /** 设置里分组行的 id 顺序（= 显示顺序）。 */
 async function groupRowIds(page: Page): Promise<string[]> {
-  return dialogOf(page).locator('.dsh-invest-watchlist-settings-watchlist')
+  return dialogOf(page).locator('.dsh-invest-watchlist-manager-row')
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-group-id') ?? ''));
 }
 
@@ -173,6 +175,71 @@ test.describe('US-10 表格设置与自选分组', () => {
     await resetWatchlist(page);
   });
 
+  test.describe('中文设置', () => {
+    test.use({ locale: 'zh-CN' });
+
+    test('工具栏预览同步显隐和移动，分组始终可见', async ({ page }) => {
+      await useChinese(page);
+      try {
+        const dialog = await openPane(page, 'hotbar');
+        const pane = dialog.getByTestId('settings-pane-hotbar');
+        const preview = dialog.getByTestId('hotbar-preview');
+        const rows = dialog.locator('.dsh-invest-watchlist-settings-hotbar-row');
+        await expect(rows).toHaveCount(5);
+        await expect(pane.locator('[data-hotbar-key="group"]')).toHaveCount(0);
+        await dialog.screenshot({ path: `${SHOTS}/toolbar-zh.png`, animations: 'disabled' });
+        const filter = rows.filter({ has: page.getByRole('switch', { name: /筛选/ }) });
+        await filter.getByRole('switch').click();
+        await expect(preview.locator('[data-hotbar-key="filter"]')).toHaveCount(0);
+        await page.emulateMedia({ colorScheme: 'dark' });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await filter.getByRole('button', { name: /上移/ }).click();
+        await expect(rows.first()).toHaveAttribute('data-hotbar-key', 'filter');
+        await expect.poll(() => pane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        await dialog.screenshot({ path: `${SHOTS}/toolbar-390.png`, animations: 'disabled' });
+        await filter.getByRole('switch').click();
+        await expect(preview.locator('[data-hotbar-key]').first()).toHaveAttribute('data-hotbar-key', 'filter');
+        await dialog.getByTestId('settings-reset-hotbar').click();
+        await closeSettings(page);
+        await expect(surface(page).getByTestId('group-tabs').first()).toBeVisible();
+      } finally {
+        await closeSettings(page);
+        await restorePreferences(page, { languageOnly: true });
+      }
+    });
+
+    test('外观预览跟随设置，窄屏可访问所有分组', async ({ page }) => {
+      const dialog = await openPane(page, 'appearance');
+      const pane = dialog.getByTestId('settings-pane-appearance');
+      const preview = dialog.getByTestId('appearance-preview');
+      await expect(preview).toContainText('Bitcoin');
+      await dialog.screenshot({ path: `${SHOTS}/appearance-wide.png`, animations: 'disabled' });
+      await expect(preview).toHaveAttribute('data-density', /^(comfortable|compact)$/);
+      const initial = await preview.getAttribute('data-density');
+      const next = initial === 'compact' ? 'comfortable' : 'compact';
+      await dialog.getByTestId(`settings-density-${next}`).click();
+      await expect(preview).toHaveAttribute('data-density', next);
+      await dialog.getByTestId(`settings-density-${initial}`).click();
+      await expect(preview).toHaveAttribute('data-density', initial!);
+      await toggle(dialog, 'fullNames').click();
+      await expect(preview).not.toContainText('Bitcoin');
+      await toggle(dialog, 'fullNames').click();
+      await toggle(dialog, 'colorBySign').focus();
+      await page.keyboard.press('Space');
+      await expect(toggle(dialog, 'colorStrength')).toBeDisabled();
+      await page.emulateMedia({ colorScheme: 'dark' });
+      for (const width of [880, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect(toggle(dialog, 'colorBySign')).toBeFocused();
+        await expect.poll(() => pane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        await dialog.screenshot({ path: `${SHOTS}/appearance-${width}.png` });
+      }
+      await toggle(dialog, 'redNegativeFunding').scrollIntoViewIfNeeded();
+      await expect(toggle(dialog, 'redNegativeFunding')).toBeInViewport();
+      await dialog.screenshot({ path: `${SHOTS}/appearance-bottom.png` });
+    });
+  });
+
   test('四个分区都真的改变表格、工具栏与分组', async ({ page }) => {
     test.setTimeout(180_000);
     await addSymbol(page, 'BTCUSDT');
@@ -184,10 +251,15 @@ test.describe('US-10 表格设置与自选分组', () => {
     /* ── 列：分组、可拖列宽、显隐与排序 ─────────────────────────── */
     let dialog = await openPane(page, 'columns');
 
-    // 「添加列」按 Symbol / Price / Volume / Trend / Status 分组（小标题被样式转大写）。
+    // 「添加列」按 Price / Volume / Trend / Status 分组（小标题被样式转大写）。
     const addGroupTitles = (await dialog
       .locator('.dsh-invest-watchlist-settings-column-group h5').allInnerTexts()).join('|');
-    expect(addGroupTitles).toMatch(/symbol|代码/i);
+    const locked = dialog.locator('.dsh-invest-watchlist-settings-column.is-draggable')
+      .filter({ has: page.locator('.dsh-invest-watchlist-settings-lock') });
+    await expect(locked).toHaveCount(1);
+    await expect(locked.locator('input')).toHaveCount(0);
+    const name = (await locked.locator('.dsh-invest-watchlist-settings-column-name').innerText()).trim();
+    await expect(dialog.locator('.dsh-invest-watchlist-settings-column.is-add').filter({ hasText: name })).toHaveCount(0);
     expect(addGroupTitles).toMatch(/price|价格/i);
     expect(addGroupTitles).toMatch(/volume|成交量/i);
     expect(addGroupTitles).toMatch(/trend|走势/i);
@@ -215,29 +287,21 @@ test.describe('US-10 表格设置与自选分组', () => {
     await expect(turnoverToggle).not.toBeChecked();
     await expect.poll(() => columnIds(page), { timeout: 15_000 }).not.toContain(turnoverId);
 
-    // Alt+↑ 把「走势」挪到「24H」前面：设置列表与真实表头都要跟着换。
+    // 默认走势在涨幅/价格之前。把价格上移一格，设置列表、表头和保存的顺序都应跟着变。
     const sparkId = 'dsh-invest-watchlist:spark';
-    const pctId = 'dsh-invest-watchlist:amount';
-    const beforeColumns = await columnRowIds(page);
-    expect(beforeColumns).toContain(sparkId);
-    expect(beforeColumns).toContain(pctId);
-    const beforeHeaders = await columnIds(page);
-    expect(beforeHeaders).toContain(sparkId);
-    expect(beforeHeaders).toContain(pctId);
-    await expectColumnOrder(() => columnRowIds(page), sparkId, pctId, false);
-    await expectColumnOrder(() => columnIds(page), sparkId, pctId, false);
-
-    // 键盘移动写的是**全量列序**（含隐藏列）；可见列表不一定变，文档顺序一定变。
-    const orderOfSpark = async (): Promise<number> => {
+    const priceId = 'dsh-invest-watchlist:price';
+    await expectColumnOrder(() => columnRowIds(page), priceId, sparkId, false);
+    await expectColumnOrder(() => columnIds(page), priceId, sparkId, false);
+    await dialog.locator(`.dsh-invest-watchlist-settings-column.is-draggable[data-column-id="${priceId}"]`).focus();
+    await page.keyboard.press('Alt+ArrowUp');
+    await expectColumnOrder(() => columnRowIds(page), priceId, sparkId, true);
+    await expectColumnOrder(() => columnIds(page), priceId, sparkId, true);
+    await expectColumnOrder(async () => {
       const view = (await watchlistDocument(page))['view'] as {
         columns?: Array<{ id: string; order: number }>;
       } | undefined;
-      return view?.columns?.find((one) => one.id === sparkId)?.order ?? -1;
-    };
-    const sparkBefore = await orderOfSpark();
-    await dialog.locator(`.dsh-invest-watchlist-settings-column.is-draggable[data-column-id="${sparkId}"]`).focus();
-    await page.keyboard.press('Alt+ArrowUp');
-    await expect.poll(orderOfSpark).toBeLessThan(sparkBefore);
+      return (view?.columns ?? []).sort((a, b) => a.order - b.order).map((column) => column.id);
+    }, priceId, sparkId, true);
 
     // 终态截图：勾选/排序/列宽都落定之后，弹层里「表格中」的列表就是表头的事实。
     await dialog.screenshot({ path: `${SHOTS}/settings-columns-final.png` });
@@ -247,7 +311,7 @@ test.describe('US-10 表格设置与自选分组', () => {
 
     // 单色图标作用到 surface 根，而不是只亮一下分段按钮。
     await dialog.getByTestId('settings-icon-monochrome').click();
-    await expect(dialog.getByTestId('settings-icon-monochrome')).toHaveClass(/is-active/);
+    await expect(dialog.getByTestId('settings-icon-monochrome')).toHaveAttribute('aria-pressed', 'true');
     await expect(panel).toHaveClass(/is-monochrome-icons/);
 
     /*
@@ -266,14 +330,15 @@ test.describe('US-10 表格设置与自选分组', () => {
     // 打开全名不留后遗症：名字格仍然画代码，表没有因此空掉。
     await expect(rowOf(page, 'BTCUSDT')).toContainText('BTC');
 
-    // Symbol 面板开关仍然可切换;空选中的占位提示已移除,详情只在选中行时出现。
-    const symbolPanel = toggle(dialog, 'symbolPanel');
-    if (!(await symbolPanel.isChecked())) await symbolPanel.click();
-    await expect(symbolPanel).toBeChecked();
-    await symbolPanel.click();
-    await expect(symbolPanel).not.toBeChecked();
-    await symbolPanel.click();
-    await expect(symbolPanel).toBeChecked();
+    // 核心提供独立详情页时，不展示仅控制内嵌面板的开关。
+    await expect(dialog.getByTestId('settings-toggle-symbolPanel')).toHaveCount(0);
+    const summary = panel.getByTestId('watchlist-meta').getByTestId('summary-row');
+    await expect(summary).toBeVisible();
+    await toggle(dialog, 'summaryRow').click();
+    await expect(summary).toHaveCount(0);
+    await expect(panel.getByTestId('watchlist-meta')).toBeVisible();
+    await toggle(dialog, 'summaryRow').click();
+    await expect(summary).toBeVisible();
 
     // 四个配色开关都在；K 线配色落到表根类；现货没有资金费率时开关禁用并有注解。
     for (const key of ['colorBySign', 'colorStrength', 'redNegativeFunding', 'candleColors']) {
@@ -288,15 +353,9 @@ test.describe('US-10 表格设置与自选分组', () => {
 
     await expect(toggle(dialog, 'redNegativeFunding')).toBeDisabled();
     await expect(dialog.getByTestId('settings-note-redNegativeFunding'))
-      .toContainText(/Requires a provider|需要数据源/);
+      .toContainText(/No funding rates|没有资金费率/);
 
-    /*
-     * 终态截图：COLOUR 段在弹层折叠线以下，先滚到底（滚动容器是
-     * `settings-pane-appearance` 自己），再断言它真的进了视口 —— 否则
-     * 拍到的还是顶部，配色证据就不在图里。
-     */
-    const appearancePane = dialog.getByTestId('settings-pane-appearance');
-    await appearancePane.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    await expect(dialog.getByTestId('appearance-preview')).toBeInViewport();
     await expect(dialog.getByTestId('settings-toggle-candleColors')).toBeInViewport();
     await dialog.screenshot({ path: `${SHOTS}/settings-appearance-final.png` });
 
@@ -315,13 +374,12 @@ test.describe('US-10 表格设置与自选分组', () => {
     await expect.poll(async () => (await dialog
       .getByTestId('hotbar-preview').locator('[data-hotbar-key]')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-hotbar-key')))))
-      .toEqual(['group', 'search', 'filter', 'rowmode', 'more', 'columns']);
+      .toEqual(['search', 'filter', 'rowmode', 'more', 'columns']);
 
     // 终态截图：预览已经是重排后的顺序（复位之前拍）。
     await dialog.screenshot({ path: `${SHOTS}/settings-hotbar-final.png` });
 
     await closeSettings(page);
-    // 真实工具栏里「分组」入口只在有分组时渲染；只断言必然存在的键及其顺序。
     const EXPECTED_REAL = ['search', 'filter', 'rowmode', 'more', 'columns'];
     expect((await toolbarKeys(page)).filter((key) => EXPECTED_REAL.includes(key))).toEqual(EXPECTED_REAL);
 
@@ -331,7 +389,7 @@ test.describe('US-10 表格设置与自选分组', () => {
     await expect.poll(async () => {
       const keys = await toolbarKeys(page);
       return keys.filter((key) => DEFAULT_HOTBAR.includes(key));
-    }).toEqual(DEFAULT_HOTBAR.filter((key) => !key.startsWith('group')));
+    }).toEqual(DEFAULT_HOTBAR);
     await expect.poll(async () => (await dialog
       .getByTestId('hotbar-preview').locator('[data-hotbar-key]')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-hotbar-key')))))
@@ -343,7 +401,7 @@ test.describe('US-10 表格设置与自选分组', () => {
     // 用现有表单新建分组。
     await dialog.getByTestId('settings-new-group-name').fill(GROUP_NAME);
     await dialog.getByTestId('settings-create-group').click();
-    const groupRow = dialog.locator('.dsh-invest-watchlist-settings-watchlist')
+    const groupRow = dialog.locator('.dsh-invest-watchlist-manager-row')
       .filter({ hasText: GROUP_NAME });
     await expect(groupRow).toHaveCount(1, { timeout: 15_000 });
     const groupId = (await groupRow.getAttribute('data-group-id')) ?? '';
@@ -387,6 +445,8 @@ test.describe('US-10 表格设置与自选分组', () => {
     expect((await tablePrefs(page))['openGroupId']).toBe(groupId);
 
     // 重新打开页面：仍然先选中这个分组，表里还是导入的那两只。
+    await closeSettings(page);
+    await page.reload();
     await openWatchlist(page);
     let reopened = surface(page);
     await expect(reopened.getByTestId(`group-tab-${groupId}`)).toHaveText(new RegExp(GROUP_NAME), { timeout: 20_000 });
@@ -403,8 +463,8 @@ test.describe('US-10 表格设置与自选分组', () => {
     const orderBefore = await groupRowIds(page);
     expect(orderBefore).toContain(groupId);
     expect(orderBefore[0]).not.toBe(groupId);
-    const draggedGroup = dialog.locator(`.dsh-invest-watchlist-settings-watchlist[data-group-id="${groupId}"]`);
-    const firstGroup = dialog.locator('.dsh-invest-watchlist-settings-watchlist').first();
+    const draggedGroup = dialog.locator(`.dsh-invest-watchlist-manager-row[data-group-id="${groupId}"]`);
+    const firstGroup = dialog.locator('.dsh-invest-watchlist-manager-row').first();
     await expect(draggedGroup).toBeVisible();
     await draggedGroup.dragTo(firstGroup);
     await expect.poll(async () => (await groupRowIds(page))[0]).toBe(groupId);

@@ -1,6 +1,7 @@
 import type { SceneDeclaration } from 'dsh-invest';
 import { isNumber, isRecord, isText } from './scene-validate.ts';
 import { scenePath, type SceneCategoryId } from './scene-title.ts';
+import { companyParamsOf } from './stock-identity.ts';
 
 export interface Manager {
   id?: string;
@@ -103,7 +104,12 @@ export const MEMBER_REPORTS = {
   cashFlow: 'instrument:member-cash-flow',
 } as const;
 
-export const RESEARCH_SCENES = [
+export const RESEARCH_SCENES: readonly SceneDeclaration[] = [
+  entry('market:auction-dates', 'a-share', '竞价可选交易日', 'Auction trading dates'),
+  entry('market:auction-opportunities', 'a-share', '竞价机会', 'Auction opportunities'),
+  entry('market:fund-rsi', 'etf', '基金 RSI 走势', 'Fund RSI history'),
+  entry('market:fund-drawdown-comparison', 'etf', '基金周最大回撤对比', 'Weekly fund drawdowns'),
+  entry('market:fund-diagnosis', 'etf', '基金诊断', 'Fund diagnostics'),
   entry(MEMBER_REPORTS.income, 'a-share', '成分股年报 · 利润表', 'Member annual income statements'),
   entry(MEMBER_REPORTS.balance, 'a-share', '成分股年报 · 资产负债表', 'Member annual balance sheets'),
   entry(MEMBER_REPORTS.cashFlow, 'a-share', '成分股年报 · 现金流量表', 'Member annual cash flows'),
@@ -190,5 +196,13 @@ export const RESEARCH_SCENES = [
   entry('market:option-varieties', 'options', '期权品种', 'Option classes'),
   entry('market:option-contracts', 'options', '期权合约', 'Option contracts'),
   entry('instrument:auction', 'a-share', '个股集合竞价', 'Stock opening auction'),
-  entry('instrument:stock-events', 'a-share', '近期异动解读', 'Recent stock events'),
+  {
+    ...entry('instrument:stock-events', 'a-share', '近期异动解读', 'Recent stock events'),
+    instrumentSections: {
+      events(symbol) {
+        const company = companyParamsOf(symbol);
+        return company?.market === 'cn' ? company : undefined;
+      },
+    },
+  },
 ];

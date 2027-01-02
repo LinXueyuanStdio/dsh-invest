@@ -418,7 +418,11 @@ export function apply(ctx: HostCtx): void {
             { scene: 'instrument:stock-research', source: 'eastmoney:stock-research' },
             { scene: 'instrument:stock-ownership', source: 'eastmoney:stock-ownership' },
             { scene: 'instrument:stock-fund-flow', source: 'eastmoney:stock-fund-flow' },
-            { scene: 'instrument:board-members', source: 'eastmoney:board-members' },
+            { scene: 'instrument:board-members', source: 'eastmoney:board-members',
+              supports: ({ params }: { params: unknown }) => {
+                const board = (params as { board?: unknown } | null)?.board;
+                return typeof board === 'string' && /^BK\d{4}$/i.test(board);
+              } },
           ].map((binding) => invest.provideSceneBinding!({
             ...binding,
             sceneVersion: 1,
@@ -494,13 +498,13 @@ export function apply(ctx: HostCtx): void {
     ctx.inject(['investActions'], (injected) => {
       const registry = actionsOf(injected.get('investActions'));
       if (registry === undefined) {
-        log.warn?.('investActions 未就绪：research.download_pdf 未注册。');
+        log.warn?.('investActions 未就绪：research.eastmoney.download_pdf 未注册。');
         return;
       }
       registerEffect(ctx, log, 'eastmoney:actions', () => {
         const disposeAction = registry.register(researchPdfAction(seams));
         const disposeHint = typeof registry.describe === 'function'
-          ? registry.describe('research', '研究资料:research.download_pdf;把研报 PDF 下载到工作区。')
+          ? registry.describe('research', '研究资料:research.eastmoney.download_pdf;把研报 PDF 下载到工作区。')
           : undefined;
         return () => {
           disposeHint?.();

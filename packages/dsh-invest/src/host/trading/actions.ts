@@ -1,5 +1,5 @@
 /**
- * 交易动作：`account.*` / `strategy.*` / `portfolio.*` / `allocation.*` / `risk.*`。
+ * 交易动作：账户、策略及执行器目录（执行器、风控规则、对账策略）。
  * 执行会话与下单走 `executor.*`（见 `executor-actions.ts`）。
  *
  * 全部动作进同一个 `invest_action` 工具，**没有人类专属动作**：界面能做的，agent
@@ -11,19 +11,19 @@
 
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
-import type { ActionRunContext } from '../../shared/actions.ts';
+import { codedError, type ActionRunContext } from '../../shared/actions.ts';
+import { tradingRead } from './executor-actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
-import { optionalEnum, optionalInteger, optionalText } from '../actions/inputs.ts';
+import { pageOf, pagination } from '../data/pagination.ts';
+import { optionalEnum, optionalText, requiredText, stringsOf } from '../actions/inputs.ts';
 import {
   parseAccount,
-  parseAllocation,
   parseStrategy,
   slugOf,
-  type Allocation,
   type RiskApprovalRequest,
   type ApprovalOutcome,
   type Strategy,
-  type PortfolioView,
+  type TradingAccount,
 } from '../../shared/trading/index.ts';
 import { probeEgressIp } from './egress.ts';
 import { StrategyInUseError, type TradingRuntime } from './runtime.ts';
@@ -82,7 +82,7 @@ const RISK_RULE_CONFIG_ARGS = {
         maxDrawdownPct: { type: 'number' },
         pauseAfterConsecutiveLosses: { type: 'number' },
         maxSlippageBps: { type: 'number' },
-        symbolAllowlist: {
+        instrumentAllowlist: {
           type: 'array',
           description: '允许交易的标的；空表 = 不限制。每项用结构化字段，不要拼 venue:ticker。',
           items: INSTRUMENT_ARGS,
@@ -137,13 +137,13 @@ export interface TradingActionOptions {
  */
 function strategySummaryOf(strategy: Strategy): Record<string, unknown> {
   return {
-    id: strategy.id,
+    strategyId: strategy.id,
     slug: strategy.slug,
     name: strategy.name,
     ...(strategy.riskRuleId === undefined ? {} : { riskRuleId: strategy.riskRuleId }),
-    ...(strategy.attachedSessionId === undefined ? {} : { attachedSessionId: strategy.attachedSessionId }),
+    ...(strategy.attachedSessionId === undefined ? {} : { agentSessionId: strategy.attachedSessionId }),
     updatedAt: strategy.updatedAt,
-    symbolCount: strategy.riskRuleConfig?.limits.symbolAllowlist?.length ?? 0,
+    instrumentCount: strategy.riskRuleConfig?.limits.symbolAllowlist?.length ?? 0,
   };
 }
 
@@ -153,7 +153,7 @@ type ExecutorInfo = ReturnType<TradingRuntime['executors']['list']>[number];
 /** 执行器摘要行。 */
 function executorSummaryOf(executor: ExecutorInfo): Record<string, unknown> {
   return {
-    id: executor.id,
+    executorId: executor.id,
     modes: [...executor.modes],
     ...(executor.venue === undefined ? {} : { venue: executor.venue }),
     ...(executor.marketType === undefined ? {} : { marketType: executor.marketType }),
@@ -164,7 +164,7 @@ function executorSummaryOf(executor: ExecutorInfo): Record<string, unknown> {
 /** 执行器完整行（建账户时要照它问凭据字段）。 */
 function executorFullOf(executor: ExecutorInfo): Record<string, unknown> {
   return {
-    id: executor.id,
+    executorId: executor.id,
     modes: [...executor.modes],
     orderTypes: [...(executor.orderTypes ?? ['limit'])],
     orderEntryTypes: [...(executor.orderEntryTypes ?? executor.orderTypes ?? ['limit'])],
@@ -187,24 +187,61 @@ function executorFullOf(executor: ExecutorInfo): Record<string, unknown> {
   };
 }
 
-/** 组合切片摘要:持仓明细走 `portfolio.status`。 */
-function portfolioSummaryOf(portfolio: PortfolioView): Record<string, unknown> {
+const SOURCE_MARKETS = {
+  type: 'array', description: '逐项指定行情源与规范市场键，同一源可选多个市场。更新时整份替换。',
+  items: {
+    type: 'object', required: ['sourceId', 'market'], additionalProperties: false,
+    properties: { sourceId: { type: 'string' }, market: { type: 'string' } },
+  },
+};
+
+const RECONCILE_CONFIG = {
+  type: 'object', properties: {
+    target: { type: 'string', enum: ['current', 'new'] }, timeoutMs: { type: 'integer' },
+  },
+};
+
+const LEVERAGE_CONFIG = {
+  type: 'object', description: '以 instrumentId 为键，每项指定 leverage 或 maxLeverage',
+  additionalProperties: { type: 'object', properties: {
+    leverage: { type: 'number', minimum: 1, maximum: 125 },
+    maxLeverage: { type: 'number', minimum: 1, maximum: 125 },
+  } },
+};
+
+function signalConfig<T extends { readonly plot?: string }>({ plot, ...fields }: T) {
+  return { ...fields, ...(plot && { plotId: plot }) };
+}
+
+function strategyInput({ instrumentLeverage, riskRuleConfig, ...fields }: Record<string, unknown>): Record<string, unknown> {
+  const config = riskRuleConfig as { limits?: Record<string, unknown> } | undefined;
+  const { instrumentAllowlist, ...limits } = config?.limits ?? {};
   return {
-    id: portfolio.id,
-    scope: portfolio.scope,
-    label: portfolio.label,
-    asOf: portfolio.asOf,
-    ...(portfolio.cash === undefined ? {} : { cash: portfolio.cash }),
-    ...(portfolio.equity === undefined ? {} : { equity: portfolio.equity }),
-    exposure: portfolio.exposure,
-    realizedPnl: portfolio.realizedPnl,
-    unrealizedPnl: portfolio.unrealizedPnl,
-    positionCount: portfolio.positions.length,
-    ...(portfolio.reconciliation === undefined
-      ? {}
-      : { reconciliationCount: portfolio.reconciliation.length }),
+    ...fields,
+    ...(instrumentLeverage === undefined ? {} : { symbolLeverage: instrumentLeverage }),
+    ...(config === undefined ? {} : { riskRuleConfig: { ...config, limits: { ...limits, symbolAllowlist: instrumentAllowlist } } }),
   };
 }
+
+function strategyDefinition({ symbolLeverage, riskRuleConfig, attachedSessionId, ...fields }: Omit<Strategy, 'id'>) {
+  const { symbolAllowlist, ...limits } = riskRuleConfig?.limits ?? {};
+  return {
+    ...fields,
+    ...(attachedSessionId && { agentSessionId: attachedSessionId }),
+    ...(symbolLeverage && { instrumentLeverage: symbolLeverage }),
+    ...(riskRuleConfig && { riskRuleConfig: { ...riskRuleConfig, limits: { ...limits, instrumentAllowlist: symbolAllowlist } } }),
+  };
+}
+
+function strategyReceipt({ value: { id, ...strategy }, revision }: { value: Strategy; revision: number }) {
+  return { ...strategyDefinition(strategy), strategyId: id, revision };
+}
+
+function accountReceipt({ value: { id, ...account }, revision }: { value: TradingAccount; revision: number }) {
+  return { ...account, accountId: id, revision };
+}
+
+const STRATEGY_SECTIONS = ['definition', 'positions', 'exposure', 'performance'] as const;
 
 /** 文件内容的字节数与行数。 */
 function sizeOf(text: string): { bytes: number; lines: number } {
@@ -216,7 +253,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   const disposers: Array<() => void> = [];
   disposers.push(registry.describe(
     'trading',
-    '交易:account.* / strategy.* / order.* / portfolio.* / allocation.* / risk.* / reconcile.* / network.egress_ip;先读账户、策略与风控再下单。',
+    '交易前用 executor.list_accounts 查询账户，再按 executorSessionId 和 accountId 调 executor.read_account 或 executor.list_positions。策略归因先 strategy.list，再用 strategy.status 选择分区。账户管理用 account.*，策略管理用 strategy.*。用 executor.list_risk_rules 查风控规则，用 executor.list_reconcile_policies 查对账策略。',
   ));
   const add = (
     action: Parameters<ActionRegistry['register']>[0],
@@ -290,34 +327,13 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   };
 
   add({
-    name: 'account.list', side: 'host', title: '列出交易账户', args: { type: 'object' },
-    idempotency: 'pure',
-    run: async (_args, context) => {
-      const snapshot = await (await runtime(context)).accounts.read();
-      // paper 是每条 Executor Session 的内部账，不出现在账户列表/动作里。
-      return { ...snapshot, items: snapshot.items.filter((account) => account.mode !== 'paper') };
-    },
-  });
-  add({
-    name: 'account.status', side: 'host', title: '读一个交易账户', idempotency: 'pure',
-    args: { type: 'object', required: ['accountId'], properties: { accountId: { type: 'string' } } },
-    run: async (args, context) => {
-      const rt = await runtime(context);
-      const snapshot = await rt.accounts.read();
-      const account = snapshot.items.find((item) => item.id === (args as { accountId: string }).accountId);
-      // per-Executor Session 纸面账户不属于可查询的账户面；Executor Session 自己的视图走 accountSummary(accountId, executorSessionId)。
-      if (account === undefined || account.mode === 'paper') return null;
-      return { ...account, summary: await rt.accountSummary(account.id), positions: await rt.accountPositions(account.id) };
-    },
-  });
-  add({
     name: 'account.create', side: 'host', title: '创建交易账户',
     idempotency: 'mutable', class: 'display',
     args: {
-      type: 'object', required: ['label', 'mode'],
+      type: 'object', additionalProperties: false, required: ['label', 'mode', 'executorId'],
       properties: {
         /** 省略时按 label 生成（agent 不需要自己编 id）。 */
-        id: { type: 'string' }, label: { type: 'string' }, executorId: { type: 'string' },
+        accountId: { type: 'string' }, label: { type: 'string' }, executorId: { type: 'string' },
         mode: { type: 'string', enum: ['paper', 'testnet', 'live'] },
         /** 省略时读当前集合的 revision：创建仍是 CAS，只是不必先读一遍。 */
         baseRevision: { type: 'number' },
@@ -326,7 +342,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         leverage: { type: 'number' }, marginMode: { type: 'string', enum: ['cross', 'isolated'] },
         positionMode: { type: 'string', enum: ['one-way', 'hedge'] },
         /** 执行器声明的凭据字段。**值会留在会话记录里**，见 §15 的告知义务。 */
-        credentials: { type: 'object' },
+        credentials: { type: 'object', additionalProperties: { type: 'string' }, description: '凭据键见 executor.list 的凭据字段定义' },
       },
     },
     run: async (args, context) => {
@@ -352,102 +368,104 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const slug = safeSlug(label) ?? `${String(mode)}-${randomUUID().replaceAll('-', '').slice(0, 8)}`;
       const parsed = parseAccount({
         ...value,
-        id: typeof value.id === 'string' && value.id !== '' ? value.id : `acct_${slug}`,
+        id: optionalText(args, 'accountId', 200) ?? `acct_${slug}`,
         executorId,
       });
       if (!parsed.ok) throw new Error(parsed.message);
       const baseRevision = typeof value.baseRevision === 'number' ? value.baseRevision : snapshot.revision;
-      return rt.createAccount(parsed.value, baseRevision, secretValuesOf(value.credentials));
+      const created = await rt.createAccount(parsed.value, baseRevision, secretValuesOf(value.credentials));
+      return accountReceipt(created);
     },
   });
-  add({
-    name: 'strategy.list', side: 'host', title: '列出策略:默认只给摘要;完整配置用 strategy.status', idempotency: 'pure',
-    args: {
-      type: 'object',
-      properties: {
-        query: { type: 'string', description: '按 id / slug / name 子串过滤' },
-        limit: { type: 'integer', minimum: 1, description: '每页条数,默认 50,最大 200' },
-        offset: { type: 'integer', minimum: 0 },
-        detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 完整策略(风控配置、白名单)' },
-      },
-    },
+  add(tradingRead({
+    name: 'strategy.list', title: '按名称、标识或目录名查找策略',
+    args: { type: 'object', properties: { query: { type: 'string' }, ...pagination } },
     returns: {
-      type: 'object',
-      required: ['revision', 'total', 'items'],
+      type: 'object', required: ['revision', 'total', 'items'],
       properties: {
-        revision: { type: 'integer' },
-        total: { type: 'integer', description: '过滤后的策略数' },
-        offset: { type: 'integer' },
-        limit: { type: 'integer' },
-        items: {
-          type: 'array',
-          items: {
-            type: 'object',
-            properties: {
-              id: { type: 'string' },
-              slug: { type: 'string' },
-              name: { type: 'string' },
-              riskRuleId: { type: 'string' },
-              attachedSessionId: { type: 'string' },
-              updatedAt: { type: 'integer' },
-              symbolCount: { type: 'integer', description: '风控白名单里的标的数' },
-            },
-          },
-        },
+        revision: { type: 'integer' }, total: { type: 'integer' }, nextCursor: { type: 'string' },
+        items: { type: 'array', items: { type: 'object', properties: {
+          strategyId: { type: 'string' }, slug: { type: 'string' }, name: { type: 'string' },
+          riskRuleId: { type: 'string' }, agentSessionId: { type: 'string' },
+          updatedAt: { type: 'integer' }, instrumentCount: { type: 'integer' },
+        } } },
       },
     },
-    examples: [{}, { query: 'btc' }, { detail: 'full' }],
+    links: ['strategy.status', 'strategy.nav'],
     run: async (args, context) => {
-      const query = optionalText(args, 'query')?.toLowerCase();
-      const limit = optionalInteger(args, 'limit', 1, 200) ?? 50;
-      const offset = optionalInteger(args, 'offset', 0, 100_000) ?? 0;
-      const detail = optionalEnum(args, 'detail', ['compact', 'full'] as const);
+      const query = optionalText(args, 'query', 200)?.toLowerCase();
+      const page = pageOf(args);
       const snapshot = await (await runtime(context)).strategies.read();
-      const filtered = query === undefined || query === ''
-        ? snapshot.items
-        : snapshot.items.filter((strategy) => [strategy.id, strategy.slug, strategy.name]
-          .some((value) => value.toLowerCase().includes(query)));
-      const page = filtered.slice(offset, offset + limit);
-      return {
-        revision: snapshot.revision,
-        total: filtered.length,
-        offset,
-        limit,
-        items: detail === 'full' ? page : page.map(strategySummaryOf),
-      };
+      const hits = snapshot.items.filter(item => !query ||
+        [item.id, item.name, item.slug].some(value => value.toLowerCase().includes(query)));
+      return { revision: snapshot.revision, ...page(hits.map(strategySummaryOf)) };
     },
-  });
-  add({
-    name: 'strategy.status', side: 'host', title: '读一个策略', idempotency: 'pure',
-    args: { type: 'object', required: ['strategyId'], properties: { strategyId: { type: 'string' } } },
+  }));
+  add(tradingRead({
+    name: 'strategy.status', title: '查看策略定义、归因持仓、敞口和盈亏',
+    args: { type: 'object', required: ['strategyId'], properties: {
+      strategyId: { type: 'string', description: '取自 strategy.list 的 items[].strategyId' },
+      sections: { type: 'array', minItems: 1, maxItems: STRATEGY_SECTIONS.length,
+        items: { type: 'string', enum: STRATEGY_SECTIONS },
+        description: '默认 definition。持仓与盈亏仅按该策略执行会话的自身成交和模拟期初仓归因，权重以总敞口为分母。' },
+    } },
+    returns: {
+      type: 'object', required: ['strategyId', 'revision', 'sections', 'availableSections'], description: '标的在 positions[].instrument。estimated 为 true 表示存在缺少标记价、按成本估算的仓位。',
+      properties: {
+        strategyId: { type: 'string' }, name: { type: 'string' }, slug: { type: 'string' }, revision: { type: 'integer' },
+        asOf: { type: 'number' }, availableSections: { type: 'array', items: { type: 'string' } }, sections: { type: 'object' },
+      },
+    },
+    links: ['strategy.list', 'strategy.nav', 'executor.list_accounts', 'data.read_quotes'],
+    examples: [{ strategyId: 'strat_alpha', sections: ['positions', 'exposure', 'performance'] }],
     run: async (args, context) => {
+      const strategyId = requiredText(args, 'strategyId', 200);
+      const requested = new Set(stringsOf(args, 'sections', STRATEGY_SECTIONS.length) ?? ['definition']);
       const rt = await runtime(context);
       const snapshot = await rt.strategies.read();
-      const strategy = snapshot.items.find((item) => item.id === (args as { strategyId: string }).strategyId);
-      if (strategy === undefined) return null;
-      return strategy;
+      const strategy = snapshot.items.find(item => item.id === strategyId);
+      if (!strategy) throw codedError('unknown-path', '未找到策略，请用 strategy.list 核对 strategyId');
+      const { id, ...definition } = strategy;
+      const sections: Record<string, unknown> = {};
+      if (requested.has('definition')) sections.definition = strategyDefinition(definition);
+      let asOf: number | undefined;
+      if ([...requested].some(key => key !== 'definition')) {
+        const result = await rt.portfolioViews(strategyId);
+        const view = result.portfolios.find(item => item.scope.kind === 'strategy' && item.scope.strategyId === id);
+        if (!view) throw codedError('data-unavailable', '策略执行会话快照不可用');
+        asOf = view.asOf;
+        const { positions, exposure, realizedPnl, unrealizedPnl } = view;
+        const estimated = positions.some(position => position.markSource === 'cost');
+        if (requested.has('positions')) sections.positions = positions;
+        if (requested.has('exposure')) sections.exposure = { ...exposure, estimated,
+          positions: positions.map(({ instrument, notional, weight }) => ({ instrument, notional, weight })) };
+        if (requested.has('performance')) sections.performance = { estimated, realizedPnl, unrealizedPnl, totalPnl: realizedPnl + unrealizedPnl };
+      }
+      return { strategyId, name: strategy.name, slug: strategy.slug, revision: snapshot.revision,
+        asOf, availableSections: STRATEGY_SECTIONS, sections };
     },
-  });
+  }));
   add({
     name: 'strategy.create', side: 'host', title: '创建策略',
     idempotency: 'mutable', class: 'display',
     args: {
-      type: 'object', required: ['name'],
+      type: 'object', additionalProperties: false, required: ['name'],
       properties: {
         name: { type: 'string' },
         /** 省略时按 name 生成。 */
-        id: { type: 'string' }, slug: { type: 'string' },
-        description: { type: 'string' }, tags: { type: 'array' }, sourceIds: { type: 'array' },
+        strategyId: { type: 'string' }, slug: { type: 'string' },
+        description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } },
+        sourceIds: { type: 'array', items: { type: 'string' } }, sourceMarkets: SOURCE_MARKETS,
         /** 单选的风控规则 id（内置或插件注册）。 */
         riskRuleId: { type: 'string' }, riskRuleConfig: RISK_RULE_CONFIG_ARGS,
         /** 单选的对账策略 id（`record` / `auto-review` / `halt`）。 */
-        reconcilePolicyId: { type: 'string' }, reconcilePolicyConfig: { type: 'object' },
+        reconcilePolicyId: { type: 'string' }, reconcilePolicyConfig: RECONCILE_CONFIG,
         /** 逐标的杠杆：`{ "BTC/USDT": { "leverage": 20, "maxLeverage": 50 } }`。 */
-        symbolLeverage: { type: 'object' },
+        instrumentLeverage: LEVERAGE_CONFIG,
         /** 省略时读当前集合的 revision（创建仍是 CAS）。 */
         baseRevision: { type: 'number' },
         /** 策略正文（`strategies/<slug>/strategy.md`）。一次调用就写完，免得再补一次。 */
-        document: { type: 'string' },
+        markdown: { type: 'string' },
         /** 建完直接挂到调用方会话；缺省 true —— 建了策略却不挂载，下单会被拒。 */
         attach: { type: 'boolean' },
       },
@@ -467,8 +485,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         throw new Error(`strategy.slug is invalid: 名称「${name}」生成不出合法 slug（3-48 位小写字母/数字/短横线），请显式传 slug`);
       }
       const parsed = parseStrategy({
-        ...value,
-        id: typeof value.id === 'string' && value.id !== '' ? value.id : `strat_${slug}`,
+        ...strategyInput(value),
+        id: optionalText(args, 'strategyId', 200) ?? `strat_${slug}`,
         slug,
       });
       if (!parsed.ok) throw new Error(parsed.message);
@@ -478,8 +496,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       }
       const baseRevision = typeof value.baseRevision === 'number' ? value.baseRevision : snapshot.revision;
       const created = await rt.createStrategy(parsed.value, baseRevision);
-      if (typeof value.document === 'string' && value.document.trim() !== '') {
-        await rt.writeStrategyDocument(created.value.id, value.document);
+      if (typeof value.markdown === 'string' && value.markdown.trim() !== '') {
+        await rt.writeStrategyDocument(created.value.id, value.markdown);
       }
       /*
        * 默认挂到调用方会话。这不是「顺手帮你做一步」：`placeOrder` 与 `emitSignal`
@@ -487,9 +505,9 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
        * 建出来的 Executor Session 既下不了单也收不到叫醒。
        */
       if (value.attach !== false && context?.sessionId !== undefined && context.sessionId !== '') {
-        await attachStrategy(rt, created.value.id, context.sessionId, context);
+        return strategyReceipt(await attachStrategy(rt, created.value.id, context.sessionId, context));
       }
-      return created;
+      return strategyReceipt(created);
     },
   });
   add({
@@ -508,62 +526,47 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       };
     },
   });
-  add({
-    name: 'executor.list', side: 'host', title: '列出已注册执行器:默认只给摘要,建账户要的凭据字段用 id 或 detail:"full"', idempotency: 'pure',
-    args: {
-      type: 'object',
-      properties: {
-        id: { type: 'string', description: '只看这一个执行器(完整字段,含 credentialFields)' },
-        query: { type: 'string', description: '按 id / venue / marketType 子串过滤' },
-        limit: { type: 'integer', minimum: 1, description: '每页条数,默认 20,最大 100' },
-        offset: { type: 'integer', minimum: 0 },
-        detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 整页完整字段(费用/手数/凭据字段)' },
-      },
-    },
-    returns: {
-      type: 'object',
-      required: ['executors', 'total'],
-      properties: {
-        executors: { type: 'array', items: { type: 'object' } },
-        total: { type: 'integer' },
-        offset: { type: 'integer' },
-        limit: { type: 'integer' },
-      },
-    },
-    examples: [{}, { id: 'paper:binance:spot' }, { query: 'paper:tencent' }],
+  add(tradingRead({
+    name: 'executor.list', title: '按名称或市场查找执行器，传 executorId 读取费用、手数和凭据字段',
+    args: { type: 'object', properties: {
+      executorId: { type: 'string' }, query: { type: 'string' }, ...pagination,
+      detail: { type: 'string', enum: ['compact', 'full'], description: 'full 展开整页执行器详情' },
+    } },
+    returns: { type: 'object', required: ['items', 'total'], properties: {
+      items: { type: 'array', items: { type: 'object', required: ['executorId', 'modes'], properties: {
+        executorId: { type: 'string' }, venue: { type: 'string' }, modes: { type: 'array', items: { type: 'string' } },
+        orderTypes: { type: 'array', items: { type: 'string' } }, orderEntryTypes: { type: 'array', items: { type: 'string' } },
+        timeInForces: { type: 'array', items: { type: 'string' } }, postOnly: { type: 'boolean' },
+        market: { type: 'string' }, marketType: { type: 'string' }, timeframe: { type: 'string' },
+        accountKind: { type: 'string' }, settleCurrency: { type: 'string' }, supportsLeverage: { type: 'boolean' },
+        maxLeverage: { type: 'number' }, supportsShort: { type: 'boolean' }, fees: { type: 'object' },
+        lotSize: { type: 'number' }, settlementDays: { type: 'integer' }, description: { type: ['object', 'string'] },
+        credentialFields: { type: 'array', items: { type: 'object' } },
+      } } },
+      total: { type: 'integer' }, nextCursor: { type: 'string' },
+    } },
+    examples: [{}, { executorId: 'paper:binance:spot' }, { query: 'paper:tencent' }],
     run: async (args, context) => {
-      const id = optionalText(args, 'id');
+      const executorId = optionalText(args, 'executorId');
       const query = optionalText(args, 'query')?.toLowerCase();
-      const limit = optionalInteger(args, 'limit', 1, 100) ?? 20;
-      const offset = optionalInteger(args, 'offset', 0, 100_000) ?? 0;
+      const page = pageOf(args);
       const detail = optionalEnum(args, 'detail', ['compact', 'full'] as const);
       const all = (await runtime(context)).executors.list();
-      if (id !== undefined) {
-        const found = all.filter((executor) => executor.id === id);
-        if (found.length === 0) throw new Error(`executor-not-found: ${id}`);
-        return { executors: found.map(executorFullOf), total: found.length, offset: 0, limit: found.length };
-      }
-      const filtered = query === undefined || query === ''
-        ? all
-        : all.filter((executor) => [executor.id, executor.venue, executor.marketType]
-          .some((value) => value !== undefined && value.toLowerCase().includes(query)));
-      const page = filtered.slice(offset, offset + limit);
-      return {
-        executors: page.map(detail === 'full' ? executorFullOf : executorSummaryOf),
-        total: filtered.length,
-        offset,
-        limit,
-      };
+      const filtered = all.filter(executor => (!executorId || executor.id === executorId) &&
+        (!query || [executor.id, executor.venue, executor.marketType].some(value => value?.toLowerCase().includes(query))));
+      if (executorId && !filtered.length) throw codedError('unknown-path', '未找到符合条件的执行器');
+      const result = page(filtered);
+      return { ...result, items: result.items.map(executorId || detail === 'full' ? executorFullOf : executorSummaryOf) };
     },
-  });
+  }));
   add({
-    name: 'risk.list', side: 'host', title: '列出已注册风控规则', idempotency: 'pure', args: { type: 'object' },
+    name: 'executor.list_risk_rules', side: 'host', title: '列出已注册风控规则', idempotency: 'pure', args: { type: 'object' },
     /*
      * 带 label：agent 要把「这条规则会拦什么」讲给用户听，只有 id 它只能照念一串标识符。
      * 缺省 label 由消费方退回 id（与界面同一条规则）。
      */
     run: async (_args, context) => (await runtime(context)).riskRules.list().map((rule) => ({
-      id: rule.id,
+      riskRuleId: rule.id,
       ...(rule.version === undefined ? {} : { version: rule.version }),
       ...(rule.label === undefined ? {} : { label: rule.label }),
       ...(rule.description === undefined ? {} : { description: rule.description }),
@@ -571,11 +574,9 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     })),
   });
   add({
-    name: 'reconcile.list', side: 'host', title: '列出对账解决策略', idempotency: 'pure', args: { type: 'object' },
-    // 与 risk.list 同一形状：id + label + description，agent 才能把「差异交给谁」
-    // 讲清楚，而不是念一串标识符。
+    name: 'executor.list_reconcile_policies', side: 'host', title: '列出对账差异处理策略', idempotency: 'pure', args: { type: 'object' },
     run: async () => RECONCILE_POLICIES.map((policy) => ({
-      id: policy.id,
+      reconcilePolicyId: policy.id,
       label: policy.label,
       description: policy.description,
       builtin: true,
@@ -592,12 +593,12 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       type: 'object', required: ['strategyId'],
       properties: {
         strategyId: { type: 'string' }, baseRevision: { type: 'number' },
-        name: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array' },
-        sourceIds: { type: 'array' }, riskRuleId: { type: 'string' },
-        riskRuleConfig: RISK_RULE_CONFIG_ARGS,
-        reconcilePolicyId: { type: 'string' }, reconcilePolicyConfig: { type: 'object' },
+        name: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } },
+        sourceIds: { type: 'array', items: { type: 'string' } }, sourceMarkets: SOURCE_MARKETS,
+        riskRuleId: { type: 'string' }, riskRuleConfig: RISK_RULE_CONFIG_ARGS,
+        reconcilePolicyId: { type: 'string' }, reconcilePolicyConfig: RECONCILE_CONFIG,
         /** 整份替换，不做深合并：删掉某个标的就把它从这份表里去掉。 */
-        symbolLeverage: { type: 'object' },
+        instrumentLeverage: LEVERAGE_CONFIG,
       },
     },
     run: async (args, context) => {
@@ -607,8 +608,14 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const current = snapshot.items.find((item) => item.id === value.strategyId);
       if (current === undefined) throw new Error('strategy-not-found');
       const patch: Record<string, unknown> = {};
-      for (const key of ['name', 'description', 'tags', 'sourceIds', 'riskRuleId', 'riskRuleConfig', 'reconcilePolicyId', 'reconcilePolicyConfig', 'symbolLeverage'] as const) {
-        if (Object.hasOwn(value, key)) patch[key] = value[key];
+      const input = strategyInput(value);
+      for (const key of ['name', 'description', 'tags', 'sourceIds', 'sourceMarkets', 'riskRuleId', 'riskRuleConfig', 'reconcilePolicyId', 'reconcilePolicyConfig', 'symbolLeverage'] as const) {
+        if (Object.hasOwn(input, key)) patch[key] = input[key];
+      }
+      // 只改源列表时，保留仍在列表中的市场约束。
+      if (Array.isArray(input.sourceIds) && !Object.hasOwn(input, 'sourceMarkets') && current.sourceMarkets !== undefined) {
+        const kept = new Set(input.sourceIds.map((id) => String(id).trim()));
+        patch.sourceMarkets = current.sourceMarkets.filter(({ sourceId }) => kept.has(sourceId));
       }
       const next = { ...current, ...patch };
       const parsed = parseStrategy(next);
@@ -628,7 +635,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         throw new Error('reconcile-policy-missing');
       }
       const baseRevision = typeof value.baseRevision === 'number' ? value.baseRevision : snapshot.revision;
-      return rt.strategies.update(current.id, patch as Partial<typeof current>, baseRevision);
+      return strategyReceipt(await rt.strategies.update(current.id, patch as Partial<typeof current>, baseRevision));
     },
   });
   add({
@@ -646,13 +653,14 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'strategy.document.get', side: 'host', title: '读 strategy.md 的路径与大小;正文直接读文件', idempotency: 'pure',
+    name: 'strategy.document.get', side: 'host', title: '读策略依据 strategy.md 的正文、路径与大小', idempotency: 'pure',
     args: { type: 'object', required: ['strategyId'], properties: { strategyId: { type: 'string' } } },
     returns: {
       type: 'object',
-      required: ['strategyId', 'path', 'absolutePath', 'bytes', 'lines'],
+      required: ['strategyId', 'markdown', 'path', 'absolutePath', 'bytes', 'lines'],
       properties: {
         strategyId: { type: 'string' },
+        markdown: { type: 'string', description: '策略依据正文' },
         path: { type: 'string', description: '相对工作区' },
         absolutePath: { type: 'string', description: '直接交给文件工具读' },
         bytes: { type: 'integer' },
@@ -666,6 +674,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const doc = await rt.readStrategyDocument(strategyId);
       return {
         strategyId,
+        markdown: doc.markdown,
         path: doc.path,
         absolutePath: resolve(rt.workspaceRoot, doc.path),
         ...sizeOf(doc.markdown),
@@ -707,7 +716,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         configured: true,
         path: script.path,
         absolutePath: resolve(rt.workspaceRoot, script.path),
-        config: script.config,
+        config: signalConfig(script.config),
         ...sizeOf(script.script),
       };
     },
@@ -718,22 +727,22 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       type: 'object', required: ['strategyId', 'script'],
       properties: {
         strategyId: { type: 'string' }, script: { type: 'string' },
-        timeframe: { type: 'string' }, plot: { type: 'string' },
+        timeframe: { type: 'string' }, plotId: { type: 'string' },
       },
     },
     run: async (args, context) => {
-      const value = args as { strategyId: string; script: string; timeframe?: string; plot?: string };
+      const value = args as { strategyId: string; script: string; timeframe?: string; plotId?: string };
       const rt = await runtime(context);
       const written = await rt.writeSignalScript(value.strategyId, {
         script: value.script,
         ...(value.timeframe === undefined ? {} : { timeframe: value.timeframe }),
-        ...(value.plot === undefined ? {} : { plot: value.plot }),
+        ...(value.plotId === undefined ? {} : { plot: value.plotId }),
       });
       return {
         strategyId: value.strategyId,
         path: written.path,
         absolutePath: resolve(rt.workspaceRoot, written.path),
-        config: written.config,
+        config: signalConfig(written.config),
         chars: written.script.length,
       };
     },
@@ -754,26 +763,26 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     name: 'strategy.attach', side: 'host', title: '把策略挂到一个会话（默认调用方会话）', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['strategyId'],
-      properties: { strategyId: { type: 'string' }, sessionId: { type: 'string' } },
+      properties: { strategyId: { type: 'string' }, agentSessionId: { type: 'string' } },
     },
     run: async (args, context) => {
-      const value = args as { strategyId: string; sessionId?: string };
+      const value = args as { strategyId: string; agentSessionId?: string };
       /*
        * 有会话线索时永远用调用方自己的：挂载=授权，允许传别人的 sessionId
        * 就等于允许替别人授权。只有非会话调用（旧客户端）才接受显式 id。
        */
-      const sessionId = context?.sessionId ?? value.sessionId;
-      if (sessionId === undefined || sessionId === '') throw new Error('sessionId is required');
-      return attachStrategy(await runtime(context), value.strategyId, sessionId, context);
+      const sessionId = context?.sessionId ?? value.agentSessionId;
+      if (sessionId === undefined || sessionId === '') throw new Error('agentSessionId is required');
+      return strategyReceipt(await attachStrategy(await runtime(context), value.strategyId, sessionId, context));
     },
   });
   add({
     name: 'strategy.detach', side: 'host', title: '把策略从会话上摘下来', idempotency: 'mutable', class: 'display',
     args: { type: 'object', required: ['strategyId'], properties: { strategyId: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).detachStrategy((args as { strategyId: string }).strategyId),
+    run: async (args, context) => strategyReceipt(await (await runtime(context)).detachStrategy(requiredText(args, 'strategyId', 200))),
   });
-  add({
-    name: 'strategy.nav', side: 'host', title: '策略切片的净值序列(默认降采样到 30 点;detail:"full" 到 1000)', idempotency: 'pure',
+  add(tradingRead({
+    name: 'strategy.nav', title: '读取策略净值序列，默认降采样到 30 点，最多 1000 点',
     args: {
       type: 'object', required: ['strategyId'],
       properties: {
@@ -819,10 +828,10 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       });
       return { ...result, maxPoints };
     },
-  });
+  }));
 
   /*
-   * ── 账户的「改 / 删 / 测 / 持仓」──────────────────────────────────────
+   * ── 账户的「改 / 删 / 测」──────────────────────────────────────
    * 创建之后账户还会变：换模式、换执行器、改上限、测连接、移除。这些以前
    * 只有设置对话框能做，agent 只能看着一个建错的账户。
    */
@@ -837,7 +846,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         balance: { type: 'number' },
         leverage: { type: 'number' }, marginMode: { type: 'string', enum: ['cross', 'isolated'] },
         positionMode: { type: 'string', enum: ['one-way', 'hedge'] },
-        credentials: { type: 'object' },
+        credentials: { type: 'object', additionalProperties: { type: 'string' }, description: '凭据键见 executor.list 的凭据字段定义' },
       },
     },
     run: async (args, context) => {
@@ -850,7 +859,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       if (Object.keys(patch).length === 0 && value.credentials === undefined) {
         throw new Error('nothing to update');
       }
-      return (await runtime(context)).updateAccount(accountId, patch, secretValuesOf(value.credentials));
+      return accountReceipt(await (await runtime(context)).updateAccount(accountId, patch, secretValuesOf(value.credentials)));
     },
   });
   add({
@@ -862,125 +871,6 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     name: 'account.test', side: 'host', title: '测一个账户的连接', idempotency: 'pure', class: 'display',
     args: { type: 'object', required: ['accountId'], properties: { accountId: { type: 'string' } } },
     run: async (args, context) => (await runtime(context)).testAccount((args as { accountId: string }).accountId),
-  });
-  add({
-    name: 'account.positions', side: 'host', title: '一个账户的持仓(分页;默认 20 条)', idempotency: 'pure',
-    args: {
-      type: 'object', required: ['accountId'],
-      properties: {
-        accountId: { type: 'string' },
-        limit: { type: 'integer', minimum: 1, description: '每页条数,默认 20,最大 200' },
-        offset: { type: 'integer', minimum: 0 },
-      },
-    },
-    returns: {
-      type: 'object',
-      required: ['accountId', 'positions', 'total'],
-      properties: {
-        accountId: { type: 'string' },
-        total: { type: 'integer' },
-        offset: { type: 'integer' },
-        limit: { type: 'integer' },
-        hasMore: { type: 'boolean' },
-        positions: { type: 'array', items: { type: 'object' } },
-      },
-    },
-    examples: [{ accountId: 'binance-live-xxxx-spot' }],
-    run: async (args, context) => {
-      const accountId = (args as { accountId: string }).accountId;
-      const limit = optionalInteger(args, 'limit', 1, 200) ?? 20;
-      const offset = optionalInteger(args, 'offset', 0, 100_000) ?? 0;
-      const all = await (await runtime(context)).accountPositions(accountId);
-      const page = all.slice(offset, offset + limit);
-      return {
-        accountId,
-        total: all.length,
-        offset,
-        limit,
-        hasMore: offset + page.length < all.length,
-        positions: page,
-      };
-    },
-  });
-  add({
-    name: 'account.summary', side: 'host', title: '一个账户的余额与权益摘要', idempotency: 'pure',
-    args: { type: 'object', required: ['accountId'], properties: { accountId: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).accountSummary((args as { accountId: string }).accountId),
-  });
-
-  /*
-   * ── Executor Session 的「总闸 / 文件 / journal / 汇总 / 未知单」────────────────────
-   * 总闸以前只有界面上那个开关。agent 是最需要能自己停手的一方（它比人更早
-   * 看到失控），所以它必须能拉闸，也必须能读到拉闸后的事实。
-   */
-
-  /*
-   * ── 审批：能看、能撤，不能批。
-   *
-   * 批准/拒绝**刻意不是动作**。风控配置要求人类审批时，结论只能由人在 `ctx.approval`
-   * 的对话里给；把 decide 开成动作，等于让 agent 自己盖章，这道门就不再是门。
-   * 撤销（cancel）方向相反：它只会让一张单不发生，撤不回任何已经给出的同意。
-   */
-
-  /* ── 保护单 ───────────────────────────────────────────────────────── */
-
-  /* ── 组合（只读视图） / 归因 ───────────────────────────────────────── */
-  add({
-    name: 'portfolio.list', side: 'host', title: '列出组合切片(摘要;持仓明细用 portfolio.status)', idempotency: 'pure',
-    args: {
-      type: 'object',
-      properties: {
-        detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 每个切片都带持仓与对账明细' },
-      },
-    },
-    returns: {
-      type: 'object',
-      required: ['portfolios'],
-      properties: {
-        portfolios: { type: 'array', items: { type: 'object' } },
-        failures: { type: 'array', items: { type: 'object' } },
-      },
-    },
-    examples: [{}, { detail: 'full' }],
-    run: async (args, context) => {
-      const detail = optionalEnum(args, 'detail', ['compact', 'full'] as const);
-      const view = await (await runtime(context)).portfolioViews();
-      if (detail === 'full') return view;
-      return { portfolios: view.portfolios.map(portfolioSummaryOf), failures: view.failures };
-    },
-  });
-  add({
-    name: 'portfolio.status', side: 'host', title: '读一个组合切片', idempotency: 'pure',
-    args: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
-    run: async (args, context) => {
-      const view = await (await runtime(context)).portfolioViews();
-      const found = view.portfolios.find((item) => item.id === (args as { id: string }).id);
-      if (found !== undefined) return found;
-      const failureEntry = view.failures.find((item) => item.id === (args as { id: string }).id);
-      return failureEntry === undefined ? null : { error: failureEntry.message };
-    },
-  });
-  add({
-    name: 'allocation.list', side: 'host', title: '读归因表', idempotency: 'pure', args: { type: 'object' },
-    run: async (_args, context) => (await runtime(context)).allocations.read(),
-  });
-  add({
-    name: 'allocation.replace', side: 'host', title: '整表替换归因', idempotency: 'mutable', class: 'display',
-    args: {
-      type: 'object', required: ['allocations', 'baseRevision'],
-      properties: { allocations: { type: 'array' }, baseRevision: { type: 'number' } },
-    },
-    run: async (args, context) => {
-      const value = args as { allocations: unknown[]; baseRevision: number };
-      const items: Allocation[] = [];
-      for (const entry of value.allocations) {
-        const parsed = parseAllocation(entry);
-        if (!parsed.ok) throw new Error(parsed.message);
-        items.push(parsed.value);
-      }
-      const result = await (await runtime(context)).replaceAllocations(items, value.baseRevision);
-      return { allocations: result.items, revision: result.revision };
-    },
   });
   return () => {
     for (const dispose of disposers) dispose();

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createCatalogCoordinator } from '../../../src/host/catalog/coordinator.ts';
 import { createCatalogEventHub } from '../../../src/host/catalog/events.ts';
 import type { CatalogStore } from '../../../src/host/catalog/store.ts';
-import type { CatalogSourceRegistry } from '../../../src/host/catalog/sources.ts';
+import { EmptyLakeCatalogError, type CatalogSourceRegistry } from '../../../src/host/catalog/sources.ts';
 import type { CatalogArbiter } from '../../../src/host/catalog/arbiter.ts';
 import type { CatalogSlotDecl } from '../../../src/shared/invest/catalog.ts';
 
@@ -114,7 +114,11 @@ describe('catalog overlay', () => {
 });
 
 describe('catalog failure reporting', () => {
-  it('全部源失败时报 primary 源的错误，overlay 的回退错误不盖掉它', async () => {
+  it.each([
+    { lakeFirst: false, code: 'forbidden', blocked: true },
+    { lakeFirst: true, code: 'forbidden', blocked: true },
+    { lakeFirst: true, code: 'rate-limited', blocked: false },
+  ])('空湖不覆盖 provider 错误或改变重试策略 %o', async ({ lakeFirst, code, blocked }) => {
     const decl: CatalogSlotDecl = {
       ...slot,
       merge: { mode: 'overlay', fieldOrder: { status: ['lake:sse:etf'] } },
@@ -136,9 +140,10 @@ describe('catalog failure reporting', () => {
       report: () => ({ revision: 0, slots: [], sources: [] }),
     } as unknown as CatalogStore;
     const sources = [
-      { id: 'provider:sse:etf', read: async () => { throw new Error('上游 403'); } },
-      { id: 'lake:sse:etf', read: async () => { throw new Error('湖名录为空'); } },
+      { id: 'provider:sse:etf', classifyError: () => code, read: async () => { throw new Error('上游请求失败'); } },
+      { id: 'lake:sse:etf', read: async () => { throw new EmptyLakeCatalogError(); } },
     ];
+    if (lakeFirst) sources.reverse();
     const registry = {
       slot: () => decl, slots: () => [decl], sources: () => sources,
     } as unknown as CatalogSourceRegistry;
@@ -150,8 +155,13 @@ describe('catalog failure reporting', () => {
     });
     service.start();
     service.refresh([decl.id]);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(scheduled.at(-1)?.error?.message).toBe('sse:etf: 上游 403');
+    try {
+      await expect.poll(() => scheduled.at(-1)).toMatchObject({
+        blocked, error: { code, message: 'sse:etf: 上游请求失败' },
+      });
+    } finally {
+      await service.stop();
+    }
   });
 });
 

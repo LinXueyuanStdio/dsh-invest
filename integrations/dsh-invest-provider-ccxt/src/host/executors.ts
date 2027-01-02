@@ -32,7 +32,8 @@ import { canonicalMarketKeyOf } from './discovery.ts';
 import { ccxtExecutorModes, credentialFieldsOf, ccxtFetchOf, executorIdFor, credentialConfig, enableSandbox } from './exchange.ts';
 import { venueIdOfExchange } from '../shared/descriptor.ts';
 import { type CcxtMarket, marketTypeOf, instrumentSpecOf, amountStepOf, isDerivativeMarketType, loadCcxtExchange, loadCcxtProExchange, mintickOf, type CcxtExchangeLike, type CcxtLoader } from './venue.ts';
-import { ccxtOrderFormOf, settlementOf } from './order-form.ts';
+import { tierMaximum } from './paper-account.ts';
+import { ccxtOrderFormOf, leverageRange, settlementOf } from './order-form.ts';
 import { limitIssue, marketOf, quoteAmount } from './amount.ts';
 import { executionError } from './execution-error.ts';
 
@@ -215,7 +216,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
     const exchange = await exchangeOf(account, await credentialsChecked(account));
     const row = await marketOf(exchange, market, symbol);
     const instrument = instrumentSpecOf(row, exchange.precisionMode);
-    return { instrument, quote: row.quote?.toUpperCase(), row };
+    return { instrument, quote: row.quote?.toUpperCase(), row, exchange };
   }
 
   function checkOrder(exchange: CcxtExchangeLike, row: CcxtMarket, qty: number, price: number, limit: boolean) {
@@ -276,7 +277,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
     market: derivative ? 'perp' : 'spot',
     marketType: market,
     accountKind: derivative ? 'derivative' : 'cash',
-    supportsLeverage: derivative,
+    supportsLeverage: derivative && info.has.setLeverage,
     supportsShort: derivative,
     ...(settleCurrency === undefined ? {} : { settleCurrency }),
     settlementDays: 0,
@@ -299,7 +300,12 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       const symbol = input.ticker.trim();
       if (symbol === '') throw executionError('not-covered', 'ccxt-symbol-invalid');
       const spec = await marketSpecOf(input.account, symbol);
+      const adjustable = derivative && info.has.setLeverage && spec.exchange.setLeverage !== undefined;
+      const limits = spec.row.limits?.leverage;
+      const max = adjustable && !(limits?.max && Number.isFinite(limits.max) && limits.max > 0)
+        ? await tierMaximum(spec.exchange, symbol).catch(() => undefined) : undefined;
       return ccxtOrderFormOf({
+        ...(adjustable && { leverage: leverageRange(limits, max) }),
         marketType: market,
         symbol, quote: spec.quote,
         entryTypes,

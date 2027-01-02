@@ -58,6 +58,7 @@ export interface JsonRequestOptions {
   readonly url: string;
   readonly key: string;
   readonly gate?: TokenGate;
+  readonly signal?: AbortSignal;
   readonly method?: 'GET' | 'POST';
   readonly body?: string;
 }
@@ -69,18 +70,24 @@ export interface JsonRequestOptions {
  * @throws FinnhubError 非 2xx、限流或传输失败。
  */
 export async function requestJson(options: JsonRequestOptions): Promise<unknown> {
-  await options.gate?.take();
+  const fetch: FetchJsonLike = (url, init) => {
+    options.signal?.throwIfAborted();
+    const send = () => options.fetch(url, init);
+    return options.gate ? options.gate.run(options.key, send, options.signal) : send();
+  };
   let response: Awaited<ReturnType<FetchJsonLike>>;
   const headers: Record<string, string> = { ...tokenHeaders(options.key) };
   if (options.body !== undefined) headers['content-type'] = 'application/json';
   try {
-    response = await options.fetch(options.url, {
+    response = await fetch(options.url, {
       redirect: 'manual',
       ...(options.method === undefined ? {} : { method: options.method }),
       headers,
       ...(options.body === undefined ? {} : { body: options.body }),
     });
   } catch (error) {
+    options.signal?.throwIfAborted();
+    if (classifyFinnhubError(error) === 'rate-limited') throw new FinnhubError('rate-limited', 'Finnhub 配额不足。');
     throw new FinnhubError(
       'upstream',
       `Finnhub 请求失败：${error instanceof Error ? error.message : String(error)}`,
@@ -94,8 +101,10 @@ export async function requestJson(options: JsonRequestOptions): Promise<unknown>
       throw new FinnhubError('upstream', 'Finnhub 返回了非预期的下载地址。');
     }
     try {
-      response = await options.fetch(target.href, { redirect: 'manual' });
+      response = await fetch(target.href, { redirect: 'manual' });
     } catch (error) {
+      options.signal?.throwIfAborted();
+      if (classifyFinnhubError(error) === 'rate-limited') throw new FinnhubError('rate-limited', 'Finnhub 配额不足。');
       // 不透传可能含签名 URL 的传输错误。
       const timeout = error instanceof Error && /timeout|timed out|超时/i.test(error.message);
       throw new FinnhubError('upstream', timeout ? 'Finnhub 静态文件请求超时。' : 'Finnhub 静态文件连接失败。');
@@ -126,6 +135,7 @@ export async function callFinnhub(options: {
   readonly url: string;
   readonly auth: FinnhubAuthOptions;
   readonly gate?: TokenGate;
+  readonly signal?: AbortSignal;
   readonly supplied?: Readonly<Record<string, string>> | undefined;
   readonly method?: 'GET' | 'POST';
   readonly body?: string;
@@ -134,6 +144,7 @@ export async function callFinnhub(options: {
   if (key === undefined) throw tokenlessError();
   return await requestJson({
     fetch: options.fetch,
+    signal: options.signal,
     url: options.url,
     key,
     ...(options.gate === undefined ? {} : { gate: options.gate }),

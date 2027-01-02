@@ -37,7 +37,9 @@ const FRAME = {
 function mountEtf(options: {
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 } = {}): { view: Mounted; calls: ReturnType<typeof framesData>['calls'] } {
-  const fake = framesData({ 'market:etf-ranking': FRAME });
+  const fake = framesData({ 'market:etf-ranking': FRAME }, {
+    sources: { 'market:etf-ranking': 'eastmoney:etf-ranking' },
+  });
   const props: MarketTabProps = {
     data: fake.api,
     localeSource: createLocaleSource(),
@@ -60,6 +62,8 @@ describe('EtfTab', () => {
     expect(calls()).toBe(10);
     const card = view.query('[data-module="etf-amount"]');
     expect(card).not.toBeNull();
+    expect(card?.querySelector('.dsh-invest-market-etf-lane-head [data-source]')?.getAttribute('data-source'))
+      .toBe('eastmoney:etf-ranking');
     const rows = card?.querySelectorAll('.dsh-invest-market-etf-row') ?? [];
     expect(rows).toHaveLength(2);
     expect(rows[0]?.querySelector('.dsh-invest-market-etf-name')?.textContent).toBe('沪深300ETF华泰柏瑞');
@@ -107,11 +111,13 @@ describe('EtfTab', () => {
     expect(buttons[1]?.getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('不显示数据源脚注', async () => {
+  it('数据来源只在标题栏显示一次', async () => {
     const { view } = mountEtf();
     mounted = view;
     await flush();
-    expect(view.query('[data-module="etf-amount"]')?.textContent).not.toContain('Eastmoney');
+    const lane = view.query('[data-module="etf-amount"]');
+    expect(lane?.querySelector('header [data-source]')?.textContent).toBe('Eastmoney');
+    expect(lane?.textContent?.match(/Eastmoney/g)).toHaveLength(1);
   });
 
   it('空载荷给空态', async () => {

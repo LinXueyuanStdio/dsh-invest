@@ -71,7 +71,7 @@ describe('cellOf', () => {
   it('第七段的板块与交收做成带色调的标签', () => {
     const cell = cellOf(
       column('dsh-invest-watchlist:name'),
-      '贵州茅台\u0000600519\u0000TENCENT\u0000实时\u0000\u0000\u0000main:主板,t1:T+1',
+      '贵州茅台\u0000600519\u0000SH\u0000实时\u0000\u0000\u0000main:主板,t1:T+1',
       0,
       false,
       palette,
@@ -82,18 +82,18 @@ describe('cellOf', () => {
       text: '贵州茅台',
       sub: '600519',
       chips: [
-        { tone: 'venue', label: 'TENCENT' },
+        { tone: 'venue', label: 'SH' },
         { tone: 'main', label: '主板' },
         { tone: 't1', label: 'T+1' },
       ],
     });
-    expect((cell as unknown as { copyData: string }).copyData).toBe('贵州茅台 600519 TENCENT 主板 T+1');
+    expect((cell as unknown as { copyData: string }).copyData).toBe('贵州茅台 600519 SH 主板 T+1');
   });
 
-  it('A 股的 stock 市场段不把标题换成代码', () => {
+  it('未识别交易所时保留股票名称与代码', () => {
     const cell = cellOf(
       column('dsh-invest-watchlist:name'),
-      '贵州茅台\u0000600519\u0000TENCENT\u0000实时\u0000\u0000stock',
+      '贵州茅台\u0000600519\u0000\u0000实时',
       0,
       false,
       palette,
@@ -103,12 +103,12 @@ describe('cellOf', () => {
       kind: 'name',
       text: '贵州茅台',
       sub: '600519',
-      chips: [{ tone: 'venue', label: 'TENCENT' }],
+      chips: [],
     });
   });
 
   it('加密货币用代码做标题,交易类型与市场都是标签(旧形态带 spot: 前缀)', () => {
-    const cell = cellOf(column('dsh-invest-watchlist:name'), 'spot:BTC/USDT\u0000BTC/USDT\u0000BINANCE\u0000live', 0, false, palette, undefined);
+    const cell = cellOf(column('dsh-invest-watchlist:name'), 'spot:BTC/USDT\u0000BTC/USDT\u0000BINANCE\u0000live\u0000\u0000现货', 0, false, palette, undefined);
     expect((cell as unknown as { data: unknown }).data).toMatchObject({
       kind: 'name',
       text: 'BTC/USDT',
@@ -152,7 +152,7 @@ describe('cellOf', () => {
   });
 
   it('解析期拆掉前缀后,交易类型来自第六段', () => {
-    const cell = cellOf(column('dsh-invest-watchlist:name'), 'BTC/USDT\u0000BTC/USDT\u0000BINANCE\u0000live\u0000\u0000spot', 0, false, palette, undefined);
+    const cell = cellOf(column('dsh-invest-watchlist:name'), 'BTC/USDT\u0000BTC/USDT\u0000BINANCE\u0000live\u0000\u0000现货', 0, false, palette, undefined);
     expect((cell as unknown as { data: unknown }).data).toMatchObject({
       kind: 'name',
       text: 'BTC/USDT',

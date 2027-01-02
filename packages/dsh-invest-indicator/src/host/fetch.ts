@@ -8,6 +8,7 @@
  * @module dsh-invest/host/indicator/fetch
  */
 
+import type { InvestSeam } from 'dsh-invest';
 import { execFile } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,6 +18,7 @@ import { promisify } from 'node:util';
 import { lookup } from 'node:dns/promises';
 import {
   INDEX_LIMITS,
+  OFFICIAL_SOURCE_SLUG,
   IndicatorIndexError,
   parseIndicatorIndex,
   sha256Hex,
@@ -28,6 +30,8 @@ const execFileAsync = promisify(execFile);
 
 /** 用户添加或官方同步时给来源的输入。 */
 export interface SourceInput {
+  /** 由宿主注入，HTTP 请求体不能指定。 */
+  readonly fetchBytes?: InvestSeam['fetchBytes'];
   /** JSON 地址或 `git+https://…` 仓库地址。 */
   readonly url: string;
   /** Git 索引路径；缺省 `index.json`。 */
@@ -132,52 +136,29 @@ async function assertAllowedUrl(url: URL, env: NodeJS.ProcessEnv): Promise<void>
   }
 }
 
-/** 把响应体读成有上限的字节。 */
-async function readCapped(response: Response, max: number, label: string): Promise<Uint8Array> {
-  const declared = Number(response.headers.get('content-length') ?? '0');
-  if (Number.isFinite(declared) && declared > max) throw new IndicatorIndexError(`${label}超过大小上限`);
-  if (response.body === null) return new Uint8Array();
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const next = await reader.read();
-    if (next.done) break;
-    const chunk = next.value;
-    total += chunk.byteLength;
-    if (total > max) {
-      await reader.cancel().catch(() => {});
-      throw new IndicatorIndexError(`${label}超过大小上限`);
-    }
-    chunks.push(chunk);
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
-}
-
 /** 抓一个 HTTPS 地址；手动跟随重定向，每一跳都过私网检查。 */
-async function fetchHttps(url: URL, env: NodeJS.ProcessEnv, max: number, label: string): Promise<Uint8Array> {
+async function fetchHttps(
+  url: URL, env: NodeJS.ProcessEnv, max: number, label: string, fetchBytes: SourceInput['fetchBytes'],
+): Promise<Uint8Array> {
+  if (!fetchBytes) throw new IndicatorIndexError('宿主未提供指标库下载服务');
   let current = url;
   for (let hop = 0; hop < 6; hop += 1) {
     await assertAllowedUrl(current, env);
-    const response = await fetch(current, {
+    const response = await fetchBytes(current.href, {
       redirect: 'manual',
-      signal: AbortSignal.timeout(15_000),
+      timeoutMs: 15_000,
+      maxBytes: max,
       headers: { accept: 'application/json, text/plain, */*' },
     });
     if (response.status >= 300 && response.status < 400) {
-      const location = response.headers.get('location');
-      if (location === null) throw new IndicatorIndexError(`${label}重定向没有 Location`);
+      const location = response.location;
+      if (!location) throw new IndicatorIndexError(`${label}重定向没有 Location`);
       current = new URL(location, current);
       continue;
     }
-    if (!response.ok) throw new IndicatorIndexError(`${label}读取失败(HTTP ${response.status})`);
-    return readCapped(response, max, label);
+    if (response.status < 200 || response.status >= 300 || !response.bytes) throw new IndicatorIndexError(`${label}读取失败(HTTP ${response.status})`);
+    if (response.bytes.byteLength > max) throw new IndicatorIndexError(`${label}超过大小上限`);
+    return response.bytes;
   }
   throw new IndicatorIndexError(`${label}重定向次数过多`);
 }
@@ -226,7 +207,7 @@ async function fetchGit(input: SourceInput, env: NodeJS.ProcessEnv): Promise<Ind
   }
 }
 
-/** 本地文件读取（测试 / e2e）。 */
+/** 读取包内资源、Git 工作目录或测试文件。 */
 function fetchFile(url: URL, label: string, max = INDEX_LIMITS.indexBytes): Uint8Array {
   const file = fileURLToPath(url);
   let size = 0;
@@ -263,7 +244,7 @@ async function readIndex(input: SourceInput, env: NodeJS.ProcessEnv): Promise<In
   if (url.protocol === 'http:' && !(allowLocal(env) && (url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '::1'))) {
     throw new IndicatorIndexError('指标库只接受 HTTPS');
   }
-  const bytes = await fetchHttps(url, env, INDEX_LIMITS.indexBytes, '索引');
+  const bytes = await fetchHttps(url, env, INDEX_LIMITS.indexBytes, '索引', input.fetchBytes);
   return {
     text: new TextDecoder().decode(bytes),
     base: { kind: 'url', url: url.toString() },
@@ -303,11 +284,12 @@ async function readPine(
   raw: string,
   expected: string,
   env: NodeJS.ProcessEnv,
+  fetchBytes: SourceInput['fetchBytes'],
 ): Promise<{ pine: string; hash: string; sourceUrl: string }> {
   const target = resolveResource(base, raw, env);
   let bytes: Uint8Array;
   if (target.kind === 'url') {
-    bytes = await fetchHttps(target.url, env, INDEX_LIMITS.pineBytes, 'Pine 源码');
+    bytes = await fetchHttps(target.url, env, INDEX_LIMITS.pineBytes, 'Pine 源码', fetchBytes);
   } else {
     let file = target.path;
     if (base.kind === 'git') {
@@ -325,62 +307,92 @@ async function readPine(
   return { pine: new TextDecoder().decode(bytes), hash, sourceUrl };
 }
 
-/**
- * 读取一份索引并抓取所有 Pine。
- * @param input - 来源地址与 Git 路径 / 引用。
- * @param env - 读 e2e 开关的环境。
- * @returns 可写入数据库的索引。
- */
-export async function loadIndex(input: SourceInput, env: NodeJS.ProcessEnv = process.env): Promise<LoadedIndex> {
+/** 源码测试与发布包使用同一份资产，构建时将目录改成相对 lib/index.js 的路径。 */
+declare const __INDICATOR_ASSETS__: string;
+const bundledDir = new URL(
+  typeof __INDICATOR_ASSETS__ === 'string' ? __INDICATOR_ASSETS__ : '../../../../assets/indicators/',
+  import.meta.url,
+);
+
+function parseIndex(text: string, official = false): ParsedIndex {
+  const parsed = parseIndicatorIndex(text, { allowOfficialSlug: official });
+  if (official && parsed.slug !== OFFICIAL_SOURCE_SLUG) throw new IndicatorIndexError('官方指标库 slug 不匹配');
+  return parsed;
+}
+
+/** 固定的包内索引，不接受请求路径，也不需要开启本地来源权限。 */
+export function bundledManifest(): ParsedIndex {
+  const bytes = fetchFile(new URL('index.json', bundledDir), '索引');
+  return parseIndex(new TextDecoder().decode(bytes), true);
+}
+
+/** 只读索引就能比较版本与源码哈希。 */
+export async function previewIndex(input: SourceInput, env: NodeJS.ProcessEnv): Promise<ParsedIndex> {
   const read = await readIndex(input, env);
   try {
-    const parsed = parseIndicatorIndex(read.text, {
-      base: read.origin,
-      indexHash: sha256Hex(read.text),
-      ...(input.official === true ? { allowOfficialSlug: true } : {}),
-    });
-    const indicators: LoadedIndicator[] = new Array(parsed.indicators.length);
-    let cursor = 0;
-    const worker = async (): Promise<void> => {
-      for (;;) {
-        const index = cursor;
-        cursor += 1;
-        const indicator = parsed.indicators[index];
-        if (indicator === undefined) return;
-        if (indicator.source.type === 'inline') {
-          indicators[index] = {
-            ...indicator,
-            pine: indicator.source.pine,
-            sourceHash: sha256Hex(indicator.source.pine),
-          };
-          continue;
-        }
-        const pine = await readPine(read.base, indicator.source.url, indicator.source.sha256, env);
-        indicators[index] = {
-          ...indicator,
-          pine: pine.pine,
-          sourceHash: pine.hash,
-          sourceUrl: pine.sourceUrl,
-        };
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(6, parsed.indicators.length) }, () => worker()));
-    return { ...parsed, indicators, origin: read.origin };
+    return parseIndex(read.text, input.official);
   } finally {
     read.cleanup?.();
   }
 }
 
-/**
- * 本地 fixture 的 `file:` 地址；文件不存在时返回 undefined。
- * @param path - 绝对路径。
- * @returns `file:` URL。
- */
-export function fileSourceUrl(path: string): string | undefined {
-  try {
-    statSync(path);
-    return pathToFileURL(path).toString();
-  } catch {
-    return undefined;
+/** 只允许相对本包目录的源码，避免内置库意外依赖网络。 */
+export function loadBundledIndex(parsed: ParsedIndex, origin: string): Promise<LoadedIndex> {
+  for (const { source } of parsed.indicators) {
+    if (source.type === 'file' && !new URL(source.url, bundledDir).href.startsWith(bundledDir.href)) {
+      throw new IndicatorIndexError('内置 Pine 必须在官方指标库目录内');
+    }
   }
+  return loadPines(parsed, { kind: 'file', dir: fileURLToPath(bundledDir) }, origin, {});
+}
+
+/** 导入时读取全部 Pine，Git 临时目录保留到最后一份源码读完。 */
+export async function loadIndex(
+  input: SourceInput, env: NodeJS.ProcessEnv = process.env, cached?: ReadonlyMap<string, string>,
+): Promise<LoadedIndex> {
+  const read = await readIndex(input, env);
+  try {
+    return await loadPines(parseIndex(read.text, input.official), read.base, read.origin, env, cached, input.fetchBytes);
+  } finally {
+    read.cleanup?.();
+  }
+}
+
+async function loadPines(
+  parsed: ParsedIndex, base: ResourceBase, origin: string, env: NodeJS.ProcessEnv,
+  cached?: ReadonlyMap<string, string>, fetchBytes?: SourceInput['fetchBytes'],
+): Promise<LoadedIndex> {
+  const indicators: LoadedIndicator[] = new Array(parsed.indicators.length);
+  let cursor = 0;
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const index = cursor;
+      cursor += 1;
+      const indicator = parsed.indicators[index];
+      if (indicator === undefined) return;
+      if (indicator.source.type === 'inline') {
+        indicators[index] = {
+          ...indicator,
+          pine: indicator.source.pine,
+          sourceHash: sha256Hex(indicator.source.pine),
+        };
+        continue;
+      }
+      const { url, sha256 } = indicator.source;
+      const local = cached?.get(sha256);
+      if (local !== undefined && sha256Hex(local) === sha256) {
+        indicators[index] = { ...indicator, pine: local, sourceHash: sha256, sourceUrl: new URL(url, origin).href };
+        continue;
+      }
+      const pine = await readPine(base, url, sha256, env, fetchBytes);
+      indicators[index] = {
+        ...indicator,
+        pine: pine.pine,
+        sourceHash: pine.hash,
+        sourceUrl: pine.sourceUrl,
+      };
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(6, parsed.indicators.length) }, () => worker()));
+  return { ...parsed, indicators, origin };
 }

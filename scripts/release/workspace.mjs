@@ -2,7 +2,7 @@
  * workspace 成员发现。
  *
  * 成员清单的唯一事实源是根目录的 `pnpm-workspace.yaml`(见该文件头),所以这里读它、
- * 不另立一份。只认 `dir/*` 与具体目录两种写法:别的写法直接报错,因为**猜过去就等于
+ * 不另立一份。只认逐层的 `*` 和具体目录，别的写法直接报错，因为**猜过去就等于
  * 漏掉一个包**,而漏掉的包在发布顺序里"不存在"——发布脚本最不该犯的就是这个错。
  */
 import { readFile, readdir } from 'node:fs/promises';
@@ -35,17 +35,24 @@ export async function readWorkspacePatterns(root) {
  */
 export async function readWorkspace(root) {
   const patterns = await readWorkspacePatterns(root);
-  const directories = [];
+  const directories = new Set();
   for (const pattern of patterns) {
-    if (pattern.endsWith('/*')) {
-      const parent = join(root, pattern.slice(0, -2));
-      for (const entry of await readdir(parent, { withFileTypes: true }).catch(() => [])) {
-        if (entry.isDirectory()) directories.push(join(parent, entry.name));
+    let parents = [root];
+    for (const segment of pattern.split('/')) {
+      if (segment !== '*') {
+        if (segment.includes('*')) throw new Error(`pnpm-workspace.yaml: 不认识的成员声明 —— ${pattern}`);
+        parents = parents.map((parent) => join(parent, segment));
+        continue;
       }
-      continue;
+      const children = [];
+      for (const parent of parents) {
+        for (const entry of await readdir(parent, { withFileTypes: true }).catch(() => [])) {
+          if (entry.isDirectory() && entry.name !== 'node_modules') children.push(join(parent, entry.name));
+        }
+      }
+      parents = children;
     }
-    if (pattern.includes('*')) throw new Error(`pnpm-workspace.yaml: 发布脚本只认 dir/* 或具体目录 —— ${pattern}`);
-    directories.push(join(root, pattern));
+    for (const directory of parents) directories.add(directory);
   }
 
   const members = [];

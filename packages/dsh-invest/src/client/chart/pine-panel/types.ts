@@ -10,6 +10,8 @@ import type { MarginConfig } from '../../../shared/indicator/contract.ts';
 
 /** 面板持久化的一个脚本标签。 */
 export interface PineTab {
+  fillMode?: 'bars' | 'trades';
+  tradeRange?: { fromDay?: string; toDay?: string };
   margin?: MarginConfig;
   id: string;
   /** 已经应用到图上的脚本 id;草稿没有。 */
@@ -91,6 +93,7 @@ export interface PineIndicatorRun {
 
 /** 暂存请求。 */
 export interface StagePineRunRequest {
+  fillMode?: PineTab['fillMode'];
   margin?: PineTab['margin'];
   study: string;
   source: string;

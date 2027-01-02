@@ -68,7 +68,9 @@ it('不发非法、已取消或滚动资产负债表查询，区分无覆盖、�
     expect(ctx.port.fetchJson).not.toHaveBeenCalled();
   }
   for (const params of [{ region: 'US?' }, { count: 51 }, { count: 1.5 }]) {
-    await expect(trending.read(context(params, {}))).rejects.toMatchObject({ code: 'bad-args' });
+    const invalid = context(params, {});
+    await expect(trending.read(invalid)).rejects.toMatchObject({ code: 'bad-args' });
+    expect(invalid.port.fetchJson).not.toHaveBeenCalled();
   }
   const ctx = context({}, {}, 429);
   await expect(trending.read({ ...ctx, signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' });
@@ -76,6 +78,14 @@ it('不发非法、已取消或滚动资产负债表查询，区分无覆盖、�
   expect(trending.classifyError!(await trending.read(ctx).catch((error: unknown) => error))).toBe('rate-limited');
   await expect(financials.read(context({ symbol: 'AAPL' }, { timeseries: { result: [] } }))).rejects.toMatchObject({ kind: 'not-covered' });
   await expect(trending.read(context({}, { finance: { error: { code: 'Forbidden' }, result: [] } }))).rejects.toThrow();
+});
+
+it('空热搜属于无覆盖，非空但缺少标的、财报行不是对象属于上游错误', async () => {
+  const list = (quotes: unknown[]) => context({}, { finance: { result: [{ quotes }] } });
+  await expect(trending.read(list([]))).rejects.toMatchObject({ kind: 'not-covered' });
+  await expect(trending.read(list([{}]))).rejects.toMatchObject({ kind: 'upstream-error' });
+  const invalid = context({ symbol: 'AAPL' }, { timeseries: { result: [null, 42] } });
+  await expect(financials.read(invalid)).rejects.toMatchObject({ kind: 'upstream-error' });
 });
 
 it('印度股票代码内的 & 保留在代码内，不能成为第二个参数', async () => {

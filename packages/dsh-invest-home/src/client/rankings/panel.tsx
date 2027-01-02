@@ -16,6 +16,8 @@ import type { InvestDataApi } from 'dsh-invest/client/service';
 import type { HomeRankingView } from '../../shared/rankings.ts';
 import { DICT_EN } from '../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
+import type { TabSceneSourceProps } from '../tab.ts';
+import { TabHeading, useHomeSources } from '../discover/scene-sources.tsx';
 import { SurfaceBoundary } from '../surface-boundary.tsx';
 import { RankingDistribution } from './distribution.tsx';
 import { useRankingFeed } from './feed.ts';
@@ -30,6 +32,7 @@ import type {
 
 /** 面板入参。 */
 export interface RankingPanelHostProps {
+  readonly chips?: ((status: TabSceneSourceProps['status']) => ReactElement) | null;
   readonly entry: RankingEntry;
   readonly component: RankingPanelComponent;
   readonly pageActive: boolean;
@@ -193,6 +196,9 @@ export function RankingPanel(props: RankingPanelHostProps): ReactElement {
     ...(view === undefined ? {} : { view }),
     ...(locale === undefined ? {} : { locale }),
   });
+  const { events, badge, menu, setup } = useHomeSources(feed.target,
+    'source' in feed.state ? feed.state.source : undefined,
+    feed.state.status === 'error' && feed.state.code === 'unconfigured', locale, localizedText(locale, entry.label));
   const [revealed, setRevealed] = useState(step);
   const sentinel = useRef<HTMLDivElement | null>(null);
 
@@ -215,46 +221,25 @@ export function RankingPanel(props: RankingPanelHostProps): ReactElement {
     setRevealed((current) => Math.min(current + step, feed.rows.length));
   };
 
-  const footer = (): ReactElement | null => {
-    const parts: ReactElement[] = [];
-    if (feed.state.status === 'ready' && feed.state.cached === true) {
-      parts.push(createElement('span', { key: 'cached', className: 'dsh-invest-home-ranking-status' },
-        t('ranking.cachedAt', { time: clockOf(feed.state.asOf) })));
-    } else if (feed.state.status === 'ready') {
-      parts.push(createElement('span', { key: 'updated', className: 'dsh-invest-home-ranking-status' },
-        t('ranking.updatedAt', { time: clockOf(feed.state.asOf) })));
+  const sourceStatus = () => {
+    const state = feed.state;
+    if (setup) return undefined;
+    if (state.status === 'loading') return { label: t('ranking.loading') };
+    if (state.status === 'ready' && (state.cached || state.stale)) {
+      return {
+        label: state.cached ? t('card.cached') : t('ranking.stale'),
+        title: t('ranking.cachedAt', { time: clockOf(state.asOf) }),
+        retry: feed.retry,
+      };
     }
-    if (feed.state.status === 'ready' && feed.state.stale === true) {
-      parts.push(createElement('span', {
-        key: 'stale',
-        className: 'dsh-invest-home-ranking-status is-warn',
-      }, t('ranking.stale')));
+    if (state.status === 'error' || state.status === 'unavailable') {
+      return {
+        label: t('ranking.updateFailed'),
+        title: state.status === 'unavailable' ? t('ranking.unavailable') : state.message,
+        retry: feed.retry,
+      };
     }
-    /*
-     * 表里还有旧行时才在页脚报失败：没有行的时候正文已经画出完整说明与重试，
-     * 两处同屏会出现两个 Retry，用户不知道该点哪一个。
-     */
-    if (feed.rows.length > 0 && (feed.state.status === 'error' || feed.state.status === 'unavailable')) {
-      parts.push(createElement('span', {
-        key: 'failed',
-        className: 'dsh-invest-home-ranking-status is-warn',
-      }, feed.state.status === 'unavailable' ? t('ranking.unavailable') : t('ranking.updateFailed')));
-      parts.push(createElement('button', {
-        key: 'retry',
-        type: 'button',
-        className: 'dsh-invest-home-ranking-retry',
-        onClick: feed.retry,
-      }, t('card.retry')));
-    }
-    if (feed.rows.length > 0 && revealed >= feed.rows.length) {
-      parts.push(createElement('span', {
-        key: 'done',
-        className: 'dsh-invest-home-ranking-status',
-      }, t('ranking.allLoaded', { count: feed.rows.length })));
-    }
-    return parts.length === 0
-      ? null
-      : createElement('div', { className: 'dsh-invest-home-ranking-foot', role: 'status' }, parts);
+    return undefined;
   };
 
   const stateBlock = (): ReactElement | null => {
@@ -311,7 +296,10 @@ export function RankingPanel(props: RankingPanelHostProps): ReactElement {
       feed.rows.length > 0 && revealed < feed.rows.length
         ? createElement('div', { ref: sentinel, className: 'dsh-invest-home-ranking-sentinel' })
         : null,
-      footer());
+      feed.rows.length > step && revealed >= feed.rows.length
+        ? createElement('div', { className: 'dsh-invest-home-ranking-foot', role: 'status' },
+          t('ranking.allLoaded', { count: feed.rows.length }))
+        : null);
   };
 
   const panelProps: RankingPanelProps = {
@@ -327,7 +315,15 @@ export function RankingPanel(props: RankingPanelHostProps): ReactElement {
     renderDefault,
   };
 
-  return createElement(SurfaceBoundary, {
-    label: t('ranking.panelError'),
-  }, createElement(component, panelProps));
+  const status = sourceStatus();
+  return <section {...events} className="dsh-invest-home-ranking-category" data-ranking-scene={feed.target?.id}>
+    {(props.chips || badge || status) && <div className="dsh-invest-home-ranking-sources">
+      {props.chips ? props.chips(status) : <TabHeading status={status} locale={locale}>
+        <span>{localizedText(locale, entry.label)}</span>
+      </TabHeading>}
+      {badge}
+    </div>}
+    {menu}
+    {setup ?? <SurfaceBoundary key={entry.id} label={t('ranking.panelError')}>{createElement(component, panelProps)}</SurfaceBoundary>}
+  </section>;
 }

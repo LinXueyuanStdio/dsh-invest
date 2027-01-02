@@ -1,5 +1,5 @@
 /**
- * `research.download_pdf`：出站字节面 → 工作区落盘。
+ * `research.eastmoney.download_pdf`：出站字节面 → 工作区落盘。
  *
  * 这一层不碰网络：`fetchBytes` 是替身。最贵的错误是**把错误页写成 PDF**（字节不是
  * `%PDF` 却成功了）与**跳出工作区落盘**（`..`/绝对路径），两者都只用返回值看不出来。
@@ -32,7 +32,7 @@ function seamsWith(bytes: Uint8Array | undefined, status = 200): ResearchPdfSeam
   return { fetchBytes: async () => ({ status, ...(bytes === undefined ? {} : { bytes }) }) };
 }
 
-describe('research.download_pdf', () => {
+describe('research.eastmoney.download_pdf', () => {
   it('infoCode → H3 PDF 落盘，返回绝对路径与字节数', async () => {
     const cwd = await workspace();
     const action = researchPdfAction(seamsWith(PDF));
@@ -50,7 +50,7 @@ describe('research.download_pdf', () => {
     const cwd = await workspace();
     const action = researchPdfAction(seamsWith(PDF));
     const result = await action.run(
-      { url: 'https://pdf.dfcfw.com/pdf/H3_ABC123456_1.pdf', dir: 'reports' },
+      { url: 'https://pdf.dfcfw.com/pdf/H3_ABC123456_1.pdf', outputDir: 'reports' },
       { cwd },
     ) as { file: string };
     expect(result.file).toBe(join(cwd, 'reports/H3_ABC123456_1.pdf'));
@@ -61,9 +61,9 @@ describe('research.download_pdf', () => {
   it('绝对路径与 .. 都不许跳出工作区', async () => {
     const cwd = await workspace();
     const action = researchPdfAction(seamsWith(PDF));
-    await expect(action.run({ infoCode: 'AP202611281832128778', dir: '/tmp' }, { cwd }))
+    await expect(action.run({ infoCode: 'AP202611281832128778', outputDir: '/tmp' }, { cwd }))
       .rejects.toMatchObject({ code: 'bad-args' });
-    await expect(action.run({ infoCode: 'AP202611281832128778', dir: '../escape' }, { cwd }))
+    await expect(action.run({ infoCode: 'AP202611281832128778', outputDir: '../escape' }, { cwd }))
       .rejects.toMatchObject({ code: 'bad-args' });
     await expect(action.run({ infoCode: '../../etc/passwd' }, { cwd }))
       .rejects.toMatchObject({ code: 'bad-args' });
@@ -91,10 +91,10 @@ describe('research.download_pdf', () => {
 
   it('动作声明：host / headless / 参数 schema 与名称', () => {
     const action = researchPdfAction(seamsWith(PDF));
-    expect(action).toMatchObject({ name: 'research.download_pdf', side: 'host', class: 'headless' });
+    expect(action).toMatchObject({ name: 'research.eastmoney.download_pdf', side: 'host', class: 'headless' });
     expect(action.args).toMatchObject({ type: 'object' });
     expect(Object.keys((action.args as { properties: Record<string, unknown> }).properties).sort())
-      .toEqual(['dir', 'infoCode', 'url']);
+      .toEqual(['infoCode', 'outputDir', 'url']);
   });
 });
 
@@ -123,6 +123,6 @@ describe('apply 注册动作', () => {
       },
     };
     apply(ctx as never);
-    expect(registered).toEqual(['research.download_pdf']);
+    expect(registered).toEqual(['research.eastmoney.download_pdf']);
   });
 });

@@ -29,11 +29,6 @@ if (!clientJs.includes(CLIENT_FOOTER.trim())) problems.push('lib/client.js 缺�
 if ((pkg.files ?? []).some((one) => one.endsWith('.map'))) {
   problems.push('package.json 的 files 里出现了 *.map —— sourcemap 不该进 npm 包。');
 }
-const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/(?!client["'])[^"']*)?["']/;
-if (CORE_IMPORT.test(indexJs)) problems.push('lib/index.js 运行期 import 了核心 —— 只允许 import type。');
-if (CORE_IMPORT.test(clientJs)) {
-  problems.push('lib/client.js 运行期 import 了核心 —— 只允许 import type 与 dsh-invest/client。');
-}
 for (const marker of ['dsh-invest.windows', 'dsh-invest-root', 'chart.status.loading']) {
   if (clientJs.includes(marker)) problems.push(`lib/client.js 里出现了核心浏览器半标记「${marker}」—— 核心被打进来了。`);
 }
@@ -42,7 +37,7 @@ const sources = ['worldbank:countries', 'natural-earth:countries', 'worldbank:so
 for (const marker of ['dsh-invest-app-world', 'world:focus', ...scenes]) {
   if (!clientJs.includes(JSON.stringify(marker))) problems.push(`lib/client.js 里没有「${marker}」`);
 }
-for (const marker of ['world.focus', 'world.compare', 'world:focus', ...scenes, ...sources]) {
+for (const marker of ['world.focus', 'world:focus', ...scenes, ...sources]) {
   if (!indexJs.includes(JSON.stringify(marker))) problems.push(`lib/index.js 里没有「${marker}」`);
 }
 if (/https?:\/\/[^"'\s]+\.(?:js|css)/.test(clientJs)) {

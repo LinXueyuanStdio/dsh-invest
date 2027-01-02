@@ -74,9 +74,9 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
     await page.locator('[data-testid="batch-add-button"]:visible').last().click();
     const dialog = page.getByTestId('batch-dialog');
     await expect(dialog).toBeVisible();
-    const manual = dialog.getByTestId('batch-manual-input');
-    await expect(manual).toBeVisible({ timeout: 20_000 });
-    await manual.fill('binance:SOLUSDT');
+    const input = dialog.getByTestId('batch-input');
+    await expect(input).toBeVisible({ timeout: 20_000 });
+    await input.fill('binance:SOLUSDT');
     await dialog.getByTestId('batch-manual-add').click();
     await expect(rows).toHaveCount(3, { timeout: 20_000 });
     await page.keyboard.press('Escape');

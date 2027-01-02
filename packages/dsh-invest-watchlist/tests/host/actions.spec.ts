@@ -84,7 +84,7 @@ describe('watchlist.list', () => {
     };
     expect(summary.revision).toBe(3);
     expect(summary.counts).toEqual({ groups: 1, items: 10_000, pinned: 0, dynamic: 0 });
-    expect(summary.groups).toEqual([{ id: 'g', name: '自选', parentId: null, order: 0, itemCount: 10_000 }]);
+    expect(summary.groups).toEqual([{ groupId: 'g', name: '自选', parentId: null, order: 0, itemCount: 10_000 }]);
     expect(summary.items).toBeUndefined();
   });
 
@@ -94,17 +94,17 @@ describe('watchlist.list', () => {
     const first = await action.run({ include: ['items'] }) as { limit: number; items: unknown[] };
     expect(first.limit).toBe(LIST_LIMIT_DEFAULT);
     expect(first.items).toHaveLength(LIST_LIMIT_DEFAULT);
-    const page = await action.run({ include: ['items'], limit: 9999, offset: 10 }) as {
-      items: Array<{ id: string }>; limit: number; offset: number; total: number;
-      hasMore: boolean; nextOffset?: number;
+    const page = await action.run({ include: ['items'], limit: 9999, cursor: '10' }) as {
+      items: Array<{ itemId: string }>; limit: number; cursor: string; total: number;
+      hasMore: boolean; nextCursor?: string;
     };
     expect(page.limit).toBe(LIST_LIMIT_MAX);
-    expect(page.offset).toBe(10);
-    expect(page.items[0]?.id).toBe('i-10');
+    expect(page.cursor).toBe('10');
+    expect(page.items[0]?.itemId).toBe('i-10');
     expect(page.items).toHaveLength(LIST_LIMIT_MAX);
     expect(page.total).toBe(1000);
     expect(page.hasMore).toBe(true);
-    expect(page.nextOffset).toBe(510);
+    expect(page.nextCursor).toBe('510');
   });
 
   it('条目默认是身份 + 位置;note/tags 要显式 include', async () => {
@@ -129,10 +129,10 @@ describe('watchlist.list', () => {
     const action = actionOf(createWatchlistActions(service), 'watchlist.list');
     const compact = await action.run({ include: ['items'] }) as { items: Array<Record<string, unknown>> };
     expect(compact.items[0]).toEqual({
-      id: 'i-btc',
-      venue: 'binance',
+      itemId: 'i-btc',
+      instrument: { venue: 'binance',
       ticker: 'BTCUSDT',
-      market: 'linear-usdt',
+      market: 'linear-usdt' },
       family: 'spot',
       name: '比特币',
       groupId: 'g',
@@ -170,7 +170,7 @@ describe('watchlist.list', () => {
     const action = actionOf(createWatchlistActions(service), 'watchlist.list');
     const compact = await action.run({}) as { groups: Array<Record<string, unknown>> };
     expect(compact.groups[0]).toEqual({
-      id: 'g-dyn', name: '动态', parentId: null, order: 0, itemCount: 1, dynamic: true,
+      groupId: 'g-dyn', name: '动态', parentId: null, order: 0, itemCount: 1, dynamic: true,
     });
     const config = await action.run({ include: ['groupConfig'] }) as {
       groups: Array<Record<string, unknown>>;
@@ -196,9 +196,9 @@ describe('watchlist.list', () => {
     const { service } = fakeService(document);
     const action = actionOf(createWatchlistActions(service), 'watchlist.list');
     const page = await action.run({ groupId: 'b', include: ['items'] }) as {
-      items: Array<{ id: string }>; total: number; counts: { items: number };
+      items: Array<{ itemId: string }>; total: number; counts: { items: number };
     };
-    expect(page.items.map((one) => one.id)).toEqual(['i-b']);
+    expect(page.items.map((one) => one.itemId)).toEqual(['i-b']);
     expect(page.total).toBe(1);
     expect(page.counts.items).toBe(2);
     await expect(action.run({ groupId: 'nope' }))
@@ -244,7 +244,7 @@ describe('watchlist.list', () => {
     const { service } = fakeService();
     const action = actionOf(createWatchlistActions(service), 'watchlist.list');
     await expect(action.run({ limit: -1 })).rejects.toMatchObject({ code: 'bad-args' });
-    await expect(action.run({ offset: 1.5 })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(action.run({ cursor: '1.5' })).rejects.toMatchObject({ code: 'bad-args' });
     await expect(action.run({ include: ['nope'] })).rejects.toMatchObject({ code: 'bad-args' });
     await expect(action.run({ include: 'items' })).rejects.toMatchObject({ code: 'bad-args' });
     await expect(action.run({ detail: 'all' })).rejects.toMatchObject({ code: 'bad-args' });
@@ -262,15 +262,15 @@ describe('写动作', () => {
     const action = actionOf(createWatchlistActions(service), 'watchlist.add');
     await expect(action.run({ items: [], baseRevision: 0 })).rejects.toMatchObject({ code: 'bad-args' });
     await expect(action.run({ items: [{ ticker: '1', groupId: 'g' }] })).rejects.toMatchObject({ code: 'bad-args' });
-    await expect(action.run({ items: [{ venue: 'cn', ticker: '', groupId: 'g' }], baseRevision: 0 }))
+    await expect(action.run({ items: [{ instrument: { venue: 'cn', ticker: '' }, groupId: 'g' }], baseRevision: 0 }))
       .rejects.toMatchObject({ code: 'bad-args' });
     await expect(action.run({ items: 'x', baseRevision: 0 })).rejects.toMatchObject({ code: 'bad-args' });
     const result = await action.run({
       baseRevision: 3,
       items: [{
-        venue: 'binance',
+        instrument: { venue: 'binance',
         ticker: 'BTCUSDT',
-        market: 'linear-usdt',
+        market: 'linear-usdt' },
         name: '比特币',
         groupId: 'g',
         note: 'n',
@@ -297,9 +297,9 @@ describe('写动作', () => {
       ok: false, code: 'stale-revision', message: '冲突', revision: 9,
     });
     const action = actionOf(createWatchlistActions(service), 'watchlist.add');
-    await expect(action.run({ baseRevision: 0, items: [{ venue: 'cn', ticker: '1', groupId: 'g' }] }))
+    await expect(action.run({ baseRevision: 0, items: [{ instrument: { venue: 'cn', ticker: '1' }, groupId: 'g' }] }))
       .rejects.toMatchObject({ code: 'stale-revision', revision: 9 });
-    await expect(action.run({ baseRevision: 0, items: [{ venue: 'cn', ticker: '1', groupId: 'g' }] }))
+    await expect(action.run({ baseRevision: 0, items: [{ instrument: { venue: 'cn', ticker: '1' }, groupId: 'g' }] }))
       .rejects.toThrow(/revision 9/);
   });
 
@@ -309,7 +309,7 @@ describe('写动作', () => {
       ok: false, code: 'invalid', message: '同一分组里已有这只标的',
     });
     const action = actionOf(createWatchlistActions(service), 'watchlist.add');
-    await expect(action.run({ baseRevision: 0, items: [{ venue: 'cn', ticker: '1', groupId: 'g' }] }))
+    await expect(action.run({ baseRevision: 0, items: [{ instrument: { venue: 'cn', ticker: '1' }, groupId: 'g' }] }))
       .resolves.toEqual({ ok: false, code: 'invalid', message: '同一分组里已有这只标的' });
   });
 
@@ -350,13 +350,13 @@ describe('watchlist.pin / group.*', () => {
     const action = actionOf(createWatchlistActions(service), 'watchlist.group.add');
     await expect(action.run({ baseRevision: 0, name: '  ' })).rejects.toMatchObject({ code: 'bad-args' });
     await expect(action.run({ baseRevision: 0 })).rejects.toMatchObject({ code: 'bad-args' });
-    const result = await action.run({ baseRevision: 3, name: '  存储芯片  ' }) as { revision: number; group: { id: string; name: string } };
+    const result = await action.run({ baseRevision: 3, name: '  存储芯片  ' }) as { revision: number; group: { groupId: string; name: string } };
     expect(result.revision).toBe(4);
     expect(result.group.name).toBe('存储芯片');
     const patch = commits[0]?.ops[0] as { kind: string; patch: { groups: Array<{ id: string; name: string; parentId: null }> } };
     expect(patch.kind).toBe('patch');
     expect(patch.patch.groups.map((one) => one.name)).toEqual(['自选', '存储芯片']);
-    expect(patch.patch.groups[1]).toMatchObject({ id: result.group.id, parentId: null, order: 1 });
+    expect(patch.patch.groups[1]).toMatchObject({ id: result.group.groupId, parentId: null, order: 1 });
     // 同名第二次:业务拒绝,不再提交
     await expect(action.run({ baseRevision: 3, name: '自选' }))
       .resolves.toMatchObject({ ok: false, code: 'duplicate-group' });
@@ -399,7 +399,7 @@ describe('watchlist.pin / group.*', () => {
       .resolves.toMatchObject({ ok: false, code: 'group-has-children' });
   });
 
-  it('group.remove:有成员时 moveItemsTo 先移再删,deleteItems 才连带删', async () => {
+  it('group.remove:有成员时 targetGroupId 先移再删,deleteItems 才连带删', async () => {
     const document: WatchlistDocument = {
       ...documentOf(2),
       groups: [
@@ -411,10 +411,10 @@ describe('watchlist.pin / group.*', () => {
     const action = actionOf(createWatchlistActions(service), 'watchlist.group.remove');
     await expect(action.run({ baseRevision: 3, groupId: 'g' }))
       .resolves.toMatchObject({ ok: false, code: 'group-not-empty' });
-    await expect(action.run({ baseRevision: 3, groupId: 'g', moveItemsTo: 'g', deleteItems: true }))
+    await expect(action.run({ baseRevision: 3, groupId: 'g', targetGroupId: 'g', deleteItems: true }))
       .rejects.toMatchObject({ code: 'bad-args' });
 
-    await action.run({ baseRevision: 3, groupId: 'g', moveItemsTo: 'g2' });
+    await action.run({ baseRevision: 3, groupId: 'g', targetGroupId: 'g2' });
     expect(commits[0]?.ops[0]).toMatchObject({ kind: 'move', groupId: 'g2', itemIds: ['i-0', 'i-1'] });
     expect(commits[0]?.ops[1]).toMatchObject({ kind: 'patch' });
     expect((commits[0]?.ops[1] as { patch: { groups: unknown[] } }).patch.groups).toEqual([
@@ -433,19 +433,19 @@ describe('watchlist.pin / group.*', () => {
     );
     await expect(action.run({
       baseRevision: 3,
-      items: [{ venue: 'tencent', ticker: '603986', market: 'TENCENT', groupId: 'g' }],
+      items: [{ instrument: { venue: 'tencent', ticker: '603986', market: 'TENCENT' }, groupId: 'g' }],
     })).rejects.toMatchObject({ code: 'bad-args' });
     await expect(action.run({
       baseRevision: 3,
-      items: [{ venue: 'tencent', ticker: '603986', market: 'TENCENT', groupId: 'g' }],
+      items: [{ instrument: { venue: 'tencent', ticker: '603986', market: 'TENCENT' }, groupId: 'g' }],
     })).rejects.toThrow(/市场键.*stock/);
     expect(commits).toHaveLength(0);
     // 规范键通过;查不到 venue 的源放行(校验不能变成假失败)。
     await action.run({
       baseRevision: 3,
       items: [
-        { venue: 'tencent', ticker: '603986', market: 'stock', groupId: 'g' },
-        { venue: 'unknown', ticker: '1', market: 'whatever', groupId: 'g' },
+        { instrument: { venue: 'tencent', ticker: '603986', market: 'stock' }, groupId: 'g' },
+        { instrument: { venue: 'unknown', ticker: '1', market: 'whatever' }, groupId: 'g' },
       ],
     });
     expect(commits).toHaveLength(1);

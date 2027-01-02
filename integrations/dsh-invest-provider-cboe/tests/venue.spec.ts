@@ -88,7 +88,19 @@ describe('cboe history 请求与错误', () => {
     expect(port.calls[0]!.headers?.['user-agent']).toContain('dsh-invest-provider-cboe');
   });
 
-  it('白名单：大小写不敏感，六个代码都能读', async () => {
+  it('TNX 日收盘换算为百分比，拒绝误发的其它指数', async () => {
+    const body = 'DATE,TNX\r\n12/29/2026,50.640000\r\n12/30/2026,50.560000';
+    const { page, port } = await read(() => ({ status: 200, body }), { limit: 1 }, 'tnx');
+    expect(port.calls[0]?.url).toContain('/TNX_History.csv');
+    expect(page.bars).toHaveLength(1);
+    for (const key of ['open', 'high', 'low', 'close'] as const) {
+      expect(page.bars[0]![key]).toBeCloseTo(5.056, 6);
+    }
+    await expect(read(() => ({ status: 200, body: body.replace('TNX', 'SKEW') }), {}, 'TNX'))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
+  it('波动率指数代码大小写不敏感', async () => {
     const capital = ['VIX', 'VIX9D', 'VIX1D', 'VIX3M', 'VVIX', 'SKEW'] as const;
     for (const symbol of [...capital, 'vix']) {
       const { port } = await read(undefined, {}, symbol);

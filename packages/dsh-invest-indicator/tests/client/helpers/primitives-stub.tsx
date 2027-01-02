@@ -33,3 +33,5 @@ export const Button = forwardRef<HTMLButtonElement, {
     </button>
   );
 });
+
+export { Modal } from '../../../../dsh-invest/tests/client/helpers/primitives-stub.tsx';

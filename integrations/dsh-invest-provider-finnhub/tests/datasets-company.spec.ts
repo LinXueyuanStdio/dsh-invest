@@ -39,17 +39,17 @@ describe('公司档案与基本面 dataset', () => {
   });
 
   it('相似度指数可以只用 cik', async () => {
-    const fake = portOf(() => ({ status: 200, body: {} }));
+    const fake = portOf(() => ({ status: 200, body: { similarity: [] } }));
     await byId('finnhub:similarity-index').read(ctxOf({ cik: '0000320193' }, fake.port));
     expect(fake.calls[0]!.url).toContain('cik=0000320193');
   });
 
   it('主题与板块要求各自的参数', async () => {
-    const theme = portOf(() => ({ status: 200, body: {} }));
+    const theme = portOf(() => ({ status: 200, body: { data: [] } }));
     await byId('finnhub:investment-theme').read(ctxOf({ theme: 'ai' }, theme.port));
     expect(theme.calls[0]!.url).toContain('/stock/investment-theme?theme=ai');
 
-    const sector = portOf(() => ({ status: 200, body: {} }));
+    const sector = portOf(() => ({ status: 200, body: { data: [] } }));
     await byId('finnhub:sector-metrics').read(ctxOf({ region: 'us' }, sector.port));
     expect(sector.calls[0]!.url).toContain('/sector/metrics?region=us');
   });
@@ -70,7 +70,7 @@ describe('公司档案与基本面 dataset', () => {
   });
 
   it('财报质量默认 annual', async () => {
-    const fake = portOf(() => ({ status: 200, body: {} }));
+    const fake = portOf(() => ({ status: 200, body: { data: [] } }));
     await byId('finnhub:earnings-quality').read(ctxOf({ ticker: 'AAPL' }, fake.port));
     expect(fake.calls[0]!.url).toContain('freq=annual');
   });

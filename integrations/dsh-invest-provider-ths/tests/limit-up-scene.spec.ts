@@ -30,8 +30,9 @@ describe('toLimitUpScene', () => {
     ]);
   });
 
-  it('坏载荷不抛', () => {
-    expect(toLimitUpScene(null)).toEqual({ rows: [] });
-    expect(toLimitUpScene({ items: 'x' })).toEqual({ rows: [] });
+  it('空池合法，损坏的载荷应让核心切源', () => {
+    expect(toLimitUpScene({ items: [] })).toEqual({ rows: [] });
+    expect(() => toLimitUpScene(null)).toThrow();
+    expect(() => toLimitUpScene({ items: 'x' })).toThrow();
   });
 });

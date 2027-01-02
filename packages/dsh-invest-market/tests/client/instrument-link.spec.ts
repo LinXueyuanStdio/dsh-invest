@@ -60,9 +60,9 @@ describe('worldIndexIdOf', () => {
       ticker: 'GDAXI',
       template: 'market:index',
     });
-    expect(worldIndexTargetOf('unknown')).toEqual({
-      venue: 'sina.world-indices',
-      ticker: 'unknown',
+    expect(worldIndexTargetOf('kospi')).toEqual({
+      venue: 'market.world-extra',
+      ticker: 'kospi',
       template: 'market:quote',
     });
   });

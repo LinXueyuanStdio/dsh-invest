@@ -2,7 +2,7 @@
  * Cboe 指数日线的外部契约常量。
  *
  * Cboe 只提供「按指数名分的静态 CSV」，没有目录接口，所以白名单必须逐个探活；
- * 猜名字只会换来 404。六个文件都在 2026-11-28 实测为 200。
+ * 猜名字只会换来 404。
  *
  * @module dsh-invest-provider-cboe/shared/descriptor
  */
@@ -28,7 +28,7 @@ export const HISTORY_BASE = 'https://cdn-api.cboe.com/api/global/us_indices/dail
 export const USER_AGENT = 'dsh-invest-provider-cboe/0.1 (+https://github.com/LinXueyuanStdio/dsh-invest)';
 
 /** 已探活、允许接收的指数。 */
-export const SYMBOLS = ['VIX', 'VIX9D', 'VIX1D', 'VIX3M', 'VVIX', 'SKEW'] as const;
+export const SYMBOLS = ['VIX', 'VIX9D', 'VIX1D', 'VIX3M', 'VVIX', 'SKEW', 'TNX'] as const;
 
 /** 一个 Cboe 指数代码。 */
 export type CboeIndex = (typeof SYMBOLS)[number];
@@ -46,18 +46,19 @@ export const HISTORY_FILE: Readonly<Record<CboeIndex, string>> = {
   VIX3M: 'VIX3M_History.csv',
   VVIX: 'VVIX_History.csv',
   SKEW: 'SKEW_History.csv',
+  TNX: 'TNX_History.csv',
 };
 
 /**
  * 每个文件是 5 列 OHLC 还是 2 列收盘价。
  *
- * 上游口径不统一（2026-11-28 实测）：VIX / VIX9D / VIX1D / VIX3M 是
- * `DATE,OPEN,HIGH,LOW,CLOSE`，VVIX / SKEW 只有 `DATE,<SYMBOL>`。解析器按表头自己认，
+ * VIX / VIX9D / VIX1D / VIX3M 是
+ * `DATE,OPEN,HIGH,LOW,CLOSE`，VVIX / SKEW / TNX 只有 `DATE,<SYMBOL>`。解析器按表头自己认，
  * 这张表只用于测试与文档。
  */
 export const OHLC_SYMBOLS: readonly CboeIndex[] = ['VIX', 'VIX9D', 'VIX1D', 'VIX3M'];
 
-/** dataset 只读这三个：够画一张波动率横截面，又不用把六份文件都拉一遍。 */
+/** 波动率横截面只需这三个指数。 */
 export const DATASET_SYMBOLS = ['VIX', 'VVIX', 'SKEW'] as const;
 
 /** dataset 里的一个指数代码。 */
@@ -71,6 +72,7 @@ export const INDEX_LABEL: Readonly<Record<CboeIndex, { readonly zh: string; read
   VIX3M: { zh: 'Cboe 3 个月波动率指数', en: 'Cboe 3-Month Volatility Index' },
   VVIX: { zh: 'Cboe VVIX 指数', en: 'Cboe VVIX Index' },
   SKEW: { zh: 'Cboe 偏度指数', en: 'Cboe SKEW Index' },
+  TNX: { zh: '美国 10 年期国债收益率（%）', en: 'US 10-year Treasury yield (%)' },
 };
 
 /** 只接日线：上游只有日终收盘价，没有分钟序列。 */

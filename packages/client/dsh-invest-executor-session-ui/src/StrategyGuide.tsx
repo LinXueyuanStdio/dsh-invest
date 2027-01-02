@@ -30,10 +30,12 @@ export function StrategyGuide({ view, t }: { view: ExecutorSessionView; t: Trans
   const [version, setVersion] = useState('1');
   const { executorSessionId, accounts } = view;
   const mode = accounts[0]?.mode;
-  const marketQuery = {
-    accountId: accounts[0]?.accountId,
-    query: { kind: 'bars', ticker: accounts[0]?.instruments?.[0]?.ticker ?? 'BTC/USDT', timeframe: '15m', limit: 100 },
-  };
+  const accountId = accounts[0]?.accountId;
+  const instrument = accounts[0]?.instruments?.[0];
+  const market = instrument?.market ?? view.executors.find(item => item.accountId === accountId)?.marketType;
+  const marketQuery = instrument && market
+    ? { executorSessionId, accountId, kind: 'bars', instrument: { ...instrument, market }, timeframe: '15m', limit: 100 }
+    : { executorSessionId, accountId, kind: 'instruments' };
   const available = (view.status === 'running' || view.status === 'created')
     && mode && mode !== 'backtest' && accounts.every(account => account.mode === mode);
   const session = <CopyValue t={t} label={t('executor.strategy.session')} value={executorSessionId} />;

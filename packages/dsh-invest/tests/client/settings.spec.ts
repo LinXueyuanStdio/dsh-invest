@@ -22,6 +22,7 @@ describe('prefsOf', () => {
     const recognisable = {
       panelSwitch: 'ask', pinToSidebar: false, colorScheme: 'intl', externalLinkOpening: 'in-app',
       updateChannel: 'next', experienceImprovement: false,
+      sessionPanelViews: '{"watch":["w1"],"trade":[]}',
     } as const;
     expect(Object.keys(recognisable).sort()).toEqual([...PREF_FIELDS].sort());
     expect(prefsOf(recognisable)).toEqual(recognisable);
@@ -97,6 +98,7 @@ describe('createInvestSettings', () => {
       externalLinkOpening: 'browser',
       updateChannel: 'latest',
       experienceImprovement: true,
+      sessionPanelViews: '{}',
       status: 'ready',
       writable: true,
     });
@@ -173,6 +175,16 @@ describe('createInvestSettings', () => {
 });
 
 describe('set(乐观回显与回滚)', () => {
+  test('会话面板首次保存失败时撤回白名单，恢复默认可见性', async () => {
+    const store = createInvestSettings();
+    const scope = new TestScope();
+    scope.accept({});
+    store.attach(scope);
+    scope.failWrites = true;
+    await store.set('sessionPanelViews', '{"watch":["a"]}');
+    expect(store.getSnapshot().sessionPanelViews).toBe(DEFAULT_PREFS.sessionPanelViews);
+  });
+
   test('先本地回显,再写进宿主', async () => {
     const store = createInvestSettings();
     const scope = new TestScope();

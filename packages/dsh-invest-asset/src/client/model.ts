@@ -85,8 +85,37 @@ export function totalsOf(views: readonly AssetPortfolio[], slice: AssetSlice): A
   };
 }
 
+/** 同种记账币才可相加，缺失币种的账户另列。 */
+export function currencyGroupsOf(views: readonly AssetPortfolio[]): ReadonlyMap<string, readonly AssetPortfolio[]> {
+  const groups = new Map<string, AssetPortfolio[]>();
+  for (const view of views) {
+    const currency = view.executor?.currency?.trim().toUpperCase() ?? '';
+    const group = groups.get(currency);
+    if (group === undefined) groups.set(currency, [view]);
+    else group.push(view);
+  }
+  return groups;
+}
+
+/** 反向合约保留报价币面值，用结算币比较账户敞口、权重和集中度。 */
+function exposureValueOf(view: AssetPortfolio, position: AssetPosition): number {
+  const market = position.instrument.market ?? view.executor?.marketType;
+  if (view.scope.kind !== 'account' || !isInverseInstrument({ market })) return position.notional;
+  return position.markPrice > 0 ? position.notional / position.markPrice : 0;
+}
+
+/** 未加杠杆的开仓成本，单位与浮盈一致。反向合约的数量是张数。 */
+export function positionCostOf(
+  market: string | undefined, qty: number, avg: number, notional?: number,
+): number | undefined {
+  if (!(avg > 0) || qty === 0) return undefined;
+  const cost = isInverseInstrument({ market }) ? Math.abs(notional ?? 0) / avg : Math.abs(qty) * avg;
+  return cost > 0 && Number.isFinite(cost) ? cost : undefined;
+}
+
 /** 持仓表的一行。 */
 export interface AssetPositionRow extends AssetPosition {
+  readonly exposureValue: number;
   readonly side: 'long' | 'short' | 'flat';
   /** 行创建时算好的打开目标；点行时不再从各字段拼一次。 */
   readonly target?: AssetInstrumentTarget;
@@ -102,18 +131,20 @@ export interface AssetPositionRow extends AssetPosition {
 export function positionRowsOf(view: AssetPortfolio): readonly AssetPositionRow[] {
   return [...view.positions]
     .sort((left, right) => {
-      const byNotional = Math.abs(right.notional) - Math.abs(left.notional);
+      const byNotional = Math.abs(exposureValueOf(view, right)) - Math.abs(exposureValueOf(view, left));
       return byNotional !== 0
         ? byNotional
         : instrumentLabelOf(left.instrument).localeCompare(instrumentLabelOf(right.instrument));
     })
     .map((position) => {
-      const basis = Math.abs(position.avgPrice * position.qty);
+      const market = position.instrument.market ?? view.executor?.marketType;
+      const basis = positionCostOf(market, position.qty, position.avgPrice, position.notional);
       const ticker = position.instrument.ticker.trim();
       return {
         ...position,
+        exposureValue: exposureValueOf(view, position),
         side: position.qty > 0 ? 'long' : position.qty < 0 ? 'short' : 'flat',
-        ...(basis > 0 ? { pnlPct: (position.unrealizedPnl / basis) * 100 } : {}),
+        ...(basis !== undefined ? { pnlPct: (position.unrealizedPnl / basis) * 100 } : {}),
         ...(ticker === ''
           ? {}
           : {
@@ -170,7 +201,7 @@ export function visibleRowsOf(
   return [...visible].sort((left, right) => {
     const byPnl = right.unrealizedPnl - left.unrealizedPnl;
     if (byPnl !== 0) return byPnl;
-    const byNotional = Math.abs(right.notional) - Math.abs(left.notional);
+    const byNotional = Math.abs(right.exposureValue) - Math.abs(left.exposureValue);
     return byNotional !== 0
       ? byNotional
       : instrumentLabelOf(left.instrument).localeCompare(instrumentLabelOf(right.instrument));
@@ -203,7 +234,7 @@ export interface AssetComposition {
 /**
  * 多空构成。
  *
- * 刻意用 `notional` 而不是 `weight`:账户的 weight 以权益为分母、策略以 gross 为分母,
+ * 使用同币种敞口而非 `weight`:账户的 weight 以权益为分母、策略以 gross 为分母,
  * 两种切片放在同一条带子上不可比。
  * @param views - 当前切片的组合。
  * @returns 构成;没有持仓时 gross 为 0、两个比例为 0。
@@ -213,8 +244,9 @@ export function compositionOf(views: readonly AssetPortfolio[]): AssetCompositio
   let short = 0;
   for (const view of views) {
     for (const position of view.positions) {
-      if (position.notional > 0) long += position.notional;
-      else if (position.notional < 0) short += -position.notional;
+      const value = exposureValueOf(view, position);
+      if (value > 0) long += value;
+      else if (value < 0) short += -value;
     }
   }
   const gross = long + short;
@@ -256,9 +288,9 @@ export function concentrationOf(
       const key = instrumentGroupKey(position.instrument);
       const current = byInstrument.get(key);
       if (current === undefined) {
-        byInstrument.set(key, { instrument: position.instrument, notional: position.notional });
+        byInstrument.set(key, { instrument: position.instrument, notional: exposureValueOf(view, position) });
       } else {
-        current.notional += position.notional;
+        current.notional += exposureValueOf(view, position);
       }
     }
   }
@@ -383,6 +415,7 @@ export function viewsWithMarks(
   let any = false;
   const next = views.map((view) => {
     let changed = false;
+    let delta = 0;
     const fallbackMarket = view.executor?.marketType;
     const positions = view.positions.map((position) => {
       const market = position.instrument.market ?? fallbackMarket;
@@ -395,26 +428,28 @@ export function viewsWithMarks(
       const remarked = remarkPosition(position, mark, market);
       if (remarked === undefined) return position;
       changed = true;
+      delta += remarked.unrealizedPnl - position.unrealizedPnl;
       return remarked;
     });
     if (!changed) return view;
     any = true;
-    let unrealizedPnl = 0;
+    // 场所浮盈可能含逐仓明细以外的调整，只移动本次报价产生的差额。
+    const unrealizedPnl = view.unrealizedPnl + delta;
     let net = 0;
     let gross = 0;
     for (const position of positions) {
-      unrealizedPnl += position.unrealizedPnl;
-      net += position.notional;
-      gross += Math.abs(position.notional);
+      const value = exposureValueOf(view, position);
+      net += value;
+      gross += Math.abs(value);
     }
     const equity = view.equity === undefined
       ? undefined
-      : view.equity + (unrealizedPnl - view.unrealizedPnl);
+      : view.equity + delta;
     const denominator = view.scope.kind === 'account' ? equity : gross;
     // 权重也随分母变，但分母没动时（另一个视图的报价、或分母不可用）保留原对象，
     // 让下游的 memo 有机会跳过这一行。
     const weighted = positions.map((position) => {
-      const weight = denominator === undefined || denominator === 0 ? 0 : position.notional / denominator;
+      const weight = denominator === undefined || denominator === 0 ? 0 : exposureValueOf(view, position) / denominator;
       return position.weight === weight ? position : { ...position, weight };
     });
     return {

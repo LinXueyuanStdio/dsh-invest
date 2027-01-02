@@ -45,8 +45,7 @@ const QTY_FORMAT = new Intl.NumberFormat('en-US', {
 /**
  * 金额:千分位 + 固定两位小数。
  *
- * `currency` 是**显示符号**而不是 ISO 代码:组合视图不带账户计价货币,资产页不做
- * 多币种换算,所以这里只拼前缀,不假装知道币种。
+ * currency 是显示前缀，账户记账币由 formatAssetMoney 添加。
  *
  * @param value - 金额;缺失时给 `undefined`。
  * @param currency - 货币符号,默认 `$`。
@@ -57,6 +56,20 @@ export function formatMoney(value: number | undefined, currency = '$'): string {
   const sign = value < 0 ? '-' : '';
   // -0 不是亏损,归一成 $0.00。
   return `${sign}${currency}${MONEY_FORMAT.format(Math.abs(value))}`;
+}
+
+/** 常用法币和稳定币沿用两位小数，币本位账户保留到八位。 */
+export function formatAmount(value: number | undefined, currency: string): string {
+  return /^(?:|CNY|CNH|HKD|USD|USDT|USDC|EUR|GBP|JPY)$/i.test(currency)
+    ? formatMoney(value, '') : formatPrice(value);
+}
+
+/** 账户记账币随金额展示。 */
+export function formatAssetMoney(value: number | undefined, currency?: string, signed = false): string {
+  if (value === undefined || !Number.isFinite(value)) return MISSING;
+  const unit = currency?.trim().toUpperCase();
+  const amount = unit ? formatAmount(value, unit) + ' ' + unit : formatMoney(value, currency);
+  return signed && value > 0 ? '+' + amount : amount;
 }
 
 /**

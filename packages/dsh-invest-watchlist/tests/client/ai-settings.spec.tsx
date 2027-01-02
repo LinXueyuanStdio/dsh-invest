@@ -46,6 +46,7 @@ const DOCUMENT = {
 
 function render(overrides: {
   columns?: readonly WatchlistAiColumn[];
+  noGroup?: boolean;
   states?: ReadonlyMap<string, AiColumnState>;
   snapshot?: unknown;
   api?: unknown;
@@ -58,10 +59,14 @@ function render(overrides: {
   const onClose = vi.fn();
   const view = mount(
     <TableSettings
+      renderCardPicker={() => <div />}
       t={t}
       columns={columns}
       view={undefined}
-      document={DOCUMENT as never}
+      groupManager={{
+        groups: DOCUMENT.groups, items: DOCUMENT.items, t, locale: 'en', quotes: new Map(),
+        onPatch: vi.fn(), onNotify: vi.fn(), onReorderGroups: vi.fn(),
+      }}
       prefs={{ ...DEFAULT_PREFS, status: 'ready', writable: true }}
       settings={{ subscribe: () => () => {}, getSnapshot: () => ({ ...DEFAULT_PREFS, status: 'ready', writable: true }), attach: () => () => {}, set: vi.fn() }}
       tablePrefs={DEFAULT_TABLE_PREFS}
@@ -72,9 +77,9 @@ function render(overrides: {
       onSetView={vi.fn()}
       onResetColumns={vi.fn()}
       onCreateGroup={vi.fn()}
-      onReorderGroups={vi.fn()}
       ai={{
-        groupId: 'g',
+        groupId: overrides.noGroup ? undefined : 'g',
+        rowCount: 5,
         columns: overrides.columns ?? [COLUMN],
         states: overrides.states ?? new Map(),
         snapshot: overrides.snapshot as never,
@@ -109,6 +114,66 @@ describe('AI 列设置', () => {
     const view = render({ states });
     expect(document.querySelector('[data-testid="settings-ai-sub-col-1"]')?.textContent).toContain('评分');
     expect(document.querySelector('[data-testid="settings-ai-edit-col-1"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  it('搜索有匹配时也能带入提示词，返回保留搜索，普通新建不沿用提示词', async () => {
+    const view = render();
+    const search = () => document.querySelector<HTMLInputElement>('[data-testid="settings-column-search"]')!;
+    const suggestion = () => document.querySelector<HTMLButtonElement>('[data-testid="settings-ai-from-search"]');
+    const prompt = () => document.querySelector<HTMLTextAreaElement>('[data-testid="ai-metric-prompt-0"]')!;
+    await flush(() => setValue(search(), '   '));
+    expect(suggestion()).toBeNull();
+    await flush(() => setValue(search(), ' 多空 '));
+    expect(document.querySelector('.is-add')?.textContent).toContain('多空判断');
+    await flush(() => suggestion()!.click());
+    expect(prompt().value).toBe('多空');
+    expect(view.onSave).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-testid="ai-column-editor"]')?.textContent)
+      .toContain(t('aiColumn.estimate', { n: 5 }));
+    await flush(() => document.querySelector<HTMLButtonElement>('[data-testid="ai-editor-back"]')!.click());
+    expect(search().value).toBe(' 多空 ');
+    await flush(() => document.querySelector<HTMLButtonElement>('[data-testid="settings-new-ai"]')!.click());
+    expect(prompt().value).toBe('');
+    view.unmount();
+  });
+
+  it('搜索入口遵守分组与列数限制', async () => {
+    for (const options of [
+      { noGroup: true, columns: [] },
+      { columns: Array.from({ length: 20 }, (_, i) => ({ ...COLUMN, id: `col-${i}` })) },
+    ]) {
+      const view = render(options);
+      await flush(() => setValue(document.querySelector('[data-testid="settings-column-search"]')!, '自定义提示词'));
+      const suggestion = document.querySelector<HTMLButtonElement>('[data-testid="settings-ai-from-search"]')!;
+      expect(suggestion.disabled).toBe(true);
+      await flush(() => suggestion.click());
+      expect(document.querySelector('[data-testid="ai-column-editor"]')).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it('长搜索词保留在草稿里，超限时阻止静默截断，修正后按整组保存', async () => {
+    const view = render({ columns: [] });
+    const query = '分'.repeat(2001);
+    await flush(() => setValue(document.querySelector('[data-testid="settings-column-search"]')!, query));
+    const button = (id: string) => document.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
+    await flush(() => button('settings-ai-from-search').click());
+    const prompt = document.querySelector<HTMLTextAreaElement>('[data-testid="ai-metric-prompt-0"]')!;
+    expect(prompt.value).toBe(query);
+    await flush(() => setValue(document.querySelector('[data-testid="ai-column-name"]')!, '评分'));
+    await flush(() => button('ai-save').click());
+    expect(view.onSave).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-testid="ai-editor-error"]')?.textContent).toContain('2000');
+    await flush(() => setValue(prompt, '组内按表现打分'));
+    await flush(() => button('ai-metric-mode-group-0').click());
+    expect(document.querySelector('[data-testid="ai-column-editor"]')?.textContent)
+      .toContain(t('aiColumn.estimate', { n: 1 }));
+    await flush(() => button('ai-save').click());
+    expect(document.querySelector<HTMLInputElement>('[data-testid="settings-column-search"]')?.value).toBe('');
+    expect(view.onSave).toHaveBeenCalledWith(expect.objectContaining({
+      metrics: [expect.objectContaining({ mode: 'group', prompt: '组内按表现打分' })],
+    }), true);
     view.unmount();
   });
 

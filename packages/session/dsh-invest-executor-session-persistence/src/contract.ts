@@ -31,6 +31,8 @@ export interface ExecutorSessionStat {
 export interface ExecutorSessionReadOptions {
   readonly fromSeq?: number;
   readonly toSeq?: number;
+  /** 只读指定类型，过滤后再应用 limit。 */
+  readonly types?: readonly string[];
   readonly limit?: number;
 }
 

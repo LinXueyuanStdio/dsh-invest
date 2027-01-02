@@ -18,7 +18,7 @@ describe('样式表', () => {
       if (selectorText === '') continue;
       for (const selector of selectorText.split(',')) {
         const one = selector.trim();
-        if (one === '' || one.startsWith('@') || one.startsWith('from') || one.startsWith('to')) continue;
+        if (one === '' || one.startsWith('@') || /^(?:from|to|\d+%)$/.test(one)) continue;
         if (!one.startsWith('.dsh-invest-me-')) errors.push(one);
       }
     }

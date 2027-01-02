@@ -678,8 +678,8 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
       return promise;
     },
 
-    symbols(venueId) {
-      return options.inner.symbols(venueId);
+    symbols(venueId, market) {
+      return options.inner.symbols(venueId, market);
     },
 
     /*

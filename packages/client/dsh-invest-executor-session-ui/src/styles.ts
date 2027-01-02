@@ -52,10 +52,9 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-header {
   flex: 0 0 auto;
   box-sizing: border-box;
-  /* agent session 的同一条基线：10 top + 30 title + 10 tab margin + 25 tab。 */
   min-height: 76px;
   padding: 10px 16px 0;
-  border-bottom: 1px solid var(--ex-line);
+  border-bottom: 0.5px solid var(--ex-line-2);
   background: var(--ex-bg);
 }
 .dsh-invest-executor-session-title-line {
@@ -284,6 +283,8 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-account-icon[data-selected="false"] { opacity: .3; }
 .dsh-invest-executor-session-account-chevron { width: 10px; height: 10px; flex: 0 0 auto; color: var(--ex-dim); }
 .dsh-invest-executor-session-tabs-row {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
@@ -307,6 +308,9 @@ export const SESSION_UI_CSS = `
   gap: 16px;
   flex: 1 1 auto;
   min-width: 0;
+  /* 让滚动裁剪区覆盖标题栏底边，给选中线伸出的 1px 留位，不抬高整行。 */
+  padding-bottom: 1px;
+  margin-bottom: -1px;
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
@@ -321,13 +325,14 @@ export const SESSION_UI_CSS = `
   gap: 20px;
   min-height: 26px;
 }
-.dsh-invest-executor-session-tab-button {
+.dsh-invest-executor-session-tabs .dsh-invest-executor-session-tab-button {
+  --ex-tab-inset: 8px;
   position: relative;
   box-sizing: border-box;
   min-height: 26px;
   flex: 0 0 auto;
-  margin: 0 -8px;
-  padding: 5px 8px;
+  margin: 0 calc(-1 * var(--ex-tab-inset));
+  padding: 5px var(--ex-tab-inset);
   border: 0;
   background: transparent;
   color: var(--ex-dim);
@@ -338,18 +343,17 @@ export const SESSION_UI_CSS = `
   transition: color .15s ease;
 }
 .dsh-invest-executor-session-tab-button:hover { color: var(--ex-text); }
-.dsh-invest-executor-session-tab-button[aria-selected="true"] { color: var(--ex-text); }
-.dsh-invest-executor-session-tab-button::after {
+.dsh-invest-executor-session-tab-button[aria-selected="true"] { color: var(--ex-blue); }
+.dsh-invest-executor-session-tab-button[aria-selected="true"]::after {
   content: "";
   position: absolute;
-  left: 8px;
-  right: 8px;
+  inset-inline: var(--ex-tab-inset);
   bottom: -1px;
   height: 2px;
-  border-radius: 2px;
-  background: transparent;
+  border-radius: 999px;
+  corner-shape: round;
+  background: currentColor;
 }
-.dsh-invest-executor-session-tab-button[aria-selected="true"]::after { background: var(--ex-green); }
 .dsh-invest-executor-session-tab-button:focus-visible {
   border-radius: 4px;
   outline: 2px solid color-mix(in srgb, var(--ex-blue) 55%, transparent);

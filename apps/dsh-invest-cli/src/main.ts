@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import type { ActionResult, InvestActionInfo } from 'dsh-invest';
 
 import { attach, fail, reportError, workspaceOf, type Attached, type IO } from './attach.ts';
-import { effectiveActionTimeout } from './client.ts';
+import { effectiveActionTimeout } from 'dsh-invest-host-client';
 import { runDoctor, runHelp, runList, runVersion, USAGE } from './commands.ts';
 import { EXIT, exitCodeOfOutcome, outcomeOf, type OUTCOME } from './exit.ts';
 import { buildActionArgs, parseGlobal, type GlobalFlags } from './flags.ts';

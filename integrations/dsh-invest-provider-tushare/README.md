@@ -10,7 +10,17 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-tushare/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-把 [TuShare Pro](https://tushare.pro/document/2) 的 A 股行情与基本面接进 dsh-invest。
+[TuShare Pro](https://tushare.pro/) 提供金融市场数据接口。本包用同一枚 Token 读取沪深京 A 股行情、财报、资金流和交易日历，具体接口权限取决于账户积分和单独授权。
+
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-tushare
+```
+
+登录后到[个人中心 → 账号与 TOKEN](https://tushare.pro/user/token)，按[官方说明](https://tushare.pro/document/1?doc_id=39)复制 Token，在「投资 → 设置 → 提供商配置 → TuShare」保存。需要读取标的目录时，请使用全局凭据或启动环境中的 `TUSHARE_TOKEN`。
+
+## 行情与数据集
 
 | 面 | 内容 |
 |---|---|
@@ -18,10 +28,9 @@
 | 估值与财务 | `tushare:daily-basic`（每日指标）、`tushare:financials`（三表）、`tushare:fina-indicator`（财务指标）、`tushare:index-valuation`（指数估值） |
 | 资金与筹码 | `tushare:moneyflow`（个股资金流）、`tushare:margin`（两融合计）、`tushare:margin-detail`（两融明细）、`tushare:block-trade`（大宗交易）、`tushare:cyq`（筹码成本与胜率） |
 | 榜单与事件 | `tushare:top-list`（龙虎榜）、`tushare:top-inst`（龙虎榜机构席位）、`tushare:limit-list`（涨停/跌停/炸板）、`tushare:stk-limit`（涨跌停价）、`tushare:holder-number`（股东户数）、`tushare:holder-trade`（增减持）、`tushare:dividend`（分红送股）、`tushare:share-float`（解禁）、`tushare:suspend`（停复牌）、`tushare:trade-calendar`（交易日历） |
-| 市场宽幅 | `tushare:market-breadth`（涨跌家数） |
+| 盘后聚合 | `tushare:market-breadth`（涨跌家数与分布）、`tushare:board-flow`（板块资金流）、`tushare:a-share-heat`（热力图）、`tushare:limit-pools`（涨跌停池与昨日涨停表现） |
 
-一共 **二十个 dataset**、**十条场景绑定**（指数估值、涨跌家数、龙虎榜两处、两融、涨停池、
-财务 / 分红 / 股东户数 / 估值四个详情槽位）。
+一共 **23 个 dataset**。其中 12 个通过 15 条场景绑定供页面使用，其余 11 个提供原始表格查询。
 
 ## 标的写法
 
@@ -51,27 +60,13 @@ ticker 后缀 → `exchange` 参数（`sh`/`sz`/`bj`）→ 号段推断。参数
 
 日期参数一律收 `YYYY-MM-DD` 与 `YYYYMMDD` 两种写法，发给上游时折成后者。
 
-## 凭据
+## Token 的读取范围
 
-只需要一个 Token，引用名 **`TUSHARE_TOKEN`**。三条来源，越具体越优先：
+本包用 `TUSHARE_TOKEN` 作为凭据引用名。数据集通过 `ctx.invest.credentials.resolve`
+按工作区查找，依次使用工作区 `.env`、启动环境和全局凭据域。目录、场景可用性判断等没有工作区参数的入口
+需要启动环境或全局凭据域里也配有 Token。
 
-1. 工作区凭据（宿主按工作区解析，只发给 `history.fetch` 的 `q.credentials`）；
-2. 官方凭据域（`ctx.invest.credentials`，它自己会退到 `.env` 与启动环境）；
-3. 启动环境（`process.env.TUSHARE_TOKEN`）。
-
-所以下面三种写法都行，且**改完下一次请求就生效**（不用重启）：
-
-```bash
-# 1) .env（仓库根或主目录；与 BINANCE_API_KEY 这些放在一起）
-TUSHARE_TOKEN=你的token
-
-# 2) 导出环境变量
-export TUSHARE_TOKEN=你的token
-```
-
-```
-3) 「投资设置 → 数据源 → TuShare」里填 —— 写进 DSH 官方凭据域
-```
+工作区 `.env` 中的 Token 只用于带工作区的查询。修改宿主进程的环境变量后，请重新启动宿主。
 
 Token 不进 manifest、不进日志、不进错误消息、不进界面（设置页只显示「已配置」与掩码），
 也不进 URL（TuShare 要求 POST body 带 token）。
@@ -101,12 +96,15 @@ Token 不进 manifest、不进日志、不进错误消息、不进界面（设�
 积分」的错误 —— 不会静默画一张空图。门槛按接口查表（`src/shared/descriptor.ts` 的
 `API_POINTS`），所以 `limit_list_d` 的报错说 5000、`daily` 的说 120，并带上游原文。
 
-## 场景自荐（十条绑定）
+## 场景自荐（15 条绑定）
 
 | 场景 | 自荐的 dataset | 优先级 |
 |---|---|---|
 | `market:index-valuation` | `tushare:index-valuation` | 理杏仁在前 |
-| `market:breadth` | `tushare:market-breadth` | 东财在前 |
+| `market:breadth` / `market:a-share-distribution` | `tushare:market-breadth` | 按应用声明 |
+| `market:sector-flow` | `tushare:board-flow` | 仅盘后当日 |
+| `market:a-share-heat` | `tushare:a-share-heat` | 按应用声明 |
+| `market:limit-pools` / `market:a-share-limit-up-review` | `tushare:limit-pools` | 按应用声明 |
 | `market:a-share-lhb` / `home:ranking:eastmoney.a-share-lhb` | `tushare:top-list` | 东财在前 |
 | `market:a-share-margin` | `tushare:margin-detail` | 上交所与东财在前；TuShare 的这张覆盖沪/深/北三市，是第三个候选 |
 | `market:a-share-limit-up` | `tushare:limit-list` | 东财、同花顺在前 |
@@ -117,9 +115,11 @@ Token 不进 manifest、不进日志、不进错误消息、不进界面（设�
 
 ## 指数估值（`index_dailybasic`）
 
+`tushare:index-valuation` 默认读最近 90 天并只返回最新值。A 股大盘的上证指数、深证成指估值图传 `history: true`，同一次请求取近五年，附加按日期升序的 `history` 数组。缺失的 PE-TTM 或 PB 留空。
+
 这张表只覆盖上游文档枚举的 10 只宽基指数：`000001` / `000016` / `000300` / `000688` /
 `000852` / `000905` / `399001` / `399005` / `399006` / `399673`。表里没有的指数回
-`not-covered`（交给理杏仁 / 中证），最近 90 天没有数据也回 `not-covered` —— 不返回一个
+`not-covered`（交给理杏仁 / 中证），查询区间内没有数据也回 `not-covered` —— 不返回一个
 「读到了、只是没有值」的空载荷把估值卡压成空白。
 
 字段表只有 PE / PE-TTM / PB 与市值、股本、换手率：**没有** PS-TTM，也**没有**股息率。
@@ -191,7 +191,7 @@ TuShare 的 HTTP 面**没有** `adj=qfq` 这种参数（`pro_bar` 是 Python SDK
   数据自 2020 年，**不含 ST**。炸板率 = `Z` 行数 ÷（`U` + `Z` 行数），自己按同一交易日两次读数算。
 - `tushare:stk-limit`：每个交易日的涨停价/跌停价与昨收，**全市场含 B 股与基金**，
   上游每个交易日 9 点左右更新，所以盘前读到的就是当天价格。
-- 行情页「涨停池」的自荐只读 `U`，`limit` 按行切；连板梯队与炸板率是派生量，不单独出 dataset。
+- 行情页「涨停池」的自荐只读 `U`，`limit` 按行切。连板梯队、炸板率与昨日涨停表现由 `tushare:limit-pools` 聚合。
 
 ### 事件与参考表
 
@@ -224,9 +224,14 @@ TuShare 的 HTTP 面**没有** `adj=qfq` 这种参数（`pro_bar` 是 Python SDK
 
 - **目录一家失败不拖垮整份**：拉三家交易所（SSE / SZSE / BSE），某一家失败时返回已拿到的
   并告警；三家全失败才报错。目录失败不影响 K 线：手写 `tushare:600519.SH` 照样能画。
-- **请求串行**：目录、K 线、dataset 共用一条队列。免费档按分钟限次，串行比突发更不容易撞线；
-  代价是并发读取要排队。dataset 另声明了 **60 秒**的轮询下限与读缓存 —— 上游按「每分钟每接口
-  多少次」限频，页面 5 秒一轮会把额度烧光。
+- **请求串行**。同一插件实例的目录、K 线、dataset 共用一条串行队列，最多等候 32 项、每项等候 5 秒。
+  按[日线试用额度](https://tushare.pro/document/2?doc_id=27)为每个 Token 保守设置 60 秒滑窗合计 50 次，
+  含多表聚合与逐日回退。高积分账户也按此上限执行。超额、队满或等待超时直接返回 `rate-limited`，
+  收到 HTTP 429 或业务限流后该 Token 冷却 60 秒。排队时取消不会发出请求。
+  多个进程共用同一 Token 时需要自行统筹配额。实际权限及每日上限由上游决定。
+- **场景选源和数据读取都按当前工作区解析 Token**。缺 Token 或 HTTP 401 返回 `unconfigured`。
+  按日回退最多查 14 个自然日。涨跌家数与热度在窗口内完全没有日线时返回 `not-covered`。
+  涨跌停综合统计在找到交易日后另查一次交易日历和四份涨跌停池，合计最多 19 次出站。
 - **dataset 的 `limit` 是本地截断**：TuShare 的输入参数表里没有 `limit`，本包不发明参数 ——
   请求只按业务条件（标的/日期/报表期）收窄，拿到之后在本地切到 `limit` 行。上游按日期倒序
   返回的表（两融、涨跌停、筹码）切出来就是最近的 N 行；两融明细另有「按融资余额倒序」的

@@ -16,8 +16,7 @@ import { ChevronDown } from 'lucide-react';
 import type { AssetPortfolio } from '../types.ts';
 import {
   formatClock,
-  formatMoney,
-  formatSignedMoney,
+  formatAssetMoney,
   pnlTone,
 } from '../format.ts';
 import type { AssetInstrumentTarget } from '../types.ts';
@@ -47,19 +46,32 @@ export interface AssetBookProps {
  * 组合体里补足行头没画的那几个数:行头是权益/毛敞口 + 未实现,这里给其余的。
  * @param view - 组合。
  * @param t - 翻译。
+ * @param standalone - 单策略没有折叠行头，在这里一并展示毛敞口与未实现盈亏。
  * @returns 数字格。
  */
-function bodyCells(view: AssetPortfolio, t: Translate): readonly StatCell[] {
+function bodyCells(view: AssetPortfolio, t: Translate, standalone = false): readonly StatCell[] {
   const cells: StatCell[] = [];
   if (view.scope.kind === 'account') {
-    cells.push({ key: 'cash', label: t('asset.stat.cash'), value: formatMoney(view.cash) });
-    cells.push({ key: 'gross', label: t('asset.stat.gross'), value: formatMoney(view.exposure.gross) });
+    cells.push({ key: 'cash', label: t('asset.stat.cash'), value: formatAssetMoney(view.cash, view.executor?.currency) });
+  } else if (view.equity !== undefined) {
+    cells.push({ key: 'equity', label: t('asset.book.col.equity'), value: formatAssetMoney(view.equity, view.executor?.currency) });
   }
-  cells.push({ key: 'net', label: t('asset.stat.net'), value: formatSignedMoney(view.exposure.net) });
+  if (view.scope.kind === 'account' || standalone) {
+    cells.push({ key: 'gross', label: t('asset.stat.gross'), value: formatAssetMoney(view.exposure.gross, view.executor?.currency) });
+  }
+  cells.push({ key: 'net', label: t('asset.stat.net'), value: formatAssetMoney(view.exposure.net, view.executor?.currency, true) });
+  if (standalone) {
+    cells.push({
+      key: 'unrealized',
+      label: t('asset.stat.unrealized'),
+      value: formatAssetMoney(view.unrealizedPnl, view.executor?.currency, true),
+      tone: pnlTone(view.unrealizedPnl),
+    });
+  }
   cells.push({
     key: 'realized',
     label: t('asset.stat.realized'),
-    value: formatSignedMoney(view.realizedPnl),
+    value: formatAssetMoney(view.realizedPnlIncomplete ? undefined : view.realizedPnl, view.executor?.currency, true),
     tone: pnlTone(view.realizedPnl),
   });
   return cells;
@@ -73,6 +85,19 @@ function primaryOf(view: AssetPortfolio): number | undefined {
 /** 主数字的名字:同一本账页里每个组合都只是账户或只是策略,列头只写一次。 */
 function primaryLabel(view: AssetPortfolio, t: Translate): string {
   return view.scope.kind === 'account' ? t('asset.book.col.equity') : t('asset.stat.gross');
+}
+
+/** 标题可空、可重名；把会话 ID 放在副行开头，窄面板也能区分。 */
+function BookLabel({ view, id }: { view: AssetPortfolio; id?: string }): ReactElement {
+  const sessionId = view.scope.kind === 'strategy' ? view.scope.executorSessionId : undefined;
+  const title = view.sessionTitle?.trim();
+  const session = sessionId && title && title !== sessionId && title !== view.label ? `${sessionId} · ${title}` : sessionId;
+  return (
+    <span className="dsh-invest-asset-book-row-main" id={id}>
+      <span className="dsh-invest-asset-book-label" title={view.label}>{view.label}</span>
+      {session && <span className="dsh-invest-asset-book-session" title={session}>{session}</span>}
+    </span>
+  );
 }
 
 /**
@@ -99,9 +124,10 @@ function AssetBookView(props: AssetBookProps): ReactElement {
     return (
       <section className="dsh-invest-asset-book" aria-label={t('asset.book.label')}>
         <div className="dsh-invest-asset-book-head">
-          <span className="dsh-invest-asset-book-label">{view.label}</span>
+          <BookLabel view={view} />
           <span className="dsh-invest-asset-book-meta">{asOf(view)}</span>
         </div>
+        {view.scope.kind === 'strategy' ? <StatRow cells={bodyCells(view, t, true)} inline /> : null}
         <PositionsTable view={view} {...positionsProps} />
       </section>
     );
@@ -119,7 +145,7 @@ function AssetBookView(props: AssetBookProps): ReactElement {
   return (
     <section className="dsh-invest-asset-book" aria-label={t('asset.book.label')}>
       <div className="dsh-invest-asset-book-colhead" aria-hidden="true">
-        <span>{t('asset.book.label')}</span>
+        <span>{t(views[0]?.scope.kind === 'strategy' ? 'asset.book.sessions' : 'asset.book.label')}</span>
         <span className="dsh-invest-asset-book-colhead-fig">{primaryHead}</span>
         <span className="dsh-invest-asset-book-colhead-fig">{t('asset.col.unrealized')}</span>
       </div>
@@ -138,16 +164,16 @@ function AssetBookView(props: AssetBookProps): ReactElement {
                 onClick={() => { onExpand(view.id); }}
               >
                 <span className="dsh-invest-asset-book-row-main">
-                  <span className="dsh-invest-asset-book-label" id={labelId} title={view.label}>{view.label}</span>
+                  <BookLabel view={view} id={labelId} />
                   {showAsOf ? <span className="dsh-invest-asset-book-meta">{asOf(view)}</span> : null}
                 </span>
                 <span className="dsh-invest-asset-book-figure">
                   <span className="dsh-invest-asset-sr">{primaryLabel(view, t)}{' '}</span>
-                  {formatMoney(primaryOf(view))}
+                  {formatAssetMoney(primaryOf(view), view.executor?.currency)}
                 </span>
                 <span className={`dsh-invest-asset-book-pnl ${toneClass(view.unrealizedPnl)}`}>
                   <span className="dsh-invest-asset-sr">{t('asset.col.unrealized')}{' '}</span>
-                  {formatSignedMoney(view.unrealizedPnl)}
+                  {formatAssetMoney(view.unrealizedPnl, view.executor?.currency, true)}
                 </span>
                 <ChevronDown size={14} className="dsh-invest-asset-book-chevron" aria-hidden="true" />
               </button>

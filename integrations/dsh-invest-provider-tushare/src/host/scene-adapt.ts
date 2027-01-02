@@ -7,6 +7,8 @@
  * @module dsh-invest-provider-tushare/host/scene-adapt
  */
 
+import { TushareError } from './errors.ts';
+import { rankingRowsOf } from './rankings.ts';
 import { lenientNumberOf } from './parse.ts';
 import { bareCodeOf } from './symbol.ts';
 
@@ -163,7 +165,7 @@ export function toMarginScene(data: unknown): { date: string; rows: Array<Record
 export function toLimitUpScene(
   data: unknown,
 ): { date?: string; rows: Array<Record<string, unknown>> } {
-  const { rows } = rowsOf(data);
+  const rows = rankingRowsOf(data);
   const out: Array<Record<string, unknown>> = [];
   for (const row of rows) {
     const ticker = bareCodeOf(row['ts_code']);
@@ -186,6 +188,7 @@ export function toLimitUpScene(
       ...(sealAmount === undefined ? {} : { sealAmount }),
     });
   }
+  if (rows.length && !out.length) throw new TushareError('upstream-error', 'TuShare 涨停池无有效行');
   const date = day(rows[0]?.['trade_date']);
   return { ...(date === undefined ? {} : { date }), rows: out };
 }

@@ -150,7 +150,7 @@ export function sessionOrders(view: ExecutorSessionView, query: AccountQuery) {
 export function sessionLedger(view: ExecutorSessionView, query: AccountQuery,
   events: readonly { type: string; seq: number; data?: unknown }[]): AccountPage<LedgerEntry> {
   const account = accountOf(view, query);
-  if (!account.reads?.ledger) invalid('ledger unsupported');
+  if (!account.reads?.ledger) throw new ExecutorApiError('ledger-unsupported', 'account does not provide a ledger');
   if (query.openOnly !== undefined || query.clientOrderId || query.orderId) invalid('invalid ledger filter');
   const entries: Array<LedgerEntry & { seq: number }> = [];
   const seen = new Set<string>();

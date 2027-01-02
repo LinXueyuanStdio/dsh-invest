@@ -9,6 +9,9 @@ import { defineConfig } from 'vitest/config';
 const coreClientAlias = [{
   find: /^dsh-invest\/client$/,
   replacement: fileURLToPath(new URL('../dsh-invest/src/client/index.ts', import.meta.url)),
+}, {
+  find: /^dsh-invest\/identity$/,
+  replacement: fileURLToPath(new URL('../dsh-invest/src/identity.ts', import.meta.url)),
 }];
 
 const primitiveStubAlias = [{

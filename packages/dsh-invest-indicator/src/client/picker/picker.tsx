@@ -8,6 +8,7 @@
  * @module dsh-invest-indicator/client/picker/picker
  */
 
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   useCallback, useEffect, useMemo, useRef, useState,
   type ReactElement,
@@ -670,14 +671,9 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
       || entry.type.toLowerCase().includes(query.trim().toLowerCase())));
   const count = tab === 'all' ? nativeVisible.length + (libraryPage?.total ?? 0) : rows.length;
   const onKeyDown = (event: React.KeyboardEvent): void => {
+    // 子弹窗通过 portal 渲染，按键仍沿 React 树冒泡。
+    if (!event.currentTarget.contains(event.target as Node)) return;
     const tag = event.target instanceof HTMLElement ? event.target.tagName : '';
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      if (sourceDialog) { setSourceDialog(false); return; }
-      if (confirmEntry !== undefined) { setConfirmEntry(undefined); return; }
-      close();
-      return;
-    }
     if (tag === 'SELECT') return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
@@ -705,7 +701,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
   };
 
   return (
-    <div className={`dsh-invest-indicator-dialog${narrow ? ' is-mobile' : ''}${narrow && mobileDetail ? ' is-mobile-detail' : ''}`} role="dialog" aria-modal="true" aria-label={t('indicatorPicker.title')} onKeyDown={onKeyDown}>
+    <div className={`dsh-invest-indicator-dialog${narrow ? ' is-mobile' : ''}${narrow && mobileDetail ? ' is-mobile-detail' : ''}`} role="region" aria-label={t('indicatorPicker.title')} onKeyDown={onKeyDown}>
       <header className="dsh-invest-indicator-search">
         {narrow && !mobileDetail ? <button type="button" className="dsh-invest-indicator-mobile-back" aria-label={t('indicatorPicker.back')} onClick={close}><ArrowLeftIcon size={18} /></button> : null}
         <span className="dsh-invest-indicator-search-icon" aria-hidden="true">
@@ -1058,18 +1054,16 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
       ) : null}
 
       {confirmEntry === undefined ? null : (
-        <div className="dsh-invest-indicator-confirm-backdrop">
-          <div className="dsh-invest-indicator-confirm" role="dialog" aria-modal="true" aria-label={t('indicatorPicker.source.trust')}>
-            <h4>{t('indicatorPicker.confirm.title')}</h4>
-            <p>{t('indicatorPicker.confirm.body')}</p>
-            <div className="dsh-invest-indicator-confirm-row"><span>{t('indicatorPicker.source.title')}</span><b>{confirmEntry.sourceName}</b></div>
-            <div className="dsh-invest-indicator-confirm-row"><span>{t('indicatorPicker.confirm.version')}</span><b>{confirmEntry.version} · {confirmEntry.sourceHash.slice(0, 12)}…</b></div>
-            <div className="dsh-invest-indicator-actions">
-              <button type="button" className="dsh-invest-indicator-btn is-outline" onClick={() => setConfirmEntry(undefined)}>{t('indicatorPicker.cancel')}</button>
-              <button type="button" className="dsh-invest-indicator-btn is-primary" onClick={() => { trustHash(confirmEntry.sourceHash); void addScript(confirmEntry); }}>{t('indicatorPicker.confirm.add')}</button>
-            </div>
+        <Modal open headless className="dsh-invest-indicator-confirm" title={t('indicatorPicker.confirm.title')} onClose={() => setConfirmEntry(undefined)}>
+          <h4>{t('indicatorPicker.confirm.title')}</h4>
+          <p>{t('indicatorPicker.confirm.body')}</p>
+          <div className="dsh-invest-indicator-confirm-row"><span>{t('indicatorPicker.source.title')}</span><b>{confirmEntry.sourceName}</b></div>
+          <div className="dsh-invest-indicator-confirm-row"><span>{t('indicatorPicker.confirm.version')}</span><b>{confirmEntry.version} · {confirmEntry.sourceHash.slice(0, 12)}…</b></div>
+          <div className="dsh-invest-indicator-actions">
+            <button type="button" className="dsh-invest-indicator-btn is-outline" onClick={() => setConfirmEntry(undefined)}>{t('indicatorPicker.cancel')}</button>
+            <button type="button" className="dsh-invest-indicator-btn is-primary" onClick={() => { trustHash(confirmEntry.sourceHash); void addScript(confirmEntry); }}>{t('indicatorPicker.confirm.add')}</button>
           </div>
-        </div>
+        </Modal>
       )}
 
       {!detail && sourceDialog ? (

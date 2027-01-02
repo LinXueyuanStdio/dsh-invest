@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DatasetProvider, InvestHostCtx, ProviderConfigBackend, SceneBinding } from 'dsh-invest';
 import { apply, inject, name } from '../src/index.ts';
 
@@ -10,7 +10,9 @@ interface Harness {
   readonly dispose: () => void;
 }
 
-function harness(options: { readonly config?: boolean } = {}): Harness {
+afterEach(() => { vi.unstubAllEnvs(); });
+
+function harness(options: { readonly config?: boolean; readonly resolve?: (ref: string, root?: string) => Promise<unknown> } = {}): Harness {
   const datasets: DatasetProvider[] = [];
   const configs: ProviderConfigBackend[] = [];
   const bindings: SceneBinding[] = [];
@@ -23,6 +25,7 @@ function harness(options: { readonly config?: boolean } = {}): Harness {
       return dispose;
     },
     invest: {
+      ...(options.resolve ? { credentials: { resolve: options.resolve } } : {}),
       provideDatasets(batch: readonly DatasetProvider[]) {
         datasets.push(...batch);
         return () => {
@@ -122,6 +125,36 @@ describe('apply', () => {
       .toBe('coinglass:liquidation-coins');
     h.dispose();
     expect(h.bindings).toEqual([]);
+  });
+
+  it('八个绑定按当前工作区动态检查凭据，旧宿主无参调用不会误排仅有工作区 Key 的源', async () => {
+    vi.stubEnv('COINGLASS_API_KEY', undefined);
+    let configured = true;
+    const resolve = vi.fn(async (ref: string, workspace?: string) =>
+      ref === 'COINGLASS_API_KEY' && workspace === '/a' && configured ? { value: 'test' } : undefined);
+    const h = harness({ resolve });
+    apply(h.ctx);
+    expect(h.bindings).toHaveLength(8);
+    for (const binding of h.bindings) {
+      const available = binding.available!;
+      expect(await available()).toBe(true);
+      expect(await available({})).toBe(false);
+      expect(await available({ workspace: '/a' })).toBe(true);
+      expect(await available({ workspace: '/b' })).toBe(false);
+    }
+    const available = h.bindings[0]!.available!;
+    const dataset = h.datasets.find(p => p.id === h.bindings[0]!.source)!;
+    const fetchJson = vi.fn(async () => ({ status: 200, body: { code: '0', data: [] } }));
+    const read = (workspace: string) =>
+      dataset.read({ workspace, signal: new AbortController().signal, params: {}, port: { fetchJson } });
+    await expect(read('/a')).resolves.toMatchObject({ rows: [] });
+    await expect(read('/b')).rejects.toMatchObject({ code: 'unconfigured' });
+    expect(fetchJson).toHaveBeenCalledOnce();
+    configured = false;
+    expect(await available({ workspace: '/a' })).toBe(false);
+    vi.stubEnv('COINGLASS_API_KEY', 'fallback');
+    expect(await available({ workspace: '/b' })).toBe(true);
+    h.dispose();
   });
 
   it('宿主没有 provider 配置面时仍注册 dataset，不抛错', () => {

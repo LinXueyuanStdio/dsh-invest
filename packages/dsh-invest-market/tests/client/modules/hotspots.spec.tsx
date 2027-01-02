@@ -1,5 +1,5 @@
 /**
- * 两组板块热点：行内热度带与打开动作。
+ * 两组板块热点：涨跌幅与打开动作。
  *
  * @module dsh-invest-market/tests/client/modules/hotspots
  */
@@ -48,27 +48,13 @@ function mountHotspots(options: {
 }
 
 describe('HotspotsGrid', () => {
-  it('两列（行业 / 概念），每行都带一条热度带', () => {
+  it('行业和概念按原始顺序显示涨跌幅，负值使用跌色', () => {
     mounted = mountHotspots();
     const cards = mounted.queryAll('.dsh-invest-market-card');
     expect(cards.map((one) => one.getAttribute('data-module'))).toEqual(['industry', 'concept']);
-    expect(mounted.queryAll('.dsh-invest-market-heat-bar')).toHaveLength(PAYLOAD.industry.length + PAYLOAD.concept.length);
-  });
-
-  it('热度按组内最大幅度归一，并用开方压缩（异常值不把其余压成细线）', () => {
-    mounted = mountHotspots();
-    const bars = mounted.queryAll('.dsh-invest-market-heat-bar') as HTMLElement[];
-    // 第一个 15% 是组内最大 → 100%。
-    expect(bars[0]?.style.width).toBe('100%');
-    // 第二个 3.75% → sqrt(0.25) = 50%，而不是线性的 25%。
-    expect(bars[1]?.style.width).toBe('50%');
-    expect(parseFloat(bars[2]?.style.width ?? '')).toBeCloseTo(Math.sqrt(0.1) * 100, 3);
-  });
-
-  it('下跌板块的热度带用跌色', () => {
-    mounted = mountHotspots();
-    const downs = mounted.queryAll('.dsh-invest-market-heat-bar.is-down');
-    expect(downs.length).toBe(1);
+    expect(mounted.queryAll('.dsh-invest-market-primary').map(el => el.textContent))
+      .toEqual(['+15.00%', '+3.75%', '+1.50%', '+1.17%', '-0.60%']);
+    expect(mounted.query('.dsh-invest-market-primary.is-down')?.textContent).toBe('-0.60%');
   });
 
   it('点可点的板块行打开 board 模板', async () => {
@@ -83,9 +69,20 @@ describe('HotspotsGrid', () => {
     }));
   });
 
-  it('没有打开动作时行不可点（旧宿主）', () => {
-    mounted = mountHotspots();
-    expect(mounted.queryAll('.dsh-invest-market-row.is-clickable')).toHaveLength(0);
+  it('新浪的热点行和最高成交额入口使用原始节点打开板块详情', async () => {
+    const open = vi.fn();
+    mounted = mountHotspots({ onOpenInstrument: open, value: { ...PAYLOAD, concept: [
+      { code: 'gn_TOPCon', name: 'TOPCon', changePct: 1, leader: '某公司', amount: 800 },
+      { code: 'gn_hwqc', name: '华为汽车', changePct: 3, amount: 500 },
+    ] } });
+    const group = mounted.query('[data-module="concept"]')!;
+    for (const selector of ['.dsh-invest-market-row', '.dsh-invest-market-board-pick']) {
+      await flush(() => group.querySelector<HTMLElement>(selector)!.click());
+      expect(open).toHaveBeenCalledWith(expect.objectContaining({
+        venue: 'sina.board', ticker: 'gn_TOPCon', template: 'market:board', name: 'TOPCon', changePct: 1,
+      }));
+      open.mockClear();
+    }
   });
 
   it('一组声明不可用时只坏那一组，另外一组照常', () => {

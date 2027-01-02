@@ -105,6 +105,15 @@ describe('InstrumentDetailChart', () => {
     expect(api.save).toHaveBeenCalled();
   });
 
+  test('只提供收盘值的详情图传递线图提示', async () => {
+    const createChart = readyCreate(fakeChart().handle);
+    const view = mount(<InstrumentDetailChart symbol="rates:yield" target={{ venue: 'rates', ticker: 'yield' }}
+      closeOnly locale="zh" supportedTimeframes={['D']} stateApi={stateApi()} createChart={createChart} />);
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(createChart.mock.calls[0]?.[1]).toMatchObject({ closeOnly: true, timeframe: 'D' });
+    view.unmount();
+  });
+
   test('结构化 target 的 market 进入建图选项', async () => {
     const made = fakeChart();
     const createChart = readyCreate(made.handle);
@@ -134,6 +143,24 @@ describe('InstrumentDetailChart', () => {
     const view = mount(
       <InstrumentDetailChart
         symbol="events:123" target={{ venue: 'events', ticker: '123', market: 'prediction' }}
+        locale="zh" supportedTimeframes={periods} createChart={createChart}
+        stateApi={stateApi(saved && { charts: [{ timeframe: saved }] })}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    expect(createChart.mock.calls[0]?.[1].timeframe).toBe(expected);
+    view.unmount();
+  });
+
+  test.each([
+    { periods: ['60', 'D'], saved: undefined, expected: '60' },
+    { periods: ['60', 'D'], saved: 'D', expected: 'D' },
+    { periods: ['5', 'D'], saved: undefined, expected: 'D' },
+  ])('外汇优先小时线并保留受支持的已存周期 $periods / $saved', async ({ periods, saved, expected }) => {
+    const createChart = readyCreate(fakeChart(expected).handle);
+    const view = mount(
+      <InstrumentDetailChart
+        symbol="rates:EURUSD" target={{ venue: 'rates', ticker: 'EURUSD', market: 'fx' }}
         locale="zh" supportedTimeframes={periods} createChart={createChart}
         stateApi={stateApi(saved && { charts: [{ timeframe: saved }] })}
       />,

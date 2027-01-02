@@ -137,6 +137,20 @@ export function decimalText(value: number): string {
   return value < 0 ? '-' + unsigned : unsigned;
 }
 
+function decimalsOf(tick: number): number {
+  if (!Number.isFinite(tick) || tick <= 0) return 2;
+  const text = decimalText(tick);
+  const dot = text.indexOf('.');
+  return dot < 0 ? 0 : Math.min(20, text.length - dot - 1);
+}
+
+/** 行情价按最小价格变动对齐；没有 tick 时不取整（由执行器在提交时规整）。 */
+export function priceAtTick(value: number, tick: number | undefined): string {
+  if (tick === undefined || !Number.isFinite(tick) || !(tick > 0)) return decimalText(value);
+  const decimals = decimalsOf(tick);
+  return (Math.round(value / tick) * tick).toFixed(decimals);
+}
+
 function decimalOf(text: string): number | null {
   if (!/^\d+(\.\d+)?$/.test(text.trim())) return null;
   const value = Number(text);

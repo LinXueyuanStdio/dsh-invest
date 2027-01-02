@@ -25,7 +25,7 @@ function harness(): {
     adapt?: (data: unknown) => unknown;
     scene: string;
     source: string;
-    available?: () => boolean | Promise<boolean>;
+    available?: (ctx?: { workspace?: string }) => boolean | Promise<boolean>;
     supports?: (input: { params: unknown }) => boolean | Promise<boolean>;
   }>;
 } {
@@ -34,7 +34,7 @@ function harness(): {
   const bindings: Array<{
     scene: string;
     source: string;
-    available?: () => boolean | Promise<boolean>;
+    available?: (ctx?: { workspace?: string }) => boolean | Promise<boolean>;
     supports?: (input: { params: unknown }) => boolean | Promise<boolean>;
   }> = [];
   const ctx = {
@@ -52,7 +52,7 @@ function harness(): {
       provideSceneBinding(binding: {
         scene: string;
         source: string;
-        available?: () => boolean | Promise<boolean>;
+        available?: (ctx?: { workspace?: string }) => boolean | Promise<boolean>;
         supports?: (input: { params: unknown }) => boolean | Promise<boolean>;
       }) {
         bindings.push(binding);
@@ -160,4 +160,22 @@ describe('effect 失败回滚', () => {
     }
     expect(disposed).toBe(1);
   });
+});
+
+it('每条场景绑定按当前工作区检查凭据，不沿用其他工作区的可用性', async () => {
+  vi.stubEnv('FMP_API_KEY', '');
+  try {
+    const { ctx, bindings } = harness();
+    Object.assign(ctx.invest, {
+      credentials: { resolve: (_: string, root?: string) => root === '/configured' ? { value: 'fixture' } : undefined },
+    });
+    apply(ctx as never);
+    expect(bindings.length).toBeGreaterThan(0);
+    for (const binding of bindings) {
+      expect(await binding.available!({ workspace: '/configured' })).toBe(true);
+      expect(await binding.available!({ workspace: '/empty' })).toBe(false);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

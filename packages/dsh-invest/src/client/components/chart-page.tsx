@@ -843,6 +843,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     const actions = shell.actions;
     const scriptEngines = shell.scriptEngines;
     const documents = shell.documentsFor(props.slug);
+    // 只记录这次挂载的画布实际展示过的指标。宿主刚提交、尚未恢复的脚本不能被旧画布删掉。
+    const seenStudyIds = new Set<string>();
     /*
      * 这一页读写的那份 chart.json 属于**挂载时**的请求身份(会话 + 工作区)。
      * 切会话时旧页在提交阶段卸载、持有者里已经是新身份 —— 此时再 flush 就会拿
@@ -1029,6 +1031,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       } catch (error) {
         throw new Error(`重读图表文档失败:${describeError(error)}`);
       }
+      // 重读期间页面可能已经卸载/重建；旧控制器不能再碰。
+      if (stale() || controllerRef.current !== target) return;
       const pushed = read.document;
       const current = documentStateRef.current;
       const marketChanged = !sameInstrument(pushed.instrument, current.instrument);
@@ -1076,6 +1080,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
 
     /** 恢复期间屏蔽「新增指标」上报;恢复的尾巴安静下来后再开闸。 */
     function holdStudiesBaseline(target: ChartController): void {
+      // await 回来时页面可能已经卸载（或换了控制器）；getState 对未挂载的控制器会抛。
+      if (stale() || controllerRef.current !== target) return;
       studiesRef.current = (target.getState().studies ?? []) as readonly Study[];
       settleRestoreStudies(target);
     }
@@ -1091,10 +1097,15 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       if (restoreSettleTimer !== undefined) clearTimeout(restoreSettleTimer);
       restoreSettleTimer = setTimeout(() => {
         restoreSettleTimer = undefined;
+        if (stale() || controllerRef.current !== target) return;
         const final = (target.getState().studies ?? []) as readonly Study[];
         studiesRef.current = final;
         restoredStudyIds.clear();
-        for (const study of final) restoredStudyIds.add(study.id);
+        for (const study of final) {
+          restoredStudyIds.add(study.id);
+          // 恢复时可能没有单独的变更通知。下一次回调已经是用户删除后的清单。
+          seenStudyIds.add(study.id);
+        }
         restoringStudiesRef.current = false;
       }, 200);
     }
@@ -1119,7 +1130,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     /**
      * 用户在 **Vela 自己的工具栏**里换了市场:文档要跟上,否则刷新一次就丢。
      *
-     * 先读文档比较一次:动作(`chart.set_symbol`)是**先提交再动画布**的,所以由动作
+     * 先读文档比较一次:动作(`chart.set_instrument`)是**先提交再动画布**的,所以由动作
      * 驱动的市场变化在这里读到的文档已经是新值,不该再提交一遍(那会凭空多一个版本)。
      *
      * 撞车(stale-revision)只重读重提**一次**(与画线同步同一条纪律):另一个标签页
@@ -1237,12 +1248,19 @@ export function ChartPage(props: ChartPageProps): ReactElement {
               && incomingNativeIds.has(study.id))
             : [];
           const persisted = workspaceMode ? studies.filter((study) => !isNativeStudy(study)) : studies;
+          const incomingIds = new Set(persisted.map((study) => study.id));
+          const unseen = workspaceMode
+            ? current.document.studies.filter((study) => !isNativeStudy(study)
+              && (cellId === null || study.cellId === undefined || study.cellId === cellId)
+              && !seenStudyIds.has(study.id) && !incomingIds.has(study.id))
+            : [];
           const next = cellId === null
-            ? [...legacyNatives, ...persisted]
+            ? [...legacyNatives, ...persisted, ...unseen]
             : [
               ...current.document.studies.filter((study) => study.cellId !== undefined && study.cellId !== cellId),
               ...legacyNatives,
               ...persisted.map((study) => ({ ...study, cellId })),
+              ...unseen,
             ];
           if (JSON.stringify(current.document.studies) === JSON.stringify(next)) {
             documentStudiesRef.current = next;
@@ -1465,6 +1483,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
              */
             const previous = studiesRef.current;
             studiesRef.current = studies;
+            for (const study of studies) seenStudyIds.add(study.id);
             if (restoringStudiesRef.current) {
               /*
                * 恢复不是用户编辑：把静默窗口往后推，等 Vela 的回调彻底停下再开闸。

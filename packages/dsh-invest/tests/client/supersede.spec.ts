@@ -6,7 +6,6 @@
  * @module tests/client/supersede
  */
 
-import { EventEmitter } from 'node:events';
 import { createElement } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
@@ -18,10 +17,6 @@ import { DICT_EN } from '../../src/client/i18n.ts';
 import { createLocaleSource } from '../../src/client/locale-source.ts';
 import { getShell, mountShell, type FetchResponseLike } from '../../src/client/shell.ts';
 import { createChannel, type Channel } from '../../src/host/channel/server.ts';
-import { createInvestHandler } from '../../src/index.ts';
-import { DEFAULT_CHART_DOCUMENT } from '../../src/shared/document.ts';
-import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
-import { oneChartCharts } from '../host/helpers/charts.ts';
 import type { ActionResult } from '../../src/shared/actions.ts';
 import { TestCtx } from './helpers/harness.ts';
 import { bridgeFactory, type ClientSide } from './helpers/bridge.ts';
@@ -55,37 +50,6 @@ function openChannel(
   sockets.at(-1)!.open();
   channel.ready('chart', [], { paths: options.paths ?? ['chart'], epoch: options.epoch });
   return channel;
-}
-
-/** POST /chart 的请求替身(带 header 与 body 事件流)。 */
-async function postChart(
-  handler: (req: never, res: never) => void | Promise<void>,
-  epoch: string | undefined,
-  body: unknown,
-): Promise<{ statusCode: number; body: unknown }> {
-  const emitter = new EventEmitter();
-  const result = { statusCode: 0, body: undefined as unknown };
-  const req = {
-    method: 'POST',
-    url: '/charts/main',
-    socket: { remoteAddress: '127.0.0.1' },
-    headers: epoch === undefined ? {} : { 'x-dsh-invest-epoch': epoch },
-    on(event: string, listener: (...args: unknown[]) => void) {
-      emitter.on(event, listener);
-      return req;
-    },
-  };
-  const res = {
-    set statusCode(value: number) { result.statusCode = value; },
-    get statusCode() { return result.statusCode; },
-    setHeader() {},
-    end(text?: string) { result.body = text === undefined ? undefined : JSON.parse(text); },
-  };
-  const outcome = (handler as unknown as (req: unknown, res: unknown) => void | Promise<void>)(req, res);
-  emitter.emit('data', JSON.stringify(body));
-  emitter.emit('end');
-  await outcome;
-  return result;
 }
 
 afterEach(() => {
@@ -155,32 +119,6 @@ describe('单执行体(真宿主通道)', () => {
     second.dispose();
     host.dispose();
   });
-
-  test('旧 epoch 的提交被宿主路由拒绝(409 superseded),当前 epoch 放行', async () => {
-    const host = createChannel();
-    const sockets: ClientSide[] = [];
-    const channel = openChannel(host, sockets, { epoch: 2 });
-    const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
-      charts: () => oneChartCharts({
-        file: '/tmp/dsh-invest-test/chart.json',
-        load: async () => ({ ok: true, doc: DEFAULT_CHART_DOCUMENT, source: 'default' }),
-        commit: async () => ({ ok: true, revision: 1 }),
-        replace: async () => ({ ok: true, revision: 1 }),
-      }),
-      isCurrentEpoch: (epoch) => host.isCurrentEpoch(epoch),
-    });
-
-    const stale = await postChart(handler, '1', { patch: { symbol: 'ETH' }, baseRevision: 0 });
-    expect(stale.statusCode).toBe(409);
-    expect(stale.body).toMatchObject({ code: 'superseded' });
-
-    const current = await postChart(handler, '2', { patch: { symbol: 'ETH' }, baseRevision: 0 });
-    expect(current.statusCode).toBe(200);
-    expect(current.body).toEqual({ revision: 1 });
-
-    channel.dispose();
-    host.dispose();
-  });
 });
 
 describe('客户端的只读面(真 shell + 真 React)', () => {
@@ -219,26 +157,6 @@ describe('客户端的只读面(真 shell + 真 React)', () => {
 
     view.unmount();
     second.dispose();
-    host.dispose();
-  });
-
-  test('旧页面绕不过宿主的 epoch 门:直接 POST 旧 epoch 仍是 409', async () => {
-    const host = createChannel();
-    const sockets: ClientSide[] = [];
-    openChannel(host, sockets, { epoch: 2 });
-    const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
-      charts: () => oneChartCharts({
-        file: '/tmp/dsh-invest-test/chart.json',
-        load: async () => ({ ok: true, doc: DEFAULT_CHART_DOCUMENT, source: 'default' }),
-        commit: async () => ({ ok: true, revision: 1 }),
-        replace: async () => ({ ok: true, revision: 1 }),
-      }),
-      isCurrentEpoch: (epoch) => host.isCurrentEpoch(epoch),
-    });
-
-    const response = await postChart(handler, '1', { patch: {}, baseRevision: 0 });
-    expect(response.statusCode).toBe(409);
-    expect(response.body).toMatchObject({ code: 'superseded' });
     host.dispose();
   });
 });

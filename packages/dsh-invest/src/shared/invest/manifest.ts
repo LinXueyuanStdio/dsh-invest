@@ -155,6 +155,8 @@ export interface EgressPort {
        * 需要二进制解析的 provider 显式打开它，拿到 `bytes` 后自己解码。
        */
       readonly binary?: true;
+      /** 二进制响应大小上限，包含解压后的字节。 */
+      readonly maxBytes?: number;
       /** 本次请求的超时（毫秒）：大文件读取可放宽，缺省用宿主的统一超时。 */
       readonly timeoutMs?: number;
     },

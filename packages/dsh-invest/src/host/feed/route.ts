@@ -219,7 +219,8 @@ export async function handleBarsRoute(
       return true;
     }
     if (symbolsMatch !== null) {
-      const result = await feed.symbols(venue);
+      const market = url.searchParams.get('market')?.trim() || undefined;
+      const result = await feed.symbols(venue, market);
       const offset = Math.max(0, Math.trunc(optionalNumber(url.searchParams, 'offset') ?? 0));
       const requested = optionalNumber(url.searchParams, 'limit') ?? SYMBOLS_PAGE_DEFAULT;
       const limit = Math.min(SYMBOLS_PAGE_MAX, Math.max(1, Math.trunc(requested)));

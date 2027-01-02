@@ -18,11 +18,11 @@
  * | 突发 | 3 发 | > 5 次/秒 |
  * | 稳态 | 0.8 发/秒（≈50 发/分钟、≈240 发/5 分钟） | 1 分钟 ≥ 200、5 分钟 ≥ 300 |
  * | 滑动窗口硬顶 | 90 / 分钟、260 / 5 分钟 | 同上，兜住有人把稳态调高 |
- * | 并发 | 同一台主机同时只有一个 acquire 在推进 | 并发连接 ≥ 10 |
+ * | 并发 | 同一台主机最多 5 个在途，另可排队 16 个 | 并发连接 ≥ 10 |
  *
  * 四条纪律：
- *  1. **配额按主机算，且串行排队。** 同一台主机的 acquire 按到达顺序（FIFO）一个个
- *     推进；令牌桶原来那种「大家一起 sleep、到点一起发」会把串行打成并发。
+ *  1. **配额按主机算，且串行排队。** 大盘摘要与常规请求各自 FIFO，摘要最多连续
+ *     优先四次，之后轮到常规队首。两类共用同一份令牌、窗口、并发和队长上限。
  *  2. **排队有上限。** 等满 {@link PacingLimits.maxWaitMs}（与宿主 dataset 读超时
  *     同值 8s）还轮不到就抛 `rate-limited`：宿主的 dataset reader 会给上一份成功
  *     载荷并标 `stale`，bars 缓存同理。慢一点好过白屏，也好过把配额花在一个已经
@@ -30,8 +30,8 @@
  *  3. **退避按主机算，且要长到覆盖一次封禁。** 10s 起翻倍、封顶 10 分钟；冷却期内
  *     请求**不发出**。同一回合里已经解封又失败只翻一倍 —— 「探一次、失败一次」才
  *     继续翻倍，不是每个在飞请求各翻一次。
- *  4. **403 / 429 / 5xx 都算对端在拒我们**（403 是封禁的典型表现，不是「参数错」）；
- *     冷却结束后的第一枪先清空突发额度，避免刚解封就三连发。
+ *  4. **主站与编号镜像共享额度。** push2 收到 403、429 或被掐线时整组冷却，
+ *     冷却结束前清空突发额度。单台主机 5xx 只冷却该台，容许正常回退。
  *
  * @module dsh-invest-provider-eastmoney/host/pacing
  */
@@ -40,7 +40,10 @@ import type { EgressPort } from 'dsh-invest';
 import { FeedError } from './errors.ts';
 
 /** 出站读取面里本模块只用到的那一部分。 */
-export type OutboundPort = Pick<EgressPort, 'fetchJson'>;
+export type OutboundPort = Pick<EgressPort, 'fetchJson'> & {
+  readonly signal?: AbortSignal;
+  readonly marketSummary?: boolean;
+};
 
 /** `fetchJson` 的初始化参数（头字段只读）。 */
 export type OutboundInit = Parameters<EgressPort['fetchJson']>[1];
@@ -64,6 +67,8 @@ export interface PacingLimits {
   readonly fiveMinuteLimit: number;
   /** 排队上限：等这么久还轮不到就拒绝，交给调用方去用旧数据。 */
   readonly maxWaitMs: number;
+  readonly maxConcurrent: number;
+  readonly maxQueue: number;
   /** 每枪之后的随机抖动上限，让多个实例不在同一相位上一起打。 */
   readonly jitterMs: number;
   /** 第一次失败后的冷却；再失败翻倍。 */
@@ -79,6 +84,8 @@ export const PACING_LIMITS: PacingLimits = {
   minuteLimit: 90,
   fiveMinuteLimit: 260,
   maxWaitMs: 8_000,
+  maxConcurrent: 5,
+  maxQueue: 16,
   jitterMs: 400,
   baseCooldownMs: 10_000,
   maxCooldownMs: 600_000,
@@ -99,6 +106,8 @@ export interface PacingDeps {
 export interface Pacer {
   /** 排队拿到一发配额；退避期内或排队过久直接抛 `rate-limited`。 */
   acquire(url: string): Promise<void>;
+  /** 返回在途名额的释放函数，出站结束时调用一次。 */
+  reserve(url: string, signal?: AbortSignal, marketSummary?: boolean): Promise<() => void>;
   /** 这一枪通了：清掉失败计数与冷却。 */
   succeed(url: string): void;
   /** 这一枪是暂时性失败：累加并进入（更长的）冷却。 */
@@ -119,17 +128,28 @@ interface HostState {
   episode: boolean;
   /** 最近 5 分钟里每枪的时刻（升序），滑动窗口用。 */
   starts: number[];
-  /** 排队链的尾巴：每个 acquire 都排在它后面。 */
-  serial: Promise<void> | undefined;
+  inFlight: number;
+  queue: Array<{ summary: boolean; notify: () => void }>;
+  summaryStreak: number;
 }
 
-/** 退避键就是主机：协议与会话一律不参与。 */
+/** 目录预热与海外榜单扇出时，先给大盘四项摘要机会；常规队首最多让四次。 */
+function nextRequest(state: HostState) {
+  return state.queue.find((item) => item.summary === (state.summaryStreak < 4)) ?? state.queue[0];
+}
+
+/** 读具体主机，协议与会话不参与。 */
 function hostOf(url: string): string {
   try {
     return new URL(url).host;
   } catch {
     return url;
   }
+}
+
+/** 同一组目录镜像共用额度。组键与具体主机分开，单台 5xx 不占用其它镜像的冷却。 */
+function quotaOf(host: string): string {
+  return host.replace(/^(?:\d+\.)?push2\.eastmoney\.com(?=:|$)/, '*.push2.eastmoney.com');
 }
 
 /** 丢掉滑出 5 分钟窗口的枪。 */
@@ -165,9 +185,6 @@ function windowWait(starts: number[], at: number, windowMs: number, limit: numbe
  */
 export function createPacer(limits: PacingLimits = PACING_LIMITS, deps: PacingDeps = {}): Pacer {
   const now = deps.now ?? Date.now;
-  const sleep = deps.sleep ?? ((ms: number): Promise<void> => new Promise<void>((resolve) => {
-    setTimeout(resolve, ms);
-  }));
   const random = deps.random ?? Math.random;
   // 速率非正/非有限 = 不成闸（测试与诊断用），不是「每秒 0 发」的死锁。
   const unfettered = !Number.isFinite(limits.perSecond) || limits.perSecond <= 0;
@@ -183,7 +200,9 @@ export function createPacer(limits: PacingLimits = PACING_LIMITS, deps: PacingDe
       retryAt: 0,
       episode: false,
       starts: [],
-      serial: undefined,
+      inFlight: 0,
+      queue: [],
+      summaryStreak: 0,
     };
     states.set(host, created);
     return created;
@@ -191,37 +210,62 @@ export function createPacer(limits: PacingLimits = PACING_LIMITS, deps: PacingDe
 
   return {
     async acquire(url) {
-      if (unfettered) return;
+      const release = await this.reserve(url);
+      release();
+    },
+    async reserve(url, signal, marketSummary = false) {
+      signal?.throwIfAborted();
+      if (unfettered) return () => {};
       const host = hostOf(url);
-      const state = stateOf(host);
+      const state = stateOf(quotaOf(host));
+      const local = stateOf(host);
       const enqueuedAt = now();
-      // 串行排队：排在前一枪后面，保证同一台主机同一时刻只有一枪在推进。
-      const previous = state.serial ?? Promise.resolve();
-      let release!: () => void;
-      state.serial = new Promise<void>((resolve) => {
-        release = resolve;
+      if (state.queue.length >= limits.maxQueue) {
+        throw new FeedError('rate-limited', `东方财富接口队列已满（${host}）。`);
+      }
+      // 只有队首可以取令牌，其他请求等前一项或在途请求唤醒。取消项立即离队。
+      let wake = (): void => {};
+      const request = { summary: marketSummary, notify: () => wake() };
+      const waitUntil = (ms: number): Promise<void> => new Promise((resolve) => {
+        const timer = setTimeout(done, ms);
+        function done(): void {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', done);
+          resolve();
+        }
+        wake = done;
+        signal?.addEventListener('abort', done, { once: true });
       });
+      state.queue.push(request);
       try {
-        await previous;
         for (;;) {
+          signal?.throwIfAborted();
           const at = now();
+          const remaining = limits.maxWaitMs - (at - enqueuedAt);
+          if (remaining <= 0) throw new FeedError('rate-limited', `东方财富接口排队过长（${host}）。`);
           trim(state.starts, at);
-          const cooling = state.retryAt - at;
+          const blocked = state.retryAt >= local.retryAt ? state : local;
+          const cooling = blocked.retryAt - at;
           if (cooling > 0) {
             const seconds = Math.max(1, Math.ceil(cooling / 1000));
             throw new FeedError(
               'rate-limited',
-              `东方财富接口正在退避（${host}${state.cause ? ' 上次请求' + state.cause : ''}），约 ${seconds} 秒后自动重试。`,
+              `东方财富接口正在退避（${host}${blocked.cause ? ' 上次请求' + blocked.cause : ''}），约 ${seconds} 秒后自动重试。`,
             );
+          }
+          if (nextRequest(state) !== request || state.inFlight >= limits.maxConcurrent) {
+            await waitUntil(remaining);
+            continue;
           }
           // 抖动把起算时刻推到未来时，这一段没有额度可补。
           const elapsed = at - state.at;
           if (elapsed > 0) {
             state.tokens = Math.min(limits.burst, state.tokens + (elapsed * limits.perSecond) / 1000);
+            state.at = at;
           }
           const tokenWait = state.tokens >= 1
             ? 0
-            : Math.ceil(((1 - state.tokens) / limits.perSecond) * 1000);
+            : Math.max(0, state.at - at) + Math.ceil(((1 - state.tokens) / limits.perSecond) * 1000);
           const window = Math.max(
             windowWait(state.starts, at, MINUTE_MS, limits.minuteLimit),
             windowWait(state.starts, at, FIVE_MINUTE_MS, limits.fiveMinuteLimit),
@@ -232,33 +276,46 @@ export function createPacer(limits: PacingLimits = PACING_LIMITS, deps: PacingDe
             state.at = at + jitter();
             state.starts.push(at);
             state.episode = false;
-            return;
+            local.episode = false;
+            state.inFlight += 1;
+            state.summaryStreak = marketSummary ? state.summaryStreak + 1 : 0;
+            return () => {
+              state.inFlight -= 1;
+              nextRequest(state)?.notify();
+            };
           }
-          if (at - enqueuedAt + wait > limits.maxWaitMs) {
+          if (wait > remaining) {
             const seconds = Math.max(1, Math.ceil((at - enqueuedAt) / 1000));
             throw new FeedError(
               'rate-limited',
               `东方财富接口排队过长（${host} 已等 ${seconds} 秒），这次不发出请求。`,
             );
           }
-          await sleep(wait);
+          await (deps.sleep ? deps.sleep(wait) : waitUntil(wait));
         }
       } finally {
-        release();
+        state.queue.splice(state.queue.indexOf(request), 1);
+        if (!state.queue.length) state.summaryStreak = 0;
+        nextRequest(state)?.notify();
       }
     },
     succeed(url) {
-      const state = states.get(hostOf(url));
-      if (state === undefined) return;
-      state.failures = 0;
-      state.retryAt = 0;
-      state.episode = false;
-      // 退避时把额度的起算点推到了冷却结束；另一条在飞的请求提前成功了，就得把
-      // 它收回来 —— 否则额度会一直等到那个未来的时刻才肯发第一枪。
-      state.at = Math.min(state.at, now());
+      const host = hostOf(url);
+      for (const key of new Set([host, quotaOf(host)])) {
+        const state = states.get(key);
+        if (state === undefined) continue;
+        // 手动清除冷却时恢复令牌计时，平时保留发包时设置的抖动。
+        if (state.retryAt > now()) state.at = now();
+        state.failures = 0;
+        state.retryAt = 0;
+        state.episode = false;
+      }
     },
     fail(url, cause) {
-      const state = stateOf(hostOf(url));
+      const host = hostOf(url);
+      // 同一出口发生掐线或明确拒绝时，编号镜像一起退避。普通单机故障保留回退。
+      const shared = cause === '连接中断' || cause === 403 || cause === 429;
+      const state = stateOf(shared ? quotaOf(host) : host);
       // 同一回合里已经有请求失败过了：冷却已经按这个回合算过，不重复翻倍。
       if (state.episode) return;
       state.cause = typeof cause === 'number' ? `HTTP ${cause}` : cause ?? '';
@@ -271,7 +328,9 @@ export function createPacer(limits: PacingLimits = PACING_LIMITS, deps: PacingDe
       state.at = state.retryAt;
     },
     cooling(url) {
-      return Math.max(0, (states.get(hostOf(url))?.retryAt ?? 0) - now());
+      const host = hostOf(url);
+      const until = Math.max(states.get(host)?.retryAt ?? 0, states.get(quotaOf(host))?.retryAt ?? 0);
+      return Math.max(0, until - now());
     },
   };
 }
@@ -300,12 +359,21 @@ export function resetPacing(): void {
  * @param call - 实际出站调用。
  * @returns 与 `call` 相同。
  */
-async function paced<T extends { readonly status: number }>(url: string, call: () => Promise<T>): Promise<T> {
+async function paced<T extends { readonly status: number }>(
+  url: string, call: () => Promise<T>, signal?: AbortSignal, marketSummary?: boolean,
+): Promise<T> {
   const pacer = singleton;
-  await pacer.acquire(url);
-  let response: T;
+  const release = await pacer.reserve(url, signal, marketSummary);
   try {
-    response = await call();
+    signal?.throwIfAborted();
+    const response = await call();
+    if (response.status === 403 || response.status === 429 || response.status >= 500) {
+      pacer.fail(url, response.status);
+    } else if (!pacer.cooling(url)) {
+      // 同批在途请求可能晚于 429 返回，不能据此提前解除冷却。
+      pacer.succeed(url);
+    }
+    return response;
   } catch (error) {
     if (isTransportFailure(error)) {
       const detail = error instanceof Error ? error.message : '';
@@ -314,12 +382,9 @@ async function paced<T extends { readonly status: number }>(url: string, call: (
       pacer.fail(url, cause);
     }
     throw error;
+  } finally {
+    release();
   }
-  // 429 是上游明说「别来了」，403 是它干脆不让我们进，5xx 是它自己坏了：
-  // 三者都进冷却。别的 4xx 说明主机还活着，只是这次请求不对。
-  if (response.status === 403 || response.status === 429 || response.status >= 500) pacer.fail(url, response.status);
-  else pacer.succeed(url);
-  return response;
 }
 
 /**
@@ -334,7 +399,7 @@ export function pacedFetchJson(
   url: string,
   init?: OutboundInit,
 ): Promise<OutboundResponse> {
-  return paced(url, () => port.fetchJson(url, init));
+  return paced(url, () => port.fetchJson(url, init), port.signal, port.marketSummary);
 }
 
 /**
@@ -360,7 +425,8 @@ export function pacedFetch<Init, Response extends { readonly status: number }>(
  * @returns 是退避拒绝时给 `rate-limited`。
  */
 export function classifyPacing(error: unknown): 'rate-limited' | undefined {
-  return error instanceof FeedError && error.code === 'rate-limited' ? 'rate-limited' : undefined;
+  // 宿主与插件的 FeedError 不是同一个类。保留宿主给出的 retryAfterMs。
+  return error instanceof Error && 'code' in error && error.code === 'rate-limited' ? 'rate-limited' : undefined;
 }
 
 /** 网络层失败的印记（核心的文案 + 各种 errno）。 */
@@ -368,6 +434,7 @@ const TRANSPORT_FAILURE = /上游连接失败|fetch failed|UND_ERR_|ECONNRESET|E
 
 /** 超时与取消不算封禁：链路慢不等于对端在拒我们。 */
 function isTransportFailure(error: unknown): boolean {
+  if (classifyPacing(error)) return false;
   if (error instanceof FeedError) return error.transport;
   return error instanceof Error && TRANSPORT_FAILURE.test(error.message);
 }

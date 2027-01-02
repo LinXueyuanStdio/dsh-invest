@@ -86,7 +86,7 @@ function makeHost(options: { omit?: readonly string[]; data?: unknown } = {}) {
   // 数据面挂在 workbench 服务的 `data` 上(不是服务本身),真实宿主同形。
   const invest = {
     version: '0.1.0',
-    features: ['nav'],
+    features: ['nav', 'datasets'],
     nav,
     ...(options.data === undefined ? {} : { data: options.data }),
   };
@@ -306,6 +306,7 @@ function makeLayoutData(): {
     refresh: ReturnType<typeof vi.fn>;
     peek: ReturnType<typeof vi.fn>;
     status(): 'live';
+    scene: { subscribe: ReturnType<typeof vi.fn> };
   };
   emit(dataset: string, payload: unknown): void;
   handlerCount(dataset: string): number;
@@ -333,6 +334,7 @@ function makeLayoutData(): {
       refresh: vi.fn(),
       peek: vi.fn(() => undefined),
       status: () => 'live' as const,
+      scene: { subscribe: vi.fn(() => () => {}) },
     },
     emit(dataset, payload) {
       for (const entry of [...(handlers.get(dataset) ?? [])]) entry.onData({ data: payload, asOf: 1 });
@@ -346,8 +348,8 @@ function layoutFrame(revision: number): unknown {
   return { revision, persisted: true, status: 'ready', cards: [], catalog: [] };
 }
 
-  it('数据面缺席时内建发现 tab 只说「数据面不可用」', () => {
-    const host = makeHost();
+  it.each([undefined, { ...makeLayoutData().api, scene: undefined }])('缺少数据面或场景订阅时发现 tab 能降级 %#', data => {
+    const host = makeHost({ data });
     apply(host.ctx as never);
     const tab = host.registrations.find(
       (entry) => entry.spec['name'] === HOME_TABS_SLOT && entry.spec['id'] === 'discover',

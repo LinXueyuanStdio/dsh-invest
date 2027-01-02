@@ -129,14 +129,14 @@ describe('动作分类', () => {
     expect([...byName.keys()].sort()).toEqual([
       'chart.add_drawing',
       'chart.apply_script',
-      'chart.bars',
       'chart.close_intraday',
       'chart.get_state',
       'chart.list',
       'chart.open_intraday',
+      'chart.read_bars',
       'chart.remove_drawing',
       'chart.run_script',
-      'chart.set_symbol',
+      'chart.set_instrument',
       'chart.set_timeframe',
       'chart.update_drawing',
     ]);
@@ -145,17 +145,17 @@ describe('动作分类', () => {
       expect(action.side).toBe('host');
       expect(action.class).not.toBe('render');
     }
-    for (const name of ['chart.set_symbol', 'chart.set_timeframe', 'chart.open_intraday', 'chart.close_intraday', 'chart.apply_script', 'chart.add_drawing', 'chart.update_drawing', 'chart.remove_drawing']) {
+    for (const name of ['chart.set_instrument', 'chart.set_timeframe', 'chart.open_intraday', 'chart.close_intraday', 'chart.apply_script', 'chart.add_drawing', 'chart.update_drawing', 'chart.remove_drawing']) {
       expect(byName.get(name)?.class).toBe('display');
       expect(byName.get(name)?.displayAt).toBe('chart');
     }
-    for (const name of ['chart.list', 'chart.get_state', 'chart.run_script', 'chart.bars']) {
+    for (const name of ['chart.list', 'chart.get_state', 'chart.run_script', 'chart.read_bars']) {
       expect(byName.get(name)?.class).toBe('headless');
       expect(byName.get(name)?.displayAt).toBeUndefined();
     }
-    expect(byName.get('chart.set_symbol')?.idempotency).toBe('mutable');
+    expect(byName.get('chart.set_instrument')?.idempotency).toBe('mutable');
     expect(byName.get('chart.run_script')?.idempotency).toBe('pure');
-    expect(byName.get('chart.bars')?.idempotency).toBe('pure');
+    expect(byName.get('chart.read_bars')?.idempotency).toBe('pure');
     // 分时动作要能只靠动作面被 agent 用起来:参数/返回/示例/错误/联动都在。
     for (const name of ['chart.open_intraday', 'chart.close_intraday']) {
       const action = byName.get(name);
@@ -172,9 +172,9 @@ describe('chart.list / chart.get_state', () => {
   it('列出图并指出当前图', async () => {
     const { run } = harness();
     await expect(run('chart.list')).resolves.toMatchObject({
-      active: 'main',
-      charts: [{ slug: 'main' }],
-      open: ['main'],
+      activeChartSlug: 'main',
+      charts: [{ chartSlug: 'main' }],
+      openChartSlugs: ['main'],
     });
   });
 
@@ -182,7 +182,7 @@ describe('chart.list / chart.get_state', () => {
     const { run } = harness();
     const state = await run('chart.get_state') as Record<string, unknown>;
     expect(state).toMatchObject({
-      chart: 'main',
+      chartSlug: 'main',
       revision: 0,
       source: 'default',
       sourceKind: 'host',
@@ -203,14 +203,14 @@ describe('chart.list / chart.get_state', () => {
   });
 });
 
-describe('chart.set_symbol / chart.set_timeframe', () => {
+describe('chart.set_instrument / chart.set_timeframe', () => {
   it('提交到 chart.json 并推进 revision', async () => {
     const { run } = harness();
     const before = await store.load();
     if (!before.ok) throw new Error('初始文档读不出来');
 
-    await expect(run('chart.set_symbol', { venue: 'tencent', ticker: '600519' }))
-      .resolves.toMatchObject({ chart: 'main', instrument: { venue: 'tencent', ticker: '600519' } });
+    await expect(run('chart.set_instrument', { instrument: { venue: 'tencent', ticker: '600519' } }))
+      .resolves.toMatchObject({ chartSlug: 'main', instrument: { venue: 'tencent', ticker: '600519' } });
 
     const after = await store.load();
     if (!after.ok) throw new Error('提交后文档读不出来');
@@ -253,7 +253,7 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
 
   it('标的写法不认识 → bad-args,文档一个字节不动', async () => {
     const { run, failureOf } = harness();
-    const failure = await failureOf(run('chart.set_symbol', { ticker: 'BTCUSDT' }));
+    const failure = await failureOf(run('chart.set_instrument', { instrument: { ticker: 'BTCUSDT' } }));
     expect(failure.code).toBe('bad-args');
     expect(failure.message).toContain('venue');
     const after = await store.load();
@@ -265,7 +265,7 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
 
   it('不存在的图 → bad-args,并列出可用的 slug', async () => {
     const { run, failureOf } = harness();
-    const failure = await failureOf(run('chart.set_symbol', { chart: 'nope', venue: 'binance', ticker: 'ETHUSDT' }));
+    const failure = await failureOf(run('chart.set_instrument', { chartSlug: 'nope', instrument: { venue: 'binance', ticker: 'ETHUSDT' } }));
     expect(failure.code).toBe('bad-args');
     expect(failure.message).toContain('nope');
     expect(failure.message).toContain('main');
@@ -308,7 +308,7 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
       },
     };
     const { run } = harness({ store: racing });
-    await expect(run('chart.set_symbol', { venue: 'binance', ticker: 'ETHUSDT' }))
+    await expect(run('chart.set_instrument', { instrument: { venue: 'binance', ticker: 'ETHUSDT' } }))
       .resolves.toMatchObject({ instrument: { venue: 'binance', ticker: 'ETHUSDT' } });
     const after = await store.load();
     if (!after.ok) throw new Error('文档读不出来');
@@ -325,7 +325,7 @@ describe('chart.open_intraday / chart.close_intraday', () => {
 
     const opened = await run('chart.open_intraday');
     expect(opened).toMatchObject({
-      chart: 'main',
+      chartSlug: 'main',
       priceStyle: 'dsh-intraday',
       timeframe: '1m',
       previous: { priceStyle: 'line', timeframe: '1d' },
@@ -342,7 +342,7 @@ describe('chart.open_intraday / chart.close_intraday', () => {
     expect(inIntraday['intradayPrevious']).toEqual({ priceStyle: 'line', timeframe: 'D' });
 
     const closed = await run('chart.close_intraday');
-    expect(closed).toMatchObject({ chart: 'main', priceStyle: 'line', timeframe: '1d' });
+    expect(closed).toMatchObject({ chartSlug: 'main', priceStyle: 'line', timeframe: '1d' });
 
     after = await store.load();
     if (!after.ok) throw new Error('恢复后文档读不出来');
@@ -406,9 +406,9 @@ describe('chart.run_script', () => {
   it('用宿主行情跑脚本并投影', async () => {
     const feed = fakeFeed();
     const { run } = harness({ feed });
-    const result = await run('chart.run_script', { source: 'plot(ta.ema(close, 20))', last: 5 });
+    const result = await run('chart.run_script', { scriptSource: 'plot(ta.ema(close, 20))', lastBars: 5 });
     expect(result).toMatchObject({
-      chart: 'main',
+      chartSlug: 'main',
       instrument: DEFAULT_CHART_DOCUMENT.instrument,
       bars: 2,
       series: [{ title: 'EMA', tail: [1, 2] }],
@@ -424,7 +424,7 @@ describe('chart.run_script', () => {
 
   it('未请求的可选输出不产生 undefined 键（工具结果必须是无损 JSON）', async () => {
     const { run } = harness();
-    const result = await run('chart.run_script', { source: 'plot(close)' });
+    const result = await run('chart.run_script', { scriptSource: 'plot(close)' });
     expect(() => assertLosslessJson(result)).not.toThrow();
   });
 
@@ -432,13 +432,13 @@ describe('chart.run_script', () => {
     await store.commit({ instrument: { venue: 'tencent', ticker: '600519' } }, 0);
     const feed = fakeFeed();
     const { run } = harness({ feed });
-    await run('chart.run_script', { source: 'plot(close)' });
+    await run('chart.run_script', { scriptSource: 'plot(close)' });
     expect(feed.calls[0]).toMatchObject({ venue: 'tencent', ticker: '600519' });
   });
 
   it('没有 pine 引擎 → engine-missing(不是脚本错误)', async () => {
     const { run, failureOf } = harness({ withEngine: false });
-    const failure = await failureOf(run('chart.run_script', { source: 'plot(close)' }));
+    const failure = await failureOf(run('chart.run_script', { scriptSource: 'plot(close)' }));
     expect(failure.code).toBe('engine-missing');
   });
 
@@ -446,7 +446,7 @@ describe('chart.run_script', () => {
     const { run, failureOf } = harness({
       engine: { run: async () => { throw new Error('第 3 行:未声明变量'); } },
     });
-    const failure = await failureOf(run('chart.run_script', { source: 'bad()' }));
+    const failure = await failureOf(run('chart.run_script', { scriptSource: 'bad()' }));
     expect(failure.code).toBe('script-error');
     expect(failure.message).toContain('第 3 行');
   });
@@ -455,7 +455,7 @@ describe('chart.run_script', () => {
     const { run, failureOf } = harness({
       feed: fakeFeed(async () => { throw new FeedError('not-covered', '上游不认识这个 ticker'); }),
     });
-    const failure = await failureOf(run('chart.run_script', { source: 'plot(close)' }));
+    const failure = await failureOf(run('chart.run_script', { scriptSource: 'plot(close)' }));
     expect(failure.code).toBe('bad-args');
     expect(failure.message).toContain('上游不认识这个 ticker');
   });
@@ -464,20 +464,20 @@ describe('chart.run_script', () => {
     const { run, failureOf } = harness({
       feed: fakeFeed(async () => { throw new FeedError('upstream-error', '502'); }),
     });
-    const failure = await failureOf(run('chart.run_script', { source: 'plot(close)' }));
+    const failure = await failureOf(run('chart.run_script', { scriptSource: 'plot(close)' }));
     expect(failure.code).toBe('data-unavailable');
   });
 
   it('空 bars → data-unavailable,不把「没数据」伪装成一次成功的空投影', async () => {
     const { run, failureOf } = harness({ feed: fakeFeed(async () => ({ bars: [], asOf: 1 })) });
-    const failure = await failureOf(run('chart.run_script', { source: 'plot(close)' }));
+    const failure = await failureOf(run('chart.run_script', { scriptSource: 'plot(close)' }));
     expect(failure.code).toBe('data-unavailable');
   });
 
   it('last 越界由预校验/动作拒绝', async () => {
     const { run, failureOf } = harness();
-    expect((await failureOf(run('chart.run_script', { source: 'x', last: 0 }))).code).toBe('bad-args');
-    expect((await failureOf(run('chart.run_script', { source: 'x', last: 501 }))).code).toBe('bad-args');
+    expect((await failureOf(run('chart.run_script', { scriptSource: 'x', lastBars: 0 }))).code).toBe('bad-args');
+    expect((await failureOf(run('chart.run_script', { scriptSource: 'x', lastBars: 501 }))).code).toBe('bad-args');
   });
 });
 
@@ -488,16 +488,16 @@ describe('chart.apply_script', () => {
     if (!before.ok) throw new Error('初始文档读不出来');
 
     const result = await run('chart.apply_script', {
-      source: 'plot(ta.ema(close, 20))',
+      scriptSource: 'plot(ta.ema(close, 20))',
       title: 'EMA',
-    }) as { revision: number; study: string };
+    }) as { revision: number; studyId: string };
 
     expect(result.revision).toBe(before.doc.revision + 1);
     const after = await store.load();
     if (!after.ok) throw new Error('提交后文档读不出来');
     expect(after.doc.studies).toHaveLength(1);
     expect(after.doc.studies[0]).toMatchObject({
-      id: result.study,
+      id: result.studyId,
       language: 'pine',
       title: 'EMA',
       source: 'plot(ta.ema(close, 20))',
@@ -511,7 +511,7 @@ describe('chart.apply_script', () => {
     const { run, failureOf } = harness({
       engine: { run: async () => { throw new Error('第 3 行:未声明变量'); } },
     });
-    const failure = await failureOf(run('chart.apply_script', { source: 'bad()' }));
+    const failure = await failureOf(run('chart.apply_script', { scriptSource: 'bad()' }));
     expect(failure.code).toBe('script-error');
     const after = await store.load();
     if (!after.ok) throw new Error('文档读不出来');
@@ -521,7 +521,7 @@ describe('chart.apply_script', () => {
 
   it('标题缺省取第一条 plot 的标题', async () => {
     const { run } = harness();
-    await run('chart.apply_script', { source: 'plot(close)' });
+    await run('chart.apply_script', { scriptSource: 'plot(close)' });
     const after = await store.load();
     if (!after.ok) throw new Error('文档读不出来');
     expect(after.doc.studies[0]?.title).toBe('EMA');
@@ -556,7 +556,7 @@ describe('chart.apply_script', () => {
       },
     };
     const { run, failureOf } = harness({ store: racing });
-    const failure = await failureOf(run('chart.apply_script', { source: 'plot(ta.ema(close, 20))' }));
+    const failure = await failureOf(run('chart.apply_script', { scriptSource: 'plot(ta.ema(close, 20))' }));
     expect(failure.code).toBe('stale-revision');
     const after = await store.load();
     if (!after.ok) throw new Error('文档读不出来');
@@ -570,32 +570,32 @@ describe('画线动作', () => {
   async function add(
     run: (name: string, args?: unknown) => Promise<unknown>,
     args: Record<string, unknown> = {},
-  ): Promise<{ revision: number; drawing: Drawing }> {
+  ): Promise<{ revision: number; drawing: Omit<Drawing, 'id' | 'type'> & { drawingId: string; drawingType: string } }> {
     return await run('chart.add_drawing', {
-      type: 'trendline',
+      drawingType: 'trendline',
       points: TWO_POINTS,
       ...args,
-    }) as { revision: number; drawing: Drawing };
+    }) as { revision: number; drawing: Omit<Drawing, 'id' | 'type'> & { drawingId: string; drawingType: string } };
   }
 
-  it('chart.bars 默认 30 根;offset 往更早翻页;越界拒绝', async () => {
+  it('chart.read_bars 默认 30 根;offset 往更早翻页;越界拒绝', async () => {
     const bars = Array.from({ length: 100 }, (_, index) => ({
       time: index, open: 1, high: 2, low: 0.5, close: 1.5,
     }));
     // 真行情面按 limit 截断;替身照做,offset 的切片才和线上一致。
     const feed = fakeFeed(async (query) => ({ bars: bars.slice(-(query.limit ?? 30)), asOf: 1 }));
     const { run, failureOf } = harness({ feed });
-    const first = await run('chart.bars') as { bars: Array<{ time: number }>; count: number; limit: number };
-    expect(first).toMatchObject({ chart: 'main', count: 30, limit: 30 });
+    const first = await run('chart.read_bars') as { bars: Array<{ time: number }>; count: number; limit: number };
+    expect(first).toMatchObject({ chartSlug: 'main', count: 30, limit: 30 });
     expect(first.bars.at(-1)?.time).toBe(99);
     expect(feed.calls[0]).toMatchObject({ limit: 30 });
 
-    const older = await run('chart.bars', { limit: 10, offset: 10 }) as { bars: Array<{ time: number }> };
+    const older = await run('chart.read_bars', { limit: 10, barOffset: 10 }) as { bars: Array<{ time: number }> };
     expect(older.bars.map((bar) => bar.time)).toEqual([80, 81, 82, 83, 84, 85, 86, 87, 88, 89]);
     expect(feed.calls[1]).toMatchObject({ limit: 20 });
 
-    expect((await failureOf(run('chart.bars', { limit: 0 }))).code).toBe('bad-args');
-    expect((await failureOf(run('chart.bars', { limit: 201 }))).code).toBe('bad-args');
+    expect((await failureOf(run('chart.read_bars', { limit: 0 }))).code).toBe('bad-args');
+    expect((await failureOf(run('chart.read_bars', { limit: 201 }))).code).toBe('bad-args');
   });
 
   it('加一条:落盘、返回 id 与 revision', async () => {
@@ -607,7 +607,7 @@ describe('画线动作', () => {
     const after = await store.load();
     if (!after.ok) throw new Error('提交后文档读不出来');
     expect(after.doc.drawings).toEqual([{
-      id: result.drawing.id,
+      id: result.drawing.drawingId,
       type: 'trendline',
       points: TWO_POINTS,
       label: 'A-B',
@@ -621,10 +621,10 @@ describe('画线动作', () => {
     const { run } = harness();
     const added = await add(run, { label: 'C' });
     const result = await run('chart.update_drawing', {
-      id: added.drawing.id,
+      drawingId: added.drawing.drawingId,
       points: [{ time: 3000, price: 48 }],
       color: '#0000ff',
-    }) as { revision: number; drawing: Drawing };
+    }) as { revision: number; drawing: Omit<Drawing, 'id' | 'type'> & { drawingId: string; drawingType: string } };
     expect(result.drawing.points).toEqual([{ time: 3000, price: 48 }]);
     expect(result.drawing.label).toBe('C');
     expect(result.drawing.style).toEqual({ color: '#0000ff' });
@@ -634,7 +634,7 @@ describe('画线动作', () => {
   it('label 空串摘掉标注', async () => {
     const { run } = harness();
     const added = await add(run, { label: 'A-B' });
-    const result = await run('chart.update_drawing', { id: added.drawing.id, label: '' }) as { drawing: Drawing };
+    const result = await run('chart.update_drawing', { drawingId: added.drawing.drawingId, label: '' }) as { drawing: Omit<Drawing, 'id' | 'type'> & { drawingId: string; drawingType: string } };
     expect(result.drawing.label).toBeUndefined();
   });
 
@@ -643,16 +643,16 @@ describe('画线动作', () => {
     const first = await add(run, { label: 'A-B' });
     await add(run, { points: [{ time: 3000, price: 9 }], label: 'C' });
 
-    const result = await run('chart.remove_drawing', { id: first.drawing.id }) as { removed: string };
-    expect(result.removed).toBe(first.drawing.id);
+    const result = await run('chart.remove_drawing', { drawingId: first.drawing.drawingId }) as { drawingId: string };
+    expect(result.drawingId).toBe(first.drawing.drawingId);
     let after = await store.load();
     if (!after.ok) throw new Error('文档读不出来');
     expect(after.doc.drawings).toHaveLength(1);
     expect(after.doc.drawings[0]?.label).toBe('C');
 
     const revision = after.doc.revision;
-    expect((await failureOf(run('chart.remove_drawing', { id: 'nope' }))).code).toBe('bad-args');
-    expect((await failureOf(run('chart.update_drawing', { id: 'nope', color: '#fff' }))).code).toBe('bad-args');
+    expect((await failureOf(run('chart.remove_drawing', { drawingId: 'nope' }))).code).toBe('bad-args');
+    expect((await failureOf(run('chart.update_drawing', { drawingId: 'nope', color: '#fff' }))).code).toBe('bad-args');
     after = await store.load();
     if (!after.ok) throw new Error('文档读不出来');
     expect(after.doc.revision).toBe(revision);
@@ -660,9 +660,9 @@ describe('画线动作', () => {
 
   it('非法锚点 → bad-args,文档不动', async () => {
     const { run, failureOf } = harness();
-    expect((await failureOf(run('chart.add_drawing', { type: 'trendline', points: [] }))).code).toBe('bad-args');
-    expect((await failureOf(run('chart.add_drawing', { type: 'trendline', points: [{ time: 1, price: 0 }] }))).code).toBe('bad-args');
-    expect((await failureOf(run('chart.update_drawing', { id: 'x' }))).code).toBe('bad-args');
+    expect((await failureOf(run('chart.add_drawing', { drawingType: 'trendline', points: [] }))).code).toBe('bad-args');
+    expect((await failureOf(run('chart.add_drawing', { drawingType: 'trendline', points: [{ time: 1, price: 0 }] }))).code).toBe('bad-args');
+    expect((await failureOf(run('chart.update_drawing', { drawingId: 'x' }))).code).toBe('bad-args');
     const after = await store.load();
     if (!after.ok) throw new Error('文档读不出来');
     expect(after.doc.drawings).toHaveLength(0);
@@ -690,12 +690,12 @@ describe('画线动作', () => {
     const added = await add(run);
     const after = await store.load();
     if (!after.ok) throw new Error('文档读不出来');
-    expect(after.doc.drawings.map((drawing) => drawing.id)).toEqual(['other', added.drawing.id]);
+    expect(after.doc.drawings.map((drawing) => drawing.id)).toEqual(['other', added.drawing.drawingId]);
   });
 });
 
 describe('后台执行不需要页面', () => {
-  it('broker 没有客户端面时 chart.set_symbol 照常落盘', async () => {
+  it('broker 没有客户端面时 chart.set_instrument 照常落盘', async () => {
     const registry = createActionRegistry();
     registerChartDocumentActions({
       registry,
@@ -709,7 +709,7 @@ describe('后台执行不需要页面', () => {
 
     const result = await invoke(
       broker,
-      { name: 'chart.set_symbol', args: { venue: 'binance', ticker: 'ETHUSDT' } },
+      { name: 'chart.set_instrument', args: { instrument: { venue: 'binance', ticker: 'ETHUSDT' } } },
       { sessionId: 'session-a' },
     );
     expect(result.ok).toBe(true);
@@ -744,11 +744,11 @@ describe('图表动作按调用方 agent session 解析当前图', () => {
         return action.run({}, { sessionId });
       };
 
-      await expect(run('chart.list', 'session-a')).resolves.toMatchObject({ open: [first], active: first });
-      await expect(run('chart.list', 'session-b')).resolves.toMatchObject({ open: [second], active: second });
+      await expect(run('chart.list', 'session-a')).resolves.toMatchObject({ openChartSlugs: [first], activeChartSlug: first });
+      await expect(run('chart.list', 'session-b')).resolves.toMatchObject({ openChartSlugs: [second], activeChartSlug: second });
       // 省略 chart 的文档动作也必须落在本会话自己的当前图上，不能落到别的会话。
-      await expect(run('chart.get_state', 'session-b')).resolves.toMatchObject({ chart: second });
-      await expect(run('chart.get_state', 'session-a')).resolves.toMatchObject({ chart: first });
+      await expect(run('chart.get_state', 'session-b')).resolves.toMatchObject({ chartSlug: second });
+      await expect(run('chart.get_state', 'session-a')).resolves.toMatchObject({ chartSlug: first });
     } finally {
       await rm(root, { recursive: true, force: true });
     }

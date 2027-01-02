@@ -23,7 +23,7 @@ import { areaOf, tickerHintOf, tickerOf } from './ticker.ts';
  * @param token - 每次读取现解一次 Token。
  * @returns dataset。
  */
-export function companyProfileDataset(token: () => Promise<string>): DatasetProvider {
+export function companyProfileDataset(token: (workspace?: string) => Promise<string>): DatasetProvider {
   return {
     id: COMPANY_PROFILE_DATASET,
     plugin: PLUGIN_NAME,
@@ -52,7 +52,7 @@ export function companyProfileDataset(token: () => Promise<string>): DatasetProv
       const data = await callLixinger(ctx, {
         path: AREA_PATHS[area].profile,
         body: { stockCodes: [ticker] },
-        token: await token(),
+        token: await token(ctx.workspace),
         what: '理杏仁公司资料',
       });
       if (!Array.isArray(data)) {

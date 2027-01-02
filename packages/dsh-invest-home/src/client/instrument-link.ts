@@ -1,3 +1,4 @@
+import { ashareExchangeOf } from 'dsh-invest/identity';
 import type { HomeOpenTarget } from '../shared/cards.ts';
 /**
  * 热榜行 → 标的详情的身份映射。
@@ -11,18 +12,18 @@ import type { HomeOpenTarget } from '../shared/cards.ts';
 /**
  * 6 位 A 股代码 → 可打开的标的。
  *
- * `market` 来自同花顺行（`sh` / `sz` / `bj`）。有它就拼 `tencent:<交易所><code>`
- * （腾讯的 fqkline 比东财 push2his 稳定，详情 tab 的东财 dataset 由核心归一）；
- * **没有就不猜交易所**，返回裸代码，由核心按目录解析成真实 venue + ticker。
+ * 人气榜只含 A 股，快照缺交易所时可以按股票号段补齐。详情图不能用裸代码取数。
  * @param code - 6 位代码。
  * @param market - 上游给的交易所。
- * @returns 结构化目标（`tencent:<exchange><code>` 或裸代码），或 undefined（不是 6 位代码）。
+ * @returns 腾讯行情目标，无法确定交易所时不提供跳转。
  */
 export function aShareInstrumentOf(code: string, market?: string): HomeOpenTarget | undefined {
   const text = code.trim();
   if (!/^\d{6}$/.test(text)) return undefined;
-  const exchange = market === 'sh' || market === 'sz' || market === 'bj' ? market : undefined;
-  if (exchange === undefined) return { ticker: text };
+  const exchange = market === 'sh' || market === 'sz' || market === 'bj'
+    ? market
+    : ashareExchangeOf(text)?.toLowerCase();
+  if (exchange === undefined) return undefined;
   const ticker = `${exchange}${text}`;
   return { venue: 'tencent', ticker };
 }

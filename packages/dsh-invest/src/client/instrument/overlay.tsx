@@ -1,29 +1,34 @@
-/**
- * `shell.overlay` 里的全屏详情浮层。
- *
- * 实例懒创建；创建后 View 常驻，关闭只加 `hidden`（CSS display:none），
- * Vela 与指标状态都保留。键盘层由 View 自己的 `useModalLayer` 负责。
- *
- * @module dsh-invest/client/instrument/overlay
- */
+/** 全局详情关闭时保留 View 与图表实例，仅将它们的容器从文档移出。 */
+import { useCallback, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { PageOrModal } from '../pages/page-or-modal.tsx';
+import { preferSymbolSearchPage } from '../symbol-search/surface.tsx';
+import type { InstrumentDetailFace } from './types.ts';
 
-import { createElement, useSyncExternalStore, type ReactNode } from 'react';
-import type { InstrumentDetailFace, InstrumentDetailSnapshot } from './types.ts';
-
-const EMPTY: InstrumentDetailSnapshot | undefined = undefined;
-
-/**
- * 浮层宿主。
- * @param props.face - 服务面。
- * @returns 浮层节点；还没有全局实例时为 null。
- */
+/** shell.overlay 中的全局标的详情。 */
 export function InstrumentDetailOverlay({ face }: { readonly face: InstrumentDetailFace }): ReactNode {
-  const snapshot = useSyncExternalStore(face.subscribe, () => face.getSnapshot() ?? EMPTY);
+  const snapshot = useSyncExternalStore(face.subscribe, face.getSnapshot);
   const instance = face.global();
-  if (instance === undefined) return null;
-  return createElement('div', {
-    className: 'dsh-invest-instrument-overlay',
-    'data-testid': 'instrument-detail-overlay',
-    hidden: snapshot?.visible !== true,
-  }, createElement(instance.View));
+  const [host] = useState(() => {
+    const node = document.createElement('div');
+    node.className = 'dsh-invest-instrument-overlay';
+    node.dataset['testid'] = 'instrument-detail-overlay';
+    return node;
+  });
+  const attach = useCallback((element: HTMLDivElement | null) => {
+    if (element) element.append(host);
+    else host.remove();
+  }, [host]);
+  if (!instance) return null;
+  return (
+    <>
+      {createPortal(<instance.View />, host)}
+      {snapshot?.visible && (
+        <PageOrModal narrow={preferSymbolSearchPage()} title={snapshot.target.ticker}
+          className="dsh-invest-detail-modal" onClose={() => instance.controller.back()}>
+          <div ref={attach} style={{ display: 'contents' }} />
+        </PageOrModal>
+      )}
+    </>
+  );
 }

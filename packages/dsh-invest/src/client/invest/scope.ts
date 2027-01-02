@@ -70,9 +70,7 @@ export function sessionScope(sessionId: string, workspaceId: string | null = nul
 /**
  * 作用域的稳定键。
  *
- * 用它做 `Map` 的键与持久化记录的键 —— 注意**它不能直接当 storage domain 的记录键**:
- * 那个键受 `[a-zA-Z0-9_-]+` 限制,而这里有 `:`。落盘时还要过一次编码
- * (见 `host/storage/shape.ts` 的 `toRecordKey`)。
+ * 键包含冒号，若持久化介质限制键的字符集，写入前需编码。
  * @param scope - 作用域。
  * @returns 稳定字符串。
  */

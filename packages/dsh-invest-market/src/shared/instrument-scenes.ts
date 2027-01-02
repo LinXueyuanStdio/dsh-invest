@@ -11,6 +11,7 @@
 
 import type { SceneDeclaration } from 'dsh-invest';
 import { scenePath } from './scene-title.ts';
+import { companyParamsOf, indexCodeOfInstrument, sectorParamsOf } from './stock-identity.ts';
 
 /** 指数成分股。 */
 export const SCENE_INDEX_CONSTITUENTS = 'instrument:index-constituents';
@@ -40,6 +41,7 @@ export const SCENE_STOCK_OWNERSHIP = 'instrument:stock-ownership';
 export const SCENE_STOCK_FUND_FLOW = 'instrument:stock-fund-flow';
 /** 期权链。 */
 export const SCENE_OPTION_CHAIN = 'instrument:option-chain';
+export const SCENE_BOARD_QUOTE = 'instrument:board-quote';
 /** 板块成分。 */
 export const SCENE_BOARD_MEMBERS = 'instrument:board-members';
 /** 股本变动。 */
@@ -386,6 +388,7 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_FINANCIALS,
+    instrumentSections: { financials: companyParamsOf },
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('index', { zh: '个股财务', en: 'Company financials' }),
     validate: validateFinancials,
@@ -417,12 +420,19 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_STOCK_SECTORS,
+    instrumentSections: { themes: sectorParamsOf, industry: sectorParamsOf },
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('index', { zh: '个股所属板块', en: 'Stock sectors' }),
     validate: validateStockSectors,
   },
   {
     id: SCENE_STOCK_RESEARCH,
+    instrumentSections: {
+      reports(symbol, limit) {
+        const stock = symbol.market === 'stock' && sectorParamsOf(symbol);
+        return stock ? { ...stock, limit } : undefined;
+      },
+    },
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('index', { zh: '个股研报', en: 'Stock research' }),
     validate: validateStockResearch,
@@ -447,6 +457,23 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
     validate: validateOptionChain,
   },
   {
+    id: SCENE_BOARD_QUOTE,
+    version: INSTRUMENT_SCENE_VERSION,
+    title: scenePath('index', { zh: '板块报价', en: 'Board quote' }),
+    validate(data) {
+      if (!isRecord(data) || !isText(data['code']) || !isText(data['name']) ||
+        !isNumber(data['changePct'])) return '缺少板块代码、名称或涨跌幅';
+      for (const key of ['price', 'amount', 'leaderPct']) {
+        const result = optionalNumber(data, key);
+        if (result !== true) return result;
+      }
+      if (data['leader'] !== undefined && !isText(data['leader'])) return '无效的领涨股名称';
+      const ticker = data['leaderTicker'];
+      if (ticker !== undefined && (typeof ticker !== 'string' || !/^\d{6}$/.test(ticker))) return '无效的领涨股代码';
+      return true;
+    },
+  },
+  {
     id: SCENE_BOARD_MEMBERS,
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('index', { zh: '板块成分', en: 'Board members' }),
@@ -460,6 +487,7 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_COMPANY_FUNDAMENTAL,
+    instrumentSections: { valuation: companyParamsOf },
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('index', { zh: '个股估值', en: 'Company valuation' }),
     validate: validateCompanyFundamental,
@@ -467,6 +495,13 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_TRACKING_FUND,
+    instrumentSections: {
+      related(symbol) {
+        if (symbol.market !== 'stock' || !['tencent.index', 'eastmoney.index'].includes(symbol.venue)) return undefined;
+        const index = indexCodeOfInstrument(symbol);
+        return index ? { index } : undefined;
+      },
+    },
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('index', { zh: '关联 ETF', en: 'Tracking funds' }),
     validate: validateTrackingFund,

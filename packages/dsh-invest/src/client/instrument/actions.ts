@@ -34,12 +34,12 @@ function openInput(args: unknown): InstrumentDetailOpenInput {
   if (typeof args !== 'object' || args === null || Array.isArray(args)) return {};
   const record = args as Record<string, unknown>;
   const input: InstrumentDetailOpenInput = {
-    ...(stringArg(args, 'template') === undefined ? {} : { template: stringArg(args, 'template')! }),
-    ...(stringArg(args, 'tab') === undefined ? {} : { tab: stringArg(args, 'tab')! }),
-    ...(stringArg(args, 'venue') === undefined ? {} : { venue: stringArg(args, 'venue')! }),
-    ...(stringArg(args, 'ticker') === undefined ? {} : { ticker: stringArg(args, 'ticker')! }),
-    ...(stringArg(args, 'market') === undefined ? {} : { market: stringArg(args, 'market')! }),
-    ...(stringArg(args, 'provider') === undefined ? {} : { provider: stringArg(args, 'provider')! }),
+    ...(stringArg(args, 'templateId') === undefined ? {} : { template: stringArg(args, 'templateId')! }),
+    ...(stringArg(args, 'tabId') === undefined ? {} : { tab: stringArg(args, 'tabId')! }),
+    ...(stringArg(record.instrument, 'venue') === undefined ? {} : { venue: stringArg(record.instrument, 'venue')! }),
+    ...(stringArg(record.instrument, 'ticker') === undefined ? {} : { ticker: stringArg(record.instrument, 'ticker')! }),
+    ...(stringArg(record.instrument, 'market') === undefined ? {} : { market: stringArg(record.instrument, 'market')! }),
+    ...(stringArg(args, 'providerId') === undefined ? {} : { provider: stringArg(args, 'providerId')! }),
     ...(stringArg(args, 'name') === undefined ? {} : { name: stringArg(args, 'name')! }),
     ...(stringArg(args, 'code') === undefined ? {} : { code: stringArg(args, 'code')! }),
   };
@@ -57,12 +57,15 @@ function definitions(face: InstrumentDetailFace): InvestAction[] {
       args: {
         type: 'object',
         properties: {
-          venue: { type: 'string', description: '行情 venue（结构化身份；有 ticker 时必填）' },
-          ticker: { type: 'string', description: '源侧 ticker（结构化身份，必填）' },
-          market: { type: 'string', description: '规范市场键（结构化身份，可选）' },
-          template: { type: 'string', description: '显式模板 id（可选）' },
-          tab: { type: 'string', description: '初始 tab id（可选）' },
-          provider: { type: 'string', description: 'provider id（可选，裸 ticker 时帮助消歧）' },
+          instrument: { type: 'object', required: ['ticker'], properties: {
+            venue: { type: 'string', description: '行情 venue，已知时提供' },
+            ticker: { type: 'string', description: '源侧 ticker（结构化身份，必填）' },
+            market: { type: 'string', description: '规范市场键（结构化身份，可选）' },
+          } },
+          templateId: { type: 'string', description: '显式模板 id（可选）' },
+          tabId: { type: 'string', description: '初始 tab id（可选）' },
+          name: { type: 'string' }, code: { type: 'string' }, assetClass: { type: 'string' },
+          providerId: { type: 'string', description: 'provider id（可选，裸 ticker 时帮助消歧）' },
         },
       },
       idempotency: 'mutable',
@@ -70,7 +73,7 @@ function definitions(face: InstrumentDetailFace): InvestAction[] {
       async run(args) {
         const result = await face.open(openInput(args));
         if (!result.ok) throw codedError(result.code, result.message);
-        return result;
+        return { ok: true, instanceId: result.instanceId, templateId: result.template };
       },
     },
     {
@@ -96,9 +99,17 @@ function definitions(face: InstrumentDetailFace): InvestAction[] {
       timeoutMs: 10_000,
       async run() {
         const instance = requireInstance(face);
+        const { id, target, symbols, template, tab, tabs, ...snapshot } = instance.controller.getSnapshot();
+        const { venue, market, ticker, provider, ...metadata } = target;
         return {
-          snapshot: instance.controller.getSnapshot(),
-          chart: instance.controller.getChartPort()?.getState() ?? null,
+          snapshot: {
+            ...snapshot, ...metadata, instanceId: id, providerId: provider,
+            instrument: { venue, market, ticker },
+            instruments: symbols.map(item => ({ venue: item.venue, market: item.market, ticker: item.ticker })),
+            templateId: template.id, resolvedBy: template.resolvedBy, templateStatus: template.status,
+            tabId: tab, tabs: tabs.map(({ id: tabId, ...info }) => ({ tabId, ...info })),
+          },
+          chartState: instance.controller.getChartPort()?.getState() ?? null,
         };
       },
     },
@@ -109,19 +120,19 @@ function definitions(face: InstrumentDetailFace): InvestAction[] {
       title: '切换当前/聚焦详情实例的活动 tab',
       args: {
         type: 'object',
-        required: ['tab'],
-        properties: { tab: { type: 'string' } },
+        required: ['tabId'],
+        properties: { tabId: { type: 'string' } },
       },
       idempotency: 'mutable',
       timeoutMs: 10_000,
       async run(args) {
-        const tab = stringArg(args, 'tab');
-        if (tab === undefined) throw codedError('bad-args', 'tab 不能为空');
+        const tab = stringArg(args, 'tabId');
+        if (tab === undefined) throw codedError('bad-args', 'tabId 不能为空');
         const instance = requireInstance(face);
         if (!instance.controller.setTab(tab)) {
           throw codedError('bad-args', `没有 tab '${tab}'（或它已是当前 tab）。`);
         }
-        return { tab };
+        return { tabId: tab };
       },
     },
   ];

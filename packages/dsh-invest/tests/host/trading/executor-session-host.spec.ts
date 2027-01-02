@@ -1361,3 +1361,82 @@ test('没有挂着的执行器时不提供表单与预览', async () => {
     accountId: ACCOUNT.accountId, ticker: 'BTC/USDT', side: 'buy', type: 'limit', qty: '1', price: '10',
   })).resolves.toBeNull();
 });
+
+test('列表汇总按会话账本去重，追加快照后只读取新增范围，停止时间取终态事件', async () => {
+  const reads: number[] = [];
+  const { host, persistence } = await rig({ wrap: source => ({
+    ...source, async read(id, options) {
+      if (options?.types) reads.push(options.fromSeq!);
+      return source.read(id, options);
+    },
+  }) });
+  const writer = await persistence.create({
+    ...header(), strategy: { strategyId: 's1', revision: 1, digest: 'test' },
+  });
+  const owner = { accountId: ACCOUNT.accountId, executorId: EXEC, source: 'session' };
+  const fill = { ...owner, orderId: 'order', fillId: 'f1', qty: 1, price: 10 };
+  await writer.append([
+    { v: 2, seq: 1, at: NOW, type: 'session/created', data: { by: 'human' } },
+    { v: 2, seq: 2, at: NOW + 1, type: 'session/started', data: { by: 'human' } },
+    { v: 2, seq: 3, at: NOW + 2, type: 'order/intent', data: { ...owner, clientOrderId: 'c1', status: 'intent' } },
+    { v: 2, seq: 4, at: NOW + 3, type: 'order/ack', data: { ...owner, clientOrderId: 'c1', status: 'ack' } },
+    { v: 2, seq: 5, at: NOW + 4, type: 'fill/fill', data: fill },
+  ]);
+  const first = (await host.list({ figures: true }))[0]!;
+  expect(first.startedAt).toBe(NOW + 1);
+  expect(first.metrics).toEqual({ orders: 1, trades: 1 });
+  expect(await host.list({ figures: true })).toEqual([first]);
+  await writer.append([
+    { v: 2, seq: 6, at: NOW + 5, type: 'fill/fill', data: { ...fill, fee: 1 } },
+    { v: 2, seq: 7, at: NOW + 6, type: 'fill/fill', data: { ...fill, fillId: 'f2' } },
+    { v: 2, seq: 8, at: NOW + 7, type: 'book/snapshot', data: {
+      ...owner, source: 'venue', positions: [], balances: { equity: 9900, currency: 'USDT' },
+    } },
+    { v: 2, seq: 9, at: NOW + 8, type: 'session/stopped', data: { reason: 'done' } },
+  ]);
+  await writer.close();
+  expect((await host.list({ figures: true }))[0]).toMatchObject({
+    startedAt: NOW + 1, stoppedAt: NOW + 8, metrics: { orders: 1, trades: 2, pnl: -100, pnlPct: -1, currency: 'USDT' },
+  });
+  expect(reads).toEqual([1, 6]);
+});
+
+test('终态回测使用引擎结果与成交清单，不把成交数当成订单数', async () => {
+  const { host } = await rig();
+  await host.createTerminal({
+    ...header(), strategy: { strategyId: 's1', revision: 1, digest: 'test' },
+    accounts: [{ ...header().accounts[0]!, mode: 'backtest', initialCash: 1000 }],
+  }, {
+    title: 'Backtest',
+    events: [{ v: 2, type: 'plugin:backtest-result', ignorable: true, data: { pnl: 10, pnlPct: 1, trades: [{}, {}] } }],
+  });
+  expect((await host.list({ figures: true }))[0]).toMatchObject({
+    startedAt: NOW, stoppedAt: NOW, metrics: { orders: 0, trades: 2, pnl: 10, pnlPct: 1 },
+  });
+});
+
+test('模拟账户缺快照或币种不同不合计，全部同币后按合计初始资金计算收益率', async () => {
+  const { host, persistence } = await rig();
+  const account = header().accounts[0]!;
+  const writer = await persistence.create({
+    ...header(), strategy: { strategyId: 's1', revision: 1, digest: 'test' },
+    accounts: [
+      { ...account, initialCash: 1000 },
+      { ...account, accountId: 'other', executorId: 'paper:other:spot', initialCash: 3000 },
+    ],
+  });
+  const snapshot = (seq: number, accountId: string, currency: string, equity: number): ExecutorEvent => ({
+    seq, at: NOW + seq, v: 2, type: 'book/snapshot', data: {
+      accountId, executorId: accountId === 'other' ? 'paper:other:spot' : EXEC,
+      source: 'venue', balances: { currency, equity }, positions: [],
+    },
+  });
+  const metrics = async () => (await host.list({ figures: true }))[0]!.metrics;
+  await writer.append([snapshot(1, account.accountId, 'USDT', 1100)]);
+  expect(await metrics()).toEqual({ orders: 0, trades: 0 });
+  await writer.append([snapshot(2, 'other', 'BTC', 2)]);
+  expect(await metrics()).toEqual({ orders: 0, trades: 0 });
+  await writer.append([snapshot(3, 'other', 'USDT', 3100)]);
+  expect(await metrics()).toMatchObject({ pnl: 200, pnlPct: 5, currency: 'USDT' });
+  await writer.close();
+});

@@ -184,9 +184,10 @@ describe('失败分类', () => {
     await expect(read(history, {}, fake.port)).rejects.toMatchObject({ code: 'rate-limited' });
   });
 
-  it('5xx 是 upstream-error', async () => {
-    const fake = fakePort(() => ({ status: 503 }));
+  it.each([503, 508])('HTTP %i 是 upstream-error，不重复下载', async status => {
+    const fake = fakePort(() => ({ status }));
     await expect(read(history, {}, fake.port)).rejects.toMatchObject({ code: 'upstream-error' });
+    expect(fake.urls).toEqual([SWS_XLS_URL]);
   });
 
   it('没有字节是 upstream-error，不是空表', async () => {

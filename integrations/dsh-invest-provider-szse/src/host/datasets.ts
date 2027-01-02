@@ -125,7 +125,7 @@ function tabEntryOf(payload: unknown): Record<string, unknown> {
 function sharesOf(value: unknown, code: string): number {
   const text = typeof value === 'string' ? textOf(value) : '';
   const parsed = Number(text.replaceAll(',', ''));
-  if (text === '' || !Number.isFinite(parsed)) {
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(text) || !Number.isFinite(parsed)) {
     throw failed('upstream-error', `深交所 ETF ${code} 的份额不是数字：${String(value)}`);
   }
   return parsed;
@@ -139,8 +139,9 @@ export function parseSharesPage(payload: unknown, page: number): SzseSharesPage 
   const pagecount = metadata?.['pagecount'];
   const recordcount = metadata?.['recordcount'];
   if (typeof subname !== 'string' || !isDay(subname)
-    || typeof pagecount !== 'number' || !Number.isInteger(pagecount) || pagecount < 0
-    || typeof recordcount !== 'number' || !Number.isInteger(recordcount) || recordcount < 0) {
+    || typeof pagecount !== 'number' || !Number.isSafeInteger(pagecount) || pagecount < 0
+    || typeof recordcount !== 'number' || !Number.isSafeInteger(recordcount) || recordcount < 0
+    || (recordcount > 0 && pagecount === 0) || pagecount > Math.max(1, recordcount)) {
     throw failed('upstream-error', `深交所 ETF 份额第 ${page} 页的 metadata 不完整。`);
   }
   const data = entry['data'];
@@ -148,6 +149,9 @@ export function parseSharesPage(payload: unknown, page: number): SzseSharesPage 
     throw failed('upstream-error', `深交所 ETF 份额第 ${page} 页缺 data 数组。`);
   }
 
+  if (data.length > recordcount || (recordcount > 0 && data.length === 0)) {
+    throw failed('upstream-error', '深交所 ETF 份额页与声明的记录数不符。');
+  }
   const rows: SzseShareRow[] = [];
   for (const raw of data) {
     const row = recordOf(raw);
@@ -166,14 +170,16 @@ export function parseSharesPage(payload: unknown, page: number): SzseSharesPage 
 }
 
 /** 与目录共用深交所公开站点。部分网络会在 HTTPS 握手后直接断开。
- * 同一张表优先沿用第一页成功的站点，限流和取消不切换。 */
+ * 同一张表优先沿用第一页成功的站点，明确拒绝、限流或取消时不切换。 */
 async function report<T>(
   ctx: DatasetReadContext, bases: string[], url: (base: string) => string, parse: (body: unknown) => T,
 ): Promise<T> {
   for (const base of [...bases]) {
     ctx.signal.throwIfAborted();
+    let refused = false;
     try {
       const response = await ctx.port.fetchJson(url(base), { headers: { Referer: base + '/' } });
+      refused = [401, 403, 407, 412, 418, 451].includes(response.status);
       if (response.status === 429) throw failed('rate-limited', '深交所报表被限流（HTTP 429）。');
       if (response.status < 200 || response.status >= 300) throw failed('upstream-error', `深交所报表返回 HTTP ${response.status}。`);
       const result = parse(response.body);
@@ -182,7 +188,7 @@ async function report<T>(
       return result;
     } catch (error) {
       const code = recordOf(error)?.['code'];
-      if (code === 'rate-limited' || code === 'not-covered' || base === bases.at(-1)) throw error;
+      if (refused || code === 'rate-limited' || code === 'not-covered' || base === bases.at(-1)) throw error;
     }
   }
   throw failed('upstream-error', '深交所报表不可用。');
@@ -373,6 +379,9 @@ export function szseDatasets(options: { readonly now?: () => number } = {}): rea
       }
       if (rows.length !== first.recordcount) {
         throw failed('upstream-error', `深交所 ETF 份额只读到 ${rows.length} 行，自报 ${first.recordcount} 行。`);
+      }
+      if (new Set(rows.map((row) => row.code)).size !== rows.length) {
+        throw failed('upstream-error', '深交所 ETF 快照中有重复代码。');
       }
       return { date: first.subname, total: first.recordcount, rows };
     },

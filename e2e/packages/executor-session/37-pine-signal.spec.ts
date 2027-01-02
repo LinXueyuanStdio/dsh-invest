@@ -146,7 +146,7 @@ test.describe('US-PINE 策略种子 → 会话脚本 → market.pine 信号', ()
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-dsh-invest-token': value },
         body: JSON.stringify({
-          args: { strategyId: id, script: '//@version=6\nindicator("seed")\nplot((time / 60000) % 2 == 0 ? 1 : -1, title="signal")', timeframe: '1', plot: 'signal' },
+          args: { strategyId: id, script: '//@version=6\nindicator("seed")\nplot((time / 60000) % 2 == 0 ? 1 : -1, title="signal")', timeframe: '1', plotId: 'signal' },
           cwd,
           sessionId: session,
         }),
@@ -198,12 +198,12 @@ test.describe('US-PINE 策略种子 → 会话脚本 → market.pine 信号', ()
     const submit = async (name: string, args: Record<string, unknown>): Promise<void> => {
       const result = await action<ActionReceipt>(page, token, workspace, sessionId, 'executor.submit', {
         executorSessionId,
-        name,
+        actionName: name,
         target: { kind: 'compose' },
         actor: 'agent',
         agentSessionId: sessionId,
         admission: 'next-step',
-        args,
+        actionArgs: args,
       });
       const receipt = result.ok ? result.result : result;
       if (!receipt.ok) throw new Error(`executor.submit ${name} ${receipt.code ?? ''}: ${receipt.message ?? ''}`);
@@ -240,9 +240,7 @@ test.describe('US-PINE 策略种子 → 会话脚本 → market.pine 信号', ()
 
     const subscribed = await action<{ actionId?: string }>(page, token, workspace, sessionId, 'executor.subscribe', {
       executorSessionId,
-      agentSessionId: sessionId,
-      kind: 'dataset',
-      key: { dataset: 'dsh-invest:session-signals', params: { sessionId: executorSessionId } },
+      datasetId: 'dsh-invest:session-signals',
     });
     if (!subscribed.ok) throw new Error(`executor.subscribe ${subscribed.code ?? ''}: ${subscribed.message ?? ''}`);
     const subscribeActionId = subscribed.ok ? subscribed.result?.actionId : undefined;

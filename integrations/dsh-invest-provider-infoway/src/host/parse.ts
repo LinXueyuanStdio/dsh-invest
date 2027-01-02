@@ -217,17 +217,20 @@ export function rowsOf(data: unknown, symbol: string): readonly RawBarRow[] {
   if (!Array.isArray(data)) {
     throw new InfowayError('upstream-error', 'Infoway K 线的 data 不是数组');
   }
+  if (data.length && !data.some(isRecord)) throw new InfowayError('upstream-error', 'Infoway K 线缺少产品记录');
   const wanted = symbol.trim();
   for (const entry of data) {
     if (!isRecord(entry)) continue;
     const label = textOf(entry['s']);
     if (label !== undefined && label !== wanted) continue;
     const rows = entry['respList'];
-    if (rows === null || rows === undefined) return [];
+    if (rows === null) return [];
     if (!Array.isArray(rows)) {
       throw new InfowayError('upstream-error', `Infoway K 线的 ${wanted} 的 respList 不是数组`);
     }
-    return rows.filter(isRecord);
+    const records = rows.filter(isRecord);
+    if (rows.length && !records.length) throw new InfowayError('upstream-error', 'Infoway K 线没有有效行');
+    return records;
   }
   return [];
 }

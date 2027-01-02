@@ -5,8 +5,9 @@ import { subscriptions } from './calendar.ts';
 import { derivativeResearch } from './derivative-research.ts';
 import { equityResearch } from './equity-research.ts';
 import { fundResearch } from './fund-research.ts';
+import { auctionDates, auctionFilter, comparisonFilter, diagnosis, indicatorLine, indicatorTable, opportunities, researchQuery, seriesFilter } from './market-research.ts';
 import { newsResearch } from './news-research.ts';
-import { defaultLimitUpDay } from './datasets.ts';
+import { defaultLimitUpDay, tradingDayOnOrBefore } from './datasets.ts';
 import { articleUrl } from './news.ts';
 import { research, shanghaiDate } from './research.ts';
 import { etfCode, indexCode, stockCode } from './symbols.ts';
@@ -115,6 +116,7 @@ interface Mapping {
   scenes: string[];
   adapt: NonNullable<SceneBinding['adapt']>;
   symbol?: (params: Row) => string | undefined;
+  covers?: (params: Row) => boolean;
 }
 
 function company(params: Row) {
@@ -126,6 +128,11 @@ function otcFund(params: Row) {
 }
 
 const mappings: Mapping[] = [
+  { source: 'ths:api-auction-opportunity-dates', scenes: ['market:auction-dates'], adapt: auctionDates, covers: p => !Object.keys(p).length },
+  { source: 'ths:api-auction-opportunities', scenes: ['market:auction-opportunities'], adapt: opportunities, covers: auctionFilter },
+  { source: 'ths:api-fund-indicators-line', scenes: ['market:fund-rsi'], adapt: indicatorLine, covers: seriesFilter },
+  { source: 'ths:api-fund-indicators-table', scenes: ['market:fund-drawdown-comparison'], adapt: indicatorTable, covers: comparisonFilter },
+  { source: 'ths:api-fund-diagnosis', scenes: ['market:fund-diagnosis'], adapt: diagnosis, symbol: otcFund, covers: p => Object.keys(p).length === 1 },
   { source: 'ths:api-income-batch', scenes: ['instrument:member-income'],
     symbol: params => batchCodes(params, 'stock'), adapt: data => annualReports(data, 'income') },
   { source: 'ths:api-balance-batch', scenes: ['instrument:member-balance'],
@@ -242,17 +249,19 @@ const mappings: Mapping[] = [
 ];
 
 export function bindings(client: ThsClient): SceneBinding[] {
-  return mappings.flatMap(({ source, scenes, adapt, symbol }) => scenes.map(scene => ({
+  return mappings.flatMap(({ source, scenes, adapt, symbol, covers }) => scenes.map(scene => ({
     scene, source, sceneVersion: 1, adapt,
-    // available() has no workspace argument. Check credentials in the scoped hook.
-    supports: async ({ params, workspace }: { params: unknown; workspace?: string }) =>
-      (!symbol || object(params) && !!symbol(params)) && await client.configured(workspace),
+    available: ({ workspace }: { readonly workspace?: string } = {}) => client.configured(workspace),
+    supports: ({ params }: { params: unknown }) => (!symbol && !covers)
+      || object(params) && (!symbol || !!symbol(params)) && (!covers || covers(params)),
   })));
 }
 
 // The host forwards scene parameters unchanged. Keep REST-only callers on the
 // exact upstream contract and translate only the known scene argument sets.
 export function sceneQuery(id: string, input: Readonly<Row>) {
+  const query = researchQuery(id, input);
+  if (query) return query;
   if ('tickers' in input) {
     if (['ths:api-income-batch', 'ths:api-balance-batch', 'ths:api-cash-flow-batch'].includes(id)) return batchQuery(input, 'stock');
     if (id === 'ths:api-index-history-batch') return batchQuery(input, 'index');
@@ -271,6 +280,15 @@ export function sceneQuery(id: string, input: Readonly<Row>) {
       return { thscode: code, start: end - 90 * 86400000, end, ...rest };
     }
     return { thscode: code, ...rest };
+  }
+  if (input.latest === true && (id === 'ths:api-futures-positions' || id === 'ths:api-futures-contract-positions')) {
+    if (Object.keys(input).some(k => k !== 'latest' && (id !== 'ths:api-futures-contract-positions' || k !== 'contract'))) {
+      invalid('Invalid latest positions query');
+    }
+    // 日持仓是盘后数据，上海时间收盘前沿用上一个交易日。
+    const date = tradingDayOnOrBefore(Date.now() - 15 * 3_600_000);
+    if (id === 'ths:api-futures-positions') return { date };
+    input = { contract: input.contract, date };
   }
   if (typeof input.contract === 'string' && (id.startsWith('ths:api-futures-') || id.startsWith('ths:api-options-'))) {
     const { contract, ...rest } = input;

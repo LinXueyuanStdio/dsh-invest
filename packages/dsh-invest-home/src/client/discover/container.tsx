@@ -27,7 +27,6 @@ import {
   useRef,
   useState,
   type ComponentType,
-  type PointerEvent as ReactPointerEvent,
   type ReactElement,
 } from 'react';
 import type { InvestDataApi, RenderSlot } from 'dsh-invest/client/service';
@@ -42,7 +41,6 @@ import type { HomeBoard } from '../../shared/boards.ts';
 import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../host/registry.ts';
 import { CardFrame } from './card-frame.tsx';
 import { CustomizeDialog } from './customize-dialog.tsx';
-import { useCardDrag } from './drag.ts';
 import { DiscoverFeed } from './feed.tsx';
 import { interpolate } from '../i18n.ts';
 import { DICT_EN } from '../i18nEn.ts';
@@ -117,12 +115,10 @@ interface CardSlotProps {
   readonly locale?: string;
   readonly sessionId?: string;
   readonly workspace?: string;
-  /** 这张卡正在被拖动(样式与可断言状态用)。 */
-  readonly dragging?: boolean;
   /** 有详情组件或已注册 stack 页面的卡 id(决定 `target.kind === 'detail'` 的标题是否可点)。 */
   readonly detailIds?: ReadonlySet<string>;
   readonly t: (key: DictKey) => string;
-  onDragStart?(event: ReactPointerEvent<HTMLElement>): void;
+  onReorder?(ids: readonly string[]): void;
   onHandleActivate?(): void;
   /** 同 local 多 variant 时切换；缺席不画按钮。 */
   onSelectVariant?(id: string): void;
@@ -204,8 +200,8 @@ function dictionaryFor(locale: string | undefined): Readonly<Record<DictKey, str
  */
 function CardSlot(props: CardSlotProps): ReactElement {
   const {
-    view, active, data, renderSlot, cardsSlot, component, locale, sessionId, workspace, t, dragging, detailIds,
-    onDragStart, onHandleActivate, onSelectVariant,
+    view, active, data, renderSlot, cardsSlot, component, locale, sessionId, workspace, t, detailIds,
+    onReorder, onHandleActivate, onSelectVariant,
     openCardDetail, openInstrument, openPage,
   } = props;
   const slotRef = useRef<HTMLDivElement | null>(null);
@@ -281,14 +277,14 @@ function CardSlot(props: CardSlotProps): ReactElement {
     'data-card-local': view.local,
     'data-span': view.span,
     'data-card-state': cardData.status,
-    'data-dragging': dragging === true ? 'true' : 'false',
+    'data-sort-ids': onReorder ? view.local : undefined,
     style: { gridRowEnd: `span ${rowSpan}` },
   }, createElement(CardFrame, {
     card: view,
     openable,
     data: cardData,
     onOpen: open,
-    ...(onDragStart === undefined ? {} : { onDragStart }),
+    ...(onReorder === undefined ? {} : { onReorder }),
     ...(onHandleActivate === undefined ? {} : { onHandleActivate }),
     ...(onSelectVariant === undefined ? {} : { onSelectVariant }),
     ...(locale === undefined ? {} : { locale }),
@@ -339,15 +335,6 @@ function saveUnavailable(): Promise<HomeLayoutSnapshot> {
   return Promise.reject(new Error('布局保存不可用'));
 }
 
-/** 拖拽插入位置线。 */
-function dragLine(key: string): ReactElement {
-  return createElement('div', {
-    key,
-    className: 'dsh-invest-home-drag-line',
-    'aria-hidden': 'true',
-  });
-}
-
 /**
  * 发现页卡片容器。
  * @param props - 数据面、布局、组件账本与打开动作。
@@ -367,7 +354,7 @@ export function DiscoverContainer(props: DiscoverContainerProps): ReactElement {
   const ledger = components ?? NO_COMPONENTS;
   const [pendingVisible, setPendingVisible] = useState<readonly string[] | undefined>(undefined);
   const [reorderFailed, setReorderFailed] = useState(false);
-  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [customize, setCustomize] = useState<{ initialId?: string }>();
 
   // 新快照一到就以快照为准;乐观顺序只活在一次保存的窗口里。
   useEffect(() => { setPendingVisible(undefined); }, [config]);
@@ -376,9 +363,8 @@ export function DiscoverContainer(props: DiscoverContainerProps): ReactElement {
   const views = useMemo(() => withPendingOrder(joined, pendingVisible), [joined, pendingVisible]);
 
   const saveLayout = props.onSaveLayout;
-  const commitOrder = useCallback((next: readonly HomeCardView[]): void => {
+  const commitOrder = useCallback((visibleLocals: readonly string[]): void => {
     if (config === undefined || saveLayout === undefined) return;
-    const visibleLocals = next.map((view) => view.local);
     const order = mergeVisibleOrder(config.catalog.map((view) => view.local), visibleLocals);
     setPendingVisible(visibleLocals);
     setReorderFailed(false);
@@ -389,52 +375,39 @@ export function DiscoverContainer(props: DiscoverContainerProps): ReactElement {
     });
   }, [config, saveLayout]);
 
-  const drag = useCardDrag({ rows: views, onCommit: commitOrder });
-  const dragging = drag.draggingId !== undefined && drag.targetIndex !== undefined;
-
-  const slots: ReactElement[] = [];
-  views.forEach((view, index) => {
-    if (dragging && drag.targetIndex === index) slots.push(dragLine(`line-${index}`));
-    slots.push(createElement(CardSlot, {
-      key: view.id,
-      view,
-      active: props.active,
-      data: props.data,
-      ...(props.renderSlot === undefined ? {} : { renderSlot: props.renderSlot }),
-      cardsSlot,
-      component: ledger.get(view.id),
-      ...(locale === undefined ? {} : { locale }),
-      ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
-      ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
-      ...(props.detailIds === undefined ? {} : { detailIds: props.detailIds }),
-      dragging: drag.draggingId === view.id,
-      ...(saveLayout === undefined
-        ? {}
-        : { onDragStart: (event: ReactPointerEvent<HTMLElement>) => { drag.onPointerDown(view.id, event); } }),
-      onHandleActivate: () => { setCustomizeOpen(true); },
-      ...(saveLayout === undefined ? {} : {
-        onSelectVariant: (id: string) => {
-          void saveLayout({
-            ...(config === undefined ? {} : { baseRevision: config.revision }),
-            cards: { [view.local]: { selected: id } },
-          }).catch(() => { setReorderFailed(true); });
-        },
-      }),
-      t,
-      openCardDetail: props.openCardDetail,
-      openInstrument: props.openInstrument,
-      openPage: props.openPage,
-      openTab: props.openTab,
-    }));
-  });
-  if (dragging && drag.targetIndex === views.length) slots.push(dragLine('line-end'));
+  const slots = views.map(view => createElement(CardSlot, {
+    key: view.id,
+    view,
+    active: props.active,
+    data: props.data,
+    ...(props.renderSlot === undefined ? {} : { renderSlot: props.renderSlot }),
+    cardsSlot,
+    component: ledger.get(view.id),
+    ...(locale === undefined ? {} : { locale }),
+    ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
+    ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+    ...(props.detailIds === undefined ? {} : { detailIds: props.detailIds }),
+    ...(saveLayout === undefined ? {} : {
+      onReorder: commitOrder,
+      onHandleActivate: () => { setCustomize({ initialId: view.local }); },
+      onSelectVariant: (id: string) => {
+        void saveLayout({
+          ...(config === undefined ? {} : { baseRevision: config.revision }),
+          cards: { [view.local]: { selected: id } },
+        }).catch(() => { setReorderFailed(true); });
+      },
+    }),
+    t,
+    openCardDetail: props.openCardDetail,
+    openInstrument: props.openInstrument,
+    openPage: props.openPage,
+    openTab: props.openTab,
+  }));
 
   return createElement('section', {
     className: 'dsh-invest-home-discover-cards',
     'data-board': props.board ?? 'discover',
     'data-active': props.active ? 'true' : 'false',
-    'data-dragging': drag.draggingId === undefined ? 'false' : 'true',
-    'data-drag-target': drag.targetIndex === undefined ? '' : String(drag.targetIndex),
     'aria-label': t('cards.label'),
   },
   views.length === 0
@@ -460,15 +433,16 @@ export function DiscoverContainer(props: DiscoverContainerProps): ReactElement {
     className: 'dsh-invest-home-discover-customize',
     onClick: () => {
       props.onCustomize?.();
-      setCustomizeOpen(true);
+      setCustomize({});
     },
   }, copy.customize),
   createElement(CustomizeDialog, {
-    open: customizeOpen,
+    open: customize !== undefined,
+    ...customize,
     snapshot: config,
     title: copy.customizeTitle,
     ...(locale === undefined ? {} : { locale }),
-    onClose: () => { setCustomizeOpen(false); },
+    onClose: () => { setCustomize(undefined); },
     onSave: saveLayout ?? saveUnavailable,
     ...(props.onResetLayout === undefined ? {} : { onReset: props.onResetLayout }),
   }));

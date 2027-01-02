@@ -108,7 +108,8 @@ describe('QuoteService', () => {
   });
 
   test('批量因上游不可用失败时逐只票的 bars 兜底被关掉(1 个请求不许放大成 2N 个)', async () => {
-    for (const code of ['upstream-error', 'rate-limited']) {
+    // provider 自带的 `upstream` 与宿主命名空间的 `upstream-error` 同义。
+    for (const code of ['upstream-error', 'rate-limited', 'upstream']) {
       // 替身按真实契约读 barsFallback:说不的 id 不出价。
       const readSpy = vi.fn(async (targets: readonly TickerTarget[], options?: TickerReadOptions) => ({
         rows: targets
@@ -133,7 +134,11 @@ describe('QuoteService', () => {
       ]);
       expect(passed?.barsFallback?.({ venue: 'a', ticker: '1' })).toBe(false);
       expect(passed?.barsFallback?.({ venue: 'a', ticker: '2' })).toBe(false);
-      expect(result).toMatchObject({ ok: false, code: 'quote-failed' });
+      expect(result).toMatchObject({
+        ok: false, code: 'quote-failed', transient: true,
+        // 原因要留在失败里:Router 据此给可重试的上游错误,而不是「没有覆盖」。
+        message: expect.stringContaining('fetch failed'),
+      });
     }
   });
 
@@ -248,9 +253,12 @@ describe('QuoteService', () => {
     expect(quote).toHaveBeenCalledTimes(3);
   });
 
-  test('每行带字段级时间戳', async () => {
-    const quote = vi.fn(async () => ({
-      rows: [{ venue: 'a', ticker: '1', price: 10, timestamp: 5, cells: { pe: 9 } }],
+  test('字段时间戳只标记有依据的数值，未声明字段不能混入报价或缓存', async () => {
+    const quote = vi.fn(async (): Promise<QuoteBatch> => ({
+      rows: [
+        { venue: 'a', ticker: '1', price: 10, prevClose: 9, timestamp: 5, cells: { pe: 9 } },
+        { venue: 'a', ticker: '2', price: 11, timestamp: 6, cells: { funding: 99 } },
+      ],
       asOf: 5,
     }));
     const service = createQuoteService({
@@ -258,11 +266,17 @@ describe('QuoteService', () => {
       aggregator: { read: async () => ({ rows: [], asOf: 1 }) },
       portFor: async () => port,
     });
-    const result = await service.readRows([{ venue: 'a', ticker: '1' }], { fields: ['pe'] });
-    if (!result.ok) throw new Error('expected ok');
-    expect(result.quotes[0]?.fieldAsOf).toMatchObject({
-      price: 5, 'prev-close': 5, pct: 5, chg: 5, pe: 5,
-    });
+    const symbols = [{ venue: 'a', ticker: '1' }, { venue: 'a', ticker: '2' }];
+    for (let round = 0; round < 2; round++) {
+      const result = await service.readRows(symbols, { fields: ['pe', 'funding'] });
+      if (!result.ok) throw new Error('expected ok');
+      expect(result.quotes[0]?.fieldAsOf).toMatchObject({
+        price: 5, 'prev-close': 5, pct: 5, chg: 5, pe: 5,
+      });
+      expect(result.quotes[1]?.fieldAsOf).toEqual({ price: 6 });
+      expect(result.quotes[1]?.funding).toBeUndefined();
+    }
+    expect(quote).toHaveBeenCalledTimes(1);
   });
 
   test('声明过的非有限 cells 也丢弃', async () => {
@@ -282,6 +296,20 @@ describe('QuoteService', () => {
     const result = await service.readRows([{ venue: 'a', ticker: '1' }], { fields: ['turnover', 'pe'] });
     if (!result.ok) throw new Error('expected ok');
     expect(result.quotes[0]?.cells).toEqual({ pe: 9 });
+  });
+
+  test('同字段切换自选行时不能拿另一批标的的缓存当成空结果', async () => {
+    const service = createQuoteService({
+      facetOf: () => ({ caps: {}, quote: async targets => ({
+        rows: targets.map(target => ({ ...target, price: 10, timestamp: 2 })), asOf: 2,
+      }) }),
+      aggregator: aggregator([]),
+      portFor: async () => port,
+    });
+    await service.readRows([{ venue: 'a', ticker: '1' }]);
+    expect(await service.readRows([{ venue: 'a', ticker: '2' }])).toMatchObject({
+      ok: true, quotes: [{ ticker: '2', price: 10 }],
+    });
   });
 
   test('缓存键含 fields：同字段复用，换字段重读', async () => {

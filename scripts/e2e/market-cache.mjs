@@ -3,18 +3,16 @@
  * 运行的目录。两者都是公开行情、可删可重建；`invest/` 下的设置、自选、日志、
  * 凭据仍留在临时 HOME，不跨次复用。
  *
- * 湖根里的 `_state`（Intent / 结算 / attempt）**不能让每次新建**：管理页的
- * 「安装行」（`/lake/installations`）和执行器行都从 Intent 投影出来，05 的
- * 上游预算也读它记的 attempt；把它隔离会让 simulator 页变成「暂无本地模拟
- * 执行器」（01/02），attempts 也归零。跨 run 复用时，选择器/行数的断言要按
- * Intent 自己冻结的 selector 来，不能假设一定是新 Intent。
+ * 台账的缺段会被旧分片填平，下载预算也可能因命中缓存而读不到新请求。
+ * 这两类故事用独立 lake。同套件按相同策略运行。
+ * 其他套件只共享数据与索引，避免历史 Intent 继续占用出站队列。
  *
  * 默认 `<repo>/.tmp/e2e-cache`；`DSH_E2E_CACHE_DIR` 换位置（CI 指向 actions/cache
  * 的路径），`DSH_E2E_NO_CACHE=1` 关掉，回到干净机器判据。
  *
  * @module scripts/e2e/market-cache
  */
-import { mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 /** 另一个 e2e 持有缓存时的互斥目录。 */
@@ -57,7 +55,8 @@ async function acquireLock(dir) {
       ]);
       const pid = Number(raw.trim());
       const stale = stats === undefined || Date.now() - stats.mtimeMs > LOCK_STALE_MS;
-      if (!stale && Number.isInteger(pid) && pid > 0 && alive(pid)) return undefined;
+      // 刚创建目录、尚未写完 PID 的窗口也视为占用。
+      if (!stale && (!Number.isInteger(pid) || pid <= 0 || alive(pid))) return undefined;
       await rm(lock, { recursive: true, force: true });
     }
   }
@@ -70,8 +69,13 @@ async function acquireLock(dir) {
  * @param options - 仓库根、环境与日志出口。
  * @returns 释放函数；缓存不可用时是空操作。
  */
-export async function attachMarketCache(dshHome, { root = process.cwd(), env = process.env, log = () => {} } = {}) {
-  if (env.DSH_E2E_NO_CACHE === '1') return async () => {};
+export async function attachMarketCache(dshHome, { root = process.cwd(), env = process.env, log = () => {}, mode = 'cold' } = {}) {
+  const cold = Object.assign(async () => {}, { mode: 'cold' });
+  if (env.DSH_E2E_NO_CACHE === '1' || mode === 'cold') return cold;
+  if (!['shared-lake', 'shared-data', 'fresh-lake'].includes(mode)) throw new Error('未知行情缓存策略 ' + mode);
+  const freshLake = mode === 'fresh-lake';
+  const shareLakeState = mode === 'shared-lake'; // 仅独立 lake 工具使用
+  const links = [];
   const dir = cacheDir(env, root);
   let release;
   try {
@@ -79,18 +83,36 @@ export async function attachMarketCache(dshHome, { root = process.cwd(), env = p
     release = await acquireLock(dir);
     if (release === undefined) {
       log(`[e2e] 行情缓存 ${dir} 正被另一个 e2e 使用，本次冷启动`);
-      return async () => {};
+      return cold;
     }
     await mkdir(join(dshHome, 'invest'), { recursive: true });
-    for (const name of ['cache', 'lake']) {
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    for (const name of freshLake ? ['cache'] : ['cache', 'lake']) {
       await mkdir(join(dir, name), { recursive: true });
-      await symlink(join(dir, name), join(dshHome, 'invest', name), process.platform === 'win32' ? 'junction' : 'dir');
+      if (name === 'cache' || shareLakeState) {
+        await symlink(join(dir, name), join(dshHome, 'invest', name), linkType);
+        links.push(join(dshHome, 'invest', name));
+        continue;
+      }
+      // 只共享湖的数据子目录与索引；`_state`（Intent / 结算）和锁文件留在临时 HOME。
+      await mkdir(join(dshHome, 'invest', name), { recursive: true });
+      for (const entry of await readdir(join(dir, name), { withFileTypes: true })) {
+        if (entry.name === '_state' || !entry.isDirectory()) continue;
+        await symlink(join(dir, name, entry.name), join(dshHome, 'invest', name, entry.name), linkType);
+        links.push(join(dshHome, 'invest', name, entry.name));
+      }
     }
-    log(`[e2e] 行情缓存: ${dir}（cache + lake；DSH_E2E_NO_CACHE=1 关闭）`);
-    return release;
+    const scope = freshLake ? 'cache，独立 lake' : shareLakeState ? 'cache + lake' : 'cache + lake，lake/_state 隔离';
+    log(`[e2e] 行情缓存: ${dir}（${scope}；DSH_E2E_NO_CACHE=1 关闭）`);
+    return Object.assign(release, { mode });
   } catch (error) {
-    await release?.();
+    // 链接只完成一部分时，先撤下本次创建的链接，再释放锁。
+    try {
+      for (const link of links) await rm(link);
+    } finally {
+      await release?.();
+    }
     log(`[e2e] 行情缓存不可用，本次冷启动: ${error instanceof Error ? error.message : String(error)}`);
-    return async () => {};
+    return cold;
   }
 }

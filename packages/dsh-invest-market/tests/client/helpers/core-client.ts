@@ -23,3 +23,5 @@ export type {
   SymbolSearchSurfaceHandle,
 } from '../../../../dsh-invest/src/client/symbol-search/surface.tsx';
 export { PageHeader } from '../../../../dsh-invest/src/client/pages/page-header.tsx';
+
+export { useSceneCardMenu, SceneSourceSetup } from '../../../../dsh-invest/src/client/components/scene-card.tsx';

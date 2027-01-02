@@ -1,13 +1,4 @@
-/**
- * 全球指数的报价 tab：订阅 `market:world-indices` 场景，K 线由详情模板提供。
- *
- * 与 `sina-global` 的 7 资产不同，这个数据集是行情页「全球」区的九个指数
- * （恒生/国企/日经/富时/DAX/CAC/道指/纳指/标普）。九个指数现在都有 K 线
- * （腾讯六个 + 东财 `eastmoney.index.world` 四个），走 `market:index` 模板；
- * `hasChart` 仍保留，给将来某个只有报价的指数兜底，不留一片空白。
- *
- * @module dsh-invest-market/client/detail-tabs/world-quote
- */
+/** 全球报价详情跟随列表使用的场景，图表由详情模板提供。 */
 
 import type { ReactNode } from 'react';
 import type { DetailContext } from 'dsh-invest/client/service';
@@ -15,12 +6,13 @@ import { DetailTabFrame } from './frame.tsx';
 import { useDetailLocale } from './locale.ts';
 import { useDetailDataset } from './use-detail-dataset.ts';
 import type { DetailTabDeps } from './types.ts';
-import { worldIndexIdOf } from '../instrument-link.ts';
-import { SCENE_WORLD_INDICES } from '../../shared/board-scenes.ts';
+import { fxIdOf, worldIndexIdOf } from '../instrument-link.ts';
+import { GLOBAL, REGIONAL_INDICES } from '../../shared/global-scenes.ts';
+import { SCENE_HK_QUOTES, SCENE_WORLD_INDICES } from '../../shared/board-scenes.ts';
 import { DayRange } from './global-quote.tsx';
 import type { OverseasPayload, OverseasQuote } from '../market-data.ts';
 
-/** 数字统一到两位小数；缺失给破折号，不补 0。 */
+/** 缺失给破折号，不补 0。 */
 function value(value: number | null | undefined, digits = 2): string {
   return value === null || value === undefined || !Number.isFinite(value)
     ? '—'
@@ -31,15 +23,14 @@ function value(value: number | null | undefined, digits = 2): string {
 function WorldBody(props: {
   readonly deps: DetailTabDeps;
   readonly id: string;
-  readonly hasChart: boolean;
+  readonly scene: string;
+  readonly hint: string;
   readonly t: (key: string) => string;
 }): ReactNode {
-  const { deps, id, hasChart, t } = props;
-  const state = useDetailDataset<OverseasPayload>(
-    deps.data,
-    
-    { id: SCENE_WORLD_INDICES, params: {} },
-  );
+  const { deps, id, scene, hint, t } = props;
+  const digits = scene === GLOBAL.fx ? 4 : 2;
+  const price = (n: number | null) => digits === 4 && n != null ? n.toFixed(4) : value(n);
+  const state = useDetailDataset<OverseasPayload>(deps.data, { id: scene, params: {} });
   const quote: OverseasQuote | undefined = state.status === 'ready'
     ? state.value.quotes.find((one) => one.id === id)
     : undefined;
@@ -59,22 +50,21 @@ function WorldBody(props: {
       ) : (
         <div className="dsh-invest-market-quote">
           <dl className="dsh-invest-market-facts is-quote">
-            <div><dt>{t('globalQuote.last')}</dt><dd>{value(quote.price)}</dd></div>
-            <div><dt>{t('globalQuote.change')}</dt><dd>{value(quote.change)}</dd></div>
+            <div><dt>{t('globalQuote.last')}</dt><dd>{price(quote.price)}</dd></div>
+            <div><dt>{t('globalQuote.change')}</dt><dd>{price(quote.change)}</dd></div>
             <div><dt>{t('globalQuote.pct')}</dt><dd>{value(quote.changePct)}%</dd></div>
-            <div><dt>{t('globalQuote.prevClose')}</dt><dd>{value(quote.previousClose)}</dd></div>
+            <div><dt>{t('globalQuote.prevClose')}</dt><dd>{price(quote.previousClose)}</dd></div>
           </dl>
-          <DayRange quote={quote} t={t} />
+          <DayRange digits={digits} quote={quote} t={t} />
           {quote.open === null && quote.high === null && quote.low === null ? null : (
             <dl className="dsh-invest-market-facts is-quote">
-              <div><dt>{t('globalQuote.open')}</dt><dd>{value(quote.open)}</dd></div>
-              <div><dt>{t('globalQuote.high')}</dt><dd>{value(quote.high)}</dd></div>
-              <div><dt>{t('globalQuote.low')}</dt><dd>{value(quote.low)}</dd></div>
+              <div><dt>{t('globalQuote.open')}</dt><dd>{price(quote.open)}</dd></div>
+              <div><dt>{t('globalQuote.high')}</dt><dd>{price(quote.high)}</dd></div>
+              <div><dt>{t('globalQuote.low')}</dt><dd>{price(quote.low)}</dd></div>
             </dl>
           )}
-          <p className="dsh-invest-market-hint">
-            {hasChart ? t('globalQuote.worldSource') : t('globalQuote.worldNoChart')}
-          </p>
+          {quote.marketTime && <p className="dsh-invest-market-hint">{quote.marketTime}</p>}
+          {hint && <p className="dsh-invest-market-hint">{hint}</p>}
         </div>
       )}
     </DetailTabFrame>
@@ -88,7 +78,18 @@ function WorldBody(props: {
  */
 export function WorldQuoteTab(props: { ctx: DetailContext; deps: DetailTabDeps }): ReactNode {
   const { t } = useDetailLocale(props.deps.localeSource);
+  const fx = fxIdOf(props.ctx.target);
+  if (fx) return <WorldBody deps={props.deps} id={fx} scene={GLOBAL.fx} hint="" t={t} />;
   const id = worldIndexIdOf(props.ctx.target);
   if (id === undefined) return <p className="dsh-invest-market-empty">{t('globalQuote.notGlobal')}</p>;
-  return <WorldBody deps={props.deps} id={id} hasChart={props.ctx.template === 'market:index'} t={t} />;
+  const venue = props.ctx.target.venue?.toLowerCase();
+  const scene = REGIONAL_INDICES.includes(id) ? GLOBAL.regional
+    : id === 'rty' ? GLOBAL.russell
+    : venue === 'market.world-contracts' ? GLOBAL.contracts
+    : venue === 'market.world-extra' || venue === 'yahoo.index' ? GLOBAL.indices
+    : id === 'hstech' ? SCENE_HK_QUOTES : SCENE_WORLD_INDICES;
+  const hint = id === 'tasi' ? t('world.tasiHourly') : props.ctx.template === 'market:index'
+    ? scene === SCENE_WORLD_INDICES ? t('globalQuote.worldSource') : ''
+    : t(venue === 'market.world-contracts' ? 'globalQuote.noChart' : 'globalQuote.worldNoChart');
+  return <WorldBody deps={props.deps} id={id} scene={scene} hint={hint} t={t} />;
 }

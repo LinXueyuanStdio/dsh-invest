@@ -11,6 +11,8 @@
  * @module dsh-invest/client/trading-format
  */
 
+import type { Translate } from './i18n.ts';
+import type { StrategyView } from './trading-workspace.ts';
 import type { ExecutorSession } from '../shared/trading/index.ts';
 
 /** 缺失指标的占位符(设计稿用破折号,不用 0)。 */
@@ -61,10 +63,11 @@ export function formatMoney(value: number | undefined, currency = '$'): string {
  * 带符号的金额:正数带 `+`,零与负数沿用 {@link formatMoney}。
  *
  * @param value - 金额。
+ * @param currency - 金额前缀。
  * @returns 例如 `+$248.06`、`-$14.20`、`$0.00`;非有限数时 `—`。
  */
-export function formatSignedMoney(value: number): string {
-  return value > 0 ? `+${formatMoney(value)}` : formatMoney(value);
+export function formatSignedMoney(value: number, currency = '$'): string {
+  return value > 0 ? `+${formatMoney(value, currency)}` : formatMoney(value, currency);
 }
 
 /**
@@ -223,4 +226,44 @@ export function sourceLabel(id: string, labels?: Readonly<Record<string, string>
     if (lower !== undefined && lower.trim() !== '') return lower;
   }
   return raw;
+}
+
+/** 市场 key → 字典 key。没列的按原样显示,不编一个中文名。 */
+const MARKET_KEYS: Readonly<Record<string, string>> = {
+  spot: 'trading.market.spot',
+  perp: 'trading.market.perp',
+  linear: 'trading.market.linear',
+  'linear-usdt': 'trading.market.linear-usdt',
+  inverse: 'trading.market.inverse',
+  'inverse-btc': 'trading.market.inverse-btc',
+  future: 'trading.market.future',
+  option: 'trading.market.option',
+  stock: 'trading.market.stock',
+  etf: 'trading.market.etf',
+};
+
+/**
+ * 市场 key → 当前语言的标签。
+ * @param t - 翻译函数。
+ * @param market - 市场 key。
+ * @returns 能读的标签;空 key 返回空串。
+ */
+export function marketLabelOf(t: Translate, market: string): string {
+  if (market === '') return '';
+  const key = MARKET_KEYS[market];
+  return key === undefined ? market : t(key);
+}
+
+export function sourceMarketLabel(t: Translate, name: string, market?: string): string {
+  if (!market) return name;
+  const label = marketLabelOf(t, market);
+  return name.toLowerCase().includes(label.toLowerCase()) ? name : [name, label].join(' · ');
+}
+
+export function strategySourceLabels(t: Translate, view: StrategyView, labels?: Readonly<Record<string, string>>): string[] {
+  return view.dataProviderIds.flatMap((id) => {
+    const name = sourceLabel(id, labels);
+    const bindings = view.strategy.sourceMarkets?.filter((entry) => entry.sourceId === id);
+    return bindings?.length ? bindings.map(({ market }) => sourceMarketLabel(t, name, market)) : [name];
+  });
 }

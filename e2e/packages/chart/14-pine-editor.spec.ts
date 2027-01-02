@@ -1,12 +1,26 @@
 /**
  * 用户故事：在真实图表页打开 Pine 面板，写策略、运行、看历史、打开结果视图。
  */
+import { requireServices } from '../../support/upstream.ts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { isBarsUrl, openChartSlug, openChartTabs, seedPlainChart } from '../../support/chart.ts';
+import { openChartSlug, openChartTabs, seedPlainChart } from '../../support/chart.ts';
 import { openVelaPanel } from '../../support/vela-panels.ts';
 
 function openPinePanel(page: Page): Promise<Locator> {
   return openVelaPanel(page, 'dsh-invest-pine');
+}
+
+async function expectCenteredButtons(panel: Locator): Promise<void> {
+  const offsets = await panel.getByTestId('pine-tabs').evaluate(bar => {
+    const center = (node: Element) => {
+      const box = node.getBoundingClientRect();
+      return box.top + box.height / 2;
+    };
+    const nodes = bar.querySelectorAll('.dsh-invest-pine-create button, .dsh-invest-pine-create path, .dsh-invest-pine-run');
+    return Array.from(nodes, node => Math.abs(center(node) - center(bar)));
+  });
+  expect(offsets).toHaveLength(5);
+  expect(Math.max(...offsets)).toBeLessThanOrEqual(0.5);
 }
 
 async function replaceSource(page: Page, panel: Locator, source: string): Promise<void> {
@@ -29,17 +43,17 @@ const STRATEGY = [
 test.describe('US-15 Pine 面板', () => {
   test('写策略、运行、历史、结果视图、新建与关闭标签', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
+    if (!(await requireServices('spotData'))) return;
     await page.setViewportSize({ width: 1440, height: 900 });
     const slug = 'pine-editor-e2e';
     await seedPlainChart(slug);
-    const bars = page.waitForResponse((response) => isBarsUrl(response.url()), { timeout: 45_000 }).catch(() => undefined);
     await openChartSlug(page, slug);
-    await bars;
     await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 60_000 });
 
     const panel = await openPinePanel(page);
     await expect(panel.getByTestId('pine-editor')).toBeVisible();
     await expect(panel.getByTestId('pine-tabs')).toBeVisible();
+    await expectCenteredButtons(panel);
     await expect(page.locator('[data-action-id="dsh-invest.backtest"]')).toHaveCount(0);
     const status = panel.getByTestId('pine-status');
     await expect(status).toContainText(/Ln|行/);
@@ -150,7 +164,7 @@ test.describe('US-15 Pine 面板', () => {
     }
     await expect(panel.getByTestId('pine-history-row').first()).toBeVisible({ timeout: 120_000 });
     await expect(panel.getByTestId('pine-history-row').first()).toContainText(/%/);
-    await panel.getByTestId('pine-history-row').first().evaluate((node) => (node as HTMLElement).click());
+    await panel.getByTestId('pine-history-row').first().click();
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
     await expect(panel.locator('.dsh-invest-pine-rtab')).toHaveCount(4);
     await panel.locator('[data-pp="back"]').click();
@@ -222,7 +236,7 @@ test.describe('US-15 Pine 面板', () => {
     expect(drawerTabStyles?.headShadow).toContain('inset');
 
     await replaceSource(page, panel, STRATEGY);
-    const lengthField = panel.locator('.dsh-invest-pine-field').filter({ hasText: 'Length' }).locator('input');
+    const lengthField = panel.locator('[data-pp-input="length"]');
     await expect(lengthField).toBeVisible({ timeout: 20_000 });
     await lengthField.fill('30');
     await lengthField.press('Enter');
@@ -236,7 +250,7 @@ test.describe('US-15 Pine 面板', () => {
     await expect(history.first()).toContainText(/%/);
     await page.screenshot({ path: testInfo.outputPath('pine-panel-history.png'), fullPage: true });
 
-    await history.first().evaluate((node) => (node as HTMLElement).click());
+    await history.first().click();
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
     await expect(panel).toContainText(/Overview|概览/);
     await expect(panel).toContainText(/Trades|成交/);
@@ -318,6 +332,14 @@ test.describe('US-15 Pine 面板 · 手机', () => {
     await page.keyboard.press('Escape');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);
+    await expectCenteredButtons(panel);
     await page.screenshot({ path: testInfo.outputPath('pine-panel-320.png'), fullPage: true });
+    await panel.getByTestId('pine-templates').tap();
+    const menu = page.getByRole('menu').filter({ hasText: /放量突破|Volume breakout/ });
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: testInfo.outputPath('pine-templates-320.png'), fullPage: true });
+    await menu.getByRole('menuitem', { name: /MACD/ }).tap();
+    await expect(panel.getByRole('tab', { name: /MACD/ }).last()).toHaveClass(/is-active/);
+    await expect(panel.getByTestId('pine-run-top')).toBeEnabled();
   });
 });

@@ -93,10 +93,8 @@ export function baostockDatasets(client = new BaoClient()): DatasetProvider[] {
     const code = codeOf(params);
     return byStock(code, await client.read(port, method, [code, ...dates(params)], signal));
   };
-  // 涨跌家数和热力图在同一屏同时订阅。最新截面走 BaoClient 的同出站端口合并，
-  // 不把单个订阅的取消信号传给共享请求。指定日期的独立查询仍可取消。
-  const daily = ({ port, signal, params }: DatasetReadContext) => params.date === undefined
-    ? dailyStocks(client, port) : dailyStocks(client, port, signal, dateArg(params.date));
+  const daily = ({ port, signal, workspace, params }: DatasetReadContext) =>
+    dailyStocks(client, port, { signal, workspace }, params.date === undefined ? undefined : dateArg(params.date));
   return [
     data('baostock:stock-basic', '沪深 A 股上市与退市信息', 'A-share listings and delistings',
       { ticker: text('沪深 A 股代码，省略时读取全部（含退市）') }, async ({ params, port, signal }) => {

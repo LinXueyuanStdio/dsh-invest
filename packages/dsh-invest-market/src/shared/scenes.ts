@@ -12,6 +12,7 @@
  */
 
 import type { SceneDeclaration } from 'dsh-invest';
+import { SIGNAL_SCENES, datedRows } from './a-share-signals.ts';
 import { CLOSE_SCENES } from './closing-prices.ts';
 import { RESEARCH_SCENES } from './research-scenes.ts';
 import { ETF_SCENES } from './etf-scenes.ts';
@@ -23,6 +24,7 @@ import { INSTRUMENT_SCENES } from './instrument-scenes.ts';
 import { LHB_SCENES } from './lhb-scene.ts';
 import { LIMIT_UP_SCENES } from './limit-up-scene.ts';
 import { LIMIT_UP_REVIEW_SCENES } from './limit-up-review-scene.ts';
+import { GLOBAL_SCENES } from './global-scenes.ts';
 import { YIELD_SCENE } from './yields.ts';
 import { LIVE_SCENES } from './live-scenes.ts';
 import { MARGIN_SCENES } from './margin-scene.ts';
@@ -30,7 +32,8 @@ import { MOVERS_SCENES } from './movers-scene.ts';
 import { LOCKUP_SCENES } from './lockup-scene.ts';
 import { SIZE_STYLE_SCENES } from './size-scene.ts';
 import { CRYPTO_DERIVATIVE_SCENES } from './crypto-derivative-scenes.ts';
-import { PREDICTION_SCENES } from './prediction-scenes.ts';
+import { TAKER_FLOW_SCENE, PREDICTION_SCENES } from './prediction-scenes.ts';
+import { dailyScene } from './derivatives.ts';
 import { scenePath } from './scene-title.ts';
 import { SURFACE_SCENES } from './surface-scenes.ts';
 import { isNumber, isRecord, isText, type Verdict } from './scene-validate.ts';
@@ -152,6 +155,10 @@ export function validateGlobal(data: unknown): Verdict {
 /** 指数估值（理杏仁等 token 源的横向表）。 */
 export function validateIndexFundamental(data: unknown): Verdict {
   if (!isRecord(data)) return '载荷不是对象';
+  if (data.history !== undefined && !datedRows(data.history, row =>
+    (row.peTtm === undefined || isNumber(row.peTtm)) && (row.pb === undefined || isNumber(row.pb)))) {
+    return 'Invalid valuation history';
+  }
   if (!isText(data['market'])) return 'market 不是字符串';
   if (!isText(data['index'])) return 'index 不是字符串';
   for (const field of [
@@ -207,7 +214,9 @@ export function validateBreadth(data: unknown): Verdict {
 /** 行情卡片与详情页的场景。 */
 export const MARKET_SCENES: readonly SceneDeclaration[] = [
   ...CLOSE_SCENES,
+  ...SIGNAL_SCENES,
   ...RESEARCH_SCENES,
+  dailyScene,
   {
     id: SCENE_GLOBAL,
     version: MARKET_SCENE_VERSION,
@@ -250,6 +259,7 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
   },
   ...BOARD_SCENES,
   YIELD_SCENE,
+  ...GLOBAL_SCENES,
   ...ETF_SCENES,
   ...INSTRUMENT_SCENES,
   ...LHB_SCENES,
@@ -265,5 +275,6 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
   ...LIVE_SCENES,
   ...SURFACE_SCENES,
   ...PREDICTION_SCENES,
+  TAKER_FLOW_SCENE,
   ...CRYPTO_DERIVATIVE_SCENES,
 ];

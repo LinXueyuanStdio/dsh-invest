@@ -18,7 +18,7 @@ export function createProviderConfig(
     label: { zh: 'KlineShare API Key', en: 'KlineShare API Key' },
     kind: 'secret',
     required: true,
-    env: refOf(),
+    get env() { return refOf(); },
   }];
   const backend: ProviderConfigBackend = {
     id: 'klineshare',

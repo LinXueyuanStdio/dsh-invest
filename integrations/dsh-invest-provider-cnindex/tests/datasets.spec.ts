@@ -3,6 +3,7 @@
  */
 
 import { readFileSync } from 'node:fs';
+import * as XLSX from 'xlsx';
 import { describe, expect, it } from 'vitest';
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import { cnindexDatasetProviders } from '../src/host/datasets.ts';
@@ -47,6 +48,39 @@ function providerOf(id: string): DatasetProvider {
   if (found === undefined) throw new Error(`没有 dataset ${id}`);
   return found;
 }
+
+function headersOnly(columns: string[]) {
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([columns]), 'data');
+  return new Uint8Array(XLSX.write(book, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer);
+}
+
+it.each(cnindexDatasetProviders())('$id 仅接收带正确表头的空表，错误代码或取消不出站', async provider => {
+  const valuation = provider.id === INDEX_VALUATION_DATASET;
+  const columns = valuation ? ['日期', '市盈率1'] : ['证券代码', '证券简称', '权重'];
+  const fake = fakePort(() => ({ bytes: headersOnly(columns) }));
+  const params = { index: '000300' };
+  await expect(read(provider, { index: '300' }, fake.port)).rejects.toMatchObject({ code: 'bad-args' });
+  await expect(provider.read({ params, port: fake.port, signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' });
+  expect(fake.urls).toHaveLength(0);
+  await expect(read(provider, params, fake.port)).resolves.toMatchObject(valuation ? { market: 'cn', ...params } : { rows: [] });
+  expect(fake.urls).toHaveLength(1);
+  const broken = fakePort(() => ({ bytes: headersOnly(['指数代码', '指数名称', '权重']) }));
+  await expect(read(provider, params, broken.port)).rejects.toMatchObject({ code: 'upstream-error' });
+  expect(broken.urls).toHaveLength(1);
+});
+
+it('拿到中证成分时已取消，不再读取权重', async () => {
+  const abort = new AbortController();
+  const fake = fakePort(() => {
+    abort.abort();
+    return { bytes: fixture('csi-cons.xls') };
+  });
+  await expect(providerOf(CSI_CONSTITUENTS_DATASET).read({
+    params: { index: '000300' }, signal: abort.signal, port: fake.port,
+  })).rejects.toMatchObject({ name: 'AbortError' });
+  expect(fake.urls).toHaveLength(1);
+});
 
 describe('声明', () => {
   it('三个只读 dataset，快照节奏 1h/6h', () => {
@@ -135,6 +169,14 @@ describe('国证成分', () => {
 });
 
 describe('中证估值', () => {
+  it('无效字节不能被当成无数据的估值表', async () => {
+    await expect(read(
+      providerOf(INDEX_VALUATION_DATASET),
+      { index: '000300' },
+      fakePort(() => ({ bytes: new Uint8Array([1, 2, 3]) })).port,
+    )).rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
   it('取最近一行 PE1/PE2 与股息率', async () => {
     const payload = await read(
       providerOf(INDEX_VALUATION_DATASET),

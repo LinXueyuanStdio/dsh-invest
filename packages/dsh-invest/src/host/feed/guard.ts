@@ -102,12 +102,29 @@ export function createOutboundGuard(options: OutboundGuardOptions = {}): Outboun
   };
 }
 
+export class QueueLimitError extends Error {}
+
 /** 并发闸。 */
 export interface Semaphore {
-  run<T>(task: () => Promise<T>): Promise<T>;
+  run<T>(task: () => Promise<T>, signal?: AbortSignal, limits?: QueueLimits): Promise<T>;
   /** 诊断:当前在跑的与排队的。 */
   stats(): { active: number; waiting: number };
 }
+
+export interface QueueLimits {
+  readonly queueDepth: number;
+  readonly queueWaitMs: number;
+}
+
+/**
+ * 工作区并发队列的预算。
+ *
+ * 首次打开行情页会同时订阅二十多个 dataset；6 条在途时后面的本就要等前面的
+ * 槽位，2 秒的等待会把排在第三批的读取判成限流（实测估值模块因此整段隐藏）。
+ * 这里仍是有界等待，只是把预算放宽到一次页面首屏扇出能排完的量级；主机配额
+ * 仍由 `HOST_GATE_LIMITS` 按上游严格限制。
+ */
+export const WORKSPACE_QUEUE_LIMITS: QueueLimits = { queueDepth: 40, queueWaitMs: 10_000 };
 
 /**
  * 造一个 FIFO 信号量。
@@ -123,22 +140,44 @@ export function createSemaphore(limit: number): Semaphore {
   let active = 0;
   const queue: Array<() => void> = [];
 
-  const release = (): void => {
-    active -= 1;
-    const next = queue.shift();
-    if (next !== undefined) next();
-  };
-
   return {
-    async run<T>(task: () => Promise<T>): Promise<T> {
+    async run<T>(task: () => Promise<T>, signal?: AbortSignal, limits?: QueueLimits): Promise<T> {
+      signal?.throwIfAborted();
       if (active >= max) {
-        await new Promise<void>((resolve) => { queue.push(resolve); });
+        if (limits && queue.length >= limits.queueDepth) throw new QueueLimitError('出站并发队列已满');
+        await new Promise<void>((resolve, reject) => {
+          const cleanup = (): void => {
+            clearTimeout(timer);
+            signal?.removeEventListener('abort', cancel);
+          };
+          const resume = (): void => {
+            cleanup();
+            resolve();
+          };
+          const remove = (error: unknown): void => {
+            cleanup();
+            const index = queue.indexOf(resume);
+            if (index >= 0) queue.splice(index, 1);
+            reject(error);
+          };
+          const cancel = (): void => remove(signal?.reason);
+          const timer = limits
+            ? setTimeout(() => remove(new QueueLimitError('出站并发队列等待超时')), limits.queueWaitMs)
+            : undefined;
+          signal?.addEventListener('abort', cancel, { once: true });
+          queue.push(resume);
+        });
+      } else {
+        active += 1;
       }
-      active += 1;
       try {
+        signal?.throwIfAborted();
         return await task();
       } finally {
-        release();
+        // 直接把并发名额交给队首，避免新请求抢走尚未恢复的等待者的名额。
+        const next = queue.shift();
+        if (next) next();
+        else active -= 1;
       }
     },
     stats() {

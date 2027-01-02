@@ -1,4 +1,5 @@
 import type { DatasetProvider } from 'dsh-invest';
+import { readJson } from './dataset-http.ts';
 import { FUTURES_BASE } from '../shared/descriptor.ts';
 
 function queryOf(params: unknown) {
@@ -28,9 +29,8 @@ export const longShort: DatasetProvider = {
     const query = queryOf(params);
     if (!query) throw Object.assign(new Error('Unsupported ratio query'), { code: 'bad-args' });
     const search = new URLSearchParams({ symbol: query.symbol, period: query.interval, limit: String(query.limit) });
-    const { status, body } = await port.fetchJson(FUTURES_BASE + '/futures/data/globalLongShortAccountRatio?' + search);
-    if (status === 429) throw Object.assign(new Error('Binance HTTP 429'), { code: 'rate-limited' });
-    if (status !== 200 || !Array.isArray(body)) throw new Error('Invalid Binance account ratios');
+    const body = await readJson(port, FUTURES_BASE + '/futures/data/globalLongShortAccountRatio?' + search);
+    if (!Array.isArray(body)) throw new Error('Invalid Binance account ratios');
     const points = body.flatMap(row => {
       if (row?.symbol !== query.symbol) return [];
       const time = numeric(row.timestamp);

@@ -45,6 +45,7 @@ import {
   type CredentialPrefixDefaults,
   type SymbolFilters,
 } from './binance-rest.ts';
+import { createLeverageCap } from './leverage.ts';
 import { liveProtection } from './protective-orders.ts';
 import { algoOrderRow, algoStatusOf, conditionalOrder, placeConditionalOrder } from './futures-algo.ts';
 import { executionError } from './execution-error.ts';
@@ -187,31 +188,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
    * BTC 能给 125、DOGE 只给 75。不收敛的话，设成 125 的账户在 DOGE 上每单都会被
    * `-4028` 拒 —— 那看起来像「杠杆不支持」，其实是「这个标的上限更低」。
    */
-  const leverageCaps = new Map<string, number | undefined>();
-
-  async function leverageCapOf(
-    account: TradingAccount,
-    credentials: { readonly key: string; readonly secret: string },
-    symbol: string,
-  ): Promise<number | undefined> {
-    const key = `${account.id}:${symbol}`;
-    if (leverageCaps.has(key)) return leverageCaps.get(key);
-    let cap: number | undefined;
-    try {
-      const body = await rest.request(account, 'GET', '/fapi/v1/leverageBracket', { symbol }, credentials);
-      const rows = Array.isArray(body) ? body : [];
-      const row = rows.find((item): item is Record<string, unknown> => typeof item === 'object' && item !== null
-        && String(item['symbol'] ?? '').toUpperCase() === symbol);
-      const brackets = Array.isArray(row?.['brackets']) ? row['brackets'] as unknown[] : [];
-      const first = brackets.find((item): item is Record<string, unknown> => typeof item === 'object' && item !== null);
-      cap = first === undefined ? undefined : rest.numberField(first, 'initialLeverage');
-    } catch {
-      // 读不到档位就按账户设定发，让交易所自己判 —— 不能因此阻断下单。
-      cap = undefined;
-    }
-    leverageCaps.set(key, cap);
-    return cap;
-  }
+  const leverageCapOf = createLeverageCap(rest, 'usdm', now);
 
   async function alignAccount(
     account: TradingAccount,
@@ -347,11 +324,12 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       const symbol = upstreamTickerOf({ ticker: input.ticker, market: LINEAR_MARKET });
       const filters: SymbolFilters = await rest.filtersFor(input.account, symbol, '/fapi/v1/exchangeInfo');
       let leverageMax = 125;
+      let hasBracket = false;
       try {
         const credentials = rest.credentialsOf(input.account, await readCredentials(input.account));
         if (credentials !== undefined) {
           const cap = await leverageCapOf(input.account, credentials, symbol);
-          if (cap !== undefined && cap > 0) leverageMax = cap;
+          if (cap !== undefined && cap > 0) { leverageMax = cap; hasBracket = true; }
         }
       } catch {
         // 档位读不到时用执行器的上限，具体由下单时的交易所校验兜底。
@@ -365,6 +343,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         postOnly: true,
         reduceOnly: true,
         leverageMax,
+        hasBracket,
       });
     },
 

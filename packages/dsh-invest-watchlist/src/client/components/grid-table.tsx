@@ -44,6 +44,7 @@ import {
   type GridRow,
   type PayloadColumn,
 } from '../grid.ts';
+import { TAG_COLUMNS } from '../instrument-tags.ts';
 import type { Translate } from '../i18n.ts';
 import {
   AI_CELL_REFRESH_ZONE,
@@ -179,7 +180,7 @@ export function fitColumnsToWidth(
     if (used + width <= availableWidth) add(column);
   }
   // 时间序列/状态优先;成交额、涨跌额等在更宽时再出现。
-  for (const kind of ['spark', 'status', 'amount', 'chg', 'turnover', 'vr', 'funding']) {
+  for (const kind of ['spark', 'status', 'amount', 'chg', 'turnover', 'vr', 'funding', ...TAG_COLUMNS]) {
     const column = byKind.get(kind);
     if (column === undefined) continue;
     const width = widthOf(column);
@@ -737,6 +738,9 @@ export function GridTable(props: GridTableProps): ReactElement {
       },
     }),
     onKeyDown: (event) => {
+      // Delete 由自选确认弹窗处理。仅 preventDefault 仍会触发 Glide 的 deleteRange，
+      // 它会在下一帧把焦点从「取消」抢回 canvas。
+      if (event.key === 'Delete') event.cancel();
       const item = selectedRow >= 0 ? props.rows[selectedRow] : undefined;
       props.onKeyDown?.(event as unknown as KeyboardEvent, item as WatchlistItem | undefined);
     },
@@ -746,7 +750,7 @@ export function GridTable(props: GridTableProps): ReactElement {
       if (entry !== undefined && isSectionRow(entry)) return { ...fullTheme, bgCell: palette.emphasisBg } as Theme;
       return undefined;
     },
-    rowHeight: props.density === 'compact' ? 28 : DEFAULT_ROW_HEIGHT,
+    rowHeight,
     headerHeight: HEADER_HEIGHT,
     rowMarkers: 'none',
     rangeSelect: 'none',

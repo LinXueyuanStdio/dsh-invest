@@ -31,14 +31,34 @@ function injected(id = 'alert:pe'): WatchlistColumnContribution {
 }
 
 describe('内建列', () => {
-  it('10 列、顺序固定、标题跟随语言', () => {
+  it('内建列顺序固定、标题跟随语言', () => {
     const columns = builtInColumns(() => t);
     expect(columns.map((column) => column.id)).toEqual([...BUILT_IN_COLUMN_IDS]);
-    expect(columns).toHaveLength(10);
+    expect(columns).toHaveLength(15);
     expect(columnTitle(columns[0]!.title)).toBe('名称 / 代码');
     expect(columnTitle(columns[0]!.title)).toBe(t('column.name'));
     // 没有行情时名字格显示条目自带的 ticker,不是整串 id。
     expect(columns[0]!.cell({ item: { id: 'i', venue: 'cn', ticker: '1', groupId: 'g', order: 0, addedAt: 1 }, t })).toBe('1');
+  });
+
+  it('标签列单独开关，行情未到时也能区分来源、交易所与交收周期', () => {
+    const columns = builtInColumns(() => t);
+    const id = (kind: string) => `dsh-invest-watchlist:${kind}`;
+    const item = {
+      id: 'a', groupId: 'g', order: 0, addedAt: 1, venue: 'tencent', ticker: '159920', name: '恒生ETF',
+    };
+    const tag = (kind: string) => columns.find((column) => column.id === id(kind))!;
+    expect(tag('source').cell({ item, t })).toBe('TENCENT');
+    expect(tag('exchange').cell({ item, t })).toBe('SZ');
+    expect(tag('board').cell({ item, t })).toBe('—');
+    expect(tag('settle').cell({ item, t })).toBe('T+0');
+    expect(tag('tradeType').cell({ item: { ...item, ticker: 'BTCUSDT', family: 'perp' }, t })).toBe('永续');
+
+    const hidden = withColumnVisibility(undefined, resolveColumns(columns, undefined), id('source'), false);
+    const view = withColumnVisibility(hidden, resolveColumns(columns, hidden), id('settle'), true);
+    const visible = resolveColumns(columns, view).filter((column) => column.visible
+      && column.contribution.category === 'symbol');
+    expect(visible.map((column) => column.contribution.id)).toEqual([id('name'), id('settle')]);
   });
 
   it('资金费率列:双语文案、宽度 84、不可排序、默认隐藏', () => {

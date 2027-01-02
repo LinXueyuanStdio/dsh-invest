@@ -1,3 +1,4 @@
+import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   CANDLE_OVERLAY_TYPE,
@@ -492,7 +493,6 @@ describe('叠加面板', () => {
         addNativeIndicator,
       },
       body,
-      host: document.body,
       locale: () => 'zh',
       openPicker: (next) => { request = next; return true; },
       ensureProvider: (venue) => { ensured.push(venue); },
@@ -690,7 +690,7 @@ describe('叠加面板', () => {
     const view = makePanel({ seeded: [{ venue: 'sse', ticker: '510300', market: 'etf' }] });
     const inDialog = (testid: string, selector = ''): HTMLElement | null =>
       document.querySelector(`[data-testid="${testid}"]${selector}`);
-    (view.body.querySelector('[data-testid="candle-overlay-expand"]') as HTMLButtonElement).click();
+    act(() => { (view.body.querySelector('[data-testid="candle-overlay-expand"]') as HTMLButtonElement).click(); });
     const dialog = document.querySelector('.dsh-invest-overlay-dialog');
     expect(dialog).not.toBeNull();
     const editor = inDialog('candle-overlay-editor');
@@ -758,7 +758,7 @@ describe('叠加面板', () => {
       ],
     });
     const rows = view.body.querySelectorAll('[data-testid="candle-overlay-row"]');
-    (rows[0]!.querySelector('[data-testid="candle-overlay-expand"]') as HTMLButtonElement).click();
+    act(() => { (rows[0]!.querySelector('[data-testid="candle-overlay-expand"]') as HTMLButtonElement).click(); });
     (document.querySelector('[data-testid="candle-overlay-replace"]') as HTMLButtonElement).click();
     // 先收起设置弹窗，避免和搜索弹窗的焦点陷阱叠在一起。
     expect(document.querySelector('.dsh-invest-overlay-dialog')).toBeNull();
@@ -766,7 +766,7 @@ describe('叠加面板', () => {
     expect(accept({ venue: 'sse', ticker: '510300', market: 'etf' })).toBe(true);
     expect(accept({ venue: 'sse', ticker: '510500', market: 'etf' })).toBe(false);
     expect(accept({ venue: 'nyse', ticker: 'AAPL' })).toBe(true);
-    view.picker()!.onPick({ venue: 'nyse', ticker: 'AAPL' });
+    act(() => { view.picker()!.onPick({ venue: 'nyse', ticker: 'AAPL' }); });
     expect(view.setInputsCalls.at(-1)).toEqual({
       id: 'seed0',
       values: { venue: 'nyse', ticker: 'AAPL', market: '', name: '', label: '' },

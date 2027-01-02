@@ -231,21 +231,21 @@ export const HOME_CARD_CSS = `
   font-size: 10px; font-variant-numeric: tabular-nums;
 }
 .dsh-invest-home-cards-flow-more {
-  display: flex; align-items: center; justify-content: flex-end; gap: 2px;
-  width: 100%; margin: 0; padding: 6px 0 0;
-  border: 0; border-radius: 4px; background: transparent;
-  color: var(--home-cards-accent, #2563eb); font: inherit; font-size: 11px; line-height: 1.4;
-  text-align: right; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 2px;
+  width: fit-content; min-height: 22px; margin: 4px 0 0 auto; padding: 2px 4px;
+  border: 0; border-radius: 5px; background: transparent;
+  color: var(--home-cards-soft); font: inherit; font-size: 11px; font-weight: 400; line-height: 1.4;
+  white-space: nowrap; cursor: pointer;
 }
-
 @media (hover: hover) {
-.dsh-invest-home-cards-flow-more:hover { text-decoration: underline; text-underline-offset: 2px; }
+  .dsh-invest-home-cards-flow-more:hover { color: var(--home-cards-text); background: var(--home-cards-hover); }
 }
-
+@media (pointer: coarse) {
+  .dsh-invest-home-cards-flow-more { min-height: 40px; }
+}
 .dsh-invest-home-cards-flow-more:focus-visible {
-  outline: 2px solid var(--home-cards-accent, #2563eb); outline-offset: -2px;
+  outline: 2px solid var(--home-cards-accent); outline-offset: 1px;
 }
-.dsh-invest-home-cards-flow-more-arrow { font-size: 13px; line-height: 1; }
 .dsh-invest-home-cards-sector-summary {
   display: flex; align-items: baseline; gap: 8px; margin: 0 0 3px; padding: 0 0 5px;
   border-bottom: 1px solid color-mix(in srgb, var(--home-cards-border) 60%, transparent);
@@ -931,7 +931,6 @@ export const HOME_CARD_CSS = `
   --home-cards-soft: var(--dsw-alias-label-secondary, #a8adb5);
   --home-cards-muted: var(--dsw-alias-label-tertiary, #8a8f98);
   --home-cards-border: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
-  --home-cards-bar: var(--dsw-alias-label-tertiary, #8a8f98);
   --home-cards-bar-latest: var(--dsw-alias-state-business-primary, #2563eb);
   --home-cards-up: var(--dsw-alias-state-error-primary, #e5484d);
   --home-cards-down: var(--dsw-alias-state-success-primary, #0ecb81);
@@ -1048,100 +1047,93 @@ export const HOME_CARD_CSS = `
   }
 }
 
-.dsh-invest-home-tencent-turnover-summary {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  margin: 0 0 3px;
-  padding: 0 0 4px;
-  border-bottom: 1px solid color-mix(in srgb, var(--home-cards-border) 60%, transparent);
-}
-.dsh-invest-home-tencent-turnover-count {
-  flex: none;
-  color: var(--home-cards-text);
-  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
-  font-size: 12.5px;
-  font-weight: 600;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-}
-.dsh-invest-home-tencent-turnover-hint {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--home-cards-muted);
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.dsh-invest-home-tencent-turnover-delta {
-  flex: none;
-  margin-left: auto;
-  padding: 0 5px;
-  border: 1px solid color-mix(in srgb, var(--home-cards-bar-latest) 28%, transparent);
-  border-radius: 4px;
-  color: var(--home-cards-bar-latest);
-  background: color-mix(in srgb, var(--home-cards-bar-latest) 8%, transparent);
-  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
-  font-size: 9.5px;
-  line-height: 1.6;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.dsh-invest-home-tencent-turnover-hero {
+.dsh-invest-home-tencent-turnover {
+  --home-cards-up: var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #e5484d));
+  --home-cards-down: var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #0ecb81));
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  margin: 0 0 2px;
-}
-.dsh-invest-home-tencent-turnover-hero .dsh-invest-home-tencent-date {
-  justify-self: end;
-}
-.dsh-invest-home-tencent-latest {
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 6px;
-  margin-bottom: 2px;
-  padding-bottom: 5px;
-  border-bottom: 1px solid color-mix(in srgb, var(--home-cards-border) 55%, transparent);
-}
-.dsh-invest-home-tencent-latest-label {
-  color: var(--home-cards-muted);
-  font-size: 10.5px;
-}
-.dsh-invest-home-tencent-amount {
-  color: var(--home-cards-text);
-  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-.dsh-invest-home-tencent-latest.is-detail .dsh-invest-home-tencent-amount {
-  font-size: 26px;
-}
-.dsh-invest-home-tencent-date {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--home-cards-muted);
-  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.dsh-invest-home-tencent-change {
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--home-cards-text) 5%, transparent);
-  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px 10px;
+  color: var(--home-cards-soft);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
-.dsh-invest-home-tencent-change.dsh-invest-home-tencent-up {
+.dsh-invest-home-tencent-turnover-summary,
+.dsh-invest-home-tencent-turnover-hero,
+.dsh-invest-home-tencent-turnover-date,
+.dsh-invest-home-tencent-turnover-meta,
+.dsh-invest-home-tencent-turnover-axis {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px 8px;
+}
+.dsh-invest-home-tencent-turnover-summary {
+  border-bottom: 1px solid var(--home-cards-border);
+  padding-bottom: 4px;
+}
+.dsh-invest-home-tencent-turnover-hero {
+  justify-content: flex-start;
+}
+.dsh-invest-home-tencent-turnover strong {
+  color: var(--home-cards-text);
+  font-weight: 500;
+}
+.dsh-invest-home-tencent-periods {
+  display: flex;
+  gap: 2px;
+}
+.dsh-invest-home-tencent-turnover button {
+  padding: 2px 7px;
+  min-height: 28px;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.dsh-invest-home-tencent-turnover button:enabled:hover,
+.dsh-invest-home-tencent-turnover button[aria-pressed="true"],
+.dsh-invest-home-tencent-turnover-date button:enabled {
+  background: color-mix(in srgb, var(--home-cards-bar-latest) 12%, transparent);
+  color: var(--home-cards-text);
+  font-weight: 500;
+}
+.dsh-invest-home-tencent-turnover-date button:disabled {
+  cursor: default;
+}
+.dsh-invest-home-tencent-turnover-date button:disabled[data-latest="false"] {
+  visibility: hidden;
+}
+.dsh-invest-home-tencent-chart:focus:not(:focus-visible) { outline: none; }
+.dsh-invest-home-tencent-turnover button:focus-visible,
+.dsh-invest-home-tencent-chart:focus-visible {
+  outline: 2px solid var(--home-cards-bar-latest);
+  outline-offset: 1px;
+}
+.dsh-invest-home-tencent-amount {
+  color: var(--home-cards-text);
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.dsh-invest-home-tencent-detail .dsh-invest-home-tencent-amount {
+  font-size: 26px;
+}
+@container (min-width: 420px) {
+  .dsh-invest-home-tencent-turnover {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .dsh-invest-home-tencent-turnover > * { grid-column: 1 / -1; }
+  .dsh-invest-home-tencent-turnover .dsh-invest-home-tencent-turnover-hero { grid-column: 1; }
+  .dsh-invest-home-tencent-turnover .dsh-invest-home-tencent-turnover-date { grid-column: 2; }
+}
+@media (pointer: coarse) {
+  .dsh-invest-home-tencent-turnover button { min-height: 40px; min-width: 40px; }
+}
+.dsh-invest-home-tencent-up {
   background: color-mix(in srgb, var(--home-cards-up) 10%, transparent);
 }
 .dsh-invest-home-tencent-change.dsh-invest-home-tencent-down {
@@ -1156,25 +1148,34 @@ export const HOME_CARD_CSS = `
 .dsh-invest-home-tencent-chart {
   display: block;
   width: 100%;
-  height: 32px;
-  overflow: hidden;
+  height: 80px;
+  cursor: crosshair;
+  touch-action: pan-y;
+  user-select: none;
 }
+.dsh-invest-home-tencent-detail .dsh-invest-home-tencent-chart { height: 140px; }
 .dsh-invest-home-tencent-chart-average {
-  stroke: color-mix(in srgb, var(--home-cards-muted) 82%, transparent);
-  stroke-width: 0.8;
-  stroke-dasharray: 2 2;
-  opacity: 0.7;
+  stroke: var(--home-cards-soft);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
   vector-effect: non-scaling-stroke;
 }
-.dsh-invest-home-tencent-chart-detail {
-  height: 120px;
-  margin: 6px 0 10px;
-}
 .dsh-invest-home-tencent-bar {
-  fill: var(--home-cards-bar);
-}
-.dsh-invest-home-tencent-bar-latest {
   fill: var(--home-cards-bar-latest);
+  opacity: 0.35;
+}
+.dsh-invest-home-tencent-bar[data-latest="true"] { opacity: 0.6; }
+.dsh-invest-home-tencent-bar[data-active="true"] { opacity: 1; }
+.dsh-invest-home-tencent-turnover-axis span:nth-child(2)::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  border-top: 1px dashed currentColor;
+  vertical-align: middle;
+  margin-inline-end: 4px;
+}
+.dsh-invest-home-tencent-row[data-active="true"] {
+  background: color-mix(in srgb, var(--home-cards-bar-latest) 10%, transparent);
 }
 .dsh-invest-home-tencent-caption {
   margin: 3px 0 0;
@@ -1265,6 +1266,29 @@ export const HOME_CARD_CSS = `
   column-gap: 10px;
   min-width: 0;
 }
+.dsh-invest-home-tencent-global-ledger :where(button),
+.dsh-invest-home-tencent-global-table :where(button) {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.dsh-invest-home-tencent-global-ledger button:hover,
+.dsh-invest-home-tencent-global-table button:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+}
+.dsh-invest-home-tencent-global-ledger button:focus-visible,
+.dsh-invest-home-tencent-global-table button:focus-visible {
+  outline: 2px solid var(--home-cards-bar-latest);
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .dsh-invest-home-tencent-global-ledger button,
+  .dsh-invest-home-tencent-global-table button { min-height: 40px; }
+}
 .dsh-invest-home-tencent-global-head,
 .dsh-invest-home-tencent-global-quote {
   display: grid;
@@ -1352,11 +1376,6 @@ export const HOME_CARD_CSS = `
   color: var(--home-cards-muted);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.dsh-invest-home-tencent-source {
-  color: var(--home-cards-muted);
-  font-size: 10px;
   white-space: nowrap;
 }
 .dsh-invest-home-tencent-global-table {

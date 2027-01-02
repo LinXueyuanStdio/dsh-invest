@@ -1,5 +1,34 @@
+import type { PriceAlertView, PriceHit } from '../shared/price-alert.ts';
+
+const ruleSchema = {
+  type: 'object', required: ['instrument', 'direction', 'level'],
+  properties: {
+    instrument: { type: 'object', required: ['venue', 'ticker'], properties: {
+      venue: { type: 'string' }, market: { type: 'string' }, ticker: { type: 'string' },
+    } },
+    timeframe: { type: 'string', enum: ['1m', '5m', '15m', '30m', '1h'], default: '1m' },
+    direction: { type: 'string', enum: ['above', 'below'] }, level: { type: 'number' },
+    assetClass: { type: 'string' }, venueLabel: { type: 'object', required: ['zh', 'en'], properties: {
+      zh: { type: 'string' }, en: { type: 'string' },
+    } },
+  },
+};
+
+function hitResult({ id, ...hit }: PriceHit) {
+  return { hitId: id, ...hit };
+}
+
+function alertResult({ record, status, lastEvent }: PriceAlertView) {
+  const { id, rule, ...fields } = record;
+  const { venue, ticker, marketType, ...conditions } = rule;
+  return {
+    record: { ...fields, alertId: id, rule: { ...conditions, instrument: { venue, ticker, market: marketType } } },
+    status, ...(lastEvent && { lastEvent: hitResult(lastEvent) }),
+  };
+}
+
 /**
- * 价格预警的 `me.schedule.price-alert.*` 动作。
+ * 价格预警的 `schedule.price_alert.*` 动作。
  *
  * 与界面共用同一份 `priceAlertSpecSchema`（由服务校验）与同一套结果码；动作失败
  * 折成核心认识的 `bad-args` / `stale-revision` / `data-unavailable`。
@@ -48,9 +77,9 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
 }
 
 function idOf(args: unknown): string {
-  const id = recordOf(args)?.['id'];
+  const id = recordOf(args)?.['alertId'];
   if (typeof id !== 'string' || id.trim() === '') {
-    throw new PriceAlertActionError('bad-args', 'id must be a non-empty string');
+    throw new PriceAlertActionError('bad-args', 'alertId must be a non-empty string');
   }
   return id.trim();
 }
@@ -63,15 +92,17 @@ function expectedOf(args: unknown): string | undefined {
 function ruleOf(value: unknown): PriceAlertRule | undefined {
   const record = recordOf(value);
   if (record === undefined) return undefined;
+  const instrument = recordOf(record.instrument);
+  if (!instrument) return undefined;
   const venueLabel = recordOf(record['venueLabel']);
   return {
-    venue: String(record['venue'] ?? ''),
-    ticker: String(record['ticker'] ?? ''),
+    venue: String(instrument['venue'] ?? ''),
+    ticker: String(instrument['ticker'] ?? ''),
     timeframe: String(record['timeframe'] ?? '1m') as PriceAlertRule['timeframe'],
     direction: (record['direction'] === 'below' ? 'below' : 'above'),
     level: typeof record['level'] === 'number' ? record['level'] : Number.NaN,
     ...(typeof record['assetClass'] === 'string' ? { assetClass: record['assetClass'] } : {}),
-    ...(typeof record['marketType'] === 'string' ? { marketType: record['marketType'] } : {}),
+    ...(typeof instrument['market'] === 'string' ? { marketType: instrument['market'] } : {}),
     ...(venueLabel !== undefined && typeof venueLabel['zh'] === 'string' && typeof venueLabel['en'] === 'string'
       ? { venueLabel: { zh: venueLabel['zh'], en: venueLabel['en'] } }
       : {}),
@@ -139,7 +170,7 @@ function actionMeta(name: string, title: string, idempotency: 'pure' | 'mutable'
 }
 
 /**
- * 注册 `me.schedule.price-alert.*`。
+ * 注册 `schedule.price_alert.*`。
  * @param registry - 核心动作注册表。
  * @param service - 价格预警服务。
  * @returns 撤销器。
@@ -148,17 +179,17 @@ export function registerPriceAlertActions(registry: ActionRegistry, service: Pri
   const disposers: Array<() => void> = [];
   const face = registry as { describe?: (id: string, text: string) => () => void };
   if (typeof face.describe === 'function') {
-    disposers.push(face.describe('me.schedule.price-alert', '价格预警:me.schedule.price-alert.*;规则是已收盘 K 线 close 穿线;命中直接写进绑定的 agent 会话(agentSessionIds,空数组只记录);都会写 hits 并发布 mux 事件。收命中用 executor.subscribe {kind:"alerts", key:{alertId?}}(或 executor session 的 subscribe action),不是轮询。'));
+    disposers.push(face.describe('schedule.price_alert', '价格预警:schedule.price_alert.*;规则是已收盘 K 线 close 穿线;命中直接写进绑定的 agent 会话(agentSessionIds,空数组只记录);都会写 hits 并发布 mux 事件。执行会话用 executor.subscribe {executorSessionId,kind:"alerts"} 接收命中，用 executor.unsubscribe {executorSessionId,subscriptionId} 退订。独立研究用 data.subscribe 和 data.unsubscribe，省略 executorSessionId。订阅可加 alertId 限定预警。'));
   }
   const add = (action: InvestAction): void => { disposers.push(registry.register(action)); };
 
   add({
-    ...actionMeta('me.schedule.price-alert.list', 'List price alerts', 'pure'),
+    ...actionMeta('schedule.price_alert.list', 'List price alerts', 'pure'),
     args: {
       type: 'object',
       properties: {
         status: { type: 'string', enum: ['active', 'paused', 'error', 'all'] },
-        search: { type: 'string' },
+        query: { type: 'string' },
       },
       required: [],
     },
@@ -166,20 +197,17 @@ export function registerPriceAlertActions(registry: ActionRegistry, service: Pri
       const source = recordOf(args) ?? {};
       const status = source['status'];
       const filter: PriceAlertFilter = status === 'active' || status === 'paused' || status === 'error' ? status : 'all';
-      return { alerts: service.list(filter, typeof source['search'] === 'string' ? source['search'] : '') };
+      return { alerts: service.list(filter, typeof source['query'] === 'string' ? source['query'] : '').map(alertResult) };
     },
   });
 
   add({
-    ...actionMeta('me.schedule.price-alert.create', 'Create a price alert', 'mutable'),
+    ...actionMeta('schedule.price_alert.create', 'Create a price alert', 'mutable'),
     args: {
       type: 'object',
       properties: {
         title: { type: 'string', description: 'Alert title (1..120 chars)' },
-        rule: {
-          type: 'object',
-          description: '{ venue, ticker, timeframe: 1m|5m|15m|30m|1h（也接受 1/5/15/30/60）, direction: above|below, level }',
-        },
+        rule: ruleSchema,
         agentSessionIds: { type: 'array', items: { type: 'string' }, description: 'Agent session ids to deliver to; omit → caller session, [] → record only' },
         workspace: { type: 'string' },
         locale: { type: 'string', enum: ['zh', 'en'] },
@@ -187,63 +215,63 @@ export function registerPriceAlertActions(registry: ActionRegistry, service: Pri
       required: ['title', 'rule'],
     },
     async run(args: unknown, context?: ActionRunContext): Promise<unknown> {
-      return settled(await service.create(createInputOf(args, context)));
+      return alertResult(settled(await service.create(createInputOf(args, context))));
     },
   });
 
   add({
-    ...actionMeta('me.schedule.price-alert.update', 'Update a price alert', 'mutable'),
+    ...actionMeta('schedule.price_alert.update', 'Update a price alert', 'mutable'),
     args: {
       type: 'object',
       properties: {
-        id: { type: 'string' },
+        alertId: { type: 'string' },
         expectedUpdatedAt: { type: 'string' },
         title: { type: 'string' },
-        rule: { type: 'object' },
+        rule: ruleSchema,
         agentSessionIds: { type: ['array', 'null'], items: { type: 'string' }, description: 'Agent session ids; null or [] clears to record only' },
         workspace: { type: ['string', 'null'] },
         locale: { type: ['string', 'null'] },
       },
-      required: ['id'],
+      required: ['alertId'],
     },
     async run(args: unknown): Promise<unknown> {
       const { id, expectedUpdatedAt, patch } = patchOf(args);
-      return settled(await service.update(id, patch, expectedUpdatedAt));
+      return alertResult(settled(await service.update(id, patch, expectedUpdatedAt)));
     },
   });
 
   add({
-    ...actionMeta('me.schedule.price-alert.pause', 'Pause a price alert', 'mutable'),
-    args: { type: 'object', properties: { id: { type: 'string' }, expectedUpdatedAt: { type: 'string' } }, required: ['id'] },
+    ...actionMeta('schedule.price_alert.pause', 'Pause a price alert', 'mutable'),
+    args: { type: 'object', properties: { alertId: { type: 'string' }, expectedUpdatedAt: { type: 'string' } }, required: ['alertId'] },
     async run(args: unknown): Promise<unknown> {
-      return settled(await service.pause(idOf(args), expectedOf(args)));
+      return alertResult(settled(await service.pause(idOf(args), expectedOf(args))));
     },
   });
 
   add({
-    ...actionMeta('me.schedule.price-alert.resume', 'Resume a price alert', 'mutable'),
-    args: { type: 'object', properties: { id: { type: 'string' }, expectedUpdatedAt: { type: 'string' } }, required: ['id'] },
+    ...actionMeta('schedule.price_alert.resume', 'Resume a price alert', 'mutable'),
+    args: { type: 'object', properties: { alertId: { type: 'string' }, expectedUpdatedAt: { type: 'string' } }, required: ['alertId'] },
     async run(args: unknown): Promise<unknown> {
-      return settled(await service.resume(idOf(args), expectedOf(args)));
+      return alertResult(settled(await service.resume(idOf(args), expectedOf(args))));
     },
   });
 
   add({
-    ...actionMeta('me.schedule.price-alert.remove', 'Delete a price alert', 'mutable'),
-    args: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+    ...actionMeta('schedule.price_alert.remove', 'Delete a price alert', 'mutable'),
+    args: { type: 'object', properties: { alertId: { type: 'string' } }, required: ['alertId'] },
     async run(args: unknown): Promise<unknown> {
       return settled(await service.remove(idOf(args)));
     },
   });
 
   add({
-    ...actionMeta('me.schedule.price-alert.lastEvent', 'Read a price alert and its latest hits', 'pure'),
-    args: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+    ...actionMeta('schedule.price_alert.read_history', '读取价格预警及触发记录', 'pure'),
+    args: { type: 'object', properties: { alertId: { type: 'string' } }, required: ['alertId'] },
     async run(args: unknown): Promise<unknown> {
       const id = idOf(args);
       const detail = service.view(id);
       if (detail === undefined) throw new PriceAlertActionError('bad-args', `没有预警 ${id}`);
-      return detail;
+      return { view: alertResult(detail.view), hits: detail.hits.map(hitResult) };
     },
   });
 

@@ -1,7 +1,8 @@
 import type { OrderForm, OrderFormEntry } from 'dsh-invest-executor-api';
 import { useEffect, useState } from 'react';
 import { numberLocale, type Translate } from './i18n.ts';
-import { executorText, type OrderFormDraft } from './order-form.ts';
+import { OrderBookPrice } from './OrderBook.tsx';
+import { executorText, priceAtTick, type OrderFormDraft } from './order-form.ts';
 import type { OrderFormTicketProps } from './OrderFormTicket.tsx';
 
 type Subscribe<T> = (venue: string, instrument: string, market: string, push: (value: T) => void) => () => void;
@@ -95,24 +96,25 @@ function useFact<T>(subscribe: Subscribe<T> | undefined, venue: string, instrume
   return fact;
 }
 
-export function ContractFacts({ t, source, instrument, update }: Omit<Controls, 'draft'> & {
-  source: OrderFormTicketProps; instrument: string;
+export function ContractFacts({ t, source, instrument, update, onPickPrice }: Omit<Controls, 'draft'> & {
+  source: OrderFormTicketProps; instrument: string; onPickPrice?: (value: string) => void;
 }) {
   const { form, draft, executor, subscribeMarkPrice, subscribeFundingRate } = source;
   const { pluginId, marketType } = executor;
   const mark = useFact(form.feeds?.includes('markPrice') ? subscribeMarkPrice : undefined, pluginId, instrument, marketType)?.markPrice;
+  const markText = mark?.toLocaleString(numberLocale(t), { maximumFractionDigits: 8 }) ?? '—';
   const funding = useFact(form.feeds?.includes('fundingRate') ? subscribeFundingRate : undefined, pluginId, instrument, marketType)?.fundingRate;
   const range = form.leverage;
   const presets = range ? [...new Set([range.min, 2, 5, 10, 20])].filter(x => x >= range.min && x <= range.max
     && (range.step <= 0 || Number.isInteger((x - range.min) / range.step))).slice(0, 4) : [];
   return (
     <div className="dsh-invest-ticket-contract">
-      <label>
+      {range && <label>
         <span>{t('executor.ticket.leverage')}</span>
-        {range ? <small>{range.min}–{range.max}×</small> : null}
+        <small>{range.min}–{range.max}×</small>
         <input data-ticket-leverage inputMode="decimal" aria-label={t('executor.ticket.leverage')}
           value={draft.leverage} onChange={event => update({ leverage: event.target.value })} />×
-      </label>
+      </label>}
       {presets.length > 1 ? (
         <div className="dsh-invest-ticket-segments" role="group" aria-label={t('executor.ticket.leverage')}>
           {presets.map(value => <button type="button" key={value} data-ticket-multiple={value}
@@ -120,7 +122,11 @@ export function ContractFacts({ t, source, instrument, update }: Omit<Controls, 
         </div>
       ) : null}
       {mark !== undefined && Number.isFinite(mark) && mark > 0 ? (
-        <div><span>{t('executor.ticket.mark')}</span><b data-ticket-mark>{mark.toLocaleString(numberLocale(t), { maximumFractionDigits: 8 })}</b></div>
+        <div><span>{t('executor.ticket.mark')}</span>
+          <OrderBookPrice t={t} value={markText} price={priceAtTick(mark, form.price.tick)} {...(onPickPrice && { onPickPrice })}>
+            <b data-ticket-mark>{markText}</b>
+          </OrderBookPrice>
+        </div>
       ) : null}
       {funding !== undefined && Number.isFinite(funding) ? (
         <div><span>{t('executor.ticket.funding')}</span><b data-ticket-funding>{(funding * 100).toFixed(4)}%</b></div>

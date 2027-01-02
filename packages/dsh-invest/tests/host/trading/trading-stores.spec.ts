@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -37,6 +37,18 @@ describe('交易集合 store', () => {
     });
   });
 
+  it('重开策略文件保留同一源的多个市场，去重并拒绝未选源', async () => {
+    const base = { id: 's1', name: '主策略', slug: 'main' };
+    const sourceMarkets = ['linear-usdt', 'inverse-btc'].map((market) => ({ sourceId: 'binance', market }));
+    const parsed = parseStrategy({ ...base, sourceMarkets: [...sourceMarkets, sourceMarkets[0]] });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await createTradingStores({ root }).strategies.create(parsed.value, 0);
+    const { items } = await createTradingStores({ root }).strategies.read();
+    expect(items[0]).toMatchObject({ sourceIds: ['binance'], sourceMarkets });
+    expect(parseStrategy({ ...base, sourceIds: ['other'], sourceMarkets }).ok).toBe(false);
+    expect(parseStrategy({ ...base, sourceMarkets: [{ sourceId: 'binance', market: '' }] }).ok).toBe(false);
+  });
+
   it('外部 store 写入的策略，runtime 能立刻读到', async () => {
     const stores = createTradingStores({ root });
     const runtime = createTestRuntime({ root, now: () => 1000, stores });
@@ -47,14 +59,5 @@ describe('交易集合 store', () => {
 
     const snapshot = await runtime.strategies.read();
     expect(snapshot.items.map((strategy) => strategy.id)).toEqual(['s1']);
-  });
-
-  it('归因表写进 allocations.json，而不是账户或策略文件', async () => {
-    const stores = createTradingStores({ root });
-
-    await stores.allocations.replaceAll([], 0);
-
-    const body = JSON.parse(await readFile(join(root, 'allocations.json'), 'utf8')) as Record<string, unknown>;
-    expect(body).toMatchObject({ allocations: [], revision: 1 });
   });
 });

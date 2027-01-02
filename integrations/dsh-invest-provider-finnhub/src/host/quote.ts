@@ -72,6 +72,8 @@ export function finnhubQuoteFacet(options: {
 
       const covered = targets.slice(0, QUOTE_BATCH);
       for (const target of targets.slice(QUOTE_BATCH)) missing.push(target);
+      /** 这一批里有没有上游传输失败;一次都没读到数时要把原因交出去。 */
+      let upstreamFailure: FinnhubError | undefined;
 
       for (const target of covered) {
         let body: unknown;
@@ -84,9 +86,10 @@ export function finnhubQuoteFacet(options: {
           });
         } catch (error) {
           // 单只标的的 4xx/5xx 不该拖垮整批；Key 无效与限流会失败整批，那也是对的。
-          if (error instanceof FinnhubError && (error.code === 'unauthorized' || error.code === 'forbidden')) {
+          if (error instanceof FinnhubError && ['unauthorized', 'forbidden', 'rate-limited'].includes(error.code)) {
             throw error;
           }
+          if (error instanceof FinnhubError && error.code === 'upstream') upstreamFailure = error;
           missing.push(target);
           continue;
         }
@@ -103,6 +106,14 @@ export function finnhubQuoteFacet(options: {
           ...(quote.pct === undefined ? {} : { pct: quote.pct }),
           ...(quote.chg === undefined ? {} : { chg: quote.chg }),
         });
+      }
+
+      /*
+       * 单只标的失败照旧记成 missing,让同批其它标的照常出数;但整批都没读到、
+       * 且确实有传输失败时,不能把「上游连不上」说成「这里没有报价」。
+       */
+      if (rows.length === 0 && missing.length === targets.length && upstreamFailure !== undefined) {
+        throw upstreamFailure;
       }
 
       return {

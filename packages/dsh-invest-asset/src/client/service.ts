@@ -10,7 +10,7 @@
 /** 组合切片维度。 */
 export type InvestAssetScope =
   | { readonly kind: 'account'; readonly accountId: string }
-  | { readonly kind: 'strategy'; readonly strategyId: string };
+  | { readonly kind: 'strategy'; readonly strategyId: string; readonly executorSessionId?: string };
 
 /** 一行持仓（字段与资产页持有的组合行同形，标的身份是结构化字段）。 */
 export interface InvestAssetPosition {

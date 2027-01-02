@@ -16,13 +16,16 @@
  * @module dsh-invest-market/client/pages/market-instrument-page
  */
 
-import { createElement, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type {
   InstrumentDetailFace,
   InstrumentDetailInstance,
   PageRenderProps,
 } from 'dsh-invest/client/service';
 
+import { createLocaleSource, type LocaleSource } from '../i18n.ts';
+import type { CardMenuServices } from '../components/card-menu.tsx';
+import { InstrumentSources, InstrumentSourceActions } from './detail-sources.tsx';
 import type { OpenInstrumentTarget } from '../types.ts';
 
 /** 页面 kind（`pages.register` / `pages.open` 的同一个值）。 */
@@ -55,6 +58,8 @@ export interface MarketInstrumentPageParams {
  */
 export function createMarketInstrumentPage(
   detail: InstrumentDetailFace,
+  localeSource: LocaleSource = createLocaleSource(),
+  services: () => CardMenuServices = () => ({}),
 ): (props: PageRenderProps<MarketInstrumentPageParams>) => ReactNode {
   return function MarketInstrumentPage({ params, back }: PageRenderProps<MarketInstrumentPageParams>): ReactNode {
     const [instance, setInstance] = useState<InstrumentDetailInstance | undefined>(undefined);
@@ -70,6 +75,7 @@ export function createMarketInstrumentPage(
           ...(params.assetClass === undefined ? {} : { assetClass: params.assetClass as never }),
         },
         variant: 'page',
+        headerAccessory: <InstrumentSourceActions />,
         ...(params.market === 'prediction' ? { initialTab: 'core:profile' } : {}),
         // 页面在栈里就是「可见」；隐藏/切走由 visibilityRoot 观察，别让盘口在后台轮询。
         visible: true,
@@ -77,7 +83,7 @@ export function createMarketInstrumentPage(
         // 非模态：页面栈本身就是外壳，再套一层模态层会把它缩成居中的浮层。
         // 视图 header 的返回接页面栈的 back；不接的话那颗箭头只是「上一只标的」。
         onBack: back,
-        chrome: { back: true, search: false, pager: false },
+        chrome: { back: true, search: false, pager: false, ...(params.venue === 'sina.board' ? { chart: false } : {}) },
         ...(params.template === undefined ? {} : { template: params.template }),
         ...(params.price === undefined && params.changePct === undefined
           ? {}
@@ -88,6 +94,10 @@ export function createMarketInstrumentPage(
     }, [detail, params.venue, params.ticker, params.market, params.predictionRows, params.template, params.name, params.assetClass, params.price, params.changePct, back]);
     return instance === undefined
       ? null
-      : createElement('div', { className: 'dsh-invest-market-detail-page', ref: host }, createElement(instance.View));
+      : <div className="dsh-invest-market-detail-page" ref={host}>
+          <InstrumentSources services={services()} localeSource={localeSource}>
+            <instance.View />
+          </InstrumentSources>
+        </div>;
   };
 }

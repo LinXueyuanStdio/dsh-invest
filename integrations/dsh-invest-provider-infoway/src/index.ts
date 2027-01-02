@@ -20,6 +20,7 @@
 import type { InvestHostCtx } from 'dsh-invest';
 import { readConfig, type ConfigInput } from './config.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
+import { createInfowayClient } from './host/http.ts';
 import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { infowayManifests } from './shared/manifest.ts';
 import { VENUES } from './shared/markets.ts';
@@ -106,9 +107,11 @@ export function apply(ctx: InvestHostCtx, config?: ConfigInput): void {
   const log = logOf(ctx, PLUGIN_NAME);
   /** 每次请求重新读:请求间隔 / 目录缓存 / 凭据引用名都可以在线改。 */
   const settings = () => readConfig(config);
+  const client = createInfowayClient({ baseIntervalMs: () => settings().requestIntervalMs });
 
   registerEffect(ctx, 'infoway:venues', () => ctx.invest.provideVenues(
     infowayManifests({
+      client,
       credentials: () => ctx.invest.credentials,
       environment: () => process.env,
       settings,
@@ -121,6 +124,7 @@ export function apply(ctx: InvestHostCtx, config?: ConfigInput): void {
     if (typeof ctx.invest.provideDatasets !== 'function') return undefined;
     return ctx.invest.provideDatasets([{
       ...createMetalsDataset({
+        client,
         credentials: () => ctx.invest.credentials,
         environment: () => process.env,
         credentialRef: () => settings().credentialRef,
@@ -136,7 +140,8 @@ export function apply(ctx: InvestHostCtx, config?: ConfigInput): void {
         sceneVersion: 1,
         source: INFOWAY_METALS_DATASET,
         plugin: PLUGIN_NAME,
-        available: async () => (await resolveKey({
+        available: async ({ workspace }: { readonly workspace?: string } = {}) => (await resolveKey({
+          workspaceRoot: workspace,
           credentials: () => ctx.invest.credentials,
           environment: () => process.env,
           credentialRef: () => settings().credentialRef,

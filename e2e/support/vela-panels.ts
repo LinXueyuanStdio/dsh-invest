@@ -12,6 +12,7 @@
  */
 
 import { expect, type Locator, type Page } from '@playwright/test';
+import { clickThroughGates } from './gates.ts';
 
 /** 面板根节点(`.vela-panel.vela-panel-<id>`)。 */
 function surfaceOf(page: Page, panelId: string): Locator {
@@ -51,39 +52,34 @@ async function clickToggle(page: Page, panelId: string): Promise<void> {
   }
   const direct = await firstVisible(toggle);
   if (direct !== undefined) {
-    await direct.click().catch(async () => {
-      // 侧栏的 tab body 有时盖在 widget 上,命中测试会判它不可点;事件本身仍然有效。
-      await direct.evaluate((node) => { (node as HTMLElement).click(); });
-    });
+    await clickThroughGates(page, direct);
     return;
   }
 
   // 窄档:顶栏「面板」菜单。
   const more = await firstVisible(moreTrigger);
   if (more !== undefined) {
-    await more.click();
+    await clickThroughGates(page, more);
     const menu = page.locator('.vela-menu').last();
     await expect(menu).toBeVisible({ timeout: 10_000 });
     // 按菜单自身的 action id 定位。窄档可能根本没有对应的顶栏按钮。
     const row = menu.locator(`[data-vei-id="panel:${panelId}"]`);
     await expect(row).toBeVisible({ timeout: 10_000 });
-    await row.click().catch(async () => {
-      await row.evaluate((node) => { (node as HTMLElement).click(); });
-    });
+    await clickThroughGates(page, row);
     return;
   }
 
   // 手机档:Vela 自己的底栏抽屉里列着面板。host 的版本没有这个入口时再退回按名字找。
   const barMore = await firstVisible(barMoreButton);
   if (barMore !== undefined && label !== null) {
-    await barMore.click();
+    await clickThroughGates(page, barMore);
     const row = page.locator('.vela-md-row').filter({ hasText: label }).first();
     await expect(row).toBeVisible({ timeout: 10_000 });
-    await row.click();
+    await clickThroughGates(page, row);
     return;
   }
 
-  await named.click();
+  await clickThroughGates(page, named);
 }
 
 /**

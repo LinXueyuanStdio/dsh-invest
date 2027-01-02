@@ -73,7 +73,9 @@ export function validateIntradayTrends(data: unknown): Verdict {
       if (!isRecord(point)) return 'point 不是对象';
       if (!isText(point['time'])) return 'point.time 不是字符串';
       if (!isNumber(point['price'])) return 'point.price 不是有限数';
-      if (point['averagePrice'] !== undefined && !isNumber(point['averagePrice'])) return 'point.averagePrice 不是有限数';
+      for (const key of ['averagePrice', 'open', 'high', 'low']) {
+        if (point[key] !== undefined && !isNumber(point[key])) return 'point.' + key + ' 不是有限数';
+      }
     }
   }
   return true;
@@ -87,6 +89,12 @@ export function validateLimitPools(data: unknown): Verdict {
     const pool = data[key];
     if (!isRecord(pool)) return `${key} 不是对象`;
     if (!isNumber(pool['count'])) return `${key}.count 不是有限数`;
+    const rows = pool['rows'];
+    if (rows !== undefined && (!Array.isArray(rows) || !rows.every(row =>
+      isRecord(row) && isText(row['name']) && isText(row['ticker'])
+      && ['price', 'changePct', 'limitPrice'].every(field => optionalNumber(row, field) === true)
+      && ['time', 'firstSeal', 'lastSeal', 'reason', 'industry'].every(field =>
+        row[field] === undefined || typeof row[field] === 'string')))) return `${key}.rows 无效`;
   }
   const yesterday = data['yesterday'];
   if (!isRecord(yesterday)) return 'yesterday 不是对象';
@@ -182,7 +190,9 @@ export const SURFACE_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_SECTOR_FLOW,
-    order: ['eastmoney:board-flow', 'tushare:board-flow', 'sina:sector-boards', 'sina:concept-boards'],
+    // Keep an anonymous fallback within the two attempts for today's heat map.
+    // Both turnover-only candidates decline multi-day and regional queries.
+    order: ['eastmoney:board-flow', 'sina:sector-boards', 'sina:concept-boards', 'tushare:board-flow'],
     version: SURFACE_SCENE_VERSION,
     title: scenePath('a-share', { zh: '板块资金流', en: 'Sector fund flow' }),
     validate: validateSectorFlow,
@@ -206,6 +216,7 @@ export const SURFACE_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_CRYPTO_GLOBAL,
+    budgetMs: 12_000,
     version: SURFACE_SCENE_VERSION,
     title: scenePath('crypto', { zh: '加密市场总览', en: 'Crypto market overview' }),
     validate: validateCryptoGlobal,

@@ -5,7 +5,7 @@ import type { InvestActionInfo } from 'dsh-invest';
 import { version } from '../package.json';
 
 import { attach, fail, reportError, workspaceOf, type IO } from './attach.ts';
-import type { HostClient, HostConnection, HostManifest } from './client.ts';
+import type { HostClient, HostConnection, HostManifest } from 'dsh-invest-host-client';
 import { EXIT } from './exit.ts';
 import { renderFlag, type GlobalFlags } from './flags.ts';
 import { commandOf, findAction, flagSpecsOf } from './manifest.ts';
@@ -210,7 +210,7 @@ export async function runDoctor(globals: GlobalFlags, io: IO): Promise<number> {
         classes: countsBy(manifest.actions, (action) => action.class ?? 'headless'),
       },
       plugins: {
-        sources: await countOf(client, 'source.list', workspace, io),
+        sources: await countOf(client, 'settings.list_sources', workspace, io),
         executors: await countOf(client, 'executor.list', workspace, io),
       },
       sessionId: sessionIdOf(io.env) ?? null,

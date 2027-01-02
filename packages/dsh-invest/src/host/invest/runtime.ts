@@ -174,12 +174,19 @@ export interface InvestRuntime {
    * provider 的动作（`investActions`）没有 `providers` 的 `EgressPort`，文件类下载
    * 只有这一条被记账的路。
    * @param url - 绝对 URL。
-   * @param init - 只要请求头；method/body 不在这一版。
+   * @param init - 工作区决定代理。需要检查跳转目的地的调用方指定 manual，按 location 逐跳请求。
    * @returns 状态码与字节；2xx 之外的字节也可能是错误页，由调用方判 `status`。
    */
-  fetchBytes(url: string, init?: { readonly headers?: Readonly<Record<string, string>> }): Promise<{
+  fetchBytes(url: string, init?: {
+    readonly workspace?: string;
+    readonly headers?: Readonly<Record<string, string>>;
+    readonly redirect?: 'manual';
+    readonly timeoutMs?: number;
+    readonly maxBytes?: number;
+  }): Promise<{
     readonly status: number;
     readonly bytes?: Uint8Array;
+    readonly location?: string;
   }>;
   /** 撤销全部注册（核心 fiber 卸载时调用）。 */
   dispose(): void;
@@ -223,10 +230,7 @@ export interface InvestRuntimeOptions {
   /** 把 manifest 的目录切面同步进 catalog 源注册表。 */
   readonly catalogSink?: (registration: CatalogVenueRegistration) => () => void;
   /** 出站字节面；缺省时 `fetchBytes` 拒绝（老嵌入不实现它）。 */
-  readonly fetchBytes?: (url: string, init?: { readonly headers?: Readonly<Record<string, string>> }) => Promise<{
-    readonly status: number;
-    readonly bytes?: Uint8Array;
-  }>;
+  readonly fetchBytes?: InvestRuntime['fetchBytes'];
   /** 把 manifest 的执行器工厂同步进真实 `execution 切面`。 */
   readonly executorSink?: (factory: ExecutorFactory) => () => void;
   /** 把 manifest 的交易所适配器同步进真实 `execution 切面`。 */
@@ -467,6 +471,7 @@ const FEATURES = Object.freeze([
   'datasets',
   'scenes',
   'fetchBytes',
+  'fetchBytes.workspace',
 ] as const);
 
 /**

@@ -112,7 +112,8 @@ export function dateParam(
 ): string | undefined {
   const value = textParam(params, key, { required: options.required === true, maxLength: 10 });
   if (value === undefined) return undefined;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value))
+    || new Date(value).toISOString().slice(0, 10) !== value) {
     throw new DatasetError('bad-args', `${key} 必须是 YYYY-MM-DD`);
   }
   return value;
@@ -153,6 +154,28 @@ export function tickerPath(params: Readonly<Record<string, unknown>>, key = 'tic
   return encodeURIComponent(value!.toUpperCase());
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// 保留上游完整 JSON 和分页信息。直接返回字段、数组和 results 信封的接口各有空值语义。
+function validEnvelope(id: string, body: unknown): boolean {
+  if (id === 'massive:market-holidays') return Array.isArray(body) && body.every(isRecord);
+  if (!isRecord(body) || body.error || body.status === 'ERROR' || body.status === 'NOT_AUTHORIZED') return false;
+  switch (id) {
+    case 'massive:market-status': return typeof body.market === 'string' || isRecord(body.exchanges);
+    case 'massive:stock-day-bar': return typeof body.symbol === 'string' && Number.isFinite(body.close);
+    case 'massive:fx-conversion': return Number.isFinite(body.converted);
+    case 'massive:fx-last-quote':
+    case 'massive:crypto-last-trade': return isRecord(body.last);
+  }
+  if (id.endsWith('-movers')) return Array.isArray(body.tickers) && body.tickers.every(isRecord);
+  if (body.results === undefined) {
+    return (body.status === 'OK' || body.status === 'DELAYED') && (body.count === 0 || body.resultsCount === 0);
+  }
+  return Array.isArray(body.results) ? body.results.every(isRecord) : isRecord(body.results);
+}
+
 /**
  * 生成一批 dataset。
  * @param specs - 端点声明。
@@ -178,11 +201,15 @@ export function createMassiveDatasets(
       const query = spec.query?.(ctx.params) ?? {};
       const body = await callMassive({
         fetch: ctx.port.fetchJson,
+        signal: ctx.signal,
         url: endpoint(path, query, options.base),
         auth: { ...options.auth, workspaceRoot: ctx.workspace ?? options.auth.workspaceRoot },
         bucket: spec.bucket,
         ...(options.gate === undefined ? {} : { gate: options.gate }),
       });
+      if (!validEnvelope(spec.id, body)) {
+        throw new DatasetError('upstream-error', 'Massive 响应不符合该接口的数据格式。');
+      }
       return spec.take === undefined ? body : spec.take(body, ctx.params);
     },
   }));

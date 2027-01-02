@@ -4,7 +4,8 @@
  * @module dsh-invest-indicator/scripts/build
  */
 import { build } from 'esbuild';
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { cp, mkdir, readFile, rm } from 'node:fs/promises';
 import {
   CLIENT_BANNER,
   CLIENT_BUILD,
@@ -15,6 +16,16 @@ import {
 
 await rm('lib', { recursive: true, force: true });
 await mkdir('lib', { recursive: true });
+const assets = new URL('../lib/indicators/', import.meta.url);
+await cp(new URL('../../../assets/indicators/', import.meta.url), assets, { recursive: true });
+const index = JSON.parse(await readFile(new URL('index.json', assets), 'utf8'));
+for (const { source } of index.indicators) {
+  if (source.type === 'inline') continue;
+  const file = new URL(source.url, assets);
+  if (!file.href.startsWith(assets.href)) throw new Error(`官方指标须随包提供: ${source.url}`);
+  const hash = createHash('sha256').update(await readFile(file)).digest('hex');
+  if (hash !== source.sha256) throw new Error(`官方指标 sha256 不匹配: ${source.url}`);
+}
 await build(HOST_BUILD);
 await build(CLIENT_BUILD);
 

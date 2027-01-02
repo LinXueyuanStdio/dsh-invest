@@ -212,7 +212,7 @@ export function subscribeExecutorEquity(
 }
 
 /** 权益曲线的分页读取；`before` 是向更早翻的游标（epoch ms）。 */
-export interface ExecutorEquityQuery {
+export interface ExecutorEquityQuery extends ExecutorSessionQuery {
   readonly agent?: string;
   readonly account?: string;
   readonly before?: number;
@@ -245,7 +245,7 @@ export function readExecutorSessionEquity(
     marks?: readonly ExecutorPositionMarkSeriesView[];
   }>(
     `/${encodeURIComponent(executorSessionId)}/equity${suffix}`,
-    {},
+    { headers: sessionHeadersOf(query) },
     READ_TIMEOUT_MS,
   ).then((body) => ({
     points: Array.isArray(body.points) ? body.points : [],

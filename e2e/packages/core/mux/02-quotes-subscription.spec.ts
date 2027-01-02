@@ -8,6 +8,7 @@
  * 改造前这条必红：自选每 5 秒发一次报价请求。
  */
 
+import { requireServices } from '../../../support/upstream.ts';
 import { expect, test } from '@playwright/test';
 import { enterInvest, traceRequests } from './helpers.ts';
 import { addSymbol, resetWatchlist, rowOf } from '../../../support/watchlist.ts';
@@ -16,23 +17,13 @@ import { addSymbol, resetWatchlist, rowOf } from '../../../support/watchlist.ts'
 const WINDOW_MS = 60_000;
 
 test.describe('US-MUX-2 自选报价走订阅，不再轮询', () => {
-  test('60 秒窗口内 0 次 GET /watchlist/quotes，而价格仍在表里', async ({ page }, testInfo) => {
+  test('60 秒窗口内 0 次 GET /watchlist/quotes，而价格仍在表里', async ({ page }) => {
+    if (!(await requireServices('spotData', 'spotStream'))) return;
     await enterInvest(page);
     // 一条真实的自选行：报价必须真的画出来，否则「0 次请求」只是「什么都没做」。
     await resetWatchlist(page);
-    let row;
-    try {
-      // 目录里的 ticker 是 `BTC/USDT`（venue 段在候选行里）；裸 `BTCUSDT` 搜不到。
-      await addSymbol(page, 'BTC/USDT');
-      row = rowOf(page, 'BTC/USDT');
-    } catch (error) {
-      /*
-       * 加标的要靠 Binance 目录（搜索 → 勾选 → 添加）。这个环境的目录拿不到时，
-       * 故事**跳过**而不是红：它要证的是「有报价时不再轮询」，没有报价就无从证起。
-       */
-      testInfo.skip(true, `拿不到 Binance 目录，无法建一条真实自选行:${String(error)}`);
-      return;
-    }
+    await addSymbol(page, 'BTC/USDT');
+    const row = rowOf(page, 'BTC/USDT');
     await expect(row).toContainText(/[\d,]+\.[\d]{2}/);
 
     /*

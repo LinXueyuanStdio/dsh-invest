@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { DetailFetchJson, DetailPorts, NewsFeed, ProfileDocument } from 'dsh-invest';
 import { secDetailProvider } from '../src/host/detail.ts';
+import { createSecGate } from '../src/host/gate.ts';
+import { secDatasets } from '../src/host/xbrl.ts';
 import { clearTickerCache } from '../src/host/tickers.ts';
 import { USER_AGENT } from '../src/shared/descriptor.ts';
 
@@ -133,6 +135,26 @@ describe('accepts（美股 venue 白名单）', () => {
 });
 
 describe('announcements', () => {
+  it('代码表限流跨详情与 XBRL 冷却，恢复后才发后续请求', async () => {
+    let now = 0;
+    const gate = createSecGate(() => now);
+    const limited = stub({ tickersStatus: 429 });
+    const response = await secDetailProvider({ gate }).announcements!(query(), ports(limited.fetchJson));
+    expect(response).toMatchObject({ ok: false, code: 'rate-limited' });
+    const next = stub();
+    const read = () => secDatasets({ gate })[0]!.read({
+      params: { symbol: 'AAPL', concept: 'Assets' },
+      port: { fetchJson: next.fetchJson },
+      signal: new AbortController().signal,
+    });
+    await expect(read()).rejects.toMatchObject({ code: 'rate-limited' });
+    expect(next.calls).toHaveLength(0);
+    now = 30_000;
+    const profile = await secDetailProvider({ gate }).profile!(query(), ports(next.fetchJson));
+    expect(profile.ok).toBe(true);
+    expect(next.calls).toHaveLength(2);
+  });
+
   it('列式数组按 index 对齐，折成 NewsItem（标题含 form · 描述、归档原文链接）', async () => {
     const { fetchJson } = stub();
     const result = await secDetailProvider().announcements!(query(), ports(fetchJson));

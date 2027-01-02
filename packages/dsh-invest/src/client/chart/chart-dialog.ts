@@ -8,7 +8,8 @@
  * @module dsh-invest/client/chart/chart-dialog
  */
 
-import { createElement, useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
+import { createElement, useEffect, useRef } from 'react';
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ChartDialogApi } from '../../shared/chart-contributions/types.ts';
 import {
   openSymbolSearchSurface,
@@ -37,6 +38,7 @@ function DialogHost(props: {
   readonly render: (host: HTMLElement, close: () => void) => () => void;
   readonly close: () => void;
   readonly panel: boolean;
+  readonly title: string;
 }): ReturnType<typeof createElement> {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -49,13 +51,13 @@ function DialogHost(props: {
       return undefined;
     }
   }, [props.render, props.close]);
-  return createElement('div', {
+  const body = createElement('div', {
     ref,
-    className: `dsh-invest-chart-dialog-host${props.panel ? ' is-panel' : ''}`,
-    onMouseDown: (event: ReactMouseEvent<HTMLDivElement>) => {
-      if (event.target === event.currentTarget) props.close();
-    },
+    className: props.panel ? 'dsh-invest-chart-dialog-host is-panel' : 'dsh-invest-chart-dialog-host',
   });
+  return props.panel ? body : createElement(Modal, {
+    open: true, headless: true, title: props.title, onClose: props.close, className: 'dsh-invest-chart-modal',
+  }, body);
 }
 
 /**
@@ -89,6 +91,7 @@ export function createChartDialog(deps: ChartDialogDeps): ChartDialogApi {
         title: options.title,
         render: (props) => createElement(DialogHost, {
           render: options.render,
+          title: options.title,
           close: props.close,
           panel: props.mode === 'panel',
         }),

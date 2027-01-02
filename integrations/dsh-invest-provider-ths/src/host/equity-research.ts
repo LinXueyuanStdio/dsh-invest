@@ -96,9 +96,11 @@ export const equityResearch = {
     facts: [fact('经营净额', 'Operating', r.act_cash_flow_net, 'amount'), fact('投资净额', 'Investing', r.invest_cash_flow_net, 'amount'),
       fact('筹资净额', 'Financing', r.financing_cash_flow_net, 'amount'), fact('现金净增', 'Net change', r.cash_equivalents_net_addition, 'amount')] })),
   department(data: unknown) {
-    if (!object(data)) malformed();
+    if (!object(data) || !text(data.department_id)) malformed();
     const record = data.classic_record;
-    return { rows: object(record) && text(record.name) ? [{ ...equity(record), note: text(record.board_pattern) }] : [] };
+    if (record === null) return { rows: [] };
+    if (!object(record) || !text(record.name)) malformed();
+    return { rows: [{ ...equity(record), note: text(record.board_pattern) }] };
   },
   departmentHistory: project(r => ({ ...equity(r), date: text(r.trade_date), facts: [
     fact('净买入', 'Net bought', r.net_buy_amount, 'amount'), fact('涨跌幅', 'Change', ratio(r.change_ratio), 'percent')] })),
@@ -107,7 +109,7 @@ export const equityResearch = {
     fact('截止申购', 'Closes', r.subscription_end_date), fact('上市', 'Listing', r.listing_date),
     fact('发行价', 'Issue price', r.issue_price_text ?? r.issue_price), fact('入场费', 'Entry fee', r.entry_fee)] })),
   hkTerms(data: unknown) {
-    if (!object(data)) malformed();
+    if (!object(data) || !text(data.issue_code)) malformed();
     const price = object(data.issue_price_range) ? data.issue_price_range : {};
     return { rows: [{ name: String(data.issue_code), code: text(data.currency), facts: [
       fact('招股价下限', 'Low', price.lower), fact('招股价上限', 'High', price.upper),

@@ -135,6 +135,134 @@ function setInput(element: HTMLInputElement | HTMLSelectElement, value: string):
 }
 
 describe('ExecutorSessionLauncher', () => {
+  const spot = { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' };
+  const linear = { ...spot, market: 'linear-usdt' };
+  const other = { venue: 'other', market: 'linear-usdt', ticker: 'ETH/USDT' };
+  function scopedStrategy(symbolAllowlist: typeof spot[]) {
+    return strategyOf({
+      accounts: [], dataProviderIds: [...new Set(symbolAllowlist.map(({ venue }) => venue))],
+      strategy: {
+        id: 'p1', riskRuleId: 'human-approval',
+        sourceMarkets: symbolAllowlist.map(({ venue, market }) => ({ sourceId: venue, market })),
+        riskRuleConfig: { limits: { symbolAllowlist, maxOrderNotional: 500 } },
+      },
+    });
+  }
+
+  test('按交易所与市场成对过滤模拟执行器和账户，切换时保留各自的白名单编辑', async () => {
+    const listExecutors = async () => [
+      { id: 'wrong', venue: 'binance', marketType: 'linear-usdt', modes: ['paper', 'testnet'] },
+      { id: 'cross', venue: 'other', marketType: 'spot', modes: ['paper'] },
+      { id: 'one', venue: 'binance', marketType: 'spot', modes: ['paper', 'testnet'] },
+      { id: 'two', venue: 'other', marketType: 'linear-usdt', market: 'perp', modes: ['paper', 'live'] },
+    ];
+    const accounts = [
+      account({ id: 'excluded', executorId: 'wrong' }),
+      account({ id: 'missing', executorId: 'unregistered' }),
+      account({ id: 'first', executorId: 'one' }),
+      account({ id: 'second', executorId: 'two', mode: 'live' }),
+    ];
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ listExecutors })}
+      strategy={scopedStrategy([spot, other])} accounts={accounts as never} onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    expect(view.queryAll('[data-paper-executor]').map((el) => el.getAttribute('data-paper-executor'))).toEqual(['one', 'two']);
+    expect(view.queryAll('[data-account]').map((el) => el.getAttribute('data-account'))).toEqual(['first', 'second']);
+    expect(view.query('[data-account="first"]')?.getAttribute('aria-checked')).toBe('true');
+    const chips = () => view.query('[data-testid="session-symbol-chips"]')?.textContent;
+    expect(chips()).toContain('BTC/USDT');
+    expect(chips()).not.toContain('ETH/USDT');
+    await flush(() => { (view.query('.dsh-invest-session-chip button') as HTMLButtonElement).click(); });
+    const choose = (id: string) => flush(() => { (view.query('[data-account="' + id + '"]') as HTMLButtonElement).click(); });
+    await choose('second');
+    expect(chips()).toContain('ETH/USDT');
+    await choose('first');
+    expect(chips()).toBeUndefined();
+    expect((view.query('.dsh-invest-session-start') as HTMLButtonElement).disabled).toBe(true);
+    await choose('second');
+    await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
+    expect(lastBody().accounts).toEqual([expect.objectContaining({ accountId: 'second', instruments: [other] })]);
+    expect(lastBody().policies.risk.value.limits).toEqual({ symbolAllowlist: [other], maxOrderNotional: 500 });
+    view.unmount();
+  });
+
+  test('同名标的按模拟市场分账，风控白名单只合并本次选中的市场', async () => {
+    const listExecutors = async () => [spot, linear, other].map(({ venue, market }) => ({
+      id: venue + market, venue, marketType: market, modes: ['paper'],
+    }));
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ listExecutors })}
+      strategy={scopedStrategy([spot, linear, other])} onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    await togglePaper(view, 'binancespot');
+    expect(view.queryAll('.dsh-invest-session-chip')).toHaveLength(1);
+    await togglePaper(view, 'binancelinear-usdt');
+    expect(view.queryAll('.dsh-invest-session-chip')).toHaveLength(2);
+    await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
+    expect(lastBody().accounts.map((item: { instruments: unknown }) => item.instruments)).toEqual([[spot], [linear]]);
+    expect(lastBody().policies.risk.value.limits.symbolAllowlist).toEqual([spot, linear]);
+    view.unmount();
+  });
+
+  test('切换同一交易所的实盘市场时，确认只对原账户有效', async () => {
+    const strategy = scopedStrategy([spot, linear]);
+    const accounts = [spot, linear].map(({ venue, market }) => account({
+      id: market, executorId: market, mode: 'live', venue, market,
+    }));
+    const listExecutors = async () => [spot, linear].map(({ venue, market }) => ({
+      id: market, venue, marketType: market, modes: ['live'],
+    }));
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ listExecutors })}
+      strategy={{ ...strategy, strategy: { ...strategy.strategy, riskRuleId: 'full-access' } }}
+      accounts={accounts as never} onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    const start = view.query('.dsh-invest-session-start') as HTMLButtonElement;
+    await flush(() => { (view.query('[data-testid="session-live-approval"] input') as HTMLInputElement).click(); });
+    expect(start.disabled).toBe(false);
+    await flush(() => { (view.query('[data-account="linear-usdt"]') as HTMLButtonElement).click(); });
+    expect(start.disabled).toBe(true);
+    expect(view.query('[data-account="linear-usdt"]')?.textContent).toContain('simulator.marketType.linear');
+    expect(view.query('.dsh-invest-session-chip')?.textContent).toContain('linear-usdt');
+    view.unmount();
+  });
+
+  test('首批没有匹配项时继续翻页，按唯一市场补齐缺失的白名单市场', async () => {
+    const listExecutorsPage = async ({ cursor }: { cursor?: string }) => cursor ? {
+      executors: [{ id: 'matching', venue: 'binance', marketType: 'linear-usdt', modes: ['paper'] }],
+      hasNext: false,
+    } : {
+      executors: [{ id: 'unrelated', venue: 'binance', marketType: 'spot', modes: ['paper'] }],
+      hasNext: true, nextCursor: 'unrelated',
+    };
+    const strategy = scopedStrategy([linear]);
+    const { riskRuleConfig } = strategy.strategy;
+    const limits = { ...riskRuleConfig!.limits!, symbolAllowlist: [{ venue: linear.venue, ticker: linear.ticker }] };
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ listExecutorsPage })}
+      strategy={{ ...strategy, strategy: { ...strategy.strategy, riskRuleConfig: { limits } } }}
+      onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    expect(view.text()).not.toContain('trading.session.noMatchingTarget');
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 250); }); });
+    await togglePaper(view, 'matching');
+    await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
+    expect(lastBody().accounts[0].instruments).toEqual([linear]);
+    expect(lastBody().policies.risk.value.limits.symbolAllowlist).toEqual([linear]);
+    view.unmount();
+  });
+
+  test('没有匹配的执行器或账户时保持禁用，不能回退到其它市场', async () => {
+    const listExecutorsPage = vi.fn(async () => ({
+      executors: [{ id: 'wrong', venue: 'binance', marketType: 'inverse-btc', market: 'perp', modes: ['testnet', 'paper'] }],
+      hasNext: false,
+    }));
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ listExecutorsPage })}
+      strategy={scopedStrategy([linear])} accounts={[account({ executorId: 'wrong' }) as never]} onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    expect(listExecutorsPage).toHaveBeenCalledWith(expect.objectContaining({ venue: 'binance', marketType: 'linear-usdt' }));
+    expect(view.query('[data-account], [data-paper-executor]')).toBeNull();
+    expect(view.text()).toContain('trading.session.noMatchingTarget');
+    expect((view.query('.dsh-invest-session-start') as HTMLButtonElement).disabled).toBe(true);
+    view.unmount();
+  });
+
   test('falls back to an injected account when the strategy has none', async () => {
     const strategy = strategyOf({ accounts: [], strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } } } });
     const view = mountDialog(<ExecutorSessionLauncher t={t} api={api()} strategy={strategy} accounts={[account() as never]} onClose={vi.fn()} onStarted={vi.fn()} />);
@@ -434,6 +562,41 @@ describe('ExecutorSessionLauncher', () => {
     view.unmount();
   });
 
+  test('同时选择两个永续市场时，回测不默认使用无市场的标的，目录按市场查询', async () => {
+    const searchSymbols = vi.fn(async () => ({ rows: [], total: 0 }));
+    const strategy = strategyOf();
+    const sourceMarkets = ['linear-usdt', 'inverse-btc'].map((market) => ({ sourceId: 'binance', market }));
+    const bound = { ...strategy, strategy: { ...strategy.strategy, sourceMarkets } };
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ searchSymbols })}
+      strategy={bound} onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    await toBacktest(view);
+    expect((view.query('.dsh-invest-session-start') as HTMLButtonElement).disabled).toBe(true);
+    await flush(() => { (view.query('[data-testid="session-backtest-symbol"]') as HTMLButtonElement).click(); });
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 300); }); });
+    for (const { market } of sourceMarkets) {
+      expect(searchSymbols).toHaveBeenCalledWith(expect.objectContaining({ venues: ['binance'], market }));
+    }
+    await flush(() => { (view.query('.dsh-invest-watchlist-add-close') as HTMLButtonElement).click(); });
+    view.unmount();
+  });
+
+  test('回测沿用策略唯一的行情市场，传入 K 线和会话标的', async () => {
+    const readBars = vi.fn(async () => BARS);
+    const createExecutorBacktest = vi.fn(async () => ({ executorSessionId: 'es_b1' }));
+    const strategy = strategyOf();
+    const bound = { ...strategy, strategy: { ...strategy.strategy, sourceMarkets: [{ sourceId: 'binance', market: 'linear-usdt' }] } };
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ createExecutorBacktest, readBars })}
+      strategy={bound} onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    await toBacktest(view);
+    await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
+    const instrument = { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' };
+    expect(readBars).toHaveBeenCalledWith(expect.objectContaining(instrument));
+    expect(createExecutorBacktest).toHaveBeenCalledWith(expect.objectContaining({ instrument }));
+    view.unmount();
+  });
+
   test('persists a backtest as an executor session with the selected date window and opens it', async () => {
     const createExecutorBacktest = vi.fn(async () => ({ executorSessionId: 'es_b1' }));
     const runBacktest = vi.fn(async () => RESULT);
@@ -730,7 +893,7 @@ describe('ExecutorSessionLauncher / 标的与风控', () => {
 
   test('searches symbols by the chosen executor venue and stores them as the session allowlist', async () => {
     const listExecutors = vi.fn(async () => [
-      { id: 'paper:binance:spot', modes: ['paper'], mode: 'paper', market: 'spot', venue: 'binance' },
+      { id: 'paper:binance:spot', modes: ['paper'], mode: 'paper', market: 'spot', marketType: 'spot', venue: 'binance' },
     ]);
     const searchSymbols = vi.fn(async () => ({
       rows: [
@@ -743,7 +906,9 @@ describe('ExecutorSessionLauncher / 标的与风控', () => {
       <ExecutorSessionLauncher
         t={t}
         api={api({ listExecutors, searchSymbols })}
-        strategy={strategyOf({ accounts: [] })}
+        strategy={strategyOf({ accounts: [], strategy: { id: 'p1', riskRuleConfig: {
+          limits: { symbolAllowlist: [{ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' }] },
+        } } })}
         onClose={vi.fn()}
         onStarted={vi.fn()}
       />,
@@ -755,7 +920,7 @@ describe('ExecutorSessionLauncher / 标的与风控', () => {
     await flush(() => { (view.query('[data-testid="session-symbol-pick"]') as HTMLButtonElement).click(); });
     // 搜索有 220ms 去抖;等它发出去再读行。
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 300); }); });
-    expect(searchSymbols).toHaveBeenCalledWith(expect.objectContaining({ venues: ['binance'] }));
+    expect(searchSymbols).toHaveBeenCalledWith(expect.objectContaining({ venues: ['binance'], market: 'spot' }));
     const rows = view.queryAll('.dsh-invest-watchlist-add-row');
     expect(rows).toHaveLength(2);
 
@@ -766,9 +931,10 @@ describe('ExecutorSessionLauncher / 标的与风控', () => {
     expect(view.query('[data-testid="session-symbol-chips"]')?.textContent).toContain('ETH/USDT');
 
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
+    expect(lastBody().accounts[0].instruments).toEqual(lastBody().policies.risk.value.limits.symbolAllowlist);
     expect(lastBody().policies.risk.value.limits.symbolAllowlist).toEqual([
-      { venue: 'binance', ticker: 'BTC/USDT' },
-      { venue: 'binance', ticker: 'ETH/USDT' },
+      { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' },
+      { venue: 'binance', market: 'spot', ticker: 'ETH/USDT' },
     ]);
     view.unmount();
   });

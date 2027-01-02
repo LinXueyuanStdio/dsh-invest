@@ -15,10 +15,19 @@ describe('popularityItemsOf', () => {
     expect(popularityItemsOf(payload)).toEqual({ items: [payload.rows[0]] });
   });
 
-  it('没有 ticker 的行丢掉；rows 不是数组时给空 items', () => {
+  it('过滤坏行，保留未补全名称和价格的真实排名', () => {
     expect(popularityItemsOf({ rows: [{ name: '坏行' }, { ticker: '600519', rank: 1 }] }))
       .toEqual({ items: [{ ticker: '600519', rank: 1 }] });
-    expect(popularityItemsOf({ rows: 'nope' })).toEqual({ items: [] });
-    expect(popularityItemsOf(null)).toEqual({ items: [] });
+  });
+
+  it('明确空榜可通过首页场景', () => {
+    expect(popularityItemsOf({ count: 0, enriched: true, rows: [] })).toEqual({ items: [] });
+    expect(popularityItemsOf({ rows: [] })).toEqual({ items: [] });
+  });
+
+  it.each([null, { unrelated: true }, { rows: 'nope' }, { count: 1, rows: [] },
+    { rows: [null, {}] }, { rows: [{ ticker: '600519' }] }, { rows: [{ ticker: 'bad', rank: 1 }] },
+  ])('损坏的载荷 %j 不能映射成空榜', (payload) => {
+    expect(() => popularityItemsOf(payload)).toThrow(expect.objectContaining({ code: 'upstream-error' }));
   });
 });

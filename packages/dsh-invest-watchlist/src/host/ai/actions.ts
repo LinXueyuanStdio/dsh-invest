@@ -63,6 +63,14 @@ function integerOf(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 
+function metricResult({ id, model, provider, ...fields }: WatchlistAiMetric) {
+  return { metricId: id, modelName: model, modelProvider: provider, ...fields };
+}
+
+function columnResult<T extends { id: string; metrics: readonly WatchlistAiMetric[] }>({ id, metrics, ...fields }: T) {
+  return { columnId: id, metrics: metrics.map(metricResult), ...fields };
+}
+
 function metricsOf(raw: unknown, defaultModel: (() => { provider: string; model: string } | undefined) | undefined): WatchlistAiMetric[] | string {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > AI_LIMITS.metrics) {
     return `metrics 必须是 1–${String(AI_LIMITS.metrics)} 项的数组`;
@@ -103,10 +111,10 @@ function metricsOf(raw: unknown, defaultModel: (() => { provider: string; model:
       return `metrics[${String(index)}].direction 必须是 higher-is-up / lower-is-up / none`;
     }
     const fallback = defaultModel?.();
-    const provider = stringOf(record['provider']) ?? fallback?.provider;
-    const model = stringOf(record['model']) ?? fallback?.model;
+    const provider = stringOf(record['modelProvider']) ?? fallback?.provider;
+    const model = stringOf(record['modelName']) ?? fallback?.model;
     if (provider === undefined || model === undefined) return 'metrics 缺少 provider/model,且宿主没有默认模型';
-    const rawId = record['id'];
+    const rawId = record['metricId'];
     const id = rawId === undefined ? newAiMetricId() : stringOf(rawId);
     if (id === undefined || ids.has(id)) return `metrics[${String(index)}].id 必须是唯一字符串`;
     ids.add(id);
@@ -242,19 +250,19 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
           type: 'array',
           items: {
             type: 'object',
-            required: ['id', 'name', 'columns'],
+            required: ['groupId', 'name', 'columns'],
             properties: {
-              id: { type: 'string' },
+              groupId: { type: 'string' },
               name: { type: 'string' },
               columns: {
                 type: 'array',
                 items: {
                   type: 'object',
-                  required: ['id', 'name', 'metrics'],
+                  required: ['columnId', 'name', 'metrics'],
                   properties: {
-                    id: { type: 'string' },
+                    columnId: { type: 'string' },
                     name: { type: 'string' },
-                    metrics: { type: 'array', items: { type: 'object', description: '指标定义(prompt/mode/kind/provider/model/label)' } },
+                    metrics: { type: 'array', items: { type: 'object', description: '指标定义(metricId/prompt/mode/kind/modelProvider/modelName/label)' } },
                     lastRun: {
                       type: 'object',
                       properties: {
@@ -294,14 +302,14 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
         if (columns.length === 0) continue;
         const snapshot = await deps.ai.values(scope, group.id);
         groups.push({
-          id: group.id,
+          groupId: group.id,
           name: group.name,
           columns: columns.map((column) => {
             const lastRun = lastRunOf(snapshot, column.id);
             return {
-              id: column.id,
+              columnId: column.id,
               name: column.name,
-              metrics: column.metrics,
+              metrics: column.metrics.map(metricResult),
               ...(lastRun === undefined ? {} : { lastRun }),
             };
           }),
@@ -322,7 +330,7 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
         groupId: { type: 'string' },
         columnId: { type: 'string', description: 'AI 列 id(从 watchlist.ai_columns.list 拿)' },
         limit: { type: 'integer', minimum: 1, maximum: 500, description: '每页行数,默认 20' },
-        offset: { type: 'integer', minimum: 0, description: '跳过前几行,默认 0' },
+        cursor: { type: 'string', description: '上次返回的 nextCursor' },
       },
     },
     returns: {
@@ -332,19 +340,19 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
         columnId: { type: 'string' },
         stale: { type: 'boolean', description: '值来自旧定义,需要刷新' },
         total: { type: 'integer', description: '这一列覆盖的 membership 总数' },
-        offset: { type: 'integer' },
+        cursor: { type: 'string', description: '上次返回的 nextCursor' },
         limit: { type: 'integer' },
         hasMore: { type: 'boolean' },
-        nextOffset: { type: 'integer', description: '还有下一页时给下一次的 offset' },
+        nextCursor: { type: 'string' },
         rows: {
           type: 'array',
           items: {
             type: 'object',
             properties: {
-              membershipId: { type: 'string' },
-              venue: { type: 'string' },
-              market: { type: 'string' },
-              ticker: { type: 'string' },
+              itemId: { type: 'string' },
+              instrument: { type: 'object', properties: {
+                venue: { type: 'string' }, market: { type: 'string' }, ticker: { type: 'string' },
+              } },
               values: {
                 type: 'array',
                 items: {
@@ -380,9 +388,9 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
       const rawLimit = input['limit'];
       const limit = rawLimit === undefined ? 20 : integerOf(rawLimit);
       if (limit === undefined || limit < 1 || limit > 500) throw codedError('bad-args', 'limit 必须是 1–500 的整数');
-      const rawOffset = input['offset'];
-      const offset = rawOffset === undefined ? 0 : integerOf(rawOffset);
-      if (offset === undefined) throw codedError('bad-args', 'offset 必须是非负整数');
+      const cursor = input['cursor'];
+      if (cursor !== undefined && (typeof cursor !== 'string' || !/^(0|[1-9]\d*)$/.test(cursor) || !Number.isSafeInteger(Number(cursor)))) throw codedError('bad-args', 'cursor 无效');
+      const offset = cursor === undefined ? 0 : Number(cursor);
       const scope = scopeOfContext(context);
       const read = await readDocument(deps.service, scope);
       if (!read.ok) return read.value;
@@ -409,10 +417,10 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
         byMember.set(value.membershipId, list);
       }
       const rows = items.map((item) => ({
-        membershipId: item.id,
-        venue: item.venue,
+        itemId: item.id,
+        instrument: { venue: item.venue,
         ...(item.market === undefined ? {} : { market: item.market }),
-        ticker: item.ticker,
+        ticker: item.ticker },
         values: (byMember.get(item.id) ?? [])
           .sort((left, right) => left.metricIndex - right.metricIndex)
           .map((value) => ({
@@ -429,10 +437,10 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
         columnId,
         stale: snapshot.snapshot.stale.includes(columnId),
         total: matched.length,
-        offset,
+        cursor: String(offset),
         limit,
         hasMore: next < matched.length,
-        ...(next < matched.length ? { nextOffset: next } : {}),
+        ...(next < matched.length ? { nextCursor: String(next) } : {}),
         rows,
         failed: snapshot.snapshot.values.filter((value) => value.columnId === columnId && value.status === 'error').length,
         runs: snapshot.snapshot.runs.filter((run) => run.columnId === columnId),
@@ -462,7 +470,7 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
             type: 'object',
             required: ['prompt', 'mode', 'kind'],
             properties: {
-              id: { type: 'string', description: '更新时带原 id;新建省略' },
+              metricId: { type: 'string', description: '更新时带原 id;新建省略' },
               label: { type: 'string', description: `指标短名;两个指标时必填,1–${String(AI_LIMITS.label)} 字符` },
               prompt: { type: 'string', description: '给模型的指令' },
               mode: { type: 'string', enum: ['each', 'group'], description: 'each 每个标的一次调用;group 整组一次调用' },
@@ -470,8 +478,8 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
               decimals: { type: 'integer', minimum: 0, maximum: 3 },
               suffix: { type: 'string', description: '数值后缀,如 % / 分 / x' },
               direction: { type: 'string', enum: ['higher-is-up', 'lower-is-up', 'none'], description: '数值的正负怎么映射涨跌色' },
-              provider: { type: 'string', description: '模型 provider;省略用宿主默认' },
-              model: { type: 'string', description: '模型 id;省略用宿主默认' },
+              modelProvider: { type: 'string', description: '模型 provider;省略用宿主默认' },
+              modelName: { type: 'string', description: '模型 id;省略用宿主默认' },
               web: { type: 'boolean', description: '允许联网检索' },
             },
           },
@@ -571,12 +579,12 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
       const committed = commitOf(result);
       if (isRejected(committed)) return committed;
       const revision = (committed as { revision: number }).revision;
-      if (input['refresh'] !== true) return { revision, column };
+      if (input['refresh'] !== true) return { revision, column: columnResult(column) };
       const refreshed = await deps.ai.refresh(scope, groupId, columnId);
-      if (!refreshed.ok) return { revision, column, refresh: { error: refreshed.message } };
+      if (!refreshed.ok) return { revision, column: columnResult(column), refresh: { error: refreshed.message } };
       return {
         revision,
-        column,
+        column: columnResult(column),
         refresh: { calls: refreshed.calls, usage: refreshed.usage, failed: refreshed.failed },
       };
     },
@@ -647,7 +655,7 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
       properties: {
         groupId: { type: 'string' },
         columnId: { type: 'string' },
-        membershipId: { type: 'string', description: '只刷新这一行;省略则刷新整列' },
+        itemId: { type: 'string', description: '只刷新这一行;省略则刷新整列' },
         locale: { type: 'string', enum: ['zh', 'en'], description: '文本指标的输出语言;缺省 zh' },
       },
     },
@@ -675,7 +683,7 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
       const groupId = stringOf(input['groupId']);
       const columnId = stringOf(input['columnId']);
       if (groupId === undefined || columnId === undefined) throw codedError('bad-args', 'groupId 与 columnId 必填');
-      const membershipId = stringOf(input['membershipId']);
+      const membershipId = stringOf(input['itemId']);
       const locale = input['locale'] === 'en' ? 'en' : 'zh';
       const result = await deps.ai.refresh(scopeOfContext(context), groupId, columnId, locale, membershipId);
       if (!result.ok) return rejected(result.code, result.message);

@@ -56,7 +56,7 @@ validateManifest(manifest)            形状不对 → 抛，什么都不留
 
 ## 3 · 缓存、单飞、重试归谁
 
-**都不归你。** provider 的正确姿势是「每次老老实实回答当前这一页」，缓存与并发由宿主兜：
+核心提供以下通用保护。按账户、接口组或供应商规则共享的[主动限流、冷却和取消](dataset-chain.md)由 provider 实现。
 
 | 层 | 兜什么 |
 |---|---|
@@ -67,10 +67,10 @@ validateManifest(manifest)            形状不对 → 抛，什么都不留
 | symbols 缓存 | 1h 内存 + 落盘副本（24h） |
 | ticker 聚合 | 订阅首帧 1.5s 超时后走 bars 兜底 |
 | quotes 批量缓存 | `(workspace,venue,market,fields)`，TTL `max(5s, refreshSec)` |
-| dataset 读缓存 | 5s 地板、128 条、512 KiB、8s 超时、失败 5s 内不重打 |
+| dataset 读缓存 | 5s 地板、128 条、单条 6 MiB、合计 8 MiB、默认 8s 超时、失败负缓存 5s |
 | 场景打分 | `reliability × speed × freshness`，熔断与粘滞 |
 
-**例外只有凭据**：token 可以自己缓存，行情别缓存。自己缓存 bar 会丢 `asOf`、`stale`
+凭据可按有效期复用，共享出站队列按配额域维护。不要自行另建 bar 缓存。自己缓存 bar 会丢 `asOf`、`stale`
 与 `from/to/limit` 语义，界面就会把旧数据当新数据（`<skill_dir>/references/02-provide-data/bars.md` §9）。
 
 ## 4 · 四条主要链路
@@ -117,14 +117,13 @@ validateManifest(manifest)            形状不对 → 抛，什么都不留
 
 ### 4.4 dataset 与 scene
 
-```
-你的 DatasetProvider.read(ctx)
- ← DatasetReader（缓存/超时/载荷上限/参数规范化）
- ← DatasetHub.subscribe（5s 地板、64 topic、32 poller、last-good）
- ← mux dataset kind ← ctx.invest.data.scene.subscribe（业务页面）
-```
+按[全链路规范](dataset-chain.md)和[强制验收](../10-checklists/06-dataset-and-config.md)检查三条路径。
 
-场景层从已绑定的 dataset 中选择实际供数的 `source`，读仍走 DatasetReader。
+- 轮询业务从 `data.scene.subscribe` 经 mux、DatasetHub、场景选源、DatasetReader 到
+  `DatasetProvider.read`，再由 provider 共享限流后通过 `EgressPort` 出站。
+- 单源推送由 Hub 连接已绑定的 `DatasetProvider.subscribe`，逐帧校验。控制数据另走直订。
+- Reader 在内存做单飞、缓存和失败回退。Hub 另存 SQLite 快照，浏览器 store 使用内存和
+  IndexedDB。诊断读绕过 Hub，不能用它验证两端回放。
 
 - 业务页面使用 `data.scene.subscribe('market:global', …)`。`data.subscribe` 只接首页布局与榜单控制数据。
 - `GET /datasets/:id` **读不到 scene id**（那是诊断口，不是场景入口）；

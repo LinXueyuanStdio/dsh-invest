@@ -32,21 +32,28 @@ export function tilesOf(rows: Stock[], industry?: string): Tile[] {
     return rows.filter(row => row.industry === industry).map(stock => ({ ...stock, stock }))
       .sort((a, b) => b.amount - a.amount);
   }
-  return Array.from(byIndustry(rows), ([name, members]) => ({ ...summary(name, members), members }))
+  return Array.from(byIndustry(rows), ([name, members]) => ({
+    ...summary(name, members),
+    members: members.sort((a, b) => b.amount - a.amount),
+  }))
     .sort((a, b) => b.amount - a.amount);
 }
 
-/** Keep the long tail in the turnover denominator without mounting thousands of subpixel buttons. */
-export function stockTiles(group: Tile, area: number, other: (count: number) => string): Tile[] {
-  const tiles: Tile[] = [];
-  const tail: Stock[] = [];
-  for (const stock of group.members ?? []) {
-    if (stock.amount / group.amount * area < 240) tail.push(stock);
-    else tiles.push({ ...stock, stock });
+/** 行业统计用全量。内部按成交额从高到低试排，细长的末排也要能放下简称和涨跌幅。 */
+export function stockLayout<T extends { amount: number }>(ranked: T[], width: number, height: number) {
+  let count = 0;
+  let amount = 0;
+  for (const stock of ranked) {
+    amount += stock.amount;
+    if (count > 0 && width * height * stock.amount / amount < 3600) break;
+    count++;
   }
-  if (tail.length === 1) tiles.push({ ...tail[0]!, stock: tail[0]! });
-  else if (tail.length) tiles.push(summary(other(tail.length), tail));
-  return tiles;
+  let boxes = layout(ranked.slice(0, count), width / height);
+  while (count > 1 && boxes.some(box => box.w * width / 100 < 48 || box.h * height / 100 < 34)) {
+    count = Math.floor(count * 0.9);
+    boxes = layout(ranked.slice(0, count), width / height);
+  }
+  return boxes;
 }
 
 export interface Rect { x: number; y: number; w: number; h: number }

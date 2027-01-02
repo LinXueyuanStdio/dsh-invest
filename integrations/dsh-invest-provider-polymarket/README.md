@@ -10,12 +10,15 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-polymarket/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-把 **Polymarket 预测市场**接进 [dsh-invest](../../packages/dsh-invest) 的微内核：
-活跃市场的标的目录、outcome 的 0–1 概率 K 线、自选快照、「简况」详情，
-以及 **本地 paper 模拟盘 + 原生 CLOB 实盘执行器**。
+[Polymarket](https://polymarket.com/) 是交易事件结果的预测市场。本包提供活跃市场目录、各结果的概率 K 线、自选快照和详情，并支持本地模拟盘和原生订单簿（CLOB）实盘交易。
 
-包含 host 半（数据切面、执行器、交易所适配器）与轻量浏览器半（执行器 UI 注册、
-自选 24h 成交额列）。
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-polymarket
+```
+
+查看公开行情和使用本地模拟盘无需密钥。实盘请按 [CLOB 认证指南](https://docs.polymarket.com/trading/quickstart)用钱包签名创建或派生 API Key、Secret 和 Passphrase。连接中可填写整组三项，也可由执行器用钱包签名获取。实盘仍需要钱包签名和相应的交易授权，详见下方凭据表。
 
 ## 为什么是独立包（而不是 ccxt）
 
@@ -41,11 +44,31 @@ CCXT 4.5.90 **确实**支持 Polymarket，而且是两条线：
 `gamma-api.polymarket.com`（元数据）、`clob.polymarket.com`（盘口 / 下单）、
 `data-api.polymarket.com`（概率序列 / live 持仓），出站全部经宿主注入的出站面（代理 / 并发闸 / 计量 / 超时）。
 
+## 主动成交数据集
+
+行情的 `market:polymarket-flow` 场景绑定 `polymarket:taker-flow`。
+无需参数和交易凭据。每分钟最多轮询一次 [Data API](https://data-api.polymarket.com/v2/openapi.json)
+的 `/v2/trades?taker_only=true&limit=500` 首页。只按吃单方统计，价格乘以份额得到美元成交金额。
+返回有效笔数 `count`、买入与卖出金额 `buy` 和 `sell`、区间两端的毫秒时间戳 `start` 和 `end`。
+空页只返回 `{ "count": 0 }`。钱包、用户和交易明细不写入场景。每次采样覆盖的时间长短不同，
+两次采样可能重叠，不能逐帧求和得到全天金额。
+
+## 活跃市场数据集
+
+重启宿主后，在本机用
+`GET /dsh-invest/datasets/polymarket:predictions` 检查数据，或在行情页查看
+`market:prediction-polymarket` 场景的实际来源是否为 `polymarket:predictions`。
+
+该数据集按 24 小时成交额降序读取 [Gamma 市场列表](https://docs.polymarket.com/market-data/discover-markets)，按市场 ID 去重。
+无参数时读取第一页。若返回 `nextCursor`，下次请求把它原样作为 `cursor` 传入，转换为上游的 `after_cursor`。
+每条 `rows` 记录包含市场问题 `question` 和有有效报价的 `outcomes`，价格范围为 0–1。
+首个结果可带一日价格变化 `delta`。没有可展示的市场时，`rows` 为空数组。
+最短轮询间隔为 60 秒，这是插件的刷新设置，上游配额与延迟仍需单独核实。
+
 ## 市场家族
 
 预测市场是核心的独立市场家族：`family: 'prediction'`（非合约）+ `assetClass: 'prediction'`。
-它不是伪装的现货 —— outcome 没有交易对、没有复权、没有保证金；身份与概率语义见
-[`docs/architecture/21-prediction-venues.md`](../../docs/architecture/21-prediction-venues.md)。
+每个 outcome 对应市场中的一种结果，用市场 ID 和结果序号标识。价格按概率表示，无需复权。
 
 ## 标的写法
 
@@ -197,8 +220,6 @@ Polymarket 的抵押品是 pUSD（6 位小数，1 pUSD = 1 USD）。
 - 不接组合订单、条件单、GTD、额度检查、链上仓位拆分/合并/赎回；预算与风控仍由核心的
   风控规则与 order gate 负责。
 - 没有真实网络下单/批准测试。所有单测都离线（mock fetch + 固定向量），不碰真钱。
-- 仓库的 `docs/architecture/21-prediction-venues.md` 里「execution 只有 paper」的描述
-  写于本次之前；代码以 `src/shared/manifest.ts` 为准。
 
 ## 验证
 

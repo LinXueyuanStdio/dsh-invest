@@ -63,7 +63,12 @@ export class DatasetError extends Error {
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /** 月频 `TIME_PERIOD` / `from` / `to` 的形状。 */
-const MONTH_PATTERN = /^\d{4}-\d{2}$/;
+const MONTH_PATTERN = /^\d{4}-(?:0[1-9]|1[0-2])$/;
+
+function validDay(value: string): boolean {
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
+}
 
 /** 只读这两列；其余维表列随上游增删。 */
 const TIME_COLUMN = 'TIME_PERIOD';
@@ -125,17 +130,8 @@ function periodOf(value: unknown, name: string, granularity: Granularity): strin
   if (typeof value !== 'string' || !pattern.test(value)) {
     throw new DatasetError('bad-args', `${name} 必须是 ${day ? 'YYYY-MM-DD' : 'YYYY-MM'}。`);
   }
-  if (day) {
-    // Date.parse 会把 2026-02-30 滚到 3 月，回写一遍再比才认得出这种「合法形状、非法日期」。
-    const parsed = Date.parse(`${value}T00:00:00Z`);
-    if (Number.isNaN(parsed) || new Date(parsed).toISOString().slice(0, 10) !== value) {
-      throw new DatasetError('bad-args', `${name} 不是合法日期：${value}。`);
-    }
-  } else {
-    const month = Number(value.slice(5));
-    if (month < 1 || month > 12) {
-      throw new DatasetError('bad-args', `${name} 的月份必须在 01–12：${value}。`);
-    }
+  if (day && !validDay(value)) {
+    throw new DatasetError('bad-args', `${name} 不是合法日期：${value}。`);
   }
   return value;
 }
@@ -305,13 +301,14 @@ function fieldsOf(line: string): string[] {
 }
 
 /**
- * 把一个字段读成有限数；空串、`ND`、无法解析都是「没有值」而不是 0。
+ * 空串和 `ND` 代表缺测，保留与缺列或错误数字的区别。
  * @param value - 字段原文。
- * @returns 数值，或 undefined。
+ * @returns 有限数，明确缺测为 null，格式异常为 undefined。
  */
-function numberOf(value: string | undefined): number | undefined {
+function observationOf(value: string | undefined): number | null | undefined {
   const text = value?.trim();
-  if (text === undefined || text === '') return undefined;
+  if (text === undefined) return undefined;
+  if (text === '' || text === 'ND') return null;
   const parsed = Number(text);
   return Number.isFinite(parsed) ? parsed : undefined;
 }
@@ -340,19 +337,20 @@ export function parseCsvSeries(
 
   const pattern = granularity === 'day' ? DAY_PATTERN : MONTH_PATTERN;
   const points = new Map<string, number>();
-  let dated = 0;
+  let recognized = 0;
   for (const line of lines.slice(1)) {
     const fields = fieldsOf(line);
     const date = fields[timeIndex]?.trim();
     if (date === undefined || !pattern.test(date)) continue;
-    dated += 1;
-    const value = numberOf(fields[valueIndex]);
-    // 缺值是缺值（OBS_STATUS 可能标 A/E 而 OBS_VALUE 空着），跳过而不是写 0。
+    if (granularity === 'day' && !validDay(date)) continue;
+    const value = observationOf(fields[valueIndex]);
     if (value === undefined) continue;
+    recognized += 1;
+    // 缺值是缺值（OBS_STATUS 可能标 A/E 而 OBS_VALUE 空着），跳过而不是写 0。
+    if (value === null) continue;
     points.set(date, value);
   }
-  // 有数据行、却没有一行的时间形状认得 —— 宁可报形状变化，也别把变化演成「没数据」。
-  if (dated === 0 && lines.length > 1) return undefined;
+  if (recognized === 0 && lines.length > 1) return undefined;
   return [...points.keys()].sort().map((date) => ({ date, value: points.get(date)! }));
 }
 

@@ -121,7 +121,7 @@ check(typeof host.Config === 'function', '导出 Config(宿主据此校验 confi
 check(host.Config?.type === 'object', 'Config 是对象 schema', String(host.Config?.type));
 const configFields = host.Config?.dict ?? {};
 /** 用户偏好:客户端按字段名写,且必须 volatile。 */
-const PREF_FIELDS = ['colorScheme', 'panelSwitch', 'pinToSidebar', 'externalLinkOpening', 'updateChannel', 'experienceImprovement'];
+const PREF_FIELDS = ['colorScheme', 'panelSwitch', 'pinToSidebar', 'externalLinkOpening', 'updateChannel', 'experienceImprovement', 'sessionPanelViews'];
 /** 只出现在插件详情页的 agent 开关:同样 volatile,由宿主表单画成开关。 */
 const AGENT_FIELDS = ['injectInvestAction'];
 /** 部署方观测开关:刻意非 volatile,不出现在 Plugins 表单里。 */
@@ -392,7 +392,7 @@ check(actionsNoFace.statusCode === 503, 'GET /actions 无动作面 → 503', Str
 check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /actions 回 not-implemented',
   JSON.stringify(json(actionsNoFace)));
 
-// apply 的接线:三条可选注入(webServer / storageDomain / tools)+ 注册 + 清理
+// apply 的服务注入、注册与清理
 {
   const requested = [];
   const provided = new Map();
@@ -413,11 +413,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
       return () => { toolDisposeCalls += 1; };
     },
   };
-  /*
-   * 替身只在**依赖都在**时才跑 inject 回调 —— 这是 cordis 的语义,不是便利。
-   * 之前这里无条件调用 fn,于是"服务缺席"这条路从来没被走过;storageDomain 加进来
-   * 之后那个替身立刻说了假话(它把 storage 回调也跑了)。
-   */
+  // 与 Cordis 一致，依赖齐全时才执行回调。
   const ctx = {
     effect(fn) {
       cleanups.push(fn());
@@ -460,7 +456,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
     JSON.stringify(Object.keys(marketSeam ?? {})),
   );
   check(requested.includes('investActions'), 'apply 用 ctx.provide 提供 investActions 服务(子插件注册宿主动作)');
-  check(requested.includes('storageDomain'), 'apply 也注入了 storageDomain(存储是可选接缝)');
+  check(!requested.includes('storageDomain'), '核心不订阅 storageDomain');
   check(requested.includes('tools'), 'apply 也注入了 tools(agent 工具是可选接缝)');
   check(registered.length === 1, 'apply 注册了 1 条路由', String(registered.length));
   check(registered[0]?.kind === 'prefix', '注册的是 prefix 路由', String(registered[0]?.kind));
@@ -513,16 +509,14 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
     JSON.stringify(Object.keys(appliedHealth ?? {})),
   );
   check(
-    JSON.stringify(appliedHealth?.prefs) === JSON.stringify({ colorScheme: 'cn', externalLinkOpening: 'browser', updateChannel: 'latest', experienceImprovement: true, panelSwitch: 'ask', pinToSidebar: true }),
+    JSON.stringify(appliedHealth?.prefs) === JSON.stringify({ colorScheme: 'cn', externalLinkOpening: 'browser', updateChannel: 'latest', experienceImprovement: true, sessionPanelViews: '{}', panelSwitch: 'ask', pinToSidebar: true }),
     'apply 从真 config(Volatile 引用)解析出生效偏好',
     JSON.stringify(appliedHealth?.prefs),
   );
-  // storageDomain 缺席:不该有半条存储 effect 被登记(失败要互不牵连),
-  // 而 health 里的 `storage` **仍然在**,状态说得出"服务还没到"。
-  check(cleanups.length === 20 && typeof cleanups[0] === 'function',
-    'apply 登记了宿主清理函数', String(cleanups.length));
+  check(cleanups.length === 23 && cleanups.every((dispose) => typeof dispose === 'function'),
+    'apply 为各项宿主服务和动作登记了清理函数', String(cleanups.length));
   check(appliedHealth?.storage?.state === 'uninitialized',
-    'storageDomain 缺席时 health 的 storage 是 uninitialized(服务还没到,而不是"没有这个字段")',
+    'health 保留未打开的核心旧域状态',
     JSON.stringify(appliedHealth?.storage));
   for (const dispose of cleanups.reverse()) await dispose?.();
   check(disposeCalls === 1, '清理时调用了路由 disposer', String(disposeCalls));
@@ -585,51 +579,33 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   }
 }
 
-// storageDomain 在时:打开与关闭都接在 effect 上,health 里如实回报状态
+// 宿主仍可给其他插件提供 storageDomain，核心不应打开任何 domain。
 {
   const cleanups = [];
   const effectLabels = [];
   const registered = [];
-  let closed = 0;
-  const domain = {
-    name: 'dsh_invest',
-    table() {
-      return {
-        get: () => undefined,
-        entries: () => new Map().entries(),
-        put: async () => {},
-        delete: async () => true,
-      };
-    },
-    close: async () => { closed += 1; },
-  };
+  let opens = 0;
   const services = {
     webServer: { register(route) { registered.push(route); return () => {}; } },
-    storageDomain: { open: async () => domain },
+    storageDomain: { async open() { opens += 1; } },
   };
   host.apply({
     effect(fn, label) { effectLabels.push(label ?? ''); cleanups.push(fn()); },
+    get(name) { return services[name]; },
     inject(deps, fn) {
       if (deps.every((dep) => services[dep] !== undefined)) fn({ get: (name) => services[name] });
       return { dispose() {} };
     },
   });
-  check(cleanups.length === 20 && typeof cleanups[effectLabels.indexOf('dsh-invest: storage')] === 'function',
-    'storageDomain 在时,存储也接进 effect', String(cleanups.length));
   check(typeof cleanups[effectLabels.indexOf('invest:script-backtests')] === 'function',
     '脚本回测随工作区释放', String(cleanups.length));
-  // 打开是异步的:等一个宏任务,让 open 落定。
-  await new Promise((resolve) => { setTimeout(resolve, 0); });
   const health = json(call(registered[0].handler, { url: '/health' }));
-  check(health?.storage?.state === 'ready', 'health 里出现 storage 状态(ready)',
-    JSON.stringify(health?.storage));
-  check(health?.storage?.persistent === true, '存储可持久化时 persistent 为真',
-    JSON.stringify(health?.storage));
+  check(health?.ok === true && health.storage?.state === 'uninitialized' && health.storage.persistent === false,
+    '有 storageDomain 时核心照常服务，旧域仍未打开', JSON.stringify(health?.storage));
   check(typeof cleanups[effectLabels.indexOf('invest:paper-order-flow')] === 'function',
     '模拟盘订单流随工作区释放', String(cleanups.length));
   for (const dispose of cleanups.reverse()) await dispose?.();
-  await new Promise((resolve) => { setTimeout(resolve, 0); });
-  check(closed === 1, '清理时关闭了 storage domain', String(closed));
+  check(opens === 0, '核心启动到卸载均不打开宿主 domain', String(opens));
 }
 
 // 坏配置不能让路由接线失败:loose() 把不认识的值降级成默认值。
@@ -649,7 +625,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   }, host.Config({ panelSwitch: 'maybe' }));
   const badHealth = json(call(registered[0].handler, { url: '/health' }));
   check(
-    JSON.stringify(badHealth?.prefs) === JSON.stringify({ colorScheme: 'cn', externalLinkOpening: 'browser', updateChannel: 'latest', experienceImprovement: true, panelSwitch: 'switch', pinToSidebar: true }),
+    JSON.stringify(badHealth?.prefs) === JSON.stringify({ colorScheme: 'cn', externalLinkOpening: 'browser', updateChannel: 'latest', experienceImprovement: true, sessionPanelViews: '{}', panelSwitch: 'switch', pinToSidebar: true }),
     '过期/非法配置值降级为默认值(loose 生效)',
     JSON.stringify(badHealth?.prefs),
   );

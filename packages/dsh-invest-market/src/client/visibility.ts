@@ -50,8 +50,8 @@ export function useDocumentVisible(): boolean {
  * @param target - 根元素 ref。
  * @returns 元素此刻是否在视口内。
  */
-export function useElementVisible(target: { readonly current: Element | null }): boolean {
-  const [visible, setVisible] = useState(true);
+export function useElementVisible(target: { readonly current: Element | null }, defer = false): boolean {
+  const [visible, setVisible] = useState(() => !defer || typeof IntersectionObserver === 'undefined');
   useEffect(() => {
     const node = target.current;
     if (node === null || typeof IntersectionObserver === 'undefined') {

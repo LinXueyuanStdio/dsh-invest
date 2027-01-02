@@ -17,7 +17,7 @@
  * @module dsh-invest-provider-eastmoney/client/intraday-tab
  */
 
-import { useCallback, useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type {
   DatasetEvent,
   DetailContext,
@@ -59,11 +59,11 @@ type TrendState =
     readonly status: 'ready';
     readonly payload: SymbolTrendPayload;
     readonly stale: boolean;
+    readonly asOf: number;
   }
-  | { readonly status: 'error'; readonly reason: 'timeout' | 'upstream'; readonly message: string };
+  | { readonly status: 'error'; readonly reason: 'timeout' | 'upstream' | 'unconfigured'; readonly message: string };
 
-/** 一帧的载荷；形状不符时当作还没到（不把半张图当数据）。 */
-function payloadOf(value: unknown): SymbolTrendPayload | undefined {
+function payloadOf(value: unknown, raw: string): SymbolTrendPayload | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const record = value as Record<string, unknown>;
   const points = record['points'];
@@ -71,8 +71,14 @@ function payloadOf(value: unknown): SymbolTrendPayload | undefined {
   const ticker = record['ticker'];
   const market = record['market'];
   if (!Array.isArray(points)) return undefined;
-  if (previousClose !== undefined && typeof previousClose !== 'number') return undefined;
-  if (typeof ticker !== 'string' || typeof market !== 'string') return undefined;
+  if (previousClose !== undefined && !Number.isFinite(previousClose)) return undefined;
+  const target = trendTickerOf(raw);
+  if (!target || market !== target.market || typeof ticker !== 'string') return undefined;
+  const code = (symbol: string) => market === 'cn' ? symbol.replace(/^(sh|sz)/, '') : symbol;
+  if (code(ticker) !== code(target.ticker)) return undefined;
+  if (!points.every(point => point && typeof point.time === 'string'
+    && Number.isFinite(point.price) && Number.isFinite(point.averagePrice)
+    && (point.volume === undefined || Number.isFinite(point.volume)))) return undefined;
   return value as SymbolTrendPayload;
 }
 
@@ -88,50 +94,73 @@ function useTrend(
   ticker: string,
   visible: boolean,
 ): { readonly state: TrendState; readonly retry: () => void } {
-  const [state, setState] = useState<TrendState>({ status: 'loading' });
+  const [snapshot, setSnapshot] = useState<{ data: InvestDataApi; ticker: string; state: TrendState }>();
+  const state: TrendState = snapshot?.data === data && snapshot.ticker === ticker
+    ? snapshot.state : { status: 'loading' };
   const [attempt, setAttempt] = useState(0);
+  const lastAttempt = useRef(0);
 
   useEffect(() => {
     if (!visible) return;
-    // 换标的时先回到加载态：否则上一只票的线会挂在新标的下直到下一帧。
-    setState({ status: 'loading' });
+    const refresh = attempt !== lastAttempt.current;
+    lastAttempt.current = attempt;
     const params = symbolTrendParams(ticker);
     let alive = true;
-    let settled = false;
-    const accept = (event: DatasetEvent): void => {
-      const payload = payloadOf(event.data);
-      if (payload === undefined) return;
-      settled = true;
-      setState({ status: 'ready', payload, stale: event.stale === true });
+    let received = false;
+    let failed = false;
+    let off: (() => void) | undefined;
+    let current = state;
+    const update = (next: TrendState) => {
+      current = next;
+      setSnapshot({ data, ticker, state: next });
     };
-    const cached = data.scene.peek(SYMBOL_TRENDS_SCENE, params);
-    if (cached !== undefined) accept(cached);
-    const off = data.scene.subscribe(
-      SYMBOL_TRENDS_SCENE,
-      params,
-      (event) => { if (alive) accept(event); },
-      (error) => {
-        if (!alive) return;
-        settled = true;
-        setState({ status: 'error', reason: 'upstream', message: error.message });
-      },
-    );
-    const timer = window.setTimeout(() => {
-      if (!alive || settled) return;
-      setState({ status: 'error', reason: 'timeout', message: '' });
-    }, FIRST_FRAME_TIMEOUT_MS);
+    update(current.status === 'ready' ? { ...current, stale: true } : { status: 'loading' });
+    const fail = (reason: 'timeout' | 'upstream' | 'unconfigured', message = '') => {
+      if (!alive) return;
+      failed = true;
+      window.clearTimeout(timer);
+      update(current.status === 'ready' ? { ...current, stale: true } : { status: 'error', reason, message });
+    };
+    const timer = window.setTimeout(() => fail('timeout'), FIRST_FRAME_TIMEOUT_MS);
+    const accept = (event: DatasetEvent, cached = false): void => {
+      if (!alive) return;
+      const payload = payloadOf(event.data, ticker);
+      if (!payload) {
+        if (!cached) fail('upstream');
+        return;
+      }
+      if (current.status === 'ready' && (cached || event.stale) && event.asOf < current.asOf) return;
+      received = true;
+      window.clearTimeout(timer);
+      update({ status: 'ready', payload, asOf: event.asOf, stale: event.stale === true || (cached && failed) });
+    };
+    const seed = () => {
+      if (!alive || received || refresh) return;
+      try {
+        const cached = data.scene.peek(SYMBOL_TRENDS_SCENE, params);
+        if (cached) accept(cached, true);
+      } catch { /* 缓存不可用时仍能订阅。 */ }
+    };
+    seed();
+    if (!received && !refresh) {
+      try { void data.ready?.().then(seed, () => {}); } catch { /* 旧宿主可能缺少持久层。 */ }
+    }
+    try {
+      off = data.scene.subscribe(
+        SYMBOL_TRENDS_SCENE, params, accept,
+        error => fail(error.code === 'unconfigured' ? 'unconfigured' : 'upstream', error.message),
+        status => { if (status === 'down' || (status === 'retrying' && current.status === 'ready')) fail('upstream'); },
+      );
+      if (refresh) data.scene.refresh(SYMBOL_TRENDS_SCENE, params);
+    } catch { fail('upstream'); }
     return () => {
       alive = false;
       window.clearTimeout(timer);
-      off();
+      off?.();
     };
   }, [data, ticker, visible, attempt]);
 
-  const retry = useCallback(() => {
-    setState({ status: 'loading' });
-    setAttempt((value) => value + 1);
-  }, []);
-  return { state, retry };
+  return { state, retry: () => setAttempt(value => value + 1) };
 }
 
 /** 数字：两位小数，缺失给破折号。 */
@@ -339,7 +368,7 @@ function placeholder(
         <span className="dsh-invest-eastmoney-error-message">
           {state.reason === 'timeout'
             ? t('intraday.timeout', { seconds: FIRST_FRAME_TIMEOUT_MS / 1000 })
-            : state.message}
+            : state.reason === 'unconfigured' ? t('intraday.unconfigured') : state.message}
         </span>
         <button type="button" className="dsh-invest-eastmoney-retry" onClick={retry}>
           {t('state.retry')}
@@ -361,10 +390,17 @@ export function IntradayTab(props: { readonly ctx: DetailContext; readonly data:
   const { state, retry } = useTrend(data, raw, ctx.visible);
 
   if (state.status !== 'ready') return placeholder(t, state, retry);
+  const warning = state.stale ? (
+    <div className="dsh-invest-eastmoney-stale" role="status">
+      <span>{t('state.stale')}</span>
+      <button type="button" className="dsh-invest-eastmoney-retry" onClick={retry}>{t('state.retry')}</button>
+    </div>
+  ) : null;
   const points = state.payload.points;
   if (points.length === 0) {
     return (
       <div className="dsh-invest-eastmoney-detail">
+        {warning}
         <div className="dsh-invest-eastmoney-state" role="status">{t('intraday.empty')}</div>
       </div>
     );
@@ -380,9 +416,7 @@ export function IntradayTab(props: { readonly ctx: DetailContext; readonly data:
 
   return (
     <div className="dsh-invest-eastmoney-detail dsh-invest-eastmoney-trend-panel">
-      {state.stale ? (
-        <div className="dsh-invest-eastmoney-stale" role="status">{t('state.stale')}</div>
-      ) : null}
+      {warning}
       <dl className="dsh-invest-eastmoney-trend-facts">
         {fact(t, t('intraday.price'), priceOf(last.price), tone)}
         {change === undefined ? null : fact(

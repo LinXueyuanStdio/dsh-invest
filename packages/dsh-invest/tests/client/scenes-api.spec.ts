@@ -81,3 +81,14 @@ describe('createScenesApi', () => {
     expect(sceneReportOf(REPORT)?.id).toBe('market:global');
   });
 });
+
+it('按当前订阅参数读取来源，并拒绝未知状态', async () => {
+  const data = { mode: 'auto', pinned: null, candidates: [{ source: 'a:x', status: 'available' }] };
+  const { fetchImpl, calls } = fakeFetch({ body: { ok: true, data } });
+  const api = createScenesApi({ fetchImpl });
+  expect(await api.choices('market:global', [{ market: 'cn' }])).toEqual(data);
+  expect(calls[0]).toMatchObject({ url: '/dsh-invest/scenes/market%3Aglobal/choices',
+    init: { method: 'POST', body: JSON.stringify({ queries: [{ market: 'cn' }] }) } });
+  data.candidates[0]!.status = 'invalid';
+  await expect(api.choices('market:global', [{}])).rejects.toThrow();
+});

@@ -59,12 +59,11 @@ let ctx: ReturnType<typeof fakeCtx> | undefined;
 /**
  * 最小宿主 ctx。
  *
- * `inject` 只在 webServer 这条上真的调用回调 —— 其余接缝(sessions / storageDomain /
- * tools)在单测里本就缺席,apply 必须照常返回,不能因为它们 pending。
  * @param hasOrigin - 替身 webServer 是否提供 `getOrigin()`(老宿主没有它)。
+ * @param storageDomain - 宿主可选的存储服务。
  * @returns 可调用的 ctx 与它注册的路由。
  */
-function fakeCtx(hasOrigin = true) {
+function fakeCtx(hasOrigin = true, storageDomain?: { open(): Promise<unknown> }) {
   const routes: Route[] = [];
   const upgrades: Array<{ path: string; auth?: AuthRule }> = [];
   const cleanups: Array<() => void> = [];
@@ -91,8 +90,9 @@ function fakeCtx(hasOrigin = true) {
       deps: readonly string[],
       fn: (injected: { get(name: string): unknown }) => (() => void) | void,
     ): { dispose(): void } {
-      if (deps.includes('webServer')) {
-        fn({ get: (name) => (name === 'webServer' ? webServer : undefined) });
+      const available: Record<string, unknown> = { webServer, storageDomain };
+      if (deps.every((name) => available[name] !== undefined)) {
+        fn({ get: (name) => available[name] });
       }
       return { dispose() { /* 子 fiber 的清理由 apply 的清理链负责 */ } };
     },
@@ -207,10 +207,40 @@ afterEach(async () => {
   else process.env.DSH_HOME = savedHome;
   if (savedWorkspace === undefined) delete process.env.DSH_INVEST_WORKSPACE;
   else process.env.DSH_INVEST_WORKSPACE = savedWorkspace;
-  await rm(home, { recursive: true, force: true });
+  // 宿主异步关闭常驻会话，Windows 在 SQLite 文件句柄释放前会返回 EBUSY。
+  await rm(home, { recursive: true, force: true, maxRetries: 2, retryDelay: 50 });
 });
 
 describe('invest 服务装配', () => {
+  it.each([true, false])('宿主提供 storageDomain=%s 时，核心独立读写自选并保留健康检查字段', async (present) => {
+    const open = vi.fn(async () => undefined);
+    ctx = fakeCtx(false, present ? { open } : undefined);
+    apply(ctx as unknown as ApplyCtx, {});
+
+    for (const [url, dir] of [
+      ['/watchlist', join(home, '.dsh', 'invest')],
+      ['/watchlist?scope=global', join(home, 'invest')],
+    ] as const) {
+      const first = await callRoute(ctx.routes, url);
+      expect(first.statusCode).toBe(200);
+      const { document, revision } = JSON.parse(first.body);
+      const saved = await callRoute(ctx.routes, url, { 'content-type': 'application/json' }, {
+        method: 'PUT', body: JSON.stringify({ baseRevision: revision, document }),
+      });
+      expect(saved.statusCode).toBe(200);
+      expect(JSON.parse(await readFile(join(dir, 'watchlist.json'), 'utf8')).revision).toBe(revision + 1);
+    }
+
+    for (const url of ['/health', '/']) {
+      const health = await callRoute(ctx.routes, url);
+      expect(health.statusCode).toBe(200);
+      expect(JSON.parse(health.body).storage).toEqual({
+        state: 'uninitialized', persistent: false, storageError: null, lastWriteError: null,
+      });
+    }
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it('apply 提供的 invest / investMarket 都是冻结的窄面', async () => {
     ctx = fakeCtx();
     apply(ctx as unknown as ApplyCtx, {});
@@ -620,10 +650,10 @@ describe('工具描述的动态注入', () => {
       apply(fake as ApplyCtx, {});
       const actions = fake.services.get('investActions') as { describe(id: string, text: string): () => void };
       const before = definitions.at(-1)?.description ?? '';
-      expect(before).not.toContain('me.token_plan.*');
-      actions.describe('me.token_plan', 'me.token_plan.*:Token Plan 账户');
+      expect(before).not.toContain('token_plan.*');
+      actions.describe('token_plan', 'token_plan.*:Token Plan 账户');
       const after = definitions.at(-1)?.description ?? '';
-      expect(after).toContain('me.token_plan.*:Token Plan 账户');
+      expect(after).toContain('token_plan.*:Token Plan 账户');
     } finally {
       fake.disposeAll();
     }
@@ -640,7 +670,7 @@ describe('actionFaceOf', () => {
     const registry = createActionRegistry();
     registry.register(action('echo', 'host', async () => ({ x: 1 })));
     // 客户端动作在出口被滤掉:CLI 拿到也执行不了,列出来只会让 list 说谎。
-    registry.register(action('chart.set_symbol', 'client', async () => undefined));
+    registry.register(action('chart.set_instrument', 'client', async () => undefined));
     const face = actionFaceOf(registry);
     expect(face.manifest().map((one) => one.name)).toEqual(['echo']);
     await expect(face.run('echo', {}, {})).resolves.toEqual({ ok: true, result: { x: 1 } });
@@ -648,11 +678,11 @@ describe('actionFaceOf', () => {
 
   it('名字不存在 / 不是宿主动作 → action-unknown;执行体抛错折成带码的失败', async () => {
     const registry = createActionRegistry();
-    registry.register(action('chart.set_symbol', 'client', async () => undefined));
+    registry.register(action('chart.set_instrument', 'client', async () => undefined));
     registry.register(action('boom', 'host', async () => { throw new Error('boom'); }));
     const face = actionFaceOf(registry);
     expect(await face.run('nope', {}, {})).toMatchObject({ ok: false, code: 'action-unknown' });
-    expect(await face.run('chart.set_symbol', {}, {})).toMatchObject({ ok: false, code: 'action-unknown' });
+    expect(await face.run('chart.set_instrument', {}, {})).toMatchObject({ ok: false, code: 'action-unknown' });
     // 抛错在这一层翻译成信封(与代理同一个出口):路由只认得 HTTP,再往下折只会
     // 把带码的失败压成 script-error。
     expect(await face.run('boom', {}, {})).toMatchObject({
@@ -953,6 +983,7 @@ describe('全局实盘会话', () => {
     }));
     await writer.append([{ v: 2, seq: 1, at: Date.now(), type: 'session/started', data: { by: 'host' } }]);
     await writer.close();
+    persistence.closeIdle();
     // 真正活着的另一个进程 + 本机 hostname：锁不被回收，open 必然抛 duplicate。
     const holder = await foreignProcess();
     try {
@@ -1007,6 +1038,7 @@ describe('全局实盘会话', () => {
     }));
     await writer.append([{ v: 2, seq: 1, at: Date.now(), type: 'session/started', data: { by: 'host' } }]);
     await writer.close();
+    persistence.closeIdle();
     const lockFile = join(root, 'session.lock');
     const holder = await foreignProcess();
     const ownerPid = holder.pid;
@@ -1018,7 +1050,7 @@ describe('全局实盘会话', () => {
     })}\n`, 'utf8');
 
     /*
-     * 替身「另一个宿主」：只实现 `/actions/live.detach`，收到后把锁删掉（真宿主是
+     * 替身「另一个宿主」：只实现 `/actions/executor.detach_live`，收到后把锁删掉（真宿主是
      * close 掉会话，锁随 writer 一起释放），再回一条成功的 ActionResult 信封。
      */
     const requests: Array<{ url?: string; token?: string; body: string }> = [];
@@ -1065,7 +1097,7 @@ describe('全局实盘会话', () => {
       expect(JSON.parse(forced.body)).toEqual({ ok: true, reused: true, tookOver: true });
 
       expect(requests).toHaveLength(1);
-      expect(requests[0]?.url).toBe('/dsh-invest/actions/live.detach');
+      expect(requests[0]?.url).toBe('/dsh-invest/actions/executor.detach_live');
       expect(requests[0]?.token).toBe('secret-token');
       expect(JSON.parse(requests[0]?.body ?? '{}')).toMatchObject({ args: {} });
       // writer 锁已经归本进程。
@@ -1077,7 +1109,7 @@ describe('全局实盘会话', () => {
        * 走它自己的带 token 路由，确认动作真的把实盘栈关掉、锁也释放。
        */
       const endpoint = await readRecord();
-      const detached = await callRoute(ctx.routes, '/actions/live.detach', {
+      const detached = await callRoute(ctx.routes, '/actions/executor.detach_live', {
         'x-dsh-invest-token': endpoint.token,
         'content-type': 'application/json',
       }, { method: 'POST', body: JSON.stringify({ args: {} }) });

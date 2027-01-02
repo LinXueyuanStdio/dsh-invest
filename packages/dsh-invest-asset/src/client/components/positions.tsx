@@ -1,9 +1,8 @@
 /**
  * 持仓账目。
  *
- * 账户切片优先用 provider 注册的持仓卡(`resolveExecutorUi`):现货与合约的字段、
- * 单位、动作都不一样,通用表列不出这些差异。provider 没注册卡片(以及策略切片,
- * 它跨账户合并、没有单一执行器)才回落到四列表。
+ * 账户按执行器、策略按每笔持仓的场所和市场选择 provider 卡。
+ * 没有专用卡时,账户保留四列表,策略用通用只读卡以便跨场所混排。
  *
  * 表列保留原来的取舍:标的(含方向与数量/均价/现价副行)、市值、权重、未实现;
  * 数量与价格从列里降到副行,是为了在约 600px 的面板里保住可读性。
@@ -13,17 +12,17 @@
 
 import { useCallback, type ComponentType, type ReactElement } from 'react';
 import type { AccountView, ExecutorView, PositionView } from 'dsh-invest-executor-api';
-import type { PositionCardUiProps } from 'dsh-invest-executor-ui';
+import { marketOfKey } from 'dsh-invest/identity';
+import { PositionCardFrame, nameAndCodeIdentity, type PositionCardUiProps } from 'dsh-invest-executor-ui';
 import { resolveExecutorUi } from 'dsh-invest-executor-ui/registry';
 import type { AssetPortfolio } from '../types.ts';
 import { instrumentLabelOf } from '../format.ts';
 import {
-  formatMoney,
+  formatAssetMoney,
   formatPct,
   formatPrice,
   formatQty,
   formatShare,
-  formatSignedMoney,
 } from '../format.ts';
 import type { AssetInstrumentTarget } from '../types.ts';
 import type { Translate } from '../i18n.ts';
@@ -206,6 +205,41 @@ function cardContextOf(
   };
 }
 
+function StrategyPositionCard(props: PositionCardUiProps): ReactElement {
+  const venue = props.position.instrument.venue;
+  return (
+    <PositionCardFrame
+      {...props}
+      provider={venue}
+      venue={{ mark: venue.slice(0, 1).toUpperCase(), name: venue, accent: 'var(--dsw-alias-brand-primary, #4d6bfe)' }}
+      symbolIdentity={nameAndCodeIdentity}
+    />
+  );
+}
+
+/** 策略可跨执行器。用策略自身的 id 隔离只读展示上下文，不借用真实账户的余额或交易权限。 */
+function strategyCardContextOf(
+  view: AssetPortfolio,
+  row: AssetPositionRow,
+  t: Translate,
+  locale: string | undefined,
+): CardContext {
+  const { venue, market } = row.instrument;
+  const identity = market === undefined ? undefined : marketOfKey(market);
+  const kind = identity?.family ?? market ?? 'unknown';
+  // 卡片契约要求 mode，策略只读卡不展示这个占位值。
+  const scope = { accountId: view.id, executorId: view.id + ':' + venue + ':' + kind, venue, mode: 'paper' } as const;
+  return {
+    Component: resolveExecutorUi(venue, kind).PositionCard ?? StrategyPositionCard,
+    t: cardTranslate(t, locale),
+    executor: {
+      ...scope, pluginId: venue, kind, health: 'ok',
+      ...(market === undefined ? {} : { marketType: market }),
+    },
+    account: { ...scope, label: view.label, equity: null, currency: identity?.contract?.settle ?? null },
+  };
+}
+
 /**
  * 持仓行 → provider 卡的只读投影。数字用原始字符串,格式化交给 provider。
  * @param row - 持仓行。
@@ -216,11 +250,7 @@ function positionViewOf(row: AssetPositionRow, context: CardContext): PositionVi
   return {
     executorId: context.executor.executorId,
     accountId: context.account.accountId,
-    instrument: {
-      venue: row.instrument.venue,
-      ticker: row.instrument.ticker,
-      ...(row.instrument.market === undefined ? {} : { market: row.instrument.market }),
-    },
+    instrument: row.instrument,
     mode: context.executor.mode,
     qty: String(row.qty),
     avg: String(row.avgPrice),
@@ -234,8 +264,37 @@ function positionViewOf(row: AssetPositionRow, context: CardContext): PositionVi
   };
 }
 
+/** 名称与代码共用一个详情入口，目录未命中时只显示代码。 */
+function PositionSymbol({ row, onOpenInstrument }: {
+  readonly row: AssetPositionRow;
+  readonly onOpenInstrument?: (target: AssetInstrumentTarget) => void;
+}): ReactElement {
+  const { name, code, title } = nameAndCodeIdentity(row.instrument);
+  const label = code === undefined ? name : (
+    <>
+      <span className="dsh-invest-asset-symbol-name">{name}</span>{' '}
+      <span className="dsh-invest-asset-symbol-code">{code}</span>
+    </>
+  );
+  const { target } = row;
+  if (onOpenInstrument === undefined || target === undefined) {
+    return <span className="dsh-invest-asset-symbol">{label}</span>;
+  }
+  return (
+    <button
+      type="button"
+      className="dsh-invest-asset-symbol dsh-invest-asset-symbol-button"
+      title={title}
+      onClick={() => { onOpenInstrument(target); }}
+    >
+      {label}
+    </button>
+  );
+}
+
 /** 四列持仓表(通用回退)。 */
 function PositionTable(props: {
+  readonly currency?: string;
   readonly rows: readonly AssetPositionRow[];
   readonly t: Translate;
   readonly onOpenInstrument?: (target: AssetInstrumentTarget) => void;
@@ -257,18 +316,7 @@ function PositionTable(props: {
             <tr className="dsh-invest-asset-position" key={instrumentLabelOf(row.instrument)}>
               <td className="dsh-invest-asset-cell-symbol">
                 <span className="dsh-invest-asset-symbol-line">
-                  {onOpenInstrument === undefined ? (
-                    <span className="dsh-invest-asset-symbol">{row.instrument.ticker}</span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="dsh-invest-asset-symbol dsh-invest-asset-symbol-button"
-                      title={t('asset.col.instrument')}
-                      onClick={() => { if (row.target !== undefined) onOpenInstrument(row.target); }}
-                    >
-                      {row.instrument.ticker}
-                    </button>
-                  )}
+                  <PositionSymbol row={row} onOpenInstrument={onOpenInstrument} />
                   <span className={`dsh-invest-asset-side is-${row.side}`}>{sideOf(row, t)}</span>
                 </span>
                 <span className="dsh-invest-asset-position-meta">
@@ -279,7 +327,7 @@ function PositionTable(props: {
                 </span>
               </td>
               <td className="dsh-invest-asset-num" data-label={t('asset.col.notional')}>
-                {formatMoney(row.notional)}
+                {formatAssetMoney(row.exposureValue, props.currency)}
               </td>
               <td className="dsh-invest-asset-num dsh-invest-asset-cell-weight" data-label={t('asset.col.weight')}>
                 <span className="dsh-invest-asset-weight-bar" aria-hidden="true">
@@ -294,7 +342,7 @@ function PositionTable(props: {
                 className={`dsh-invest-asset-num ${toneClass(row.unrealizedPnl)}`}
                 data-label={t('asset.col.unrealized')}
               >
-                {formatSignedMoney(row.unrealizedPnl)}
+                {formatAssetMoney(row.unrealizedPnl, props.currency, true)}
                 {row.pnlPct === undefined ? null : (
                   <span className="dsh-invest-asset-position-pct">{formatPct(row.pnlPct)}</span>
                 )}
@@ -317,7 +365,7 @@ export function PositionsTable(props: PositionsTableProps): ReactElement {
   const all = positionRowsOf(view);
   const total = all.length;
   const rows = visibleRowsOf(all, sort, side);
-  const context = cardContextOf(view, t, locale);
+  const accountContext = cardContextOf(view, t, locale);
   const openPosition = useCallback((position: PositionView): void => {
     if (onOpenInstrument === undefined) return;
     const ticker = position.instrument.ticker.trim();
@@ -335,29 +383,34 @@ export function PositionsTable(props: PositionsTableProps): ReactElement {
         {total === 0 ? t('asset.positions.empty') : t('asset.positions.filteredEmpty')}
       </p>
     );
-  } else if (context === undefined) {
+  } else if (view.scope.kind === 'account' && accountContext === undefined) {
     body = (
       <PositionTable
+        currency={view.executor?.currency}
         rows={rows}
         t={t}
         {...(onOpenInstrument === undefined ? {} : { onOpenInstrument })}
       />
     );
   } else {
-    const PositionCard = context.Component;
     body = (
       <div className="dsh-invest-asset-position-cards">
-        {rows.map((row) => (
-          <PositionCard
-            key={instrumentLabelOf(row.instrument)}
-            t={context.t}
-            executor={context.executor}
-            account={context.account}
-            position={positionViewOf(row, context)}
-            {...(onOpenInstrument === undefined ? {} : { onOpenInstrument: openPosition })}
-            readOnly
-          />
-        ))}
+        {rows.map((row, index) => {
+          const context = accountContext ?? strategyCardContextOf(view, row, t, locale);
+          const PositionCard = context.Component;
+          return (
+            <PositionCard
+              key={`${view.id}:${instrumentLabelOf(row.instrument)}:${index}`}
+              t={context.t}
+              executor={context.executor}
+              account={context.account}
+              position={positionViewOf(row, context)}
+              {...(view.scope.kind === 'strategy' ? { strategyWeight: row.weight } : {})}
+              {...(onOpenInstrument === undefined ? {} : { onOpenInstrument: openPosition })}
+              readOnly
+            />
+          );
+        })}
       </div>
     );
   }

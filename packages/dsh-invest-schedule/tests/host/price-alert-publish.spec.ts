@@ -53,7 +53,7 @@ describe('price alert event publish', () => {
       warn: () => {},
       alertStream: () => stream,
     });
-    const created = await service.create(input());
+    const created = await service.create({ ...input(), workspace: '/workspace-a' });
     if (!created.ok) throw new Error('create failed');
     const id = created.value.record.id;
     const createdChange = events.find((event) => event.type === 'changed');
@@ -77,6 +77,9 @@ describe('price alert event publish', () => {
     expect(paused.ok).toBe(true);
     const pausedChange = events.find((event) => event.type === 'changed' && (event.payload as { reason?: string }).reason === 'paused');
     expect(pausedChange?.payload).toMatchObject({ view: { record: { id, enabled: false } } });
+    await service.remove(id);
+    expect(events.at(-1)?.payload).toMatchObject({ reason: 'removed' });
+    expect(events.every(event => event.workspace === '/workspace-a')).toBe(true);
     service.dispose();
   });
 });

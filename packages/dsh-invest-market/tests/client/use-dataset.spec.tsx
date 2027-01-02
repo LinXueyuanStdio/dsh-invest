@@ -20,6 +20,7 @@ interface Frame {
   data: unknown;
   asOf: number;
   stale?: true;
+  source?: string;
 }
 
 /** 一个可手动推帧的数据面替身。 */
@@ -92,8 +93,12 @@ function Probe(props: { data: InvestDataApi; nonce?: number; firstFrameTimeoutMs
 
 /** 探针：场景订阅。 */
 function SceneProbe(props: { data: InvestDataApi }) {
-  const state = useDataset<{ n: number }>(props.data, 'market:global', { market: 'global' });
-  return createElement('span', { 'data-testid': 'status' }, state.status);
+  const state = useDataset<unknown>(props.data, 'market:global', { market: 'global' });
+  return createElement('span', {
+    'data-testid': 'status',
+    'data-source': state.status === 'ready' ? state.source : undefined,
+    'data-as-of': state.status === 'ready' ? state.asOf : undefined,
+  }, state.status);
 }
 
 /** 探针：可见性开关（分类页被留在树上但切走时传 false）。 */
@@ -108,13 +113,52 @@ function VisibleProbe(props: { data: InvestDataApi; visible: boolean }) {
 
 describe('useDataset', () => {
   it('走 data.scene，旧值也从场景面取', async () => {
-    const fake = fakeData({ data: { n: 9 }, asOf: 5 });
+    const fake = fakeData({ data: { quotes: [], unavailable: [] }, asOf: 5 });
     mounted = mount(createElement(SceneProbe, { data: fake.api }));
     await settle();
     expect(fake.subscribeScene).toHaveBeenCalledWith('market:global', { market: 'global' }, expect.any(Function), expect.any(Function), expect.any(Function));
     expect(fake.subscribe).not.toHaveBeenCalled();
     expect(fake.peekScene).toHaveBeenCalledWith('market:global', { market: 'global' });
     expect(mounted.query('[data-testid="status"]')?.textContent).toBe('ready');
+  });
+
+  it('拒绝旧形状，缓存延迟补回后只由同一订阅的有效帧切源', async () => {
+    let release!: () => void;
+    const ready = new Promise<void>(resolve => { release = resolve; });
+    const fake = fakeData({ data: { previous: [] }, asOf: 5 });
+    const data = { ...fake.api, ready: () => ready };
+    mounted = mount(createElement(SceneProbe, { data }));
+    expect(mounted.text()).toBe('loading');
+    const payload = { quotes: [], unavailable: [] };
+    const source = () => mounted!.query('span')!.getAttribute('data-source');
+    fake.peekScene.mockReturnValue({ data: payload, asOf: 7, source: 'a:cache', stale: true } as never);
+    await flush(release);
+    expect(source()).toBe('a:cache');
+    expect(mounted.query('span')?.getAttribute('data-as-of')).toBe('7');
+    await flush(() => fake.emit({ data: payload, asOf: 10, source: 'b:live' }));
+    await flush(() => fake.emit({ data: payload, asOf: 8, source: 'a:cache', stale: true }));
+    expect(source()).toBe('b:live');
+    expect(fake.subscribeScene).toHaveBeenCalledTimes(1);
+    const other = fakeData();
+    mounted.rerender(createElement(SceneProbe, { data: other.api }));
+    await flush(() => fake.subscribeScene.mock.calls[0]![2]({ data: payload, asOf: 15, source: 'old:late' }));
+    expect(mounted.text()).toBe('loading');
+    expect(fake.closed()).toBe(1);
+  });
+
+  it('存储和订阅同步抛错可重试，重订后显式刷新且镜像失败不阻塞新帧', async () => {
+    const fake = fakeData();
+    const ready = vi.fn<() => Promise<void>>()
+      .mockImplementationOnce(() => { throw new Error('blocked'); })
+      .mockRejectedValue(new Error('no storage'));
+    const data = { ...fake.api, ready };
+    fake.subscribeScene.mockImplementationOnce(() => { throw new Error('down'); });
+    mounted = mount(createElement(Probe, { data }));
+    expect(mounted.query('button')).not.toBeNull();
+    await flush(() => (mounted!.query('button') as HTMLButtonElement).click());
+    expect(data.scene.refresh).toHaveBeenCalledWith('demo:one', {});
+    await flush(() => fake.emit({ data: { n: 12 }, asOf: 100 }));
+    expect(mounted.query('[data-testid=value]')?.textContent).toBe('12');
   });
 
   it('初始 loading；收到帧后 ready；空帧是 empty', async () => {
@@ -234,12 +278,12 @@ describe('useDataset 可见性', () => {
 });
 
 describe('useDataset unconfigured', () => {
-  it('unconfigured → 独立状态；已有数据也切过去（卡片隐藏）', async () => {
+  it('即使有缓存也切换到待配置状态', async () => {
     const fake = fakeData({ data: { n: 1 }, asOf: 1, stale: true });
     mounted = mount(createElement(Probe, { data: fake.api }));
     await settle();
     expect(mounted.query('[data-testid="status"]')?.textContent).toBe('ready');
-    fake.fail({ code: 'unconfigured', message: 'missing token' });
+    await flush(() => fake.fail({ code: 'unconfigured', message: 'missing token' }));
     await settle();
     expect(mounted.query('[data-testid="status"]')?.textContent).toBe('unconfigured');
   });
@@ -250,15 +294,15 @@ describe('useDataset unconfigured', () => {
       const fake = fakeData();
       mounted = mount(createElement(Probe, { data: fake.api }));
       expect(fake.subscribeScene).toHaveBeenCalledTimes(1);
-      fake.fail({ code: 'unconfigured', message: 'missing token' });
+      await flush(() => fake.fail({ code: 'unconfigured', message: 'missing token' }));
       await settle();
       expect(mounted.query('[data-testid="status"]')?.textContent).toBe('unconfigured');
 
-      await vi.advanceTimersByTimeAsync(5_000);
-      await settle();
+      await flush(async () => { await vi.advanceTimersByTimeAsync(5_000); });
       expect(fake.subscribeScene).toHaveBeenCalledTimes(2);
+      expect(mounted.query('[data-testid="status"]')?.textContent).toBe('unconfigured');
 
-      fake.emit({ data: { n: 9 }, asOf: 2 });
+      await flush(() => fake.emit({ data: { n: 9 }, asOf: 2 }));
       await settle();
       expect(mounted.query('[data-testid="status"]')?.textContent).toBe('ready');
       expect(mounted.query('[data-testid="value"]')?.textContent).toBe('9');
@@ -282,6 +326,26 @@ it('慢截面在首帧预算内忽略等待提示，真正的上游错误仍立�
     expect(mounted.query('[data-testid="status"]')?.textContent).toBe('error');
     await flush(() => { fake.emit({ data: { n: 2 }, asOf: 2 }); });
     expect(mounted.query('[data-testid="status"]')?.textContent).toBe('ready');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('切页时本地轮询名额用尽，释放旧句柄后只重订一次', async () => {
+  vi.useFakeTimers();
+  try {
+    const fake = fakeData();
+    mounted = mount(createElement(SceneProbe, { data: fake.api }));
+    const error = { code: 'rate-limited', message: 'dataset hub 的轮询上游已达上限 32' };
+    await flush(() => { fake.fail(error); fake.status('down'); });
+    expect(mounted.text()).toBe('loading');
+    expect(fake.closed()).toBe(1);
+    await flush(() => { vi.advanceTimersByTime(1600); });
+    expect(fake.subscribeScene).toHaveBeenCalledTimes(2);
+    await flush(() => fake.fail(error));
+    await flush(() => { vi.advanceTimersByTime(2000); });
+    expect(fake.subscribeScene).toHaveBeenCalledTimes(2);
+    expect(mounted.text()).toBe('error');
   } finally {
     vi.useRealTimers();
   }

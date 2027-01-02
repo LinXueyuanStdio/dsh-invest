@@ -63,7 +63,8 @@ import {
   localizedRef,
   resolveCountryInput,
 } from './country-utils.ts';
-import { useDebounced, useHostColors, useReducedMotion } from './hooks.ts';
+import { useQuoteColors, type QuoteColorSource } from 'dsh-invest-ui-primitives/quote-colors';
+import { useDebounced, useReducedMotion } from './hooks.ts';
 import {
   formatMetricValue,
   formatSignedPercent,
@@ -195,6 +196,7 @@ function worldPromptOf(
 
 export interface WorldPageProps {
   readonly data: InvestDataApi;
+  readonly colorScheme?: QuoteColorSource;
   readonly t: Translate;
   readonly locale: LocaleId;
   readonly storage?: PrefsStorage;
@@ -211,6 +213,7 @@ export interface WorldPageProps {
  */
 export function WorldPage({
   data,
+  colorScheme,
   t,
   locale,
   storage,
@@ -239,7 +242,7 @@ export function WorldPage({
   const hudRef = useRef<HTMLDivElement | null>(null);
   const initialFocusCentered = useRef(false);
   const deckId = useId();
-  const { colors, scheme } = useHostColors();
+  const colors = useQuoteColors(colorScheme, globalThis.document?.documentElement);
   const [tourMode, setTourMode] = useState<WorldTourMode>(playOnOpen ? 'playing' : 'off');
   const tourTouch = useRef<number | undefined>(undefined);
   const [tour, setTour] = useState(() => startTour());
@@ -659,10 +662,10 @@ export function WorldPage({
       data-world-pulse-error={pulseState.error?.code}
       data-panel-kind={sidePanel ?? ''}
       data-preview-country={tableHoverId ?? ''}
-      data-color-scheme={scheme}
+      data-color-scheme={colors.scheme}
       style={{
-        '--world-up': `var(--dsh-invest-up, ${colors.up})`,
-        '--world-down': `var(--dsh-invest-down, ${colors.down})`,
+        '--world-up': colors.up,
+        '--world-down': colors.down,
       } as CSSProperties}
       data-deck-open={sidePanel !== null}
       data-fullscreen={isFullscreen}

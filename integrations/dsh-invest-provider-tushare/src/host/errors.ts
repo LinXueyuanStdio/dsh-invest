@@ -76,7 +76,7 @@ const PERMISSION_HINTS = ['权限', '积分', 'token', 'Token', 'TOKEN', '没有
  */
 export function errorOfApiCode(code: number, message: string, what: string): TushareError {
   const text = message.trim() === '' ? `code ${String(code)}` : message.trim();
-  if (RATE_LIMIT_HINTS.some((hint) => text.includes(hint))) {
+  if (code === 429 || RATE_LIMIT_HINTS.some((hint) => text.includes(hint))) {
     return new TushareError('rate-limited', `TuShare ${what} 触发限流：${text}`);
   }
   if (code === 2002 || PERMISSION_HINTS.some((hint) => text.includes(hint))) {
@@ -99,6 +99,7 @@ export function errorOfApiCode(code: number, message: string, what: string): Tus
  * @returns 一个待抛的异常。
  */
 export function errorOfStatus(status: number, what: string): TushareError {
+  if (status === 401) return new TushareError('unconfigured', 'TuShare 认证失败（HTTP 401），请检查 Token。');
   if (status === 429) return new TushareError('rate-limited', `TuShare ${what} 触发限流（HTTP 429），稍后重试`);
   return new TushareError('upstream-error', `TuShare ${what} 返回 HTTP ${String(status)}`);
 }

@@ -10,9 +10,17 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-coinglass/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-把 **CoinGlass** 的加密衍生品指标注册进核心 `dsh-invest` 的数据面。
+[CoinGlass](https://www.coinglass.com/) 汇总多家交易所的加密衍生品数据。本包提供 19 个只读数据集，可查询清算、未平仓合约、资金费率和加密 ETF 资金流。
 
-装上它，宿主多出一组可订阅的 dataset（全部只读）。最常用的四张：
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-coinglass
+```
+
+登录 [CoinGlass 用户中心](https://www.coinglass.com/user)，按[官方入门指南](https://docs.coinglass.com/reference/quickstart)获取 API Key。在插件页的 CoinGlass 设置中粘贴并保存，或配置 `COINGLASS_API_KEY`。所需指标、时间粒度和历史范围须包含在你的 [API 套餐](https://docs.coinglass.com/reference/plans-and-permissions)中。
+
+## 常用数据集
 
 ```text
 dataset:  coinglass:liquidation-history   按币种聚合的清算金额（USD）
@@ -27,21 +35,14 @@ dataset:  coinglass:etf-flows              加密 ETF 的每日净流入与逐�
 > 数据来源：**Data Source: CoinGlass**。CoinGlass 聚合自多家交易所，聚合值与自算
 > 指标按其口径发布；使用或展示数据时必须保留这条署名，见「条款」。
 
-## 配置
-
-在插件页的 CoinGlass 一行填 **CoinGlass API Key**，或在环境里提供 `COINGLASS_API_KEY`：
+## 密钥读取与保存
 
 - 读取顺序：工作区 `.env` → 启动环境 → 官方凭据域（由宿主的凭据接缝完成）；
 - 请求头：`CG-API-KEY`，不进 URL；
 - 保存空值不会清掉已有的 Key；
 - 写入只落官方凭据域，本包不落自己的文件。
 
-**没有免费层。** 最低档 Hobbyist 是 35 美元/月（年付折算 29 美元/月），30 次/分，
-`interval` 最短 4 小时；1 分钟粒度要 Standard（379 美元/月）。个人档只允许个人使用，
-商业用途需 CoinGlass Enterprise 授权。价格与权限以
-<https://docs.coinglass.com/reference/plans-and-permissions> 为准。
-
-## 四个 dataset
+## 基础 dataset（4 个）
 
 ### `coinglass:liquidation-history`
 
@@ -150,7 +151,7 @@ dataset:  coinglass:etf-flows              加密 ETF 的每日净流入与逐�
 - `etfFlows[].flowUsd` 缺失时是 `null`：上游部分记录没有这个字段，**不能当 0 用**。
 - `priceUsd` 是当日 UTC 的对应资产（`asset`）日线开盘价，不是 ETF 份额价格，也不是美股收盘价。
 
-## 扩展 dataset（Hobbyist 档）
+## 扩展 dataset（15 个，Hobbyist 档）
 
 除上面四张外，还注册了这些只读 dataset（均走同一个令牌闸、同样的错误口径）：
 
@@ -178,7 +179,9 @@ Key、令牌闸与业务码判定；响应超过 512 KiB 时核心会拒收（�
 行情的「加密货币」页里，`coinglass:liquidation-coins`、`exchange-rank`、
 `pairs-markets`、`long-short-ratio`、`etf-flows`、`option-max-pain`、
 `exchange-balance-list`、`basis` 分别由 `market:crypto-*` 场景绑定到对应的衍生品卡片。
-场景没有候选或都未配置时卡片隐藏。
+选源时，8 个绑定都会按当前工作区检查 `COINGLASS_API_KEY`，缺少凭据时不参与选源。
+检查只读取配置，不调用 CoinGlass 接口。旧版核心无参调用可用性检查时会保留候选，
+由 dataset 读取时检查工作区凭据，缺少凭据返回 `unconfigured`。场景没有候选或都未配置时卡片隐藏。
 
 ## 周期、时点与覆盖
 
@@ -194,9 +197,10 @@ Standard 起才有 1 分钟。超过套餐权限时上游返回业务码 `403`�
 
 ## 限流与错误
 
-- 共享一个按 **30 次/分**（Hobbyist 档）计的滑动窗口闸，四个 dataset 共用；
-  窗口满时最多等 2 秒，等不到就报 `rate-limited`。
-- 收到 `429` 后冷却 60 秒，冷却期内不再向上游发请求。
+- 同一插件实例的 **19 个 dataset** 共享[Hobbyist 档每分钟 30 次](https://docs.coinglass.com/reference/getting-started-with-your-api)的滑动窗口。
+  本地最多 4 个在途请求、16 个排队请求。等待额度和并发名额合计最多 2 秒，超限返回 `rate-limited`。
+- HTTP 或业务码 `429` 让全部接口冷却 60 秒，冷却期间不发新请求。排队取消即移除。
+  不同宿主进程各自计数，使用同一额度时应集中在一个实例出站。
 - **HTTP 200 不代表成功**：响应 JSON 的字符串 `code` 必须等于 `"0"`。
   本包的错误映射：
 

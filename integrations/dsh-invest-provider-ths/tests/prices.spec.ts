@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { ThsClient } from '../src/host/api-client.ts';
 import { manifests } from '../src/host/catalog.ts';
 
@@ -7,6 +7,7 @@ const { history, quote, snapshot } = venue.facets;
 const series = { venue: venue.id, family: 'stock', symbol: '600519', timeframe: '1d' } as const;
 const at = Date.parse('2026-06-17T00:00:00+08:00');
 const bar = { date_ms: at, open_price: 14, high_price: 15, low_price: 13, close_price: 13, volume: 1200, turnover: 16000 };
+afterEach(() => { vi.useRealTimers(); });
 export function port(data: unknown) {
   const fetchJson = vi.fn(async (_url: string) => ({ status: 200, body: { code: 0, data } }));
   return { fetchJson };
@@ -44,9 +45,12 @@ it('downloads only closed daily bars from the oldest record and advances the lak
   const day = 86_400_000;
   const start = Date.UTC(2026, 5, 17);
   const api = port({ item: [{ ...bar, date_ms: at + day }, bar] });
-  const driver = venue.facets.lake!.create(api);
+  // 假时钟把系统时间拨回 2026-06；共享客户端窗口里按真实时间记下的请求时间戳会落在
+  // “未来”，让请求等一个不会推进的假定时器。用独立客户端隔离，不污染共享窗口。
+  const own = manifests(new ThsClient(() => undefined, () => 'key'))[0]!;
+  const driver = own.facets.lake!.create(api);
   if (!('bars' in driver)) throw new Error('expected one lake driver');
-  const request = { venue: venue.id, marketType: 'stock', symbol: '600519', tf: '1d', kind: 'trade', from: start, to: start + day, limit: 1 } as const;
+  const request = { venue: own.id, marketType: 'stock', symbol: '600519', tf: '1d', kind: 'trade', from: start, to: start + day, limit: 1 } as const;
   vi.useFakeTimers();
   try {
     vi.setSystemTime(start + day + 6 * 3_600_000);

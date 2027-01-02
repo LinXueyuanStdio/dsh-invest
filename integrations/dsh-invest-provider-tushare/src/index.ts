@@ -5,13 +5,12 @@
  *
  *  · `ctx.invest` —— **按交易所三份** A 股 venue（`tushare.sh.stock` / `tushare.sz.stock` /
  *    `tushare.bj.stock`），每份是「目录 + 日/周/月 K 线，前复权/后复权」；
- *  · `ctx.invest.provideDatasets` —— 二十个只读数据面（估值、财务三表、财务指标、
+ *  · `ctx.invest.provideDatasets` —— 只读数据面（估值、财务三表、财务指标、
  *    个股资金流、两融汇总与明细、涨停/跌停/炸板、涨跌停价、龙虎榜与机构席位、
- *    股东户数与增减持、分红、解禁、大宗、停复牌、交易日历、筹码、涨跌家数）；
+ *    股东户数与增减持、分红、解禁、大宗、停复牌、交易日历、筹码及盘后聚合）；
  *  · `ctx.invest.provideProviderConfig` —— 一行 secret 字段的配置卡片，写进官方凭据域。
  *
  * 本模块**不** value-import 核心，也不被核心 import —— 两侧只共享类型契约。
- * 缺了这个包，图表里就没有那三份 `tushare.*` venue，也没有那二十个 dataset。
  *
  * Token 的解析顺序（越具体越优先）：`q.credentials`（宿主按工作区注入，只有
  * `history.fetch` 收得到）→ 官方凭据域（含 `.env`）→ 启动环境。
@@ -20,6 +19,7 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
+import { createTushareClient } from './host/http.ts';
 import { tushareDatasets } from './host/datasets.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
 import { resolveToken } from './host/auth.ts';
@@ -110,7 +110,9 @@ export function apply(ctx: InvestHostCtx): void {
   // venue 与服务面之外的依赖都按「缺席就少一块」处理：核心旧版本没有
   // `provideDatasets` 时，行情照旧可用。
   const origin = process.env.TUSHARE_ORIGIN;
+  const client = createTushareClient({ origin: origin || undefined });
   const options = () => ({
+    client,
     credentials: () => ctx.invest.credentials,
     environment: () => process.env,
     warn: (message: string) => log.warn(message),
@@ -142,6 +144,8 @@ export function apply(ctx: InvestHostCtx): void {
    * Token 是否已配置，不发请求；两个都缺时核心返回 unconfigured，估值卡默认隐藏。
    */
   if (typeof ctx.invest.provideSceneBinding === 'function') {
+    const available = async ({ workspace }: { readonly workspace?: string } = {}) =>
+      (await resolveToken({ ...options(), workspaceRoot: workspace })) !== undefined;
     ctx.effect(() => {
       try {
         return ctx.invest.provideSceneBinding!({
@@ -149,10 +153,7 @@ export function apply(ctx: InvestHostCtx): void {
           sceneVersion: 1,
           source: INDEX_VALUATION_DATASET,
           plugin: PLUGIN_NAME,
-          available: async () => (await resolveToken({
-            credentials: () => ctx.invest.credentials,
-            environment: () => process.env,
-          })) !== undefined,
+          available,
           // 只覆盖上游枚举的那几只宽基指数；表里没有的交给理杏仁/中证。
           supports: ({ params }) => {
             if (typeof params !== 'object' || params === null) return false;
@@ -176,10 +177,7 @@ export function apply(ctx: InvestHostCtx): void {
           sceneVersion: 1,
           source: TOP_LIST_DATASET,
           plugin: PLUGIN_NAME,
-          available: async () => (await resolveToken({
-            credentials: () => ctx.invest.credentials,
-            environment: () => process.env,
-          })) !== undefined,
+          available,
           adapt: lhbRowsOf,
         });
       } catch (error) {
@@ -202,7 +200,7 @@ export function apply(ctx: InvestHostCtx): void {
             scene, source, sceneVersion: 1, plugin: PLUGIN_NAME,
             ...(adapt ? { adapt } : {}),
             ...(supports ? { supports } : {}),
-            available: async () => (await resolveToken(options())) !== undefined,
+            available,
           });
         } catch (error) {
           log.warn(`注册 ${scene} 场景绑定失败：${error instanceof Error ? error.message : String(error)}`);
@@ -219,10 +217,7 @@ export function apply(ctx: InvestHostCtx): void {
           sceneVersion: 1,
           source: TOP_LIST_DATASET,
           plugin: PLUGIN_NAME,
-          available: async () => (await resolveToken({
-            credentials: () => ctx.invest.credentials,
-            environment: () => process.env,
-          })) !== undefined,
+          available,
           adapt: toLhbScene,
         });
       } catch (error) {
@@ -247,10 +242,7 @@ export function apply(ctx: InvestHostCtx): void {
             sceneVersion: 1,
             source: one.source,
             plugin: PLUGIN_NAME,
-            available: async () => (await resolveToken({
-              credentials: () => ctx.invest.credentials,
-              environment: () => process.env,
-            })) !== undefined,
+            available,
             supports: ({ params }) => {
               if (typeof params !== 'object' || params === null) return false;
               const record = params as { readonly market?: unknown; readonly ticker?: unknown };
@@ -283,10 +275,7 @@ export function apply(ctx: InvestHostCtx): void {
             sceneVersion: 1,
             source: one.source,
             plugin: PLUGIN_NAME,
-            available: async () => (await resolveToken({
-              credentials: () => ctx.invest.credentials,
-              environment: () => process.env,
-            })) !== undefined,
+            available,
             adapt: one.adapt,
           });
         } catch (error) {

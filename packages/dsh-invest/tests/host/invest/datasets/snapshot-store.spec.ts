@@ -4,7 +4,7 @@
  * 缓存是可丢的加速层：读不到最多退回骨架，写不进去最多下一帧再丢。
  */
 
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -53,10 +53,60 @@ afterEach(() => {
 });
 
 describe('dataset 快照落盘', () => {
+  it('6 MiB 的 JSON 载荷连同场景元数据可完整回放，超大帧不能挤掉旧值', () => {
+    const path = file();
+    const store = open(path);
+    const data = '股'.repeat(2 * 1024 * 1024 - 1) + 'x';
+    const frame = { data, asOf: 10, source: 'demo:table', degraded: true as const };
+    store.put('k', frame, 3);
+    store.flush();
+    store.put('k', { data: 'x'.repeat(DATASET_SNAPSHOT_MAX_ENTRY_BYTES), asOf: 20 }, 3);
+    store.dispose();
+    const reopened = open(path);
+    const event = reopened.get('k', 3);
+    expect(event?.data === data).toBe(true);
+    expect(event).toMatchObject({ stale: true, degraded: true, source: 'demo:table', asOf: 10 });
+    expect(reopened.get('k', 4)).toBeUndefined();
+    expect(open(path, { maxEntryBytes: 128 }).get('k') === undefined).toBe(true);
+  });
+
+  it('一条超过整表预算的帧不挤掉其余快照', () => {
+    const store = open(file(), { maxTotalBytes: 200 });
+    store.put('small', { data: 'ok', asOf: 1 });
+    store.put('big', { data: 'x'.repeat(200), asOf: 2 });
+    store.flush();
+    expect(store.get('small')?.data).toBe('ok');
+    expect(store.get('big')).toBeUndefined();
+  });
+
+  it('重启后可回放超过默认载荷上限的全市场快照', () => {
+    const store = open(file());
+    const rows = Array.from({ length: 5400 }, (_, i) => ({
+      ticker: String(600000 + i), name: '测试股份', price: 23.45, changePct: 1.23, amount: 123456789, industry: '半导体',
+    }));
+    const key = 'w\0market:a-share-heat\0{}';
+    store.put(key, { data: { rows, total: rows.length }, asOf: 100, source: 'x:heat' }, 1);
+    store.dispose();
+    const replay = open(file()).get(key, 1);
+    expect(replay).toMatchObject({ stale: true, asOf: 100, source: 'x:heat', data: { total: 5400 } });
+    expect((replay?.data as { rows: unknown[] }).rows).toHaveLength(5400);
+  });
+
   it('读不造库：文件不存在时读不到，也不创建', () => {
     const store = open(file());
     expect(store.get('x\0demo\0{}')).toBeUndefined();
     expect(existsSync(file())).toBe(false);
+  });
+
+  it('坏库在读路径上只算未命中，首次写回即重建并保留本批', () => {
+    const bad = 'not an SQLite database';
+    writeFileSync(file(), bad);
+    const store = open(file());
+    expect(store.get('k')).toBeUndefined();
+    expect(readFileSync(file(), 'utf8')).toBe(bad);
+    store.put('k', { data: [42], asOf: 900 }, 2);
+    store.dispose();
+    expect(open(file()).get('k', 2)).toEqual({ data: [42], asOf: 900, stale: true });
   });
 
   it('写才建库；回放的帧带 stale 并保留 source', () => {

@@ -6,6 +6,7 @@
  * @module e2e/performance/hidden-page-push-budget
  */
 
+import { requireServices } from '../support/upstream.ts';
 import { expect, test } from '@playwright/test';
 import { openChart } from '../support/trading.ts';
 import { openWatchlist, seedWatchlist } from '../support/watchlist.ts';
@@ -41,6 +42,7 @@ test.describe.configure({ retries: 0 });
 
 test('切走后行情推帧停止，切回来恢复', async ({ page }, testInfo) => {
   test.setTimeout(300_000);
+    if (!(await requireServices('spotData', 'spotStream'))) return;
   const cdp = await openCdp(page);
   await installLongTasks(page);
 
@@ -59,13 +61,10 @@ test('切走后行情推帧停止，切回来恢复', async ({ page }, testInfo)
   });
   await openWatchlist(page);
 
-  // 等第一帧真的到达；上游不可达时这条故事没有可测对象。
+  // 独立探针通过后，宿主没有推帧就是回归。
   const first = await readHealth(page);
-  const deadline = Date.now() + 30_000;
-  while (quotesPushed(await readHealth(page)) <= quotesPushed(first)) {
-    if (Date.now() >= deadline) test.skip(true, '30s 内没有收到行情推帧（Binance 上游不可达）');
-    await page.waitForTimeout(1_000);
-  }
+  await expect.poll(async () => quotesPushed(await readHealth(page)), { timeout: 30_000 })
+    .toBeGreaterThan(quotesPushed(first));
   const before = await readHealth(page);
   await expect.poll(async () => (await readHealth(page)).mux?.sockets ?? 0, { timeout: 10_000 }).toBe(1);
 

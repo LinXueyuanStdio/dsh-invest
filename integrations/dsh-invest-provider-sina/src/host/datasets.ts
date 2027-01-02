@@ -44,6 +44,8 @@ import {
   SINA_HK_ASSETS,
   SINA_HK_DATASET,
   SINA_INDEX_CONSTITUENTS_DATASET,
+  SINA_BOARD_MEMBERS_DATASET,
+  isSinaBoard,
   SINA_LIST_URL,
   SINA_LOCKUP_DAYS_DEFAULT,
   SINA_LOCKUP_DAYS_MAX,
@@ -718,27 +720,8 @@ function crossAsset(options: DatasetOptions = {}): DatasetProvider {
       const id = raw as SinaCrossAssetId;
       const asset = SINA_CROSS_ASSET_ASSETS.find((one) => one.id === id);
       if (asset === undefined) throw new DatasetError('bad-args', `asset 不认识：${raw}。`);
-      let response: { readonly status: number; readonly body: unknown };
-      const init = {
-        headers: {
-          referer: SINA_REFERER,
-          'user-agent': USER_AGENT,
-        },
-      };
-      try {
-        response = options.fetch === undefined
-          ? await ctx.port.fetchJson(crossAssetUrl(asset), init)
-          : await options.fetch(crossAssetUrl(asset), init);
-      } catch (error) {
-        throw new DatasetError(
-          'upstream-error',
-          `新浪 ${asset.symbol} 请求失败：${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-      if (response.status < 200 || response.status >= 300) {
-        throw new DatasetError('upstream-error', `新浪 ${asset.symbol} 返回 HTTP ${response.status}。`);
-      }
-      const rows = parseAssignments(typeof response.body === 'string' ? response.body : '');
+      const body = await readSinaBody(ctx, crossAssetUrl(asset), asset.symbol, options);
+      const rows = parseAssignments(typeof body === 'string' ? body : '');
       const fields = rows.get(asset.symbol);
       const quote = fields === undefined ? undefined : parseCrossAssetQuote(id, fields);
       if (quote === undefined) {
@@ -763,33 +746,7 @@ export function sinaDatasets(options: DatasetOptions = {}): readonly DatasetProv
     classifyError: classifyDatasetError,
     async read(ctx: DatasetReadContext): Promise<GlobalPayload> {
       paramsOf(ctx.params);
-      const url = sinaGlobalUrl();
-      let response: { readonly status: number; readonly body: unknown };
-      const init = {
-        headers: {
-          referer: SINA_REFERER,
-          'user-agent': USER_AGENT,
-        },
-      };
-      try {
-        response = options.fetch === undefined
-          ? await ctx.port.fetchJson(url, init)
-          : await options.fetch(url, init);
-      } catch (error) {
-        throw new DatasetError(
-          'upstream-error',
-          `新浪全球行情请求失败：${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-      if (response.status < 200 || response.status >= 300) {
-        throw new DatasetError('upstream-error', `新浪全球行情返回 HTTP ${response.status}。`);
-      }
-      const payload = parseGlobalPayload(response.body);
-      /*
-       * 全部不可用已经在上面的解析里折成 upstream-error；这里是「部分可用」，
-       * 原样交给卡片：它按 unavailable 画灰行，而不是把整张卡说成失败。
-       */
-      return payload;
+      return parseGlobalPayload(await readSinaBody(ctx, sinaGlobalUrl(), '全球行情', options));
     },
   };
   return [
@@ -804,6 +761,7 @@ export function sinaDatasets(options: DatasetOptions = {}): readonly DatasetProv
     etfQuotes(options),
     aShareMovers(options),
     indexConstituents(),
+    boardMembers(),
     optionChain(),
     adjustFactor(options),
     sinaLockup(options),
@@ -853,14 +811,14 @@ export function parseComponentPage(html: string): {
 /** 新版 JSON 成分接口：`getHQNodeDataSimple`（比 HTML 分页稳）。 */
 async function fetchJsonConstituents(
   port: EgressPort,
-  index: string,
+  node: string,
 ): Promise<SinaConstituentRow[] | undefined> {
   const params = new URLSearchParams({
     page: '1',
     num: '5000',
     sort: 'symbol',
     asc: '1',
-    node: `zhishu_${index}`,
+    node,
     _s_r_a: 'setlen',
   });
   let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
@@ -872,6 +830,7 @@ async function fetchJsonConstituents(
   } catch {
     return undefined;
   }
+  if (response.status === 429) throw new DatasetError('rate-limited', '新浪成分股被限速（HTTP 429）。');
   if (response.status < 200 || response.status >= 300 || !Array.isArray(response.body)) {
     return undefined;
   }
@@ -880,9 +839,11 @@ async function fetchJsonConstituents(
   for (const raw of response.body) {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
     const row = raw as Record<string, unknown>;
-    const code = typeof row['code'] === 'string' ? row['code'].trim() : '';
     const name = typeof row['name'] === 'string' ? row['name'].trim() : '';
     const symbol = typeof row['symbol'] === 'string' ? row['symbol'].toLowerCase() : '';
+    const listed = /^(?:sh|sz|bj)(\d{6})$/.exec(symbol)?.[1];
+    const code = typeof row['code'] === 'string' ? row['code'].trim() : listed ?? '';
+    if (isSinaBoard(node) && (!listed || code !== listed)) continue;
     if (!/^\d{6}$/.test(code) || name === '' || seen.has(code)) continue;
     seen.add(code);
     rows.push({
@@ -891,7 +852,28 @@ async function fetchJsonConstituents(
       ...(symbol.startsWith('sh') ? { market: 1 } : symbol.startsWith('sz') ? { market: 0 } : {}),
     });
   }
+  if (isSinaBoard(node) && response.body.length && !rows.length) return undefined;
   return rows;
+}
+
+function boardMembers(): DatasetProvider {
+  return {
+    id: SINA_BOARD_MEMBERS_DATASET,
+    title: { zh: '新浪板块成分股', en: 'Sina board constituents' },
+    description: { zh: '新浪行业和概念板块成分名单', en: 'Constituents of Sina industries and themes' },
+    minIntervalMs: 60_000,
+    cacheTtlMs: 600_000,
+    classifyError: classifyDatasetError,
+    params: { board: { type: 'string', description: '新浪行业或概念代码，区分大小写' } },
+    async read(ctx) {
+      const board = ctx.params['board'];
+      if (!isSinaBoard(board)) throw new DatasetError('bad-args', '无效的新浪板块代码');
+      const rows = await fetchJsonConstituents(ctx.port, board);
+      if (!rows) throw new DatasetError('upstream-error', '新浪板块成分股读取失败');
+      if (!rows.length) throw new DatasetError('not-covered', '新浪没有返回该板块的成分股');
+      return { board, rows };
+    },
+  };
 }
 
 /** 一页的成分 URL。 */
@@ -970,13 +952,14 @@ function indexConstituents(): DatasetProvider {
         throw new DatasetError('bad-args', 'index 必须是 6 位指数代码。');
       }
       // 先用 JSON 接口：它一次给全量（上证 2221 行），且没有 12 页上限。
-      const jsonRows = await fetchJsonConstituents(ctx.port, index);
+      const jsonRows = await fetchJsonConstituents(ctx.port, 'zhishu_' + index);
       if (jsonRows !== undefined && jsonRows.length > 0) {
         return { index, rows: jsonRows } satisfies SinaIndexConstituentsPayload;
       }
       const first = parseComponentPage(await fetchComponentPage(ctx.port, index, 1));
-      if (first.pages === undefined && first.rows.length === 0) {
-        throw new DatasetError('not-covered', '新浪没有这个指数的成分页。');
+      if (first.rows.length === 0) {
+        if (first.pages === 0) throw new DatasetError('not-covered', '新浪没有这个指数的成分页。');
+        throw new DatasetError('upstream-error', '新浪指数成分首页没有可解析的成分行。');
       }
       const pages = first.pages ?? 1;
       if (pages > MAX_COMPONENT_PAGES) {
@@ -993,7 +976,13 @@ function indexConstituents(): DatasetProvider {
           (page) => fetchComponentPage(ctx.port, index, page),
         );
       const rows = [...first.rows];
-      for (const html of rest) rows.push(...parseComponentPage(html).rows);
+      for (const html of rest) {
+        const page = parseComponentPage(html);
+        if (page.rows.length === 0) {
+          throw new DatasetError('upstream-error', '新浪指数成分后续页没有可解析的成分行。');
+        }
+        rows.push(...page.rows);
+      }
       // 跨页去重（新浪有重复行会挤掉别的成分）。
       const seen = new Set<string>();
       const unique: SinaConstituentRow[] = [];
@@ -1002,7 +991,12 @@ function indexConstituents(): DatasetProvider {
         seen.add(row.code);
         unique.push(row);
       }
-      return { index, rows: unique } satisfies SinaIndexConstituentsPayload;
+      const duplicateCount = rows.length - unique.length;
+      return {
+        index,
+        rows: unique,
+        ...(duplicateCount > 0 ? { partial: true, duplicateCount } : {}),
+      } satisfies SinaIndexConstituentsPayload;
     },
   };
 }
@@ -1277,6 +1271,11 @@ function optionChain(): DatasetProvider {
       if (count === undefined) {
         throw new DatasetError('bad-args', `count 必须是 1–${OPTION_STRIKES_MAX} 的整数。`);
       }
+      const rawMonth = ctx.params['month'];
+      const asked = rawMonth === undefined ? 'nearest' : rawMonth === 'all' ? 'all' : optionMonthOf(rawMonth);
+      if (asked === undefined) {
+        throw new DatasetError('bad-args', 'month 必须是 YYYY-MM 或 all。');
+      }
       const monthsUrl = 'https://stock.finance.sina.com.cn/futures/api/openapi.php/'
         + `StockOptionService.getStockName?exchange=null&cate=${encodeURIComponent(cate)}`;
       const monthsBody = await (async () => {
@@ -1284,6 +1283,7 @@ function optionChain(): DatasetProvider {
           const response = await ctx.port.fetchJson(monthsUrl, {
             headers: { 'user-agent': USER_AGENT, referer: 'https://stock.finance.sina.com.cn/' },
           });
+          if (response.status === 429) throw new DatasetError('rate-limited', '新浪期权月份被限速（HTTP 429）。');
           if (response.status < 200 || response.status >= 300) {
             throw new DatasetError('upstream-error', `新浪期权月份返回 HTTP ${response.status}。`);
           }
@@ -1295,28 +1295,29 @@ function optionChain(): DatasetProvider {
       })();
       const rawMonths = (monthsBody as { result?: { data?: { contractMonth?: unknown } } } | undefined)
         ?.result?.data?.contractMonth;
+      if (!Array.isArray(rawMonths)) {
+        throw new DatasetError('upstream-error', '新浪期权响应缺少 contractMonth 数组。');
+      }
+      if (rawMonths.length === 0) {
+        throw new DatasetError('not-covered', '新浪没有返回这个 ETF 的期权月份。');
+      }
       const available: OptionMonth[] = [];
-      for (const one of Array.isArray(rawMonths) ? rawMonths : []) {
+      for (const one of rawMonths) {
         const parsed = optionMonthOf(one);
         // The rollover response can list the nearest expiry twice.
         if (parsed !== undefined && !available.some(month => month.label === parsed.label)) available.push(parsed);
       }
       if (available.length === 0) {
-        throw new DatasetError('not-covered', '新浪没有返回这个 ETF 的期权月份。');
+        throw new DatasetError('upstream-error', '新浪期权月份列表没有可解析的月份。');
       }
 
-      const rawMonth = ctx.params['month'];
       let wanted: readonly OptionMonth[];
-      if (rawMonth === undefined) {
+      if (asked === 'nearest') {
         wanted = [available[0]!];
-      } else if (rawMonth === 'all') {
+      } else if (asked === 'all') {
         // 每多一个月是 3 次上游请求，所以 `all` 有上限；更远的月份点名要。
         wanted = available.slice(0, OPTION_MONTHS_ALL_MAX);
       } else {
-        const asked = typeof rawMonth === 'string' ? optionMonthOf(rawMonth) : undefined;
-        if (asked === undefined) {
-          throw new DatasetError('bad-args', 'month 必须是 YYYY-MM 或 all。');
-        }
         const found = available.find((one) => one.label === asked.label);
         if (found === undefined) {
           throw new DatasetError(
@@ -1511,6 +1512,15 @@ export function parseSinaQuote(
   symbol: string,
   fields: readonly string[],
 ): SinaQuote | undefined {
+  if (symbol.startsWith('fx_s')) {
+    const price = positiveOf(fields[8]);
+    const previous = positiveOf(fields[3]);
+    if (price === undefined || previous === undefined) return undefined;
+    return quoteOf(id, price, previous, {
+      open: positiveOf(fields[5]), high: positiveOf(fields[6]), low: positiveOf(fields[7]),
+      marketTime: marketTimeOf(fields[17], fields[0]),
+    });
+  }
   if (symbol.startsWith('rt_hk')) return hkQuote(id, fields);
   if (symbol.startsWith('gb_')) return usQuote(id, fields);
   if (symbol.startsWith('hf_')) return hfQuote(id, fields);
@@ -1601,6 +1611,7 @@ async function readSinaBody(
       `新浪${what}请求失败：${error instanceof Error ? error.message : String(error)}`,
     );
   }
+  if (response.status === 429) throw new DatasetError('rate-limited', `新浪${what}被限速（HTTP 429）。`);
   if (response.status < 200 || response.status >= 300) {
     throw new DatasetError('upstream-error', `新浪${what}返回 HTTP ${response.status}。`);
   }
@@ -1637,6 +1648,25 @@ function quoteDataset(
       return parseQuotesPayload(body, assets);
     },
   };
+}
+
+export function worldSnapshots(): DatasetProvider[] {
+  const assets = (symbols: Record<string, string>) => Object.entries(symbols).map(([id, symbol]) => ({ id, symbol }));
+  return [
+    quoteDataset('sina:world-fx', { zh: '主要汇率', en: 'Major FX pairs' },
+      { zh: '新浪财经人民币与主要货币汇率', en: 'Yuan and major currency pairs via Sina Finance' },
+      assets({
+        cny: 'fx_susdcny', cnh: 'fx_susdcnh', eur: 'fx_seurusd', jpy: 'fx_susdjpy',
+        gbp: 'fx_sgbpusd', aud: 'fx_saudusd', cad: 'fx_susdcad', chf: 'fx_susdchf', hkd: 'fx_susdhkd',
+      }), {}),
+    // 仅收本期仍在更新的指数，停更的旧收盘不充当当前快照。
+    quoteDataset('sina:world-extra', { zh: '更多全球指数', en: 'More world indices' },
+      { zh: '新浪财经亚太、欧洲和美洲主要股指', en: 'Asia, Europe and Americas via Sina Finance' },
+      assets({
+        shanghai: 'sh000001', csi300: 'sh000300', kospi: 'b_KOSPI', asx: 'b_AS51', sti: 'b_STI',
+        stoxx: 'b_SX5E', ibex: 'b_IBEX', ndx: 'gb_ndx', ibov: 'b_IBOV',
+      }), {}),
+  ];
 }
 
 /** 造 `sina:hk`。 */
@@ -1687,7 +1717,7 @@ function futuresQuotes(options: DatasetOptions): DatasetProvider {
     SINA_FUTURES_DATASET,
     { zh: '期货行情', en: 'Futures quotes' },
     {
-      zh: '股指期货（A50 / 恒生 / 迷你道指 / 日经 / 沪深300 / 中证500 / 上证50 / 中证1000）+ 国内商品（金/银/铜/螺纹/铁矿/原油/橡胶/豆粕）+ 外盘（黄金/白银/原油/布伦特）（新浪财经）',
+      zh: '国内六家交易场所主连及海外股指、能源、金属和农产品期货（新浪财经）',
       en: 'Index futures (A50, Hang Seng, mini Dow, Nikkei, CSI 300/500/50/1000), Chinese commodity futures and overseas contracts (Sina Finance)',
     },
     SINA_FUTURES_ASSETS,
@@ -1956,8 +1986,12 @@ export function createSinaQuoteFacet(): QuoteFacet {
       const missing: QuoteTarget[] = [];
       for (const target of targets) {
         const ticker = target.ticker.trim().toLowerCase();
-        const asset = SINA_FUTURES_ASSETS.find((one) =>
-          one.id.toLowerCase() === ticker || one.symbol.toLowerCase().endsWith(ticker));
+        // 短代码也必须完整匹配，例如 i 不能命中 HSI，c 不能命中外盘玉米。
+        const asset = SINA_FUTURES_ASSETS.find(one => one.id.toLowerCase() === ticker)
+          ?? SINA_FUTURES_ASSETS.find(one => {
+            const symbol = one.symbol.toLowerCase();
+            return symbol === ticker || symbol.slice(3) === ticker;
+          });
         if (asset === undefined) missing.push(target);
         else wanted.set(instrumentRefKey(target), { target, asset });
       }

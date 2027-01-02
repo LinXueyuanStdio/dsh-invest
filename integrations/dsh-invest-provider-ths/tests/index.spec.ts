@@ -23,8 +23,8 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-ths');
     expect(inject).toEqual(['invest']);
     apply(ctx);
-    expect(datasets).toHaveLength(117);
-    expect(new Set(datasets.map(d => d.id)).size).toBe(117);
+    expect(datasets).toHaveLength(121);
+    expect(new Set(datasets.map(d => d.id)).size).toBe(121);
     expect(datasets.every(d => d.plugin === name)).toBe(true);
     expect(datasets.map((one) => one.id)).toEqual(expect.arrayContaining(['ths:hot-list', 'ths:northbound', 'ths:limit-up', 'ths:hot-reason', 'ths:lockup', 'ths:api-search']));
     for (const dispose of disposers) dispose();
@@ -48,7 +48,11 @@ describe('apply', () => {
       },
     } as unknown as InvestHostCtx;
     apply(ctx);
-    expect(bindings.filter(b => !b.source.startsWith('ths:api-'))).toHaveLength(7);
+    expect(bindings.filter(b => !b.source.startsWith('ths:api-'))).toHaveLength(8);
+    const timeline = bindings.find(b => b.scene === 'market:limit-timeline') as import('dsh-invest').SceneBinding;
+    expect(timeline.adapt!({ date: '2026-12-30', items: [{
+      ticker: '600519', name: 'A', firstSealAt: '10:01:00', lastSealAt: '11:05:00', reason: '消费',
+    }] })).toMatchObject({ rows: [{ time: '10:01:00', lastSeal: '11:05:00', reason: '消费' }] });
     const reasons = bindings.find(b => b.scene === 'market:hot-reason') as import('dsh-invest').SceneBinding;
     expect(reasons.source).toBe('ths:hot-reason');
     expect(reasons.adapt!({ date: '2026-01-05', rows: [
@@ -65,10 +69,15 @@ describe('apply', () => {
       'home:ranking:eastmoney.a-share-limit-up',
       'home:limit-up',
       'market:a-share-limit-up',
+      'market:limit-timeline',
     ]) {
       const binding = bindings.find((one) => one.scene === scene && one.source === 'ths:limit-up');
       expect(binding).toMatchObject({ scene, sceneVersion: 1, source: 'ths:limit-up' });
-      expect(typeof (binding as { adapt?: unknown } | undefined)?.adapt).toBe('function');
+      const adapt = (binding as import('dsh-invest').SceneBinding).adapt!;
+      expect(adapt({ items: [] })).toMatchObject({ rows: [] });
+      for (const bad of [{ unrelated: true }, { items: 'bad' }, { items: [{}] }]) {
+        expect(() => adapt(bad)).toThrow(expect.objectContaining({ code: 'upstream-error' }));
+      }
     }
     for (const dispose of disposers) dispose();
     expect(bindings).toHaveLength(0);
@@ -98,7 +107,7 @@ it('registers the secret field, six venues and only resolvable scene sources tog
     ] }]);
     expect(venues).toHaveLength(6);
     expect(venues.every(v => v.requiresApiKey && v.plugin === name)).toBe(true);
-    expect(bindings).toHaveLength(119);
+    expect(bindings).toHaveLength(125);
     expect(bindings).toEqual(expect.arrayContaining([
       'ths:api-income-batch', 'ths:api-balance-batch', 'ths:api-cash-flow-batch',
       'ths:api-index-history-batch', 'ths:api-fund-history-batch',

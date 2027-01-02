@@ -9,6 +9,12 @@
 
 import { ashareExchangeOf, ashareTickerOf, convertibleExchangeOf, fundExchangeOf } from 'dsh-invest/identity';
 import type { GlobalAssetId, IndexId } from './market-data.ts';
+import { isAShareEquityVenue, venueTickerOf, type InstrumentTargetLike } from '../shared/stock-identity.ts';
+
+export {
+  aShareParamsOf, indexCodeOfInstrument, lixingerCompanyOf,
+  type InstrumentTargetLike, type LixingerCompanyRef,
+} from '../shared/stock-identity.ts';
 
 /** 四个 A 股指数的腾讯 ticker（与 `tencent:index-quotes` 的载荷一致）。 */
 export const INDEX_TICKERS: Readonly<Record<IndexId, string>> = {
@@ -61,20 +67,19 @@ const GLOBAL_INDEX_OF_EASTMONEY: Readonly<Record<string, string>> = Object.fromE
   Object.entries(EASTMONEY_WORLD_INDEX).map(([id, code]) => [code.toUpperCase(), id]),
 );
 
-/**
- * 全球指数 → 详情 target。
- *
- * 三个来源：腾讯有图的六个、东财有图的四个、以及只有新浪报价的兜底。
- * 前两者带上 `venue/ticker`：详情页拿到的就是结构，不必再拆 id。兜底那支只有
- * 新浪报价，用 `sina.world-indices` 作为 detail-only venue，ticker 是资产 id。
- * @param id - `sina:world-indices` 的资产 id。
- * @returns `{ venue, ticker, template }`；六+四之外走 quote-only。
- */
+/** 对齐全球板上的指数身份。没有对应历史行情的品种用报价模板。 */
 export function worldIndexTargetOf(id: string): {
   readonly venue: string;
   readonly ticker: string;
   readonly template: string;
 } {
+  if (id === 'shanghai' || id === 'csi300') {
+    return { venue: 'tencent.index', ticker: id === 'shanghai' ? 'sh000001' : 'sh000300', template: 'index' };
+  }
+  if (id === 'tasi') return { venue: 'yahoo.index', ticker: '^TASI.SR', template: 'market:index' };
+  if (id === 'ndx' || id === 'rut') {
+    return { venue: 'yahoo.index', ticker: '^' + id.toUpperCase(), template: 'market:index' };
+  }
   const tencent = TENCENT_GLOBAL_INDEX[id];
   if (tencent !== undefined) {
     return { venue: 'tencent.index.world', ticker: tencent, template: 'market:index' };
@@ -83,22 +88,33 @@ export function worldIndexTargetOf(id: string): {
   if (eastmoney !== undefined) {
     return { venue: 'eastmoney.index.world', ticker: eastmoney, template: 'market:index' };
   }
-  return { venue: 'sina.world-indices', ticker: id, template: 'market:quote' };
+  return { venue: 'market.world-extra', ticker: id, template: 'market:quote' };
 }
 
-/**
- * 详情 target → 全球指数 id。
- *
- * 只读结构字段：quote-only 页用 `sina.world-indices`，有 K 线的页用腾讯/东财的
- * venue 与反表。
- * @param target - 结构化 target。
- * @returns 全球指数 id；不是全球指数时 undefined。
- */
+export const YUAN = { cny: 'USD/CNY', cnh: 'USD/CNH' };
+export const MAJOR_FX = {
+  eur: 'EUR/USD', jpy: 'USD/JPY', gbp: 'GBP/USD', aud: 'AUD/USD', cad: 'USD/CAD', chf: 'USD/CHF', hkd: 'USD/HKD',
+};
+
+export function fxTargetOf(pair: string) {
+  return { venue: 'yahoo.fx', market: 'fx', ticker: pair.replace('/', '') + '=X', assetClass: 'fx', template: 'market:index' };
+}
+
+const fxIds = new Map(Object.entries({ ...YUAN, ...MAJOR_FX }).map(([id, pair]) => [fxTargetOf(pair).ticker, id]));
+export function fxIdOf(target: InstrumentTargetLike) {
+  return target.venue === 'yahoo.fx' ? fxIds.get(target.ticker?.toUpperCase() ?? '') : undefined;
+}
+
+/** 从详情目标还原全球报价板上的行 id。 */
 export function worldIndexIdOf(target: InstrumentTargetLike): string | undefined {
   const parts = venueTickerOf(target);
   if (parts === undefined) return undefined;
   const { venue, ticker } = parts;
-  if (venue === 'sina.world-indices') return ticker;
+  if (venue === 'sina.world-indices' || venue === 'market.world-extra' || venue === 'market.world-contracts') {
+    return ticker.toLowerCase();
+  }
+  if (venue === 'yahoo.index' && /^\^?TASI\.SR$/i.test(ticker)) return 'tasi';
+  if (venue === 'yahoo.index' && /^\^?(ndx|rut)$/i.test(ticker)) return ticker.slice(-3).toLowerCase();
   if (venue === 'tencent.index' || venue === 'tencent.index.world') {
     return GLOBAL_INDEX_OF_TENCENT[ticker.toUpperCase()];
   }
@@ -132,50 +148,17 @@ export function etfInstrumentOf(code: string, market?: number): InstrumentTarget
   return { venue: 'tencent', ticker: exchange + code };
 }
 
-/** 详情 target 里与身份有关的最小形状。 */
-export interface InstrumentTargetLike {
-  readonly venue?: string;
-  readonly ticker?: string;
-  readonly market?: string;
-}
-
-/** 结构化 venue/ticker；缺一个就 undefined。 */
-function venueTickerOf(target: InstrumentTargetLike): { readonly venue: string; readonly ticker: string } | undefined {
-  const venue = target.venue?.trim().toLowerCase() ?? '';
-  const ticker = target.ticker?.trim() ?? '';
-  return venue === '' || ticker === '' ? undefined : { venue, ticker };
-}
-
-/**
- * 指数 ticker → 6 位指数代码。
- *
- * 只认显式市场前缀：`sh000001` 与 `sz399001` 的前缀是身份的一部分，裸 6 位里
- * `000001` 既可能是上证指数也可能是平安银行 —— 猜错会把指数页画成个股。
- * @param target - 结构化目标。
- * @returns 6 位代码；不是沪深指数时 undefined。
- */
-export function indexCodeOfInstrument(target: InstrumentTargetLike): string | undefined {
-  const parts = venueTickerOf(target);
-  if (parts === undefined) return undefined;
-  const { venue, ticker } = parts;
-  if (venue === 'ths.cn.index' && /^\d{6}\.(?:SH|SZ|BJ|TI)$/i.test(ticker)) return ticker.toUpperCase();
-  if (venue === 'eastmoney.index' && /^\d{6}$/.test(ticker)) return ticker;
-  if (/^sh0\d{5}$/.test(ticker)) return ticker.slice(2);
-  if (/^sz399\d{3}$/.test(ticker)) return ticker.slice(2);
+/** 新浪的节点代码区分大小写，例如 gn_TOPCon。 */
+export function boardIdentity(code: string) {
+  if (/^BK\d{4}$/i.test(code)) return { venue: 'eastmoney.board', ticker: code.toUpperCase() };
+  if (/^(?:new|gn)_[A-Za-z0-9]{1,48}$/.test(code)) return { venue: 'sina.board', ticker: code };
   return undefined;
 }
 
-/**
- * 板块详情 target → `BK` 代码。
- * @param target - 结构化目标。
- * @returns `BK` 开头 4 位数字；不是板块时 undefined。
- */
 export function boardCodeOfInstrument(target: InstrumentTargetLike): string | undefined {
   const parts = venueTickerOf(target);
-  if (parts === undefined) return undefined;
-  const ticker = parts.ticker.toUpperCase();
-  if (parts.venue === 'eastmoney.board' && /^BK\d{4}$/.test(ticker)) return ticker;
-  return undefined;
+  const board = parts && boardIdentity(parts.ticker);
+  return board && board.venue === parts?.venue ? board.ticker : undefined;
 }
 
 /** 市场号 0 同时覆盖深京，只有明确的股票号段才能区分二者。 */
@@ -194,73 +177,6 @@ export function tickerOfConstituent(row: {
   if (row.market === 0) return (stock === 'BJ' ? 'bj' : 'sz') + row.code;
   if (row.market !== undefined || exchange.trim()) return undefined;
   return stock && stock.toLowerCase() + row.code;
-}
-
-/**
- * 详情 target → A 股数据集的参数。
- *
- * 只透传 target 自己的 venue/ticker，**不**拼另一个 venue 的 id：交易所轴（沪/深/北）
- * 是数据提供方的代码规则，由它在数据集里认（`secidOfStock` 用 `venueOfCode`）。
- * 这里只回答「这只标的看起来是不是 A 股」，用于决定 tab 的提示文案。
- * @param target - 详情标的（venue + 源侧 ticker）。
- * @returns 数据集参数；不是 A 股代码时 undefined。
- */
-export function aShareParamsOf(target: { readonly venue?: string; readonly ticker?: string }): { venue: string; ticker: string } | undefined {
-  const ticker = target.ticker?.trim() ?? '';
-  if (!ashareTickerOf(ticker)) return undefined;
-  const venue = target.venue?.trim() ?? '';
-  // 指数/板块的代码也是 6 位：venue 不像个股/ETF 时不认。
-  if (!isAShareEquityVenue(venue)) return undefined;
-  return { venue, ticker };
-}
-
-/** 个股/ETF 的 venue（A 股行情源）；指数、板块、全球指数不在这里。 */
-function isAShareEquityVenue(venue: string): boolean {
-  return venue === '' || venue === 'sse' || venue === 'szse' || venue === 'eastmoney' || venue === 'tencent'
-    || /^eastmoney\.(?:sh|sz|bj)\.(?:stock|etf)$/.test(venue) || /^ths\.(?:sh|sz|bj)\.stock$/.test(venue) || /^baostock\.(?:sh|sz)\.stock$/.test(venue);
-}
-
-/**
- * 理杏仁的个股口径：市场 + 代码。
- *
- * 三个来源三种写法，归一后才交给 dataset：
- *  · A 股（东财/腾讯）→ `cn` + 6 位；
- *  · 长桥 `700.HK` / `AAPL.US` → `hk` / `us`（港股补零交给 provider，它认得 `700`）；
- *  · FMP `fmp:stock:AAPL` → `us`。
- */
-export interface LixingerCompanyRef {
-  readonly market: 'cn' | 'hk' | 'us';
-  readonly ticker: string;
-}
-
-/**
- * 详情 target → 理杏仁能查的个股。
- * @param target - 结构化目标。
- * @returns 市场与代码；不是 A 股/港股/美股个股时 undefined。
- */
-export function lixingerCompanyOf(target: InstrumentTargetLike): LixingerCompanyRef | undefined {
-  const parts = venueTickerOf(target);
-  if (parts === undefined) return undefined;
-  const { venue, ticker } = parts;
-  if (venue === 'longbridge') {
-    const match = /^([A-Za-z0-9.-]{1,20})\.(HK|US)$/i.exec(ticker);
-    if (match === null) return undefined;
-    const code = (match[1] ?? '').toUpperCase();
-    return match[2]?.toUpperCase() === 'HK'
-      ? { market: 'hk', ticker: code }
-      : { market: 'us', ticker: code };
-  }
-  if (venue === 'fmp') {
-    const symbol = ticker.replace(/^stock:/i, '').toUpperCase();
-    return /^[A-Z][A-Z0-9.-]{0,9}$/.test(symbol) ? { market: 'us', ticker: symbol } : undefined;
-  }
-  /*
-   * A 股只取 6 位代码（理杏仁的参数就是它），不做 venue 映射。venue 仍要过一遍：
-   * 指数/板块的 6 位代码不是个股，给出去会让基本面 tab 拉一个不存在的公司。
-   */
-  if (!isAShareEquityVenue(venue)) return undefined;
-  const bare = ashareTickerOf(ticker)?.code;
-  return bare === undefined ? undefined : { market: 'cn', ticker: bare };
 }
 
 /** ETF 持仓槽位的身份；具体 source 由 `instrument:etf-holdings` 场景选。 */

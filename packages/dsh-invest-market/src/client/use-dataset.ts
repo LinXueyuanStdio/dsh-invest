@@ -19,9 +19,12 @@
  * @module dsh-invest-market/client/use-dataset
  */
 
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
+import { MARKET_SCENES } from '../shared/scenes.ts';
 import { MarketVisibilityContext } from './visibility.ts';
+
+const cacheValidators = new Map(MARKET_SCENES.map(scene => [scene.id, scene.validate]));
 
 /** 第一帧的等待上限。 */
 export const FIRST_FRAME_TIMEOUT_MS = 12_000;
@@ -30,6 +33,8 @@ const UNCONFIGURED_RETRY_MS = 5_000;
 
 /** 每个数据态都带重试入口：有旧数据时也能重订阅，不必等下一次断线。 */
 interface Retryable {
+  /** 保留原始订阅参数，合并表格也能按各自的 scene 查询候选。 */
+  readonly requests?: readonly { scene: string; key: string; source?: string }[];
   /** 重新订阅这条场景（保留当前画面，直到新帧到达）。 */
   readonly retry: () => void;
 }
@@ -60,14 +65,25 @@ export type DatasetState<T> =
      * dataset 帧没有这个字段。详情页用它标「官方口径」这类徽标。
      */
     readonly source?: string;
+    /** 页面合并多个场景后保留各自的实际来源。 */
+    readonly sources?: readonly string[];
   } & Retryable)
-  | ({ readonly status: 'empty' } & Retryable)
+  | ({ readonly status: 'empty'; readonly source?: string } & Retryable)
   | ({ readonly status: 'unconfigured' } & Retryable)
   | ({
     readonly status: 'error';
     readonly code: string;
     readonly message: string;
   } & Retryable);
+
+/** 仅标的详情页收集当前可见的场景，复用已经订阅的帧。 */
+export const DetailDatasetContext = createContext<((state: DatasetState<unknown>) => () => void) | null>(null);
+
+/** 只合并有数据的帧，包含已在页面上合并过的报价板。 */
+export function frameSources(states: readonly DatasetState<unknown>[]): string[] {
+  return [...new Set(states.flatMap(state => state.status === 'ready'
+    ? state.sources ?? (state.source ? [state.source] : []) : []))];
+}
 
 /** 内部状态：`retry` 每次渲染现绑，不参与对象比较。 */
 type WithoutRetry<T> = T extends unknown ? Omit<T, 'retry'> : never;
@@ -84,7 +100,7 @@ interface Frame {
 
 /** 把一帧折成 ready/empty。 */
 function frameState<T>(frame: Frame, cached: boolean): InnerState<T> {
-  if (frame.data === null || frame.data === undefined) return { status: 'empty' };
+  if (frame.data === null || frame.data === undefined) return { status: 'empty', ...(frame.source ? { source: frame.source } : {}) };
   const asOf = typeof frame.asOf === 'number' && Number.isFinite(frame.asOf) ? frame.asOf : Date.now();
   return {
     status: 'ready',
@@ -138,6 +154,9 @@ function seedOf<T>(
   try {
     const event = data.scene.peek(id, params ?? {});
     if (event !== undefined) {
+      // 浏览器镜像先于本次订阅的版本协商到达，旧形状不能当成新页面的首帧。
+      const validate = cacheValidators.get(id);
+      if (validate && validate(event.data) !== true) return undefined;
       return frameState<T>({
         data: event.data,
         asOf: event.asOf,
@@ -181,7 +200,7 @@ export function useDataset<T>(
   // 壳把不可见的分类页留在树上：退订，否则隐藏页会一直跟着推帧重渲染。
   const live = options.visible !== false && contextVisible;
   const key = paramsKey(params);
-  const identity = `${id}\u0000${key}`;
+  const identity = useMemo(() => ({ data, id, key }), [data, id, key]);
   const loadingState: InnerState<T> = { status: 'loading' };
   const [state, setState] = useState<InnerState<T>>(() =>
     enabled ? seedOf<T>(data, id, params) ?? loadingState : loadingState);
@@ -204,31 +223,43 @@ export function useDataset<T>(
    * 缓存帧可能已经把历史数组摘掉了（points/spark）。等历史库补回来后再替换；
    * 只对 `cached: true` 的帧做一次，新推来的帧永远优先。
    */
-  const hydratedRef = useRef<unknown>(undefined);
+  const hydratedRef = useRef<{
+    identity: typeof identity;
+    value: unknown;
+    source: string | undefined;
+    asOf: number;
+  } | undefined>(undefined);
   useEffect(() => {
     const history = options.history;
     if (history === undefined || state.status !== 'ready') return;
     // 插件缓存帧（cached）与核心快照的回放帧（stale）都可能被摘过历史数组。
     if (!state.cached && !state.stale) return;
-    const value = state.value;
-    if (hydratedRef.current === value) return;
-    hydratedRef.current = value;
+    const { value, asOf, source } = state;
+    const previous = hydratedRef.current;
+    if (previous?.identity === identity && previous.value === value &&
+        previous.source === source && previous.asOf === asOf) return;
+    const request = { identity, value, source, asOf };
+    hydratedRef.current = request;
     /*
      * 不按 state 变化取消：seed 与缓存补读会各给一帧同样的 value 引用，取消一次
-     * 就会让另一帧误以为「已经补过」。用 functional update 挡住已被新帧覆盖的画面。
+     * 就会让另一帧误以为「已经补过」。写回时核对订阅、来源与时间，避免串帧。
      */
-    void history.hydrate(value).then((hydrated) => {
-      if (hydrated === value) return;
-      hydratedRef.current = hydrated;
-      setState((current) => current.status === 'ready' && current.value === value
-        ? { ...current, value: hydrated as T }
-        : current);
+    void Promise.resolve().then(() => history.hydrate(value)).then((hydrated) => {
+      if (hydrated === value || hydratedRef.current !== request) return;
+      const current = stateRef.current;
+      if (current.status !== 'ready' || current.value !== value || current.asOf !== state.asOf ||
+          current.source !== state.source || (!current.cached && !current.stale)) return;
+      hydratedRef.current = { ...request, value: hydrated };
+      stateRef.current = { ...current, value: hydrated as T };
+      setState(stateRef.current);
     }).catch(() => { /* 补不到就少一段分时 */ });
-  }, [state, options.history]);
+  }, [identity, state, options.history]);
 
+  const refreshRef = useRef<typeof identity | undefined>(undefined);
   const retry = useCallback(() => {
+    refreshRef.current = identity;
     setGeneration((one) => one + 1);
-  }, []);
+  }, [identity]);
 
   useEffect(() => {
     // 模块被设置隐藏：不订阅、不读缓存、不种种子。
@@ -268,7 +299,7 @@ export function useDataset<T>(
 
     /** 历史数组写历史库；标量数据由核心缓存自己落盘。 */
     const remember = (data: unknown): void => {
-      options.history?.write(data);
+      try { options.history?.write(data); } catch { /* 无历史库时仍可显示推送。 */ }
     };
 
     // 先吃 store/缓存里已有的那一帧；没有才进入 loading。
@@ -276,7 +307,7 @@ export function useDataset<T>(
     if (seeded !== undefined) {
       // 已经在画的帧（或刚 hydrate 的帧）不比这一份旧，别用同一帧把它重置回去。
       if (stateRef.current.status !== 'ready' && stateRef.current.status !== 'empty') settle(seeded);
-    } else if (stateRef.current.status !== 'ready') {
+    } else if (stateRef.current.status !== 'ready' && stateRef.current.status !== 'unconfigured') {
       // 已经有画面（从不可见恢复、或点了重试）时不退回骨架：等下一帧覆盖。
       stateRef.current = { status: 'loading' };
       setState({ status: 'loading' });
@@ -292,21 +323,29 @@ export function useDataset<T>(
     // IndexedDB 的整表读是异步的；只补还停在 loading/error 的分区，
     // 已经在画的实时帧优先，绝不用更旧的数据覆盖。
     if (seeded === undefined && typeof data.ready === 'function') {
-      void data.ready().then(() => {
+      const restore = () => {
         if (closed) return;
         if (stateRef.current.status !== 'loading' && stateRef.current.status !== 'error') return;
         const hit = seedOf<T>(data, id, params);
-        if (hit !== undefined) settle(hit);
-      });
+        if (hit !== undefined) {
+          settle(hit.status === 'ready' && stateRef.current.status === 'error' ? { ...hit, stale: true } : hit);
+        }
+      };
+      try { void data.ready().then(restore, () => {}); } catch { /* 无持久层时仍可订阅。 */ }
     }
 
     // 缓存里可能躺着上一次的 unconfigured；配置可能已经补上，照常定时重订阅。
     if (stateRef.current.status === 'unconfigured') scheduleUnconfiguredRetry();
 
-    const off = data.scene.subscribe(
+    let off: (() => void) | undefined;
+    let hubRetry: 'unused' | 'waiting' | 'spent' = 'unused';
+    const subscribe = () => data.scene.subscribe(
       id,
       params ?? {},
       (frame) => {
+        if (closed) return;
+        const prev = stateRef.current;
+        if (frame.stale && prev.status === 'ready' && frame.asOf < prev.asOf) return;
         clearRetry();
         const next = frameState<T>(frame, false);
         settle(next);
@@ -322,8 +361,25 @@ export function useDataset<T>(
         if (timer !== undefined && firstFrameTimeout > FIRST_FRAME_TIMEOUT_MS
           && typeof error === 'object' && error !== null && 'pendingFirstFrame' in error && error.pendingFirstFrame === true) return;
         const failure = errorState(error);
-        // 配置缺失是「这张卡现在不该出现」，不是「上游暂时坏了」：即使有旧数据也
-        // 直接切到 unconfigured，由卡片默认隐藏；补完 Key 后下一帧会恢复。
+        // 切分类时旧场景的句柄仍有 1 秒宽限。只对宿主拒绝的订阅重建一次，不重试上游 429。
+        if (hubRetry === 'unused' && failure.status === 'error' && failure.code === 'rate-limited'
+          && failure.message.startsWith('dataset hub ')) {
+          hubRetry = 'waiting';
+          clearRetry();
+          if (prev.status === 'ready') settle({ ...prev, stale: true });
+          queueMicrotask(() => {
+            if (closed) return;
+            off?.();
+            off = undefined;
+            retryTimer = setTimeout(() => {
+              retryTimer = undefined;
+              hubRetry = 'spent';
+              if (!closed) connect();
+            }, 1_500);
+          });
+          return;
+        }
+        // 用户移除凭据时也要撤下旧帧，配置引导会保留到下一帧到达。
         if (failure.status === 'unconfigured') {
           settle(failure);
           scheduleUnconfiguredRetry();
@@ -337,7 +393,7 @@ export function useDataset<T>(
         settle(failure);
       },
       (status) => {
-        if (closed) return;
+        if (closed || hubRetry === 'waiting') return;
         if (status === 'down' || status === 'retrying') {
           const prev = stateRef.current;
           if (prev.status === 'ready') {
@@ -353,26 +409,42 @@ export function useDataset<T>(
       },
     );
 
+    function connect(refresh = false) {
+      try {
+        off = subscribe();
+        // 短时间重订时底层会复用旧句柄，需要主动触发本次读取。
+        if (refresh) data.scene.refresh(id, params ?? {});
+      } catch (error) {
+        const prev = stateRef.current;
+        settle(prev.status === 'ready' ? { ...prev, stale: true } : errorState(error));
+      }
+    }
+    connect(refreshRef.current === identity);
+    refreshRef.current = undefined;
+
     return () => {
       closed = true;
       clearRetry();
       if (timer !== undefined) clearTimeout(timer);
-      off();
+      off?.();
     };
     // `key` 覆盖 params 的内容；params 对象本身不参与依赖，避免每次渲染重订阅。
   }, [data, identity, nonce, generation, retry, enabled, live, firstFrameTimeout]);
 
   // `retry` 每次渲染都是同一个 callback；把它挂到每个状态上，分区就能在任何
   // 非实时态（cached / stale）给出重试入口，error 态只是其中之一。
-  return useMemo(() => ({ ...state, retry }), [state, retry]);
+  const report = useContext(DetailDatasetContext);
+  const result = useMemo(() => ({
+    ...state, retry,
+    requests: enabled ? [{ scene: id, key, source: state.status === 'ready' || state.status === 'empty' ? state.source : undefined }] : [],
+  }), [state, retry, enabled, id, key]);
+  useLayoutEffect(() => {
+    if (enabled && live) return report?.(result);
+  }, [report, result, enabled, live]);
+  return result;
 }
 
-/**
- * 这张卡是否只因为「所有候选都没配置」而该默认隐藏。
- * @param state - 场景状态。
- * @returns unconfigured 时为 true。
- */
-export function hiddenByConfiguration(state: DatasetState<unknown>): boolean {
-  return state.status === 'unconfigured'
-    || (state.status === 'error' && state.code === 'not-covered');
+/** 没有来源覆盖这组参数。缺少凭据的来源仍可配置，保留卡片。 */
+export function isNotCovered(state: DatasetState<unknown>): boolean {
+  return state.status === 'error' && state.code === 'not-covered';
 }

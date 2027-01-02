@@ -56,6 +56,12 @@ pnpm add dsh-invest-provider-szse
 代码段（`158` / `159`）—— 沪市股票（`600519`）、沪市 ETF（`510050`）、深市 LOF
 （`16xxxx`）在这里都是 `not-covered`，不打上游。
 
+## ETF 最新份额与交易日历
+
+`szse:etf-shares` 传入 `{"date":"latest"}` 读取最近披露日，缺省则严格匹配北京时间当日。
+快照按页顺序读取，整表预算 45 秒。份额和交易日历报表遇到访问拒绝或 HTTP 429 时停止，
+不会改用另一个站点或协议继续请求。
+
 ## ETF 历史份额
 
 `szse:etf-share-history` 通过深交所报表服务读取 `scsj_fund_jjgm` 的 ETF 工作簿。

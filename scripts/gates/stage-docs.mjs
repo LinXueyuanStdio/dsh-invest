@@ -1,7 +1,7 @@
 // 在暂存区的副本上生成参考页，避免把 git add -p 留下的源码写进本次提交。
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -41,21 +41,24 @@ const snapshot = mkdtempSync(join(root, '.tmp/docs-index-'));
 try {
   const input = git(['ls-files', '-z', '--',
     'apps/docs/scripts/gen-reference.mjs',
-    'scripts/release/workspace.mjs', 'pnpm-workspace.yaml',
+    'scripts/release/workspace.mjs', 'scripts/action-registry.ts', 'pnpm-workspace.yaml',
     ...['apps', 'packages', 'strategies', 'integrations'].flatMap(dir => [
       ':(glob)' + dir + '/**/package.json', ':(glob)' + dir + '/**/locale/zh.json',
     ]),
-    'packages/dsh-invest/src', 'packages/dsh-invest/scripts',
+    'packages/*/src/*', 'apps/*/src/*', 'packages/dsh-invest/scripts',
     'integrations/*/src/*',
   ]);
   git(['checkout-index', '--prefix=' + snapshot + '/', '-z', '--stdin'], { input });
 
-  // 干净安装后 shared 还没有 lib。复用 pnpm 为各 provider 安装的依赖。
+  // 干净安装后 shared 还没有 lib。核心动作和 provider 的注册函数都要能解析包依赖。
   if (!existsSync(join(root, 'packages/dsh-invest-shared/lib/index.js'))) {
     run('packages/dsh-invest-shared/scripts/build.mjs', root);
   }
-  for (const name of readdirSync(join(snapshot, 'integrations'))) {
-    const modules = join('integrations', name, 'node_modules');
+  // pnpm 的相对链接指向根 node_modules/.pnpm。暂存副本也要保留这个层级和内部包依赖。
+  const directories = ['.', ...input.toString().split('\0')
+    .filter(file => file.endsWith('/package.json')).map(file => dirname(file))];
+  for (const directory of directories) {
+    const modules = join(directory, 'node_modules');
     if (existsSync(join(root, modules))) {
       symlinkSync(join(root, modules), join(snapshot, modules), 'junction');
     }

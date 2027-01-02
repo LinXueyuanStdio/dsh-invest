@@ -73,6 +73,10 @@ export const DEFAULT_SCENE_MIN_INTERVAL_MS = 5_000;
  * 抛错）都记 `malformed`。它必须纯、快、不碰 IO —— 每次读过都要跑。
  */
 export interface SceneDeclaration {
+  /** 标的档案分区。应用负责把规范身份映射为本场景的参数，不覆盖时返回 undefined。 */
+  readonly instrumentSections?: Readonly<Record<string, (
+    symbol: { venue: string; market: string; ticker: string }, limit: number,
+  ) => Record<string, unknown> | undefined>>;
   /** 稳定 id，例如 `market:global`。 */
   readonly id: string;
   /** 载荷版本；形状变了就 +1，旧绑定自动退出候选。 */
@@ -115,17 +119,18 @@ export interface SceneBinding {
   /**
    * 候选自报「现在能不能读」——典型是 Token/API Key 是否已配置。
    *
-   * 返回 false 的候选**不进选择、不记样本、不触发熔断**；全部候选都 false 时
-   * 场景返回 `unconfigured`，卡片据此默认隐藏。缺省 = 总是可读。
+   * 返回 false 的候选**不进选择、不记样本、不触发熔断**；覆盖当前请求的候选都返回 false 时
+   * 场景返回 `unconfigured`，卡片可据此提供配置入口。缺省 = 总是可读。
    * 允许异步（凭据域解析跨异步边界）；每次读前现问一次。
+   * 按工作区解析凭据时，必须与对应的 dataset.read 使用相同的 workspace。
    */
-  readonly available?: () => boolean | Promise<boolean>;
+  readonly available?: (ctx?: { readonly workspace?: string }) => boolean | Promise<boolean>;
   /**
    * 这组参数是否归这个候选供。
    *
    * 与 `available` 分开：`available` 只回答「凭据配没配」，供诊断与全缺省判断；
    * 覆盖范围是请求相关的（例如 TuShare 的指数估值只覆盖 A 股），所以 params 进来。
-   * 返回 false 的候选不进选择、不记样本。
+   * 返回 false 的候选不进选择、不记样本。所有候选都不覆盖或手动源不覆盖时返回 `not-covered`。
    */
   readonly supports?: (query: {
     readonly params: unknown;
@@ -176,6 +181,17 @@ export interface SceneSample {
   readonly code?: string;
   /** 仅限本次请求的状态码或固定错误类别，不保存原始报文。 */
   readonly evidence?: string;
+}
+
+/** 当前卡片所有查询共用的选源菜单。只给配置入口，不传凭据。 */
+export interface SceneChoices {
+  readonly mode: SceneSelectionMode;
+  readonly pinned: string | null;
+  readonly candidates: readonly {
+    readonly source: string;
+    readonly status: 'available' | 'unconfigured' | 'unsupported' | 'excluded' | 'blocked';
+    readonly providerId?: string;
+  }[];
 }
 
 /** 诊断里的一个候选读数。 */

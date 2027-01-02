@@ -5,8 +5,7 @@
  * 浏览器半只消费这一条推送面。所以 host 半**不注册路由、不碰凭据、不写文件**:
  * 它只承载入口偏好,并保证卸载时清干净。
  *
- * 不注册 `asset.*` 宿主动作:核心已经有 `portfolio.list` / `portfolio.status`,
- * 再注册一套同名能力只会让 agent 在两张表里看到同一个东西。
+ * 账户资产由 executor.* 读取，策略归因由 strategy.* 读取。资产页和自选持仓共用投影。
  *
  * @module dsh-invest-asset
  */

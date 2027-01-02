@@ -1,5 +1,5 @@
 /**
- * 卡片外框:标题、状态点、缓存/实时状态、拖拽把手与「整卡点击」。
+ * 卡片外框:标题、可用性、数据状态、拖拽把手与「整卡点击」。
  *
  * 卡片组件只画 body(见 `HomeCardProps`);外框负责所有交互与可达性,这样每张卡
  * 打开详情的入口、状态点与键盘行为只有一份实现。
@@ -25,9 +25,7 @@ import {
   createElement,
   useId,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
   type ReactElement,
   type ReactNode,
 } from 'react';
@@ -36,8 +34,11 @@ import type { HTMLMotionProps } from 'motion/react';
 import { motion } from 'dsh-invest/client';
 import { ChevronDown, GripVertical } from 'lucide-react';
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
+import { useReorderHandle } from 'dsh-invest-ui-primitives';
+import { interpolate } from '../i18n.ts';
 import { DICT_EN } from '../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
+import { useCardSources } from './scene-sources.tsx';
 import { StatusChip } from './status-chip.tsx';
 
 /**
@@ -66,9 +67,8 @@ export interface CardFrameProps {
   /** 这张卡有没有可打开的详情;为假时标题不是按钮,整卡点击也不响应。 */
   readonly openable: boolean;
   onOpen(): void;
-  /** 把手按下;拖拽实现由容器注入(Task 16)。 */
-  onDragStart?(event: ReactPointerEvent<HTMLElement>): void;
-  /** 把手的键盘激活:回车/空格打开「自定义首页」(拖拽不要求键盘等价物)。 */
+  /** 拖放提交当前网格的可见顺序，点击或键盘激活则定位到对应的设置行。 */
+  onReorder?(ids: readonly string[]): void;
   onHandleActivate?(): void;
   /** 卡片 body(经 createElement 的 children 参数传入,所以可选)。 */
   readonly children?: ReactNode;
@@ -107,11 +107,6 @@ function statusLabelOf(available: boolean, locale: string | undefined): string {
   return available ? '可用' : '不可用';
 }
 
-/** 把手的可访问名字。 */
-function handleLabelOf(title: string, locale: string | undefined): string {
-  return locale === 'en' ? `Drag ${title}` : `拖动 ${title}`;
-}
-
 /** 按语言取字典。与容器同一套判据(只认 `en`)。 */
 function dictionaryFor(locale: string | undefined): Readonly<Record<DictKey, string>> {
   return locale === 'en' ? DICT_EN : DICT_ZH;
@@ -123,12 +118,16 @@ function dictionaryFor(locale: string | undefined): Readonly<Record<DictKey, str
  * @returns 一张可点击、可拖动的卡片。
  */
 export function CardFrame(props: CardFrameProps): ReactElement {
-  const { card, openable, onOpen, onDragStart, onHandleActivate, children, locale, data, onSelectVariant } = props;
+  const { card, onOpen, onReorder, onHandleActivate, children, locale, data, onSelectVariant } = props;
   const [variantOpen, setVariantOpen] = useState(false);
   const titleId = useId();
   const title = titleOf(card, locale);
+  const handle = useReorderHandle(onReorder, onHandleActivate);
+  const handleLabel = interpolate(dictionaryFor(locale)['card.drag'], { title });
   const description = descriptionOf(card, locale);
-  const source = sourceOf(card, locale);
+  const { source, events, menu, badge, setup } = useCardSources(card.resolved, data, locale, title, onHandleActivate);
+  const openable = props.openable && !setup;
+  const credit = !card.resolved && sourceOf(card, locale);
   const available = card.available;
   /*
    * 旧宿主(升级后只刷新了页面、host 半还没重启)的布局帧里没有 `variants`。
@@ -164,6 +163,17 @@ export function CardFrame(props: CardFrameProps): ReactElement {
       layoutId: `card-${card.id}-title`,
     }, title);
 
+  const status = data === undefined || data.status === 'static'
+    ? createElement('span', {
+      className: 'dsh-invest-home-card-dot',
+      'data-status': available ? 'available' : 'unavailable',
+      role: 'img',
+      'aria-label': statusLabelOf(available, locale),
+    })
+    : setup ? null : createElement(StatusChip, { data, locale });
+
+  const retry = !setup && (data?.status === 'error' || data?.status === 'ready') ? data.retry : undefined;
+
   return createElement('article', {
     className: 'dsh-invest-home-card',
     role: 'group',
@@ -172,72 +182,67 @@ export function CardFrame(props: CardFrameProps): ReactElement {
     'data-card-id': card.id,
     'data-available': available ? 'true' : 'false',
     'data-card-local': card.local,
-    'data-state': data?.status ?? 'none',
+    ...events,
+    'data-state': setup ? 'unconfigured' : data?.status ?? 'none',
     'data-cached': data?.status === 'ready' && data.cached === true ? 'true' : 'false',
-    'data-source': data?.status === 'ready' ? data.source : undefined,
+    'data-source': source,
     'data-degraded': data?.status === 'ready' && data.degraded === true ? 'true' : undefined,
     'data-via': card.resolved?.via,
     onClick: onCardClick,
   },
   createElement('header', { className: 'dsh-invest-home-card-head' },
-    createElement('div', { className: 'dsh-invest-home-card-head-text' },
-      titleNode,
-      source === ''
-        ? null
-        : createElement('span', { className: 'dsh-invest-home-card-source' }, source)),
-    variants.length > 1 && onSelectVariant !== undefined
-      ? createElement(Menu, {
-        open: variantOpen,
-        align: 'end',
-        portal: true,
-        selection: 'fill',
-        selectedId: card.id,
-        items: variants.map((variant) => ({
-          id: variant.id,
-          label: locale === 'en' ? variant.ownerLabel.en : variant.ownerLabel.zh,
-        })),
-        onSelect: (id: string) => {
-          setVariantOpen(false);
-          if (id !== card.id) onSelectVariant(id);
-        },
-        onClose: () => { setVariantOpen(false); },
-        anchor: createElement('button', {
+    createElement('div', { className: 'dsh-invest-home-heading' },
+      createElement('span', { className: 'dsh-invest-home-card-status' },
+        status,
+        retry && createElement('button', {
           type: 'button',
-          className: 'dsh-invest-home-card-variant',
+          className: 'dsh-invest-home-card-retry',
           'data-card-interactive': 'true',
-          'aria-haspopup': 'menu',
-          'aria-expanded': variantOpen,
-          'aria-label': dictionaryFor(locale)['card.switchVariant'],
-          title: dictionaryFor(locale)['card.switchVariant'],
-          onClick: () => { setVariantOpen((open) => !open); },
-        }, createElement(ChevronDown, { size: 13, 'aria-hidden': 'true' })),
-      })
-      : null,
-    createElement(StatusChip, {
-      data,
-      ...(locale === undefined ? {} : { locale }),
-    }),
-    createElement('span', {
-      className: 'dsh-invest-home-card-dot',
-      'data-status': available ? 'available' : 'unavailable',
-      role: 'img',
-      'aria-label': statusLabelOf(available, locale),
-    }),
-    createElement('button', {
+          onClick: retry,
+        }, dictionaryFor(locale)['card.retry'])),
+      createElement('div', { className: 'dsh-invest-home-card-label' }, titleNode)),
+    createElement('div', { className: 'dsh-invest-home-card-meta' },
+      badge || (credit && createElement('span', { className: 'dsh-invest-home-card-source' }, credit)),
+      variants.length > 1 && onSelectVariant !== undefined
+        ? createElement(Menu, {
+          open: variantOpen,
+          align: 'end',
+          portal: true,
+          selection: 'fill',
+          selectedId: card.id,
+          items: variants.map((variant) => ({
+            id: variant.id,
+            label: locale === 'en' ? variant.ownerLabel.en : variant.ownerLabel.zh,
+          })),
+          onSelect: (id: string) => {
+            setVariantOpen(false);
+            if (id !== card.id) onSelectVariant(id);
+          },
+          onClose: () => { setVariantOpen(false); },
+          anchor: createElement('button', {
+            type: 'button',
+            className: 'dsh-invest-home-card-variant',
+            'data-card-interactive': 'true',
+            'aria-haspopup': 'menu',
+            'aria-expanded': variantOpen,
+            'aria-label': dictionaryFor(locale)['card.switchVariant'],
+            title: dictionaryFor(locale)['card.switchVariant'],
+            onClick: () => { setVariantOpen((open) => !open); },
+          }, createElement(ChevronDown, { size: 13, 'aria-hidden': 'true' })),
+        })
+        : null),
+    menu,
+    !onReorder ? null : createElement('button', {
       type: 'button',
       className: 'dsh-invest-home-card-handle',
       'data-card-interactive': 'true',
-      'aria-label': handleLabelOf(title, locale),
-      onPointerDown: onDragStart,
-      onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-        // 只接管回车/空格;方向键留给滚动,点击仍归把手自己的拖拽。
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        onHandleActivate?.();
-      },
+      'aria-label': handleLabel,
+      'aria-haspopup': 'dialog',
+      title: handleLabel,
+      ...handle,
     }, createElement(GripVertical, { size: 14, strokeWidth: 2, 'aria-hidden': 'true' }))),
   createElement('div', {
     className: 'dsh-invest-home-card-body',
     'data-loading': loading ? 'true' : 'false',
-  }, children));
+  }, setup ?? children));
 }

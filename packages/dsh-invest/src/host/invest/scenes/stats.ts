@@ -158,17 +158,9 @@ export function createSceneStatsStore(options: SceneStatsOptions): SceneStatsSto
   /** sqlite 模式下的手动指定缓存；`null` = 查过、没有。 */
   const pinCache = new Map<string, string | null>();
 
-  const open = (): DatabaseSync | undefined => {
-    if (file !== ':memory:') {
-      try {
-        mkdirSync(dirname(file), { recursive: true });
-      } catch (error) {
-        warn(`scene stats: 建目录失败，降级为内存(${messageOf(error)})`);
-        return undefined;
-      }
-    }
+  const connect = (): DatabaseSync => {
+    const opened = new DatabaseSync(file);
     try {
-      const opened = new DatabaseSync(file);
       try {
         opened.exec('PRAGMA journal_mode = WAL;');
       } catch {
@@ -180,22 +172,36 @@ export function createSceneStatsStore(options: SceneStatsOptions): SceneStatsSto
         opened.exec(DDL);
         opened.exec(`PRAGMA user_version = ${SCHEMA_VERSION};`);
       } else if (version !== SCHEMA_VERSION) {
-        opened.close();
         throw new Error(`schema user_version=${version} 不认识`);
       } else {
         opened.exec(DDL);
       }
       return opened;
     } catch (error) {
+      // 损坏的库通常在读取 user_version 时才报错。Windows 改名前必须释放句柄。
+      opened.close();
+      throw error;
+    }
+  };
+
+  const open = (): DatabaseSync | undefined => {
+    if (file !== ':memory:') {
+      try {
+        mkdirSync(dirname(file), { recursive: true });
+      } catch (error) {
+        warn(`scene stats: 建目录失败，降级为内存(${messageOf(error)})`);
+        return undefined;
+      }
+    }
+    try {
+      return connect();
+    } catch (error) {
       // 磁盘上的文件可能是坏的：先改名留证，再试一次；仍失败就内存模式。
       if (file !== ':memory:' && existsSync(file)) {
         try {
           renameSync(file, `${file}.bad`);
           warn(`scene stats: 坏库已改名 ${file}.bad(${messageOf(error)})`);
-          const recreated = new DatabaseSync(file);
-          recreated.exec(DDL);
-          recreated.exec(`PRAGMA user_version = ${SCHEMA_VERSION};`);
-          return recreated;
+          return connect();
         } catch (again) {
           warn(`scene stats: 重建失败，降级为内存(${messageOf(again)})`);
           return undefined;

@@ -1,5 +1,5 @@
 /**
- * 表格设置弹层(列 / 外观 / 工具栏 / 分组)。
+ * 表格设置弹层(列 / 行情卡片 / 外观 / 工具栏 / 分组)。
  *
  * 沿用 TradingView 的 Table settings:左侧是分区,右侧是能直接看到结果的控件。
  * 列显隐与顺序写回 `view`;密度写回 host 偏好;图标/工具栏是本地呈现偏好。
@@ -8,19 +8,21 @@
  */
 
 import {
-  Fragment,
   createElement,
-  useId,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type ReactElement,
 } from 'react';
-import { Activity, ArrowDown, ArrowUp, Lock, Pencil, X } from 'lucide-react';
-import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
+import {
+  Activity, ArrowDown, ArrowUp, Columns3, Ellipsis, Filter, GripVertical, LayoutGrid,
+  Lock, Pencil, Plus, Search, Settings2, SlidersHorizontal, Sparkles, X,
+} from 'lucide-react';
+import { Modal, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
+import { instrumentRefKey } from 'dsh-invest/identity';
 import type {
   WatchlistAiColumn,
-  WatchlistDocument,
-  WatchlistGroup,
   WatchlistView,
 } from 'dsh-invest/client/service';
 import {
@@ -32,9 +34,11 @@ import type { AiColumnState } from '../ai-columns.ts';
 import { aiStateText } from '../ai-columns.ts';
 import type { AiApi } from '../ai.ts';
 import type { AiGroupSnapshot } from '../../shared/ai.ts';
+import { AppearanceSettings } from './appearance-settings.tsx';
 import { AiRunPanel } from './ai-run-panel.tsx';
 import { AiColumnEditor, type AiModelsResult } from './ai-column-editor.tsx';
 import {
+  isNameColumn,
   moveColumn,
   moveColumnTo,
   withColumnVisibility,
@@ -42,14 +46,18 @@ import {
 } from '../columns.ts';
 import type { Translate } from '../i18n.ts';
 import { groupNameTaken } from '../group-ops.ts';
+import { moveTo, useRowReorder } from '../reorder.ts';
+import { GroupManager, type GroupManagerData } from './group-manager.tsx';
 import { categoryOfColumn, type ColumnCategory } from '../column-category.ts';
 import { byOrderThenName } from '../query.ts';
 import type { WatchlistSettings, WatchlistSettingsStore } from '../settings.ts';
 import {
   DEFAULT_TABLE_PREFS,
+  cardName,
+  type QuoteCard,
   HOTBAR_KEYS,
+  toolbarLayout,
   type HotbarKey,
-  type IconStyle,
   type TablePrefs,
 } from '../table-prefs.ts';
 
@@ -59,14 +67,11 @@ import {
  */
 export type { HotbarVisibility } from '../table-prefs.ts';
 
-/**
- * 工具栏键的文案 key。
- *
- * 预览与设置列表都从这里取:两处各写一份标签,改一个键名就会有一处显示原始
- * key(`surface.groups`)—— 而那条路径通常没人打开。
- */
+const HOTBAR_ICONS = {
+  search: Search, filter: Filter, rowmode: LayoutGrid, columns: Columns3, more: Ellipsis, settings: Settings2,
+};
+
 const HOTBAR_LABELS: Readonly<Record<HotbarKey, string>> = {
-  group: 'surface.groups',
   search: 'surface.search',
   filter: 'filter.title',
   rowmode: 'rowMode.title',
@@ -77,6 +82,7 @@ const HOTBAR_LABELS: Readonly<Record<HotbarKey, string>> = {
 /** AI 列的设置面。 */
 export interface AiSettingsProps {
   readonly groupId: string | undefined;
+  readonly rowCount?: number;
   readonly columns: readonly WatchlistAiColumn[];
   readonly states: ReadonlyMap<string, AiColumnState>;
   readonly snapshot: AiGroupSnapshot | undefined;
@@ -95,7 +101,7 @@ export interface TableSettingsProps {
   readonly t: Translate;
   readonly columns: readonly ResolvedColumn[];
   readonly view: WatchlistView | undefined;
-  readonly document: WatchlistDocument | undefined;
+  readonly groupManager: GroupManagerData;
   /**
    * 宿主偏好(密度在这里)。
    *
@@ -106,10 +112,15 @@ export interface TableSettingsProps {
   readonly settings: WatchlistSettingsStore;
   /** 表格呈现偏好(本地,`table-prefs.ts`)。 */
   readonly tablePrefs: TablePrefs;
+  readonly positionsMode?: boolean;
+  readonly dynamicGroup?: boolean;
   /** 一次写多个呈现字段;表面负责归一化、落盘与重画。 */
   readonly onTablePrefs: (patch: Partial<TablePrefs>) => void;
+  readonly renderCardPicker: (close: () => void) => ReactElement;
   /** 当前行情里至少有一条带资金费率(funding 列才有东西可标)。 */
   readonly hasFunding: boolean;
+  /** 当前视图使用表格内嵌的详情面板。 */
+  readonly inlineDetail?: boolean;
   /**
    * 核心是否提供图表联动面(缺省视为没有)。
    *
@@ -134,13 +145,6 @@ export interface TableSettingsProps {
   readonly onSetView: (view: WatchlistView) => void;
   readonly onResetColumns: () => void;
   readonly onCreateGroup: (name: string) => void;
-  /**
-   * 分组排序:参数是**显示顺序**的分组 id。
-   *
-   * 这里不自己写文档:权威是表面手里的当前文档,面板只报告「用户把顺序拨成了
-   * 这样」。未知 id、重复 id 与没有任何变化的顺序都由表面消化掉。
-   */
-  readonly onReorderGroups: (ids: readonly string[]) => void;
   /** AI 列设置面;缺席时列页不出现 AI 入口。 */
   readonly ai?: AiSettingsProps;
   /** 从列菜单进来时直接打开这一列的 AI 编辑器。 */
@@ -148,7 +152,7 @@ export interface TableSettingsProps {
   readonly onClose: () => void;
 }
 
-type Tab = 'columns' | 'appearance' | 'hotbar' | 'watchlists';
+type Tab = 'columns' | 'cards' | 'appearance' | 'hotbar' | 'watchlists';
 
 /** 标题文本。 */
 function titleOf(column: ResolvedColumn): string {
@@ -179,78 +183,168 @@ function categoryLabel(t: Translate, category: string): string {
   return t(keys[category] ?? 'tableSettings.catOther');
 }
 
-/**
- * 把 `id` 挪到 `to`(越界夹回两端)。
- *
- * 工具栏排序与分组排序共用这一条:两处各写一遍的话,「越界夹回」与「原地不动就
- * 不写」总有一处会漏,而漏掉后者的表现是一次空拖动也产生一次写入。
- * @param ids - 当前顺序。
- * @param id - 要挪的项。
- * @param to - 目标下标(越界夹回两端)。
- * @returns 新顺序;`id` 不在列表里或落点没变时 `undefined`(调用方据此不写)。
- */
-function moveTo<T extends string>(ids: readonly T[], id: T, to: number): T[] | undefined {
-  const from = ids.indexOf(id);
-  if (from < 0) return undefined;
-  const target = Math.max(0, Math.min(ids.length - 1, to));
-  if (target === from) return undefined;
-  const next = [...ids];
-  next.splice(from, 1);
-  next.splice(target, 0, id);
-  return next;
+function CardSettings({ t, cards, change, add }: {
+  t: Translate;
+  cards: readonly QuoteCard[];
+  change: (next: readonly QuoteCard[]) => void;
+  add: () => void;
+}): ReactElement {
+  const move = (card: QuoteCard, to: number): void => {
+    const next = moveTo(cards, card, to);
+    if (next) change(next);
+  };
+  const { drag, hintId, rowProps } = useRowReorder((key, to) => {
+    const source = cards.find((one) => instrumentRefKey(one) === key);
+    if (source) move(source, to);
+  });
+  return (
+    <div className="dsh-invest-watchlist-card-settings">
+      <div className="dsh-invest-watchlist-settings-heading has-action">
+        <div>
+          <h3>{t('tableSettings.cards')}</h3>
+          <span>{t('cards.hint')}</span>
+        </div>
+        <div className="dsh-invest-watchlist-settings-actions">
+          <button type="button" className="dsh-invest-watchlist-settings-reset"
+            onClick={() => change(DEFAULT_TABLE_PREFS.cards)}>{t('cards.reset')}</button>
+          <button type="button" className="dsh-invest-watchlist-settings-reset is-primary" data-testid="cards-add"
+            onClick={add}>+ {t('tableSettings.addSymbol')}</button>
+        </div>
+      </div>
+      <section className="dsh-invest-watchlist-settings-section">
+        {cards.length > 0 && (
+          <div role="list" aria-label={t('tableSettings.cards')} className="dsh-invest-watchlist-settings-watchlists">
+            {cards.map((card, index) => {
+              const key = instrumentRefKey(card);
+              const name = cardName(card, t);
+              const actions = [
+                { Icon: ArrowUp, label: t('column.moveUp'), disabled: index === 0, run: () => move(card, index - 1) },
+                { Icon: ArrowDown, label: t('column.moveDown'), disabled: index === cards.length - 1, run: () => move(card, index + 1) },
+                { Icon: X, label: t('confirm.removeAction'), disabled: false, run: () => change(cards.filter((one) => one !== card)) },
+              ];
+              return (
+                <div key={key} role="listitem" data-ticker={card.ticker}
+                  className={`dsh-invest-watchlist-settings-watchlist is-draggable${drag === key ? ' is-dragging' : ''}`}
+                  {...rowProps(key, index, card.ticker)}>
+                  <span className="dsh-invest-watchlist-settings-grip" aria-hidden="true">⠿</span>
+                  <label>
+                    <input type="checkbox" checked={!card.hidden} aria-label={name}
+                      onChange={() => change(cards.map((one) => one === card ? { ...card, hidden: !card.hidden } : one))} />
+                    <span>{name}<small>{[card.ticker, card.venue, card.market].filter(Boolean).join(' · ')}</small></span>
+                  </label>
+                  <span className="dsh-invest-watchlist-settings-column-actions">
+                    {actions.map(({ Icon, label, disabled, run }) => (
+                      <button key={label} type="button" className="dsh-invest-watchlist-icon-button"
+                        disabled={disabled} title={label} aria-label={`${label} ${name}`} onClick={run}>
+                        <Icon size={15} strokeWidth={1.8} aria-hidden="true" />
+                      </button>
+                    ))}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <p id={hintId} className="dsh-invest-watchlist-settings-hint">
+          {t(cards.some((card) => !card.hidden) ? 'tableSettings.dragHint' : 'cards.empty')}
+        </p>
+      </section>
+    </div>
+  );
 }
 
-/** 一张缩略预览(静态,只表达列顺序与密度)。 */
-function Preview(props: { t: Translate; columns: readonly ResolvedColumn[] }): ReactElement {
-  const rows = [
-    { symbol: 'BTC', price: '82,548.90', vol: '$8.46b', pct: '+0.97%' },
-    { symbol: 'ETH', price: '2,422.99', vol: '$6.75b', pct: '+0.29%' },
-    { symbol: 'SOL', price: '105.290', vol: '$1.31b', pct: '+1.47%' },
-  ];
-  const all = props.columns.filter((column) => column.visible);
-  // 预览只回答「列顺序与密度」;列多到 20+ 时按前 8 列画,余下用省略号占位 ——
-  // 全画出来每个 span 只剩几像素,文字会叠在一起。
-  const visible = all.slice(0, 8);
-  const extra = all.length - visible.length;
-  const tail = (): ReactElement => createElement('span', {
-    className: 'is-left',
-    'aria-hidden': 'true',
-  }, extra > 0 ? '…' : '');
-  return createElement('div', { className: 'dsh-invest-watchlist-settings-preview' },
-    createElement('div', { className: 'dsh-invest-watchlist-settings-preview-row is-head' },
-      ...visible.map((column) => createElement('span', {
-        key: column.contribution.id,
-        className: `is-${column.contribution.align ?? 'left'}`,
-      }, titleOf(column)))),
-    ...rows.map((row) => createElement('div', {
-      key: row.symbol,
-      className: 'dsh-invest-watchlist-settings-preview-row',
-    }, ...visible.map((column) => {
-      const kind = column.contribution.id.split(':').at(-1);
-      const value = kind === 'name' ? row.symbol
-        : kind === 'price' ? row.price
-          : kind === 'pct' ? row.pct
-            : kind === 'amount' ? row.vol
-              : '—';
-      return createElement('span', {
-        key: column.contribution.id,
-        className: `is-${column.contribution.align ?? 'left'}`,
-      }, value);
-    }), ...(extra > 0 ? [tail()] : []))));
+function ToolbarSettings({ t, tablePrefs, onTablePrefs, positionsMode, dynamicGroup }: TableSettingsProps): ReactElement {
+  const { hotbar, hotbarOrder } = tablePrefs;
+  const move = (id: string, to: number): void => {
+    const key = hotbarOrder.find((one) => one === id);
+    if (!key) return;
+    const order = moveTo(hotbarOrder, key, to);
+    if (order) onTablePrefs({ hotbarOrder: order });
+  };
+  const { drag, hintId, rowProps } = useRowReorder(move);
+  const icons = { ...HOTBAR_ICONS, add: dynamicGroup ? SlidersHorizontal : Plus };
+  const labels = { ...HOTBAR_LABELS, add: dynamicGroup ? 'dynamic.settings' : 'batch.open', settings: 'tableSettings.title' };
+  return (
+    <div className="dsh-invest-watchlist-toolbar-settings">
+      <div className="dsh-invest-watchlist-settings-heading has-action">
+        <h3>{t('tableSettings.hotbar')}</h3>
+        <button type="button" className="dsh-invest-watchlist-settings-reset" data-testid="settings-reset-hotbar"
+          onClick={() => onTablePrefs({ hotbar: { ...DEFAULT_TABLE_PREFS.hotbar }, hotbarOrder: [...HOTBAR_KEYS] })}>
+          {t('tableSettings.resetHotbar')}
+        </button>
+      </div>
+      <div className="dsh-invest-watchlist-settings-hotbar-preview" data-testid="hotbar-preview"
+        role="list" aria-label={t('tableSettings.preview')}>
+        {toolbarLayout(hotbarOrder, positionsMode).map((key) => {
+          const fixed = key === 'add' || key === 'settings';
+          if (!fixed && !hotbar[key]) return null;
+          const Icon = icons[key];
+          const label = t(labels[key]);
+          return (
+            <span key={key} role="listitem" data-hotbar-key={fixed ? undefined : key}
+              aria-label={label} title={label}>
+              <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+              {key === 'search' && <span>{label}</span>}
+            </span>
+          );
+        })}
+      </div>
+      <div className="dsh-invest-watchlist-settings-hotbar-caption">
+        <h4>{t('tableSettings.controls')}</h4>
+        <span id={hintId}>{t('tableSettings.dragHint')}</span>
+      </div>
+      <div role="list" aria-label={t('tableSettings.controls')}>
+        {hotbarOrder.map((key, index) => {
+          const Icon = icons[key];
+          const label = t(labels[key]);
+          const toggle = (checked: boolean) => onTablePrefs({ hotbar: { ...hotbar, [key]: checked } });
+          return (
+            <div key={key} role="listitem" data-hotbar-key={key} {...rowProps(key, index)}
+              className={`dsh-invest-watchlist-settings-hotbar-row is-draggable${drag === key ? ' is-dragging' : ''}`}>
+              <GripVertical className="dsh-invest-watchlist-settings-grip" size={15} aria-hidden="true" />
+              <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+              <label className="dsh-invest-watchlist-settings-hotbar-label">
+                <span>{label}</span>
+                <Switch label={label} checked={hotbar[key]} onChange={toggle} />
+              </label>
+              <span className="dsh-invest-watchlist-settings-column-actions">
+                {[-1, 1].map((delta) => {
+                  const Arrow = delta < 0 ? ArrowUp : ArrowDown;
+                  const action = t(delta < 0 ? 'column.moveUp' : 'column.moveDown');
+                  return (
+                    <button key={delta} type="button" className="dsh-invest-watchlist-icon-button"
+                      title={action} aria-label={`${action} ${label}`}
+                      disabled={!hotbarOrder[index + delta]} onClick={() => move(key, index + delta)}>
+                      <Arrow size={15} strokeWidth={1.8} aria-hidden="true" />
+                    </button>
+                  );
+                })}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      {(!hotbar.search || !hotbar.filter) && (
+        <p className="dsh-invest-watchlist-settings-hint" data-testid="settings-hotbar-hidden-note">
+          {t('tableSettings.hiddenControls')}
+        </p>
+      )}
+    </div>
+  );
 }
 
 /** 设置弹层。 */
 export function TableSettings(props: TableSettingsProps): ReactElement {
   const [tab, setTab] = useState<Tab>('columns');
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const [pickingCards, setPickingCards] = useState(false);
   const [q, setQ] = useState('');
   const [groupDraft, setGroupDraft] = useState('');
-  const groupDraftTaken = groupDraft.trim() !== '' && groupNameTaken(
-    [...(props.document?.groups ?? [])],
-    groupDraft,
-  );
+  const { groups, items } = props.groupManager;
+  const groupDraftTaken = groupNameTaken(groups, groupDraft);
   const [dragId, setDragId] = useState<string | null>(null);
   /** 正在编辑的 AI 列;`{}` 表示新建。 */
-  const [aiEditor, setAiEditor] = useState<{ readonly column?: WatchlistAiColumn } | null>(() => {
+  const [aiEditor, setAiEditor] = useState<{ readonly column?: WatchlistAiColumn; readonly prompt?: string } | null>(() => {
     const initial = props.initialAiColumnId === undefined
       ? undefined
       : props.ai?.columns.find((column) => column.id === props.initialAiColumnId);
@@ -258,16 +352,23 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   });
   /** 正在查看运行状态的 AI 列。 */
   const [aiRun, setAiRun] = useState<{ readonly column: WatchlistAiColumn } | null>(null);
+  // 竖排导航收成横向页签时，让末尾的自选分组仍在视口里。
+  const showNav = !pickingCards && aiEditor === null && aiRun === null;
+  useLayoutEffect(() => {
+    const tabs = tabsRef.current;
+    if (!tabs || !showNav) return;
+    const reveal = (): void => {
+      if (tabs.scrollWidth <= tabs.clientWidth) return;
+      tabs.querySelector<HTMLElement>('.is-active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    };
+    reveal();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(tabs);
+    return () => observer.disconnect();
+  }, [showNav, tab]);
   const [aiDirty, setAiDirty] = useState(false);
   const [aiConfirm, setAiConfirm] = useState(false);
-  /** 正在拖的工具栏键(拖动排序的源)。 */
-  const [hotbarDrag, setHotbarDrag] = useState<HotbarKey | null>(null);
-  /** 正在拖的分组 id(拖动排序的源)。 */
-  const [groupDrag, setGroupDrag] = useState<string | null>(null);
-  /** 拖动/快捷键说明的锚点:可重排行用 aria-describedby 指回它。 */
-  const dragHintId = useId();
-  /** 分组行的说明锚点(分组面板与工具栏面板不同屏,不能共用同一条说明)。 */
-  const groupHintId = useId();
   const { t } = props;
   const aiById = useMemo(
     () => new Map((props.ai?.columns ?? []).map((column) => [aiContributionId(column.id), column])),
@@ -285,6 +386,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     return { column, labels, stateText: aiStateText(state, t, timeText) };
   };
   const requestClose = (): void => {
+    if (pickingCards) { setPickingCards(false); return; }
     if (aiEditor !== null && aiDirty) { setAiConfirm(true); return; }
     props.onClose();
   };
@@ -292,9 +394,9 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     if (aiDirty) { setAiConfirm(true); return; }
     setAiEditor(null);
   };
-  const openAiEditor = (column?: WatchlistAiColumn): void => {
+  const openAiEditor = (column?: WatchlistAiColumn, prompt?: string): void => {
     setAiRun(null);
-    setAiEditor(column === undefined ? {} : { column });
+    setAiEditor({ column, prompt });
     setAiDirty(false);
     setAiConfirm(false);
   };
@@ -348,76 +450,11 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     }));
   };
 
-  /**
-   * 把一个布尔呈现开关画成一行。
-   *
-   * 每个开关都直接写回 `onTablePrefs`:设置面板里没有「先攒着、确定才生效」的值 ——
-   * 那些看着能点、关掉面板就丢的控件比没有更糟。
-   * @param key - 布尔字段名。
-   * @param labelKey - 标题文案 key。
-   * @param hintKey - 可选的一行说明。
-   * @param options - `disabled`(今天点了也没有结果)与 `noteKey`(注解为什么)。
-   * @returns 开关行(有注解时是行 + 注解的 fragment)。
-   */
-  const toggleRow = (
-    key: 'fullNames' | 'symbolPanel' | 'resizable' | 'summaryRow'
-      | 'colorBySign' | 'colorStrength' | 'redNegativeFunding' | 'candleColors',
-    labelKey: string,
-    hintKey?: string,
-    options: { readonly disabled?: boolean; readonly noteKey?: string } = {},
-  ): ReactElement => {
-    const disabled = options.disabled === true;
-    const row = createElement('label', {
-      key,
-      className: `dsh-invest-watchlist-settings-toggle${disabled ? ' is-disabled' : ''}`,
-      'data-testid': `settings-toggle-${key}`,
-    },
-    createElement('span', null,
-      t(labelKey),
-      hintKey === undefined ? null : createElement('small', null, t(hintKey))),
-    createElement('input', {
-      type: 'checkbox',
-      checked: props.tablePrefs[key],
-      disabled,
-      onChange: (event: { target: { checked: boolean } }) =>
-        props.onTablePrefs({ [key]: event.target.checked } as Partial<TablePrefs>),
-    }));
-    if (options.noteKey === undefined) return row;
-    return createElement(Fragment, { key },
-      row,
-      createElement('p', {
-        className: 'dsh-invest-watchlist-settings-note',
-        'data-testid': `settings-note-${key}`,
-      }, t(options.noteKey)));
-  };
-
-  /**
-   * 把某个工具栏键挪到 `to` 位置(拖动与 Alt+↑/↓ 共用这一条写入路径)。
-   * @param key - 键。
-   * @param to - 目标下标(越界夹回两端)。
-   */
-  const moveHotbar = (key: HotbarKey, to: number): void => {
-    const order = moveTo(props.tablePrefs.hotbarOrder, key, to);
-    if (order !== undefined) props.onTablePrefs({ hotbarOrder: order });
-  };
-
-  /** Alt+↑/↓:与列的排序同一套键位。 */
-  const nudgeHotbar = (key: HotbarKey, delta: -1 | 1): void => {
-    moveHotbar(key, props.tablePrefs.hotbarOrder.indexOf(key) + delta);
-  };
-
-  /** 拖动落点:把正在拖的键插到目标键的位置。 */
-  const dropHotbarOn = (target: HotbarKey): void => {
-    if (hotbarDrag === null || hotbarDrag === target) return;
-    moveHotbar(hotbarDrag, props.tablePrefs.hotbarOrder.indexOf(target));
-    setHotbarDrag(null);
-  };
-
   const visible = props.columns.filter((column) => column.visible);
   const searched = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    if (needle === '') return props.columns;
-    return props.columns.filter((column) => titleOf(column).toLowerCase().includes(needle));
+    return props.columns.filter((column) => !isNameColumn(column.contribution.id)
+      && (!needle || titleOf(column).toLowerCase().includes(needle)));
   }, [props.columns, q]);
   const grouped = CATEGORIES
     .map((category) => ({
@@ -432,76 +469,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   const move = (column: ResolvedColumn, delta: -1 | 1): void => {
     props.onSetView(moveColumn(props.view, props.columns, column.contribution.id, delta));
   };
-  /**
-   * 分组列表按 order/名字排:与分组下拉、分组树同一判据。
-   *
-   * 排序拖动算出来的 id 顺序就是这个显示顺序;写回时 order 会被重写成下标,
-   * 所以「看到的顺序」与「存下来的顺序」是同一件事。
-   */
-  const groups = useMemo(
-    () => [...(props.document?.groups ?? [])].sort(byOrderThenName),
-    [props.document],
-  );
-  const countOf = (groupId: string): number =>
-    props.document?.items.filter((item) => item.groupId === groupId).length ?? 0;
-
-  /**
-   * 把一个分组挪到 `to` 位置(拖动与 Alt+↑/↓ 共用这一条写入路径)。
-   * @param id - 分组 id。
-   * @param to - 目标下标(越界夹回两端)。
-   */
-  const moveGroup = (id: string, to: number): void => {
-    const ids = moveTo(groups.map((group) => group.id), id, to);
-    if (ids !== undefined) props.onReorderGroups(ids);
-  };
-
-  /** 拖动落点:把正在拖的分组插到目标分组的位置。 */
-  const dropGroupOn = (target: string): void => {
-    if (groupDrag === null || groupDrag === target) return;
-    moveGroup(groupDrag, groups.findIndex((group) => group.id === target));
-    setGroupDrag(null);
-  };
-
-  /**
-   * 一行分组:可拖、可 Alt+↑/↓。
-   *
-   * 行是 focusable 的 div(`role="listitem"` 在 `role="list"` 里),不是 button:
-   * 键位改的是**列表顺序**,button 的读屏语义会让人以为它会触发一个动作。
-   */
-  const groupRow = (group: WatchlistGroup): ReactElement => createElement('div', {
-    key: group.id,
-    role: 'listitem',
-    className: `dsh-invest-watchlist-settings-watchlist is-draggable${groupDrag === group.id ? ' is-dragging' : ''}`,
-    'data-group-id': group.id,
-    tabIndex: 0,
-    draggable: true,
-    title: t('tableSettings.dragHint'),
-    'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown',
-    'aria-describedby': groupHintId,
-    onDragStart: (event: { dataTransfer: DataTransfer | null | undefined }) => {
-      setGroupDrag(group.id);
-      // Firefox 只有在 dragstart 里写过数据时才真的开始拖(与工具栏排序同一条坑)。
-      if (event.dataTransfer != null) {
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('text/plain', group.id);
-      }
-    },
-    onDragEnd: () => setGroupDrag(null),
-    onDragOver: (event: { preventDefault(): void }) => event.preventDefault(),
-    onDrop: (event: { preventDefault(): void }) => {
-      event.preventDefault();
-      dropGroupOn(group.id);
-    },
-    onKeyDown: (event: { key: string; altKey: boolean; preventDefault(): void }) => {
-      if (!event.altKey) return;
-      const index = groups.findIndex((one) => one.id === group.id);
-      if (event.key === 'ArrowUp') { event.preventDefault(); moveGroup(group.id, index - 1); }
-      if (event.key === 'ArrowDown') { event.preventDefault(); moveGroup(group.id, index + 1); }
-    },
-  },
-  createElement('span', { className: 'dsh-invest-watchlist-settings-grip', 'aria-hidden': 'true' }, '⠿'),
-  createElement('span', { className: 'dsh-invest-watchlist-settings-column-name' }, group.name),
-  createElement('span', { className: 'dsh-invest-watchlist-settings-count' }, String(countOf(group.id))));
+  const openGroups = useMemo(() => [...groups].sort(byOrderThenName), [groups]);
 
   /*
    * 品牌名与分区按钮分两层:宽屏是「标题 + 竖排列表」,窄屏(容器查询)把它们
@@ -509,9 +477,10 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
    */
   const nav = createElement('div', { className: 'dsh-invest-watchlist-settings-nav' },
     createElement('div', { className: 'dsh-invest-watchlist-settings-brand' }, t('tableSettings.title')),
-    createElement('div', { className: 'dsh-invest-watchlist-settings-tabs' },
+    createElement('div', { className: 'dsh-invest-watchlist-settings-tabs', ref: tabsRef },
       ...[
         ['columns', t('tableSettings.columns')],
+        ['cards', t('tableSettings.cards')],
         ['appearance', t('tableSettings.appearance')],
         ['hotbar', t('tableSettings.hotbar')],
         ['watchlists', t('tableSettings.watchlists')],
@@ -550,7 +519,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     },
   },
   createElement('span', { className: 'dsh-invest-watchlist-settings-grip', 'aria-hidden': 'true' }, '⠿'),
-  column.contribution.id.endsWith(':name')
+  isNameColumn(column.contribution.id)
     ? createElement('span', {
       className: 'dsh-invest-watchlist-settings-lock',
       title: t('tableSettings.locked'),
@@ -598,9 +567,6 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   createElement('span', { className: 'dsh-invest-watchlist-settings-column-stack' },
     createElement('span', { className: 'dsh-invest-watchlist-settings-column-name' }, titleOf(column)),
     aiSubOf(column, 'add')),
-  column.visible
-    ? createElement('span', { className: 'dsh-invest-watchlist-settings-column-check', 'aria-hidden': 'true' }, '✓')
-    : null,
   createElement('span', { className: 'dsh-invest-watchlist-settings-column-actions' },
     aiRunButtonOf(column),
     aiGearOf(column)));
@@ -612,260 +578,67 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   createElement('h5', null, categoryLabel(t, group.category)),
   ...group.columns.map(addRow)));
 
-  const columnsPane = createElement('div', null,
-    createElement('div', { className: 'dsh-invest-watchlist-settings-heading has-action' },
-      createElement('div', null,
-        createElement('h3', null, t('tableSettings.columns')),
-        createElement('span', null, t('tableSettings.columnsHint'))),
-      createElement('div', { className: 'dsh-invest-watchlist-settings-actions' },
-        props.ai === undefined ? null : createElement('button', {
-          type: 'button',
-          className: 'dsh-invest-watchlist-settings-reset',
-          'data-testid': 'settings-new-ai',
-          disabled: props.ai.groupId === undefined || props.ai.columns.length >= AI_LIMITS.columns,
-          title: props.ai.groupId === undefined ? t('aiColumn.groupRequired') : undefined,
-          onClick: () => openAiEditor(),
-        }, `+ ${t('tableSettings.newAiColumn')}`),
-        props.ai === undefined ? null : createElement('span', {
-          className: 'dsh-invest-watchlist-settings-ai-count',
-        }, `${String(props.ai.columns.length)}/${String(AI_LIMITS.columns)}`),
-        createElement('button', {
-          type: 'button',
-          className: 'dsh-invest-watchlist-settings-reset',
-          onClick: props.onResetColumns,
-        }, t('tableSettings.resetColumns')))),
-    createElement(Preview, { t, columns: props.columns }),
-    createElement('div', { className: 'dsh-invest-watchlist-settings-columns' },
-      createElement('section', null,
-        createElement('h4', null, `${t('tableSettings.inTable')} ${visible.length}`),
-        ...visible.map(inTableRow),
-        createElement('p', { className: 'dsh-invest-watchlist-settings-hint' }, t('tableSettings.dragHint')),
-        toggleRow('resizable', 'tableSettings.resizable')),
-      createElement('section', null,
-        createElement('h4', null, t('tableSettings.addColumns')),
-        createElement('input', {
-          className: 'dsh-invest-watchlist-settings-search',
-          type: 'search',
-          placeholder: t('tableSettings.searchColumns'),
-          value: q,
-          'aria-label': t('tableSettings.searchColumns'),
-          onChange: (event: { target: { value: string } }) => setQ(event.target.value),
-        }),
-        ...(addGroups.length === 0
-          ? [createElement('p', { key: 'none', className: 'dsh-invest-watchlist-settings-empty' }, t('tableSettings.noColumns'))]
-          : addGroups))));
+  const prompt = q.trim();
+  const aiUnavailable = props.ai?.groupId === undefined ? t('aiColumn.groupRequired')
+    : props.ai.columns.length >= AI_LIMITS.columns ? t('aiColumn.limit', { n: AI_LIMITS.columns }) : undefined;
+  const columnsPane = (
+    <div className="dsh-invest-watchlist-column-settings">
+      <div className="dsh-invest-watchlist-column-head">
+        <h3>{t('tableSettings.columns')}</h3>
+        <button type="button" className="dsh-invest-watchlist-button" onClick={props.onResetColumns}>
+          {t('tableSettings.resetColumns')}
+        </button>
+        {props.ai && (
+          <button type="button" className="dsh-invest-watchlist-button is-primary" data-testid="settings-new-ai"
+            disabled={!!aiUnavailable} title={aiUnavailable} onClick={() => openAiEditor()}>
+            <Sparkles size={14} aria-hidden="true" />
+            {t('tableSettings.newAiColumn')}
+            {props.ai.groupId !== undefined && <small>{props.ai.columns.length}/{AI_LIMITS.columns}</small>}
+          </button>
+        )}
+      </div>
+      <div className="dsh-invest-watchlist-column-search">
+        <Search size={16} aria-hidden="true" />
+        <input type="search" value={q} data-testid="settings-column-search"
+          aria-label={t('tableSettings.searchColumns')}
+          placeholder={t(props.ai ? 'tableSettings.searchOrPrompt' : 'tableSettings.searchColumns')}
+          onChange={(event) => setQ(event.target.value)} />
+      </div>
+      {prompt && props.ai && (
+        <button type="button" className="dsh-invest-watchlist-column-suggestion"
+          data-testid="settings-ai-from-search" disabled={!!aiUnavailable}
+          onClick={() => openAiEditor(undefined, prompt)}>
+          <Sparkles size={16} aria-hidden="true" />
+          <span>{t('tableSettings.createFromPrompt')}</span>
+        </button>
+      )}
+      {props.ai && aiUnavailable && <p className="dsh-invest-watchlist-settings-hint">{aiUnavailable}</p>}
+      <div key={prompt} className="dsh-invest-watchlist-settings-columns" data-searching={!!prompt}>
+        <section>
+          <h4>{t('tableSettings.inTable')} <small>{visible.length}</small></h4>
+          {visible.map(inTableRow)}
+          <p className="dsh-invest-watchlist-settings-hint">{t('tableSettings.dragHint')}</p>
+          <label className="dsh-invest-watchlist-settings-toggle" data-testid="settings-toggle-resizable">
+            {t('tableSettings.resizable')}
+            <input type="checkbox" checked={props.tablePrefs.resizable}
+              onChange={(event) => props.onTablePrefs({ resizable: event.target.checked })} />
+          </label>
+        </section>
+        <section>
+          <h4>{t(prompt ? 'tableSettings.results' : 'tableSettings.addColumns')} <small>{searched.length}</small></h4>
+          {addGroups.length === 0
+            ? <p className="dsh-invest-watchlist-settings-empty">{t('tableSettings.noColumns')}</p>
+            : addGroups}
+        </section>
+      </div>
+    </div>
+  );
 
-  /*
-   * 密度写的是**宿主设置**,所以先看它到底读到没有、写不写得动:
-   * loading 时不知道当前值 —— 画默认值等于把「还没读到」说成「当前设置」;
-   * 不可写时禁用并写明原因 —— 否则乐观回显一个永远不会落盘的值。
-   */
-  const densityLoading = props.prefs.status === 'loading';
-  const densityWritable = !densityLoading && props.prefs.writable;
-
-  const appearancePane = createElement('div', null,
-    createElement('div', { className: 'dsh-invest-watchlist-settings-heading' },
-      createElement('h3', null, t('tableSettings.appearance')),
-      createElement('span', null, t('tableSettings.appearanceHint'))),
-    createElement(Preview, { t, columns: props.columns }),
-    createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
-      createElement('h4', null, t('tableSettings.rows')),
-      createElement('div', { className: 'dsh-invest-watchlist-settings-field' },
-        createElement('span', null, t('tableSettings.density')),
-        densityLoading
-          ? createElement('p', {
-            className: 'dsh-invest-watchlist-settings-hint',
-            'data-testid': 'settings-density-loading',
-          }, t('settings.loading'))
-          : createElement('div', { className: 'dsh-invest-watchlist-settings-segment' },
-            ...[['compact', t('tableSettings.compact')], ['comfortable', t('tableSettings.comfortable')]].map(([value, label]) =>
-              createElement('button', {
-                key: value,
-                type: 'button',
-                className: value === props.prefs.density ? 'is-active' : '',
-                'data-testid': `settings-density-${value}`,
-                disabled: !densityWritable,
-                onClick: () => {
-                  if (!densityWritable) return;
-                  props.settings.set('density', value === 'comfortable' ? 'comfortable' : 'compact');
-                },
-              }, label))))),
-      densityLoading || densityWritable
-        ? null
-        : createElement('p', {
-          className: 'dsh-invest-watchlist-settings-note',
-          'data-testid': 'settings-density-note',
-        }, t('tableSettings.densityUnavailable')),
-      createElement('div', { className: 'dsh-invest-watchlist-settings-field' },
-        createElement('span', null, t('tableSettings.coinLogos')),
-        createElement('div', { className: 'dsh-invest-watchlist-settings-segment' },
-          ...[
-            ['show', t('tableSettings.show')],
-            ['hide', t('tableSettings.hide')],
-            ['monochrome', t('tableSettings.monochrome')],
-          ].map(([value, label]) => createElement('button', {
-            key: value,
-            type: 'button',
-            className: value === props.tablePrefs.iconStyle ? 'is-active' : '',
-            'data-testid': `settings-icon-${value}`,
-            onClick: () => props.onTablePrefs({ iconStyle: value as IconStyle }),
-          }, label)))),
-      toggleRow('fullNames', 'tableSettings.fullNames', 'tableSettings.fullNamesHint'),
-      toggleRow('symbolPanel', 'tableSettings.symbolPanel', 'tableSettings.symbolPanelHint'),
-      toggleRow('summaryRow', 'tableSettings.summaryRow', 'tableSettings.summaryRowHint'),
-    createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
-      createElement('h4', null, t('tableSettings.colour')),
-      toggleRow('colorBySign', 'tableSettings.colorBySign', 'tableSettings.colorBySignHint'),
-      /*
-       * 按幅度分深浅只在「按涨跌上色」打开时才有可见结果:那一位关掉后 direction
-       * 不再参与着色。禁用而不是悄悄清值 —— 重新打开上色时用户的选择还在,注解说明
-       * 它此刻为什么不生效。
-       */
-      toggleRow('colorStrength', 'tableSettings.colorStrength', 'tableSettings.colorStrengthHint', {
-        disabled: !props.tablePrefs.colorBySign,
-        ...(props.tablePrefs.colorBySign ? {} : { noteKey: 'tableSettings.colorStrengthNeedsSign' }),
-      }),
-      /*
-       * 资金费率列默认隐藏,而且只有永续合约的数据源才给。行情里一条 funding 都没有
-       * 时这个开关没有可标的单元格:标成不可用并写明前提,而不是保留一个点了没反应
-       * 的控件。格式化本身是真的(见 grid.ts 的 funding 分支),不因为今天没有数据
-       * 就假装不做。
-       */
-      toggleRow('redNegativeFunding', 'tableSettings.redNegativeFunding', 'tableSettings.redNegativeFundingHint', {
-        disabled: !props.hasFunding,
-        // 注解只解释「为什么现在不可用」;有 funding 时留着它就是一句噪音。
-        ...(props.hasFunding ? {} : { noteKey: 'tableSettings.redNegativeFundingUnavailable' }),
-      }),
-      toggleRow('candleColors', 'tableSettings.candleColors', 'tableSettings.candleColorsHint'),
-      createElement('p', { className: 'dsh-invest-watchlist-settings-hint' }, t('tableSettings.colourHint'))));
-
-  /*
-   * 工具栏预览:与真实工具栏**同一份**顺序表与同一批标签。它不接收点击 ——
-   * 编辑在下面那份列表里;预览只回答「现在这行控件长什么样」。
-   */
-  const hotbarPreview = createElement('div', {
-    className: 'dsh-invest-watchlist-settings-hotbar-preview',
-    'data-testid': 'hotbar-preview',
-    role: 'list',
-    'aria-label': t('tableSettings.preview'),
-  }, ...props.tablePrefs.hotbarOrder.map((key) => createElement('span', {
-    key,
-    role: 'listitem',
-    className: `dsh-invest-watchlist-settings-hotbar-chip${props.tablePrefs.hotbar[key] ? '' : ' is-off'}`,
-    'data-hotbar-key': key,
-    title: props.tablePrefs.hotbar[key]
-      ? t(HOTBAR_LABELS[key])
-      : `${t(HOTBAR_LABELS[key])} · ${t('tableSettings.hidden')}`,
-  }, t(HOTBAR_LABELS[key]))));
-
-  /*
-   * 工具栏设置列表:顺序就是真实工具栏的顺序(含行模式)。拖动与 Alt+↑/↓
-   * 改的是同一份 `hotbarOrder`;勾选框只改显隐,不动顺序。
-   *
-   * 可重排的行是 focusable 的 div(`role="listitem"` 在 `role="list"` 里),不是
-   * button:按下 Alt+↑/↓ 改的是**列表顺序**,而 button 的读屏语义会让人以为它会
-   * 触发一个动作。`aria-keyshortcuts` + `aria-describedby` 把键位与说明挂上去。
-   */
-  const hotbarRows = props.tablePrefs.hotbarOrder.map((key) => createElement('div', {
-    key,
-    role: 'listitem',
-    className: `dsh-invest-watchlist-settings-hotbar-row is-draggable${hotbarDrag === key ? ' is-dragging' : ''}`,
-    'data-hotbar-key': key,
-    tabIndex: 0,
-    draggable: true,
-    title: t('tableSettings.dragHint'),
-    'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown',
-    'aria-describedby': dragHintId,
-    onDragStart: (event: { dataTransfer: DataTransfer | null | undefined }) => {
-      setHotbarDrag(key);
-      /*
-       * Firefox 只有在 dragstart 里写过数据时才真的开始拖;只设 effectAllowed
-       * 会让拖拽在它上面完全没反应。写入的是键本身,不是索引 —— 落点那边按
-       * `hotbarOrder.indexOf(target)` 现算。
-       */
-      if (event.dataTransfer != null) {
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('text/plain', key);
-      }
-    },
-    onDragEnd: () => setHotbarDrag(null),
-    onDragOver: (event: { preventDefault(): void }) => event.preventDefault(),
-    onDrop: (event: { preventDefault(): void }) => {
-      event.preventDefault();
-      dropHotbarOn(key);
-    },
-    onKeyDown: (event: { key: string; altKey: boolean; preventDefault(): void }) => {
-      if (!event.altKey) return;
-      if (event.key === 'ArrowUp') { event.preventDefault(); nudgeHotbar(key, -1); }
-      if (event.key === 'ArrowDown') { event.preventDefault(); nudgeHotbar(key, 1); }
-    },
-  },
-  createElement('span', { className: 'dsh-invest-watchlist-settings-grip', 'aria-hidden': 'true' }, '⠿'),
-  /*
-   * 行文本与勾选框包进 label:点名字也能切换,与原来那行 `<label>` 的行为一致 ——
-   * 一条只有 13px 见方的勾选框能点的行,点起来是在找像素。
-   */
-  createElement('label', { className: 'dsh-invest-watchlist-settings-hotbar-label' },
-    createElement('span', { className: 'dsh-invest-watchlist-settings-column-name' }, t(HOTBAR_LABELS[key])),
-    createElement('input', {
-      type: 'checkbox',
-      checked: props.tablePrefs.hotbar[key],
-      'aria-label': t(HOTBAR_LABELS[key]),
-      onChange: (event: { target: { checked: boolean } }) => props.onTablePrefs({
-        hotbar: { ...props.tablePrefs.hotbar, [key]: event.target.checked },
-      }),
-    }))));
-
-  const hotbarPane = createElement('div', null,
-    createElement('div', { className: 'dsh-invest-watchlist-settings-heading has-action' },
-      createElement('div', null,
-        createElement('h3', null, t('tableSettings.hotbar')),
-        createElement('span', null, t('tableSettings.hotbarHint'))),
-      createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-watchlist-settings-reset',
-        'data-testid': 'settings-reset-hotbar',
-        onClick: () => props.onTablePrefs({
-          hotbar: { ...DEFAULT_TABLE_PREFS.hotbar },
-          hotbarOrder: [...HOTBAR_KEYS],
-        }),
-      }, t('tableSettings.resetHotbar'))),
-    createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
-      createElement('h4', null, t('tableSettings.preview')),
-      hotbarPreview),
-    createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
-      createElement('h4', null, t('tableSettings.controls')),
-      createElement('div', {
-        role: 'list',
-        'aria-label': t('tableSettings.controls'),
-      }, ...hotbarRows),
-      ...['addSymbol', 'tableSettings'].map((key) => createElement('div', {
-        key,
-        className: 'dsh-invest-watchlist-settings-toggle is-locked',
-      },
-      createElement('span', null, t(key === 'addSymbol' ? 'tableSettings.addSymbol' : 'tableSettings.title')),
-      createElement('small', null, t('tableSettings.alwaysShown')),
-      createElement(Lock, { className: 'dsh-invest-watchlist-icon', size: 13, strokeWidth: 1.8, 'aria-hidden': 'true' }))),
-      /*
-       * 隐藏搜索/筛选只藏**控件**,不会清掉已经生效的查询条件。不写这一句的话,
-       * 用户关掉搜索框后会看到一张「无缘无故少了几行」的表,而没有任何地方能
-       * 把那个条件清掉(得先把控件打开)。这里不把它做成一个清除按钮:那需要在
-       * 工具栏上再造一个条件可见的落点,超出这次的范围。
-       */
-      createElement('p', {
-        className: 'dsh-invest-watchlist-settings-hint',
-        'data-testid': 'settings-hotbar-hidden-note',
-      }, t('tableSettings.hiddenControls')),
-      createElement('p', {
-        id: dragHintId,
-        className: 'dsh-invest-watchlist-settings-hint',
-      }, t('tableSettings.dragHint'))));
-
-  const watchlistsPane = createElement('div', null,
+  const watchlistsPane = createElement('div', { className: 'dsh-invest-watchlist-group-settings' },
     createElement('div', { className: 'dsh-invest-watchlist-settings-heading has-action' },
       createElement('div', null,
         createElement('h3', null, t('tableSettings.watchlists')),
-        createElement('span', null, t('tableSettings.watchlistsHint'))),
+        createElement('span', null, t('group.manageSubtitle', { n: groups.length, m: items.length }))),
       /*
        * 两个导入入口并列,而且**名字分开**:JSON 那份是整份替换(会覆盖现有自选),
        * TradingView 那份是追加。把标题写成同一个词会让「覆盖」和「追加」看起来
@@ -926,19 +699,10 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
             props.onTablePrefs({ openGroupId: event.target.value }),
         },
         createElement('option', { value: '' }, t('tableSettings.opensFirstAll')),
-        ...groups.map((group) => createElement('option', {
+        ...openGroups.map((group) => createElement('option', {
           key: group.id,
           value: group.id,
         }, group.name)))),
-      createElement('div', {
-        role: 'list',
-        className: 'dsh-invest-watchlist-settings-watchlists',
-        'aria-label': t('tableSettings.watchlists'),
-      }, ...groups.map(groupRow)),
-      createElement('p', {
-        id: groupHintId,
-        className: 'dsh-invest-watchlist-settings-hint',
-      }, t('tableSettings.dragHint')),
       createElement('div', { className: 'dsh-invest-watchlist-settings-new-group' },
         createElement('input', {
           className: 'dsh-invest-watchlist-settings-search',
@@ -953,7 +717,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
           type: 'button',
           className: 'dsh-invest-watchlist-button',
           'data-testid': 'settings-create-group',
-          disabled: groupDraftTaken,
+          disabled: !groupDraft.trim() || groupDraftTaken,
           onClick: () => {
             const name = groupDraft.trim();
             if (name === '' || groupNameTaken(groups, name)) return;
@@ -966,11 +730,15 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
           className: 'dsh-invest-watchlist-settings-hint is-error',
           role: 'alert',
         }, t('group.nameTaken'))
-        : null));
+        : null),
+    createElement(GroupManager, { ...props.groupManager, variant: 'embedded' }));
 
   const aiEditorPane = aiEditor === null || props.ai === undefined ? null : createElement(AiColumnEditor, {
     t,
     column: aiEditor.column,
+    initialPrompt: aiEditor.prompt,
+    rowCount: props.ai.rowCount,
+    groupName: groups.find((group) => group.id === props.ai?.groupId)?.name,
     columnCount: props.ai.columns.length,
     state: aiEditor.column === undefined ? undefined : props.ai.states.get(aiContributionId(aiEditor.column.id)),
     error: aiEditor.column === undefined ? undefined : props.ai.errors.get(aiEditor.column.id),
@@ -978,7 +746,12 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     onSave: props.ai.onSave,
     onDelete: props.ai.onDelete,
     onRefresh: props.ai.onRefresh,
-    onBack: () => { setAiEditor(null); setAiDirty(false); setAiConfirm(false); },
+    onBack: () => {
+      if (aiEditor.prompt !== undefined) setQ('');
+      setAiEditor(null);
+      setAiDirty(false);
+      setAiConfirm(false);
+    },
     onRequestBack: requestEditorBack,
     onDirtyChange: setAiDirty,
     confirming: aiConfirm,
@@ -1012,11 +785,11 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       }
     },
   },
-  createElement('div', {
+  pickingCards ? props.renderCardPicker(requestClose) : createElement('div', {
     className: `dsh-invest-watchlist-settings-frame${aiEditor === null && aiRun === null ? '' : ' is-editing'}`,
     'data-testid': 'table-settings',
   },
-  aiEditor === null && aiRun === null ? nav : null,
+  showNav ? nav : null,
   createElement('div', {
     className: 'dsh-invest-watchlist-settings-body',
     'data-testid': aiEditor !== null
@@ -1037,7 +810,12 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       : aiRun !== null
         ? aiRunPane
         : (tab === 'columns' ? columnsPane
-          : tab === 'appearance' ? appearancePane
-            : tab === 'hotbar' ? hotbarPane
+          : tab === 'cards' ? createElement(CardSettings, {
+            t, cards: props.tablePrefs.cards,
+            change: (cards) => props.onTablePrefs({ cards }),
+            add: () => setPickingCards(true),
+          })
+          : tab === 'appearance' ? <AppearanceSettings {...props} />
+            : tab === 'hotbar' ? <ToolbarSettings {...props} />
               : watchlistsPane))));
 }

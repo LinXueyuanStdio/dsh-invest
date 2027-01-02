@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="128" height="128" role="img" aria-label="dsh-invest-host-client">
+<defs>
+  <linearGradient id="tile" x2=".75" y2="1"><stop stop-color="#f9f5ff"/><stop offset="1" stop-color="#e9ddff"/></linearGradient>
+  <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="11" y1="6" x2="21" y2="26"><stop stop-color="#8045ee"/><stop offset="1" stop-color="#5025bb"/></linearGradient>
+</defs>
+<rect width="32" height="32" rx="7" fill="url(#tile)"/>
+<rect x=".25" y=".25" width="31.5" height="31.5" rx="6.75" fill="none" stroke="#5025bb" stroke-opacity=".065" stroke-width=".5"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="6" width="22" height="8" rx="3" fill="url(#ink)"/><rect x="5" y="18" width="22" height="8" rx="3" fill="url(#ink)"/><path stroke="white" stroke-width="2" d="M9 10H12M9 22H12"/></g>
+</svg>

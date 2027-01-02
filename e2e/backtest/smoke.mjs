@@ -127,8 +127,8 @@ try {
   assert.equal(page.items[0].quoteVolume, 600);
   assert.equal(page.items[0].takerBuyQuoteVolume, 0);
   const accountId = 'paper-a';
-  assert.equal((await cli('read_market', { accountId, query: { kind: 'instruments' } })).items[0].minNotional, 5);
-  assert.equal((await call('read_market', { accountId, query: { kind: 'marks' } })).items[0].price, 60000);
+  assert.equal((await cli('read_market', { accountId, kind: 'instruments' })).items[0].minNotional, 5);
+  assert.equal((await call('read_market', { accountId, kind: 'marks' })).items[0].price, 60000);
   assert.equal((await request(marketPath({ kind: 'fundingIntervals' }))).items[0].intervalMs, 28800000);
   assert.equal((await request(marketPath({ kind: 'funding', ticker: 'BTCUSDT' }))).items[0].rate, -0.0001);
   assert((await request(marketPath({ kind: 'time' }))).time > 0);
@@ -147,16 +147,16 @@ try {
   ]);
   assert.equal(view.strategyReports[0].metrics[0].value, 7);
   assert.equal(view.strategyReports[2].observedAt, decision.observedAt);
-  assert(!view.inbox.some(row => row.name === 'report'));
+  assert(!view.inbox.some(row => row.actionName === 'report'));
   assert(!view.actions.some(row => row.target.kind === 'compose' &&
-    !['message.send', 'subscribe', 'unsubscribe'].includes(row.name)));
-  const { target } = view.actions.find(action => action.name === 'order.place');
+    !['message.send', 'subscribe', 'unsubscribe'].includes(row.actionName)));
+  const { target } = view.actions.find(action => action.actionName === 'order.place');
   const instrument = { venue: 'binance', market: 'linear-usdt', ticker: 'BEAT/USDT:USDT' };
   const place = (clientOrderId, qty = '20') => ({ actionId: clientOrderId, target, name: 'order.place',
     args: { instrument, clientOrderId, side: 'buy', type: 'market', qty, referencePrice: '1.25', leverage: 20 } });
   await request('/actions', { ...place('invalid-mode'), target: { ...target, mode: '' } }, { expected: 403 });
   for (const name of ['account.setPositionMode', 'account.setMarginMode', 'account.setLeverage', 'account.transfer']) {
-    assert(!view.actions.some(row => row.name === name));
+    assert(!view.actions.some(row => row.actionName === name));
     await request('/actions', { name, target, args: {} }, { expected: 403 });
   }
   await call('submit', place('ws-1'));
@@ -174,8 +174,8 @@ try {
   const agentSessionId = 'agent-one';
   await host.action('executor.link', { executorSessionId, agentSessionId });
   await host.action('executor.link', { executorSessionId, agentSessionId: 'agent-two' });
-  await host.action('executor.submit', { executorSessionId, actionId: 'ask-7', name: 'message.send',
-    target: { kind: 'compose' }, args: { to: { kind: 'strategy', strategySessionId: 's1' }, text: 'why?' } }, agentSessionId);
+  await host.action('executor.submit', { executorSessionId, actionId: 'ask-7', actionName: 'message.send',
+    target: { kind: 'compose' }, actionArgs: { to: { kind: 'strategy', strategySessionId: 's1' }, text: 'why?' } }, agentSessionId);
   const messages = '/events?includeData=true&types=' + encodeURIComponent(JSON.stringify(['plugin:executor-message']));
   await until(async () => (await request(messages)).events.some(event => event.data?.text === 'why?'), 'strategy message');
   assert(!(await request(messages, undefined, { instance: 's2' })).events.some(event => event.data?.text));

@@ -17,6 +17,7 @@ import type { ChartsStore } from '../charts/index.ts';
 import type { DocumentStore } from '../document/index.ts';
 import { describeError } from '../../shared/errors.ts';
 import { FeedError, MAX_LIMIT, timeframeMs, type FeedBar, type HostFeed } from '../feed/index.ts';
+import { bucketEndOf, bucketStartOf } from '../feed/aggregate.ts';
 import { investDir } from '../paths.ts';
 import type { Backtest } from './index.ts';
 
@@ -43,6 +44,7 @@ export interface ChartBacktestReply {
 export interface ChartBacktestInput {
   readonly study?: unknown;
   readonly stage?: unknown;
+  readonly fillMode?: unknown;
   readonly margin?: unknown;
   readonly source?: unknown;
   readonly inputs?: unknown;
@@ -98,7 +100,7 @@ async function loadDoc(
   return { ok: true, doc: loaded.doc };
 }
 
-/** 双边区间按上游单页容量分段。单边查询保留行情面的默认窗口。 */
+/** 有起点时按上游单页容量分段，无起点时使用最近窗口。 */
 const MAX_RANGE_BARS = 100_000;
 
 /**
@@ -127,6 +129,12 @@ export async function runChartBacktest(
   if (from !== undefined && to !== undefined && from > to) {
     return fail(400, 'bad-args', `数据范围为空:from(${from}) > to(${to})`);
   }
+  const { fillMode } = input;
+  if (fillMode !== undefined && fillMode !== 'bars' && fillMode !== 'trades') {
+    return fail(400, 'bad-args', '无效的回测撮合模式');
+  }
+  if (fillMode === 'bars' && input.margin !== undefined) return fail(400, 'bad-args', 'K 线模拟不使用全仓参数');
+  if (fillMode === 'trades' && !input.margin) return fail(400, 'bad-args', '逐笔全仓需要保证金参数');
   const staged = input.stage === true;
   if (input.stage !== undefined && typeof input.stage !== 'boolean') {
     return fail(400, 'bad-args', 'stage 必须是布尔值');
@@ -188,6 +196,11 @@ export async function runChartBacktest(
   }
   if (feed === undefined) return fail(502, 'data-unavailable', '这个部署没有接行情面。');
 
+  const now = (deps.now ?? Date.now)();
+  const step = timeframeMs(doc.timeframe);
+  const closedOnly = fillMode !== undefined || input.margin !== undefined;
+  // 行情窗口含右端点。先排除当前周期，否则「最近 1000 根」会被未收盘的一根占位。
+  const cutoff = closedOnly ? Math.min(to ?? now, bucketStartOf(now, doc.timeframe) - 1) : to;
   const bars: FeedBar[] = [];
   try {
     const series = {
@@ -197,15 +210,15 @@ export async function runChartBacktest(
       ...(doc.instrument.type === undefined ? {} : { type: doc.instrument.type }),
       timeframe: doc.timeframe,
     };
-    if (from !== undefined && to !== undefined) {
-      const step = timeframeMs(doc.timeframe);
+    if (from !== undefined) {
+      const until = cutoff ?? now;
       const venue = feed.venues?.find(item => item.id === series.venue);
       const limit = Math.max(1, Math.min(MAX_LIMIT, venue?.maxLimit ?? MAX_LIMIT));
-      if ((to - from) / step >= MAX_RANGE_BARS) {
+      if ((until - from) / step >= MAX_RANGE_BARS) {
         return fail(400, 'bad-args', '回测区间超过 10 万根，请缩短日期或调大周期');
       }
-      for (let start = from; start <= to; start += step * limit) {
-        const end = Math.min(to, start + step * limit - 1);
+      for (let start = from; start <= until; start += step * limit) {
+        const end = Math.min(until, start + step * limit - 1);
         const result = await feed.bars({ ...series, from: start, to: end, limit });
         if (result.stale) return fail(502, 'data-unavailable', '回测行情已过期');
         if ('truncated' in result && result.truncated) return fail(502, 'data-unavailable', '回测行情分页不完整');
@@ -214,10 +227,11 @@ export async function runChartBacktest(
     } else {
       const result = await feed.bars({
         ...series,
-        ...(to === undefined ? {} : { to }),
-        limit: from === undefined && to === undefined ? DEFAULT_BARS : MAX_LIMIT,
+        ...(cutoff === undefined ? {} : { to: cutoff }),
+        limit: to === undefined ? DEFAULT_BARS : MAX_LIMIT,
       });
       if (result.stale) return fail(502, 'data-unavailable', '回测行情已过期');
+      if ('truncated' in result && result.truncated) return fail(502, 'data-unavailable', '回测行情分页不完整');
       bars.push(...result.bars);
     }
   } catch (error) {
@@ -227,6 +241,10 @@ export async function runChartBacktest(
     return fail(502, 'data-unavailable', `行情取不到:${describeError(error)}`);
   }
 
+  // 部分源会多返回最新一根。月线和年线按日历边界判断收盘。
+  if (closedOnly) {
+    while (bars.length && bucketEndOf(bars.at(-1)!.time, doc.timeframe) > now) bars.pop();
+  }
   if (bars.length === 0) {
     return fail(400, 'bad-args', '这段区间没有 K 线:换一个区间或周期');
   }
@@ -240,6 +258,7 @@ export async function runChartBacktest(
       `${JSON.stringify({
         source,
         studyId,
+        ...(fillMode === undefined ? {} : { fillMode }),
         series: { ...doc.instrument, timeframe: doc.timeframe, chartStyle: doc.priceStyle },
         ...(props === undefined ? {} : { props }),
         ...(input.margin === undefined ? {} : { margin: input.margin }),
@@ -386,6 +405,7 @@ export async function readChartBacktest(
     // 没有 request.json(宿主动作写的运行)时不校验归属。
   }
   const record = result as Record<string, unknown>;
+  const source = record['source'] as { from?: unknown; to?: unknown } | undefined;
   let spec: Record<string, unknown> = {};
   try {
     const parsed = JSON.parse(await readFile(join(directory, 'spec.json'), 'utf8')) as unknown;
@@ -410,8 +430,8 @@ export async function readChartBacktest(
       ...(typeof spec['inputs'] === 'object' && spec['inputs'] !== null && !Array.isArray(spec['inputs'])
         ? { inputs: spec['inputs'] }
         : {}),
-      ...(typeof spec['from'] === 'number' ? { from: spec['from'] } : {}),
-      ...(typeof spec['to'] === 'number' ? { to: spec['to'] } : {}),
+      from: typeof source?.from === 'number' ? source.from : spec['from'],
+      to: typeof source?.to === 'number' ? source.to : spec['to'],
     },
   };
 }

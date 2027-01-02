@@ -181,3 +181,15 @@ describe('期货 latest', () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+it('期权查询拒绝坏日期和损坏的行，非交易日返回合法空表', async () => {
+  const calls: Call[] = [];
+  const ds = datasetOf(OPTION_DAILY_DATASET);
+  const read = (date: string, body: unknown) => ds.read({
+    params: { date }, port: portOf(body, calls), signal: new AbortController().signal,
+  });
+  await expect(read('2026-02-30', {})).rejects.toMatchObject({ code: 'bad-args' });
+  expect(calls).toHaveLength(0);
+  await expect(read('2026-12-04', { ...optionDay(), data: [{}] })).rejects.toMatchObject({ code: 'upstream-error' });
+  await expect(read('2026-12-05', idleDay('1'))).resolves.toEqual({ date: '2026-12-05', total: 0, rows: [] });
+});

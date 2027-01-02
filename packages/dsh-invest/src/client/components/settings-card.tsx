@@ -16,6 +16,7 @@ import { createElement, useCallback, useEffect, useState, useSyncExternalStore, 
 import {
   Button,
   IconChevronDownOutlineRegular,
+  IconFlatListOutlineRegular,
   Menu,
   Modal,
   Switch,
@@ -33,6 +34,8 @@ import { isHttpUrl, type InvestSettings } from '../../shared/settings.ts';
 import type { ProxyTestResult } from '../../host/feed/egress.ts';
 import type { Translate } from '../i18n.ts';
 import type { InvestUpdateFace } from '../update/types.ts';
+import type { PanelWorkspace, SessionPanelStore } from '../invest/session-panel.ts';
+import { encodePanelScopes, panelScopes } from '../../shared/prefs.ts';
 import type { UpdateChannel } from '../../shared/update.ts';
 import {
   ONBOARDING_GOALS,
@@ -102,6 +105,139 @@ function PrefChoice<Value extends string>(props: PrefChoiceProps<Value>): ReactE
       />
       </div>
     </div>
+  );
+}
+
+function PanelViewChoice({ label, selected, workspaces, disabled, t, onChange }: {
+  label: string;
+  selected: readonly string[] | undefined;
+  workspaces: readonly PanelWorkspace[];
+  disabled: boolean;
+  t: Translate;
+  onChange: (ids: string[] | undefined) => void;
+}): ReactElement {
+  const [open, setOpen] = useState(false);
+  const all = t('settings.panelAll');
+  const none = t('settings.panelNone');
+  const current = selected === undefined ? all : selected.length === 0 ? none
+    : t('settings.panelSelected', { count: selected.length });
+  const checked = selected === undefined ? ['all'] : selected.length === 0 ? ['none']
+    : selected.map((id) => `workspace:${id}`);
+  return (
+    <div className="dsh-invest-pref-row">
+      <div className="dsh-invest-pref-copy"><strong>{label}</strong></div>
+      <div className="dsh-invest-pref-control">
+        <Menu
+          open={open && !disabled}
+          onClose={() => { setOpen(false); }}
+          align="end"
+          portal
+          selectedIds={checked}
+          items={[
+            { id: 'all', label: all },
+            { id: 'none', label: none },
+            { id: 'divider', type: 'separator' },
+            { id: 'workspaces', type: 'label', text: workspaces.length
+              ? t('settings.panelSelect') : t('settings.panelNoWorkspaces') },
+            ...workspaces.map(({ workspaceId, title }) => ({
+              id: `workspace:${workspaceId}`,
+              label: title === 'default-workspace' ? t('settings.defaultWorkspace') : title || workspaceId,
+            })),
+          ]}
+          onSelect={(id) => {
+            if (id === 'all' || id === 'none') {
+              setOpen(false);
+              if (!checked.includes(id)) onChange(id === 'all' ? undefined : []);
+              return;
+            }
+            const workspaceId = id.slice('workspace:'.length);
+            onChange(selected?.includes(workspaceId)
+              ? selected.filter((value) => value !== workspaceId)
+              : [...(selected ?? []), workspaceId]);
+          }}
+          anchor={(
+            <Button
+              type="button" variant="outline" size="sm" className="dsh-invest-settings-menu"
+              aria-haspopup="menu" aria-expanded={open && !disabled} aria-label={`${label}:${current}`}
+              disabled={disabled} onClick={() => { setOpen(!open); }}
+            >
+              {current}
+              <IconChevronDownOutlineRegular size={12} />
+            </Button>
+          )}
+        />
+      </div>
+    </div>
+  );
+}
+
+function SessionPanelGuide({ labels, t }: { labels: string[]; t: Translate }): ReactElement {
+  return (
+    <div className="dsh-invest-panel-guide">
+      <div className="dsh-invest-panel-guide-copy">
+        <h3 className="dsh-invest-pref-section-title">{t('settings.sessionPanel')}</h3>
+        <p>{t('settings.panelGuide')}</p>
+        <p>{t('settings.panelEmptyHint')}</p>
+      </div>
+      <svg
+        className="dsh-invest-panel-guide-example" viewBox="0 0 228 116" fill="none"
+        role="img" aria-label={t('settings.panelIllustration')} focusable="false"
+      >
+        <g stroke="currentColor" strokeOpacity=".2">
+          <rect x=".5" y=".5" width="227" height="115" rx="8" />
+          <path d="M39 1v114M39 25h188" />
+          <rect x="48" y="89" width="86" height="17" rx="6" />
+        </g>
+        <g fill="currentColor" opacity=".16">
+          <rect x="8" y="10" width="23" height="5" rx="2.5" />
+          <rect x="5" y="43" width="29" height="12" rx="3" />
+          <rect x="49" y="10" width="42" height="5" rx="2.5" />
+          <rect x="83" y="34" width="51" height="13" rx="6.5" />
+          <circle cx="126" cy="97.5" r="4" />
+        </g>
+        <path d="M10 31h17M10 38h12M10 49h18M10 64h14M50 59h63M50 66h74M50 73h41"
+          stroke="currentColor" strokeOpacity=".32" strokeWidth="3" strokeLinecap="round" />
+        <g className="dsh-invest-panel-guide-highlight">
+          <rect x="193" y="4" width="20" height="18" rx="4" fill="currentColor" fillOpacity=".12" />
+          <g transform="translate(196 6)"><IconFlatListOutlineRegular size={14} /></g>
+          <rect x="144" y="33" width="75" height={labels.length * 31 + 11} rx="6"
+            fill="currentColor" fillOpacity=".06" stroke="currentColor" strokeOpacity=".55" />
+          {labels.map((label, index) => (
+            <g key={index} transform={`translate(151 ${40 + index * 31})`}>
+              <text y="11" fontSize="11" fontWeight="500" fill="currentColor">{label}</text>
+              <path d="M1 20h24" stroke="currentColor" strokeOpacity=".42" strokeWidth="3" strokeLinecap="round" />
+              <path d="M35 23l5-4 5 2 6-6 4 3 5-4" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
+            </g>
+          ))}
+        </g>
+      </svg>
+    </div>
+  );
+}
+
+function SessionPanelSettings({ panel, settings, t }: {
+  panel: SessionPanelStore; settings: InvestSettingsStore; t: Translate;
+}): ReactElement | null {
+  const { views, workspaces } = useSyncExternalStore(panel.subscribe, panel.getSnapshot, panel.getSnapshot);
+  const prefs = useInvestSettings(settings);
+  if (views.length === 0) return null;
+  const scopes = panelScopes(prefs.sessionPanelViews);
+  return (
+    <section className="dsh-invest-pref-section" data-testid="settings-session-panel">
+      <SessionPanelGuide labels={views.slice(0, 2).map((view) => view.label())} t={t} />
+      {views.map((view) => (
+        <PanelViewChoice
+          key={view.id} label={view.label()} t={t} disabled={!prefs.writable}
+          selected={scopes.get(view.id)} workspaces={workspaces}
+          onChange={(ids) => {
+            const next = panelScopes(settings.getSnapshot().sessionPanelViews);
+            if (ids === undefined) next.delete(view.id);
+            else next.set(view.id, ids);
+            void settings.set('sessionPanelViews', encodePanelScopes(next));
+          }}
+        />
+      ))}
+    </section>
   );
 }
 
@@ -664,6 +800,7 @@ function ChannelUpdateRow({ update, t, disabled }: {
 
 /** `makeSettingsCard` 的可注入项。 */
 export interface SettingsCardOptions {
+  readonly sessionPanel?: SessionPanelStore;
   /** 工作区设置客户端；缺省取壳上的那个（测试注入）。 */
   readonly workspaceSettings?: SettingsApi;
   /** 插件更新面；缺席时不画更新通道行（测试注入）。 */
@@ -766,6 +903,7 @@ export function makeSettingsCard(
             <p className="dsh-invest-pref-note" role="alert">{kit.t('prefs.saveFailed', { message: writeError })}</p>
           )}
         </section>
+        {options.sessionPanel && <SessionPanelSettings panel={options.sessionPanel} settings={settings} t={kit.t} />}
         <WorkspaceSettingsSections
         t={kit.t}
         {...(workspaceSettings === undefined ? {} : { api: workspaceSettings })}

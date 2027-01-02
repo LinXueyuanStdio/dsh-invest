@@ -56,6 +56,7 @@ export interface CcxtMarket {
   };
   /** ccxt 的数量、价格及名义金额范围。 */
   readonly limits?: {
+    readonly leverage?: { readonly min?: number; readonly max?: number };
     readonly amount?: { readonly min?: number; readonly max?: number };
     readonly price?: { readonly min?: number; readonly max?: number };
     readonly cost?: { readonly min?: number; readonly max?: number };
@@ -215,8 +216,9 @@ export interface CcxtExchangeLike {
   fetchFundingRateHistory?(symbol: string, since?: number, limit?: number, params?: Readonly<Record<string, unknown>>): Promise<readonly unknown[]>;
   /** 账户级费率（签名）；paper 只读。 */
   fetchTradingFee?(symbol: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
-  /** 杠杆档位（签名或公开，视交易所）；paper 只读。 */
-  fetchLeverageTiers?(symbols?: readonly string[], params?: Readonly<Record<string, unknown>>): Promise<readonly unknown[]>;
+  /** 杠杆档位（签名或公开，视交易所）。 */
+  fetchMarketLeverageTiers?(symbol: string): Promise<readonly unknown[]>;
+  fetchLeverageTiers?(symbols?: readonly string[], params?: Readonly<Record<string, unknown>>): Promise<Readonly<Record<string, readonly unknown[]>> | readonly unknown[]>;
   /** 标记价（公开；不是每家有）。 */
   fetchMarkPrice?(symbol: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
   fetchTicker?(symbol: string): Promise<unknown>;

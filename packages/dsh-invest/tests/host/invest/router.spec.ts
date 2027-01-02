@@ -459,6 +459,34 @@ describe('router.quote', () => {
     );
   });
 
+  it('报价切面报临时上游故障时透出可重试错误，而不是「没有报价能力」', async () => {
+    const quotes = vi.fn(async () => ({
+      code: 'upstream-error' as const,
+      message: '所有报价源都没有返回这批标的:Finnhub 静态文件请求超时。',
+    }));
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: { bars: vi.fn(), symbols: vi.fn(async () => ({ symbols: [], asOf: 1 })) } as unknown as HostFeed,
+      quotes,
+    });
+    expect(await router.quote({ venue: 'sse', ticker: 'BTCUSDT', market: 'spot' })).toEqual({
+      ok: false,
+      code: 'upstream-error',
+      message: '所有报价源都没有返回这批标的:Finnhub 静态文件请求超时。',
+    });
+  });
+
+  it('报价切面临时故障但快照仍有这只票时照常出数', async () => {
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: quoteFeed(async () => ({ tickers: [ticker], asOf: 5 })),
+      quotes: async () => ({ code: 'upstream-error' as const, message: '超时' }),
+    });
+    expect(await router.quote({ venue: 'sse', ticker: 'BTCUSDT' })).toEqual({
+      ok: true, data: { venue: 'sse', ticker }, asOf: 5,
+    });
+  });
+
   it('结构化报价的 venue 大小写不敏感（旧串入口会小写化）', async () => {
     const router = createInvestRouter({
       directory: directoryFor(['D'], () => true, ['spot']),

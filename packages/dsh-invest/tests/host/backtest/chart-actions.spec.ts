@@ -135,39 +135,39 @@ describe('chart.backtest 动作', () => {
   test('源码暂存运行直接返回指标，结果动作读取成交与净值', async () => {
     const actions = await depsOf();
     const summary = await actions.run.run({
-      source: SOURCE,
+      scriptSource: SOURCE,
       from: new Date(BASE).toISOString(),
       to: new Date(BASE + 10 * STEP).toISOString(),
     }, { cwd: root, sessionId: 'sess-1' }) as Record<string, unknown>;
 
     expect(summary.status).toBe('done');
-    expect(summary.run).toEqual(expect.any(String));
+    expect(summary.runName).toEqual(expect.any(String));
     expect((summary.metrics as Record<string, number>).trades).toBe(1);
     expect(summary.reportAppended).toBe(false);
 
-    const detail = await actions.result.run({ run: summary.run }) as Record<string, unknown>;
+    const detail = await actions.result.run({ runName: summary.runName }) as Record<string, unknown>;
     expect(detail.tradeCount).toBe(1);
     expect(detail.trades).toHaveLength(1);
     expect(detail.metrics).toMatchObject({ trades: 1 });
-    expect(detail.chart).toBe('main');
-    expect(existsSync(join(investDir(root), 'backtest', String(summary.run), 'result.json'))).toBe(true);
+    expect(detail.chartSlug).toBe('main');
+    expect(existsSync(join(investDir(root), 'backtest', String(summary.runName), 'result.json'))).toBe(true);
     expect(existsSync(join(investDir(root), 'backtest.sqlite'))).toBe(true);
 
     const listed = await actions.list.run({}) as { runs?: readonly Record<string, unknown>[] };
     expect(listed.runs).toEqual(expect.arrayContaining([
-      expect.objectContaining({ name: summary.run }),
+      expect.objectContaining({ runName: summary.runName }),
     ]));
   });
 
   test('已应用的策略指标运行后写入图表历史', async () => {
     const actions = await depsOf();
-    const summary = await actions.run.run({ study: 's1' }, { cwd: root, sessionId: 'sess-1' }) as Record<string, unknown>;
+    const summary = await actions.run.run({ studyId: 's1' }, { cwd: root, sessionId: 'sess-1' }) as Record<string, unknown>;
     expect(summary.status).toBe('done');
     expect(summary.reportAppended).toBe(true);
 
     const listed = await actions.list.run({}) as Record<string, unknown>;
     expect(listed.reports).toHaveLength(1);
-    expect((listed.reports as Record<string, unknown>[])[0]).toMatchObject({ run: summary.run, studyId: 's1' });
+    expect((listed.reports as Record<string, unknown>[])[0]).toMatchObject({ runName: summary.runName, studyId: 's1' });
   });
 
   test('后台运行完成后把摘要投回发起会话', async () => {
@@ -190,7 +190,7 @@ describe('chart.backtest 动作', () => {
         return true;
       },
     });
-    const started = await actions.run.run({ source: SOURCE, wait: false }, { cwd: root, sessionId: 'sess-1' }) as Record<string, unknown>;
+    const started = await actions.run.run({ scriptSource: SOURCE, wait: false }, { cwd: root, sessionId: 'sess-1' }) as Record<string, unknown>;
     expect(started.status).toBe('running');
     expect(started.jobId).toEqual(expect.any(String));
 
@@ -202,7 +202,7 @@ describe('chart.backtest 动作', () => {
 
     const status = await actions.status.run({ jobId: started.jobId }) as Record<string, unknown>;
     expect(status.status).toBe('done');
-    expect(status.run).toEqual(expect.any(String));
+    expect(status.runName).toEqual(expect.any(String));
     actions.dispose();
   });
 
@@ -222,7 +222,7 @@ describe('chart.backtest 动作', () => {
 
   test('源码没有 strategy() 时返回可修正的参数错误', async () => {
     const actions = await depsOf();
-    await expect(actions.run.run({ source: '//@version=6\nindicator("I")\nplot(close)' }, { cwd: root }))
+    await expect(actions.run.run({ scriptSource: '//@version=6\nindicator("I")\nplot(close)' }, { cwd: root }))
       .rejects.toMatchObject({ code: 'bad-args' });
     actions.dispose();
   });

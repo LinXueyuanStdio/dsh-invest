@@ -2,7 +2,7 @@
   "name": "dsh-invest-provider-tickdb",
   "icon": "icon.svg",
   "description": "TickDB A 股 / 港股 / 美股行情",
-  "version": "0.3.15",
+  "version": "0.3.17",
   "type": "module",
   "license": "MIT",
   "author": {
@@ -65,7 +65,7 @@
   },
   "peerDependencies": {
     "@deepseek-ai/schemastery": "^3.18.2",
-    "dsh-invest": "workspace:^",
+    "dsh-invest": "workspace:^0.22.0 || ^1.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

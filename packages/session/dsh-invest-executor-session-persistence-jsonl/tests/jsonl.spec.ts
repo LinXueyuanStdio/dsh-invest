@@ -85,6 +85,7 @@ test('create writes nothing; the first append materializes header-first', async 
   ]);
 
   expect((await persistence.read('exs_1')).map((event) => event.seq)).toEqual([1, 2]);
+  expect(await persistence.read('exs_1', { types: ['title/title'] })).toEqual([]);
   expect(await persistence.readHeader!('exs_1')).toEqual(header('exs_1'));
   await writer.close();
 });

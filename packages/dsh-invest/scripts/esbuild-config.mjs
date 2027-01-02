@@ -68,6 +68,16 @@ export const define = {
  */
 export const CLIENT_EXTERNAL = ['react', 'react-dom', 'react-dom/*', 'react/jsx-runtime', '@deepseek-ai/*'];
 
+/** 独立应用通过 Cordis 消费服务。esbuild 在解析前已擦除 import type。 */
+export const APP_CORE_TYPES_ONLY = {
+  name: 'invest-app-core-types-only',
+  setup(build) {
+    build.onResolve({ filter: /^dsh-invest(?:\/|$)/ }, ({ path }) => ({
+      errors: [{ text: `独立应用只能 import type，运行时请通过 Cordis 获取服务（${path}）` }],
+    }));
+  },
+};
+
 /**
  * Provider 的 host 产物只允许从核心的公开身份入口读取纯函数。
  * 模拟盘公共库也会引入该入口，仍须检查同一产物里的其他导入。
@@ -145,6 +155,20 @@ export const HOST_BUILD = {
 export const TESTING_BUILD = {
   entryPoints: ['src/testing.ts'],
   outfile: 'lib/testing.js',
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  target: 'node20',
+  sourcemap: true,
+  external: ['@deepseek-ai/*', 'ws'],
+  charset: 'utf8',
+  define,
+};
+
+/** 动作辅助入口：MCP / CLI 等仓库内工具复用动作投影与结果分页，不打包 host 注册面。 */
+export const ACTIONS_BUILD = {
+  entryPoints: ['src/actions.ts'],
+  outfile: 'lib/actions.js',
   bundle: true,
   format: 'esm',
   platform: 'node',

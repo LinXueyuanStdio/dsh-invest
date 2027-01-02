@@ -10,8 +10,8 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-ths/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-在 `dsh-invest` 的首页、行情、标的详情和数据集里使用同花顺数据。原有五项公开数据免 Key。
-配置同花顺官方 API Key 后，可使用 6 个行情源、109 个官方数据集和 3 个聚合日历数据集。具体权限及额度取决于账号。
+[同花顺金融数据](https://fuyao.aicubes.cn/) 提供行情、公司财务和市场事件等数据。在 `dsh-invest` 的首页、行情和标的详情中，五项公开数据无需密钥。
+配置同花顺官方 API Key 后，可使用 6 个行情源、113 个官方数据集和 3 个聚合日历数据集。具体权限及额度取决于账号。
 
 ## 安装与配置
 
@@ -25,6 +25,16 @@ pnpm add dsh-invest-provider-ths
 
 本包自带接口映射，运行时无需安装官方 SDK、CLI 或下载参考仓库。
 接口字段、枚举与数据权限见[同花顺官方文档](https://github.com/Hithink-Tech-Org/Financial-API/tree/main/docs/api)。
+
+## 出站限流
+
+同一插件实例下，官方数据集、聚合日历的每个子查询、目录分页及行情请求按 API Key 共用一秒滑窗。
+本地默认每秒最多 6 次、同时最多 4 次。可在启动环境用 `DSH_INVEST_THS_API_RPS` 设为 1 至 6 的整数，
+配额较低时下调并重启。HTTP 429 或业务码 4001 触发 1 秒冷却，`daily_limited` 冷却至北京时间次日零点。
+
+五个免 Key 接口共用独立窗口，含解禁的每次翻页。每秒最多 4 次、同时最多 2 次，收到 429 后暂停 60 秒。
+两类窗口各自最多排队 16 个请求，等待上限 2.5 秒，取消、超时或冷却后不补发。
+这些是本地保护值，实际额度以账号为准。多进程共用 Key 时需自行分配秒额度和日额度。
 
 ## 行情和现有页面
 
@@ -48,9 +58,22 @@ A 股默认不复权。显式指定复权的行情请求支持前复权和后复
 | 首页 · 资讯 | 分类快讯、增量更新、历史翻页、正文和热门专题。 |
 | 标的详情 | A 股集合竞价、人气走势、异动解读、机构交易与营业部、财务报表和指标、估值、分红、新闻公告与公告解读。另有指数成分和 ETF 持仓。 |
 
-109 个官方数据集中，99 个接入页面场景。目录、行情和详情还直接使用 `tickers`、`snapshot`、
+113 个官方数据集中，104 个接入页面场景。目录、行情和详情还直接使用 `tickers`、`snapshot`、
 `historical`、`historical-batch`、`index-snapshot`、`index-history`、`fund-snapshot`、
-`fund-history` 和 `timeline`。基金诊断（`fund-diagnosis`）的部分指标缺少明确解释，仅提供数据集查询。
+`fund-history` 和 `timeline`。场景命中取决于凭据、参数和用户选源。
+
+### 竞价与基金研究
+
+| 行情页入口 | 场景 | 官方数据集后缀 |
+|---|---|---|
+| A 股 → 短线复盘 → 竞价机会 | `market:auction-dates`、`market:auction-opportunities` | `auction-opportunity-dates`、`auction-opportunities` |
+| 基金 → 业绩与风险 → RSI 走势 | `market:fund-rsi` | `fund-indicators-line` |
+| 基金 → 业绩与风险 → 回撤对比 | `market:fund-drawdown-comparison` | `fund-indicators-table` |
+| 基金 → 业绩与风险 → 基金诊断 | `market:fund-diagnosis` | `fund-diagnosis` |
+
+上述场景按需订阅，使用同一密钥的共享额度。竞价列表每次只取一页，日期与三项基金查询在宿主复用 60 秒。
+基金指标按 `idx` 与元数据对齐，时间轴与数值错位会报错。对比保留周最大回撤原始精度，不推断单位。
+诊断按年限匹配同类评分，不推算缺失值。含义未确定的区间与概率字段只在原始数据集中保留。
 
 ### 批量日线和财报
 
@@ -87,13 +110,13 @@ A 股默认不复权。显式指定复权的行情请求支持前复权和后复
 |---|---|
 | 标的与日历 | `tickers`、`search`、`trading-days` |
 | A 股行情 | `snapshot`、`historical`、`historical-batch` |
-| 人气、异动与竞价 | `abnormal-stocks`、`anomalies`、`stock-anomalies`、`auction`、`auction-benchmark`、`skyrocket`、`hot-list`、`hot-history`、`hot-trend` |
+| 人气、异动与竞价 | `abnormal-stocks`、`anomalies`、`stock-anomalies`、`auction`、`auction-benchmark`、`auction-opportunities`、`auction-opportunity-dates`、`skyrocket`、`hot-list`、`hot-history`、`hot-trend` |
 | 涨跌停与龙虎榜 | `dragon-tiger`、`limit-statistics`、`institutional-trades`、`limit-up`、`limit-down`、`limit-break`、`ladder`、`department-record`、`department-history` |
 | 财报、估值与公司行动 | `financial-indicators`、`income`、`balance`、`cash-flow`、`income-batch`、`balance-batch`、`cash-flow-batch`、`valuations`、`adjustment-factors` |
 | 指数与板块 | `indices`、`index-members`、`index-snapshot`、`index-history`、`index-history-batch` |
 | 资讯与公告 | `article`、`topics`、`anomaly-history`、`timeline`、`flash`、`flash-refresh`、`notices`、`notice` |
 | 新股发行 | `ipo`、`hk-applications`、`hk-ipo`、`hk-issue` |
-| 基金行情与业绩 | `fund-company`、`fund-profile`、`fund-snapshot`、`fund-history`、`fund-history-batch`、`fund-nav`、`fund-nav-snapshot`、`fund-volatility`、`fund-returns`、`fund-indicators`、`fund-drawdowns` |
+| 基金行情与业绩 | `fund-company`、`fund-profile`、`fund-snapshot`、`fund-history`、`fund-history-batch`、`fund-nav`、`fund-nav-snapshot`、`fund-volatility`、`fund-returns`、`fund-indicators`、`fund-indicators-line`、`fund-indicators-table`、`fund-drawdowns` |
 | 基金持仓、配置与持有人 | `fund-holdings`、`fund-stocks`、`fund-bonds`、`fund-stock-dates`、`fund-bond-dates`、`fund-allocation`、`fund-industries`、`fund-holders`、`fund-top-holders` |
 | 基金财务、经理与资讯 | `fund-financials`、`fund-income`、`fund-balance`、`manager-style`、`manager-performance`、`manager-experience`、`manager-profile`、`qdii-summary`、`qdii-list`、`fund-news`、`fund-offerings`、`fund-diagnosis`、`fund-dividends` |
 | 期货期权合约与行情 | `futures-trading-schedule`、`futures-session`、`options-session`、`futures-varieties`、`futures-plates`、`futures-contract`、`futures-contracts`、`futures-intraday`、`futures-daily`、`futures-continuous`、`futures-main`、`futures-secondary`、`futures-indices`、`options-varieties`、`options-contract`、`options-contracts`、`options-intraday`、`options-daily` |
@@ -103,10 +126,43 @@ A 股默认不复权。显式指定复权的行情请求支持前复权和后复
 批量历史查询每次最多 10 个代码。缺失的标的与返回空列表的标的分别处理。
 A 股历史查询省略 `adjust` 时发送 `none`。分时接口的 `trade_date` 只接受字符串 `"0"`。
 
-未配置密钥时，直接查询官方数据集返回 `unconfigured`，场景跳过该候选。
+未配置密钥时，直接查询官方数据集返回 `unconfigured`，场景通过 `available` 按工作区检查凭据并跳过缺配的候选。
+`supports` 单独判断市场和标的覆盖。
 参数错误返回 `bad-args`，账号无接口权限或标的无覆盖返回 `not-covered`。
 触发限额返回 `rate-limited`。日限额按密钥暂停至上海时间次日零点，状态保存在当前插件实例中。
-返回格式错误或上游服务异常时返回 `upstream-error`。
+返回格式错误或上游服务异常时返回 `upstream-error`。列表允许为空，非空列表的记录必须是非空对象，交易日字符串列表按日期校验。
+
+### 集合竞价机会
+
+用 `ths:api-auction-opportunity-dates` 查询 `{}`，从返回的 `dates` 选取历史交易日。
+用 `ths:api-auction-opportunities` 查询时可省略 `date` 使用上游默认日期。
+例如 `{"warn_types":"68710,68711","market":"a_share","exclude_st":true,"page":1,"size":20}`。
+可用 `thscodes` 限定最多 50 个逗号分隔的 A 股代码，每页最多 20 条。
+同一股票可能有多条记录，`bid_change_ratio` 是小数比例，按 `pagination.has_next` 判断是否继续翻页。
+
+### 基金指标曲线与表格
+
+复合参数传 JSON 字符串，调用方无需手动做 URL 编码。返回对象保留上游的动态字段和空值。
+
+`ths:api-fund-indicators-line` 需要 `indexes` 和 `time_range`，起止时间为 Unix 毫秒。
+
+```json
+{
+  "indexes": "[{\"thscodes\":[\"000001.OF\"],\"index_info\":[{\"index_id\":\"rsi_pct\"}]}]",
+  "time_range": "{\"time_type\":\"DAY_1\",\"start\":1704729600000,\"end\":1704902400000}"
+}
+```
+
+`ths:api-fund-indicators-table` 的四项参数均可省略。按基金代码筛选时使用 `fund_code` 和 `thscodes`。
+
+```json
+{
+  "code_selectors": "{\"include\":[{\"type\":\"fund_code\",\"thscodes\":[\"000001.OF\"]}]}",
+  "indexes": "[{\"index_id\":\"rsi_pct\",\"timestamp\":0}]",
+  "page_info": "{\"page_begin\":0,\"page_size\":20}",
+  "sort": "[{\"idx\":0,\"type\":\"desc\"}]"
+}
+```
 
 ## 免 Key 数据集
 
@@ -122,6 +178,7 @@ dataset:  ths:lockup       （限售解禁日历；含是否为实际值）
 `data.10jqka.com.cn` 涨停揭秘，以及 `zx.10jqka.com.cn` 的强势股题材归因。
 强势股题材归因使用 **GBK**，本包按 `binary: true` 取回字节、自己 `TextDecoder('gbk')` 解码。
 用 UTF-8 读它不会报错，只会把名称与归因变成一屏乱码。
+解禁日历逐页读取，最多 20 页。分页中途无法解析，或达到页数上限仍未覆盖所选窗口时，返回 `upstream-error`，避免缓存不完整的日历。
 
 `ths:hot-reason` 与人气榜不是一个端点：它按**交易日**取「当天走强的票」，`reason`
 是同花顺编辑部写的题材标签（如「华为昇腾+AI算力+算力服务」），东财没有这个口径。

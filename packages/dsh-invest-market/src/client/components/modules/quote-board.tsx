@@ -9,15 +9,17 @@
  * @module dsh-invest-market/client/components/modules/quote-board
  */
 
+import { SCENE_FUTURES } from '../../../shared/surface-scenes.ts';
+import { SCENE_US_QUOTES } from '../../../shared/board-scenes.ts';
 import { ModuleGrid, ModuleTile } from '../module-slot.tsx';
 import { MetalComparison } from '../metal-comparison.tsx';
-import { QuoteComparison } from '../quote-comparison.tsx';
+import { GroupFilter, QuoteComparison, rangePosition, useComparison } from '../quote-comparison.tsx';
 import { useState, type ReactNode } from 'react';
 import { DayRange } from '../day-range.tsx';
 import { formatEtfPrice, formatPct, formatPrice, toneOf } from '../../format.ts';
 import type { DictKey, Translate } from '../../i18n.ts';
 import type { OverseasPayload, OverseasQuote } from '../../market-data.ts';
-import { EmptyState, listOf } from './shared.tsx';
+import { CardMore, EmptyState, listOf } from './shared.tsx';
 
 /** 一组资产与它的标题。 */
 export interface QuoteBoardGroup {
@@ -25,6 +27,11 @@ export interface QuoteBoardGroup {
   /** 组标题；单组且外层 Section 已经有标题时省略，避免同一行字出现两次。 */
   readonly titleKey?: DictKey;
   readonly ids: readonly string[];
+}
+
+// 部分能源合约精确到万分位，固定两位会把小幅波动画成零。
+function futuresPrice(value: number): string {
+  return String(Number(value.toFixed(4)));
 }
 
 /** 一格报价。 */
@@ -35,13 +42,17 @@ function QuoteCell(props: {
   readonly locale: string;
   readonly onOpen?: () => void;
   readonly expanded: boolean;
+  readonly range: boolean;
   readonly fund: boolean;
+  readonly futures: boolean;
+  readonly label: string;
 }): ReactNode {
   const { id, quote, t, locale, onOpen } = props;
-  const label = t(`quote.${id}` as DictKey);
+  const label = props.label;
   const tone = toneOf(quote?.changePct);
-  const format = props.fund ? formatEtfPrice : formatPrice;
+  const format = props.futures ? futuresPrice : props.fund ? formatEtfPrice : formatPrice;
   const missing = quote === undefined;
+  const position = quote && props.range ? rangePosition(quote) : undefined;
   const detail = quote === undefined
     ? undefined
     : t('quote.ohlc', {
@@ -70,10 +81,13 @@ function QuoteCell(props: {
           </>
         )}
       </span>
+      {props.range && quote && <span className="dsh-invest-market-quote-position">
+        {t('lens.range')} {position == null ? '—' : position.toFixed(1) + '%'}
+      </span>}
       {props.expanded && quote && (
         <span className="dsh-invest-market-day">
           <DayRange low={quote.low} high={quote.high} price={quote.price} t={t} locale={locale}
-            tone={tone} precision={props.fund ? 3 : 2} compact />
+            tone={tone} format={format} compact />
           <span className="dsh-invest-market-day-facts">
             {quote.open != null && <span>{t('etf.detail.open')} {format(quote.open, locale)}</span>}
             {quote.previousClose != null && <span>{t('etf.detail.prevClose')} {format(quote.previousClose, locale)}</span>}
@@ -104,10 +118,7 @@ function QuoteCell(props: {
 /**
  * 分组的排法。
  *
- * `grid` 是默认：每组一行，组与组上下叠。`regions` 给「全球指数」这种
- * **每组只装一格三样**的板：中窄屏仍是每组一行三格（三格刚好把整行铺满），
- * 宽屏把三组并成三栏、每栏内三格改成横排一行（名字左、价格与涨跌右），
- * 让 9 个指数在宽栏里挤成一块表，而不是三行居中数字摊在半空。
+ * 全球指数按区域排版，窄屏每行三格，宽屏每个区域单独一栏。
  */
 export type QuoteBoardLayout = 'grid' | 'regions';
 
@@ -119,11 +130,17 @@ export function QuoteBoard(props: {
   readonly locale: string;
   readonly layout?: QuoteBoardLayout;
   readonly scene: string;
+  readonly preview?: number;
+  readonly labelOf?: (id: string) => string;
+  readonly retry?: () => void;
   readonly onOpen?: (id: string, quote: OverseasQuote) => void;
 }): ReactNode {
   const { value, groups, t, locale } = props;
+  const [unfolded, setUnfolded] = useState<readonly string[]>([]);
   const [selected, choose] = useState('');
-  const compare = ['asiaPacific', 'indices', 'indexFutures'].includes(groups[0]?.id ?? '');
+  const first = groups[0]?.id;
+  const compare = first === 'asiaPacific' ? 'world' : first === 'indexFutures' ? 'futures'
+    : first === 'indices' ? (props.scene === SCENE_US_QUOTES ? 'us' : 'hk') : undefined;
   const [expanded, setExpanded] = useState(false);
   const quotes = listOf(value.quotes);
   const byId = new Map(quotes.map((quote) => [quote.id, quote]));
@@ -132,8 +149,14 @@ export function QuoteBoard(props: {
   const counts = { up: 0, flat: 0, down: 0, missing: 0 };
   let hasDetails = false;
   const displayed = groups.filter(g => !active || active === g.id);
+  const groupQuotes = (g: QuoteBoardGroup) => g.ids.flatMap(id => byId.get(id) ?? []);
+  const sample = compare ? groups.flatMap(groupQuotes) : [];
+  const comparison = useComparison(sample, active ? displayed.flatMap(groupQuotes) : sample);
+  const counted = new Set<string>();
   for (const group of displayed) {
     for (const id of group.ids) {
+      if (counted.has(id)) continue;
+      counted.add(id);
       const quote = byId.get(id);
       if (!quote) {
         counts.missing++;
@@ -144,9 +167,15 @@ export function QuoteBoard(props: {
         || (quote.low != null && quote.high != null && quote.high > quote.low);
     }
   }
+  if (props.preview && !counts.up && !counts.down && !counts.flat) {
+    return <div role="status" className="dsh-invest-market-notice">
+      {t('futures.empty')}
+      <button type="button" className="dsh-invest-market-text-button" onClick={props.retry}>{t('state.retry')}</button>
+    </div>;
+  }
   if (quotes.length === 0) return <EmptyState t={t} closed={false} />;
   return (
-    <div className="dsh-invest-market-quote-board" data-layout={active ? 'grid' : props.layout ?? 'grid'} data-expanded={expanded}>
+    <div className="dsh-invest-market-quote-board" data-layout={active ? 'grid' : props.layout ?? 'grid'} data-expanded={expanded} data-preview={props.preview}>
       <div className="dsh-invest-market-board-info">
         <span className="dsh-invest-market-sample" role="group" aria-label={t('board.sample')}>
           <span className="is-up">{t('board.up', { count: counts.up })}</span>
@@ -158,38 +187,57 @@ export function QuoteBoard(props: {
           aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>{t('board.details')}</button>}
       </div>
       {groups[0]?.id === 'spot' && <MetalComparison quotes={byId} t={t} />}
-      {compare && <QuoteComparison groups={groups} byId={byId} t={t} active={active} choose={choose} />}
+      {compare && <QuoteComparison market={compare} comparison={comparison} t={t} reset={() => choose('')} />}
       <ModuleGrid columns={displayed.length}>
-        {displayed.map((group) => (
-          <ModuleTile key={group.id} id={group.id} scenes={[props.scene]}>
-            <section className="dsh-invest-market-quote-region" data-group={group.id}>
-              {group.titleKey === undefined ? null : (
-                <h4 className="dsh-invest-market-quote-region-title">{t(group.titleKey)}</h4>
-              )}
-              <div className="dsh-invest-market-quote-grid">
-                {group.ids.map((id) => {
-                  const quote = byId.get(id);
-                  return (
-                    <QuoteCell
-                      key={id}
-                      id={id}
-                      quote={quote}
-                      expanded={expanded}
-                      fund={group.id === 'etf'}
-                      t={t}
-                      locale={locale}
-                      {...(quote === undefined || props.onOpen === undefined
-                        ? {}
-                        : {
-                          onOpen: () => { props.onOpen?.(id, quote); },
-                        })}
-                    />
-                  );
-                })}
-              </div>
-            </section>
-          </ModuleTile>
-        ))}
+        {displayed.map((group) => {
+          const open = unfolded.includes(group.id);
+          const more = props.preview !== undefined && group.ids.length > props.preview;
+          const action = more ? t(open ? 'futures.less' : 'futures.more', { count: group.ids.length }) : undefined;
+          const ids = more && !open ? group.ids.slice(0, props.preview) : group.ids;
+          return (
+            <ModuleTile key={group.id} id={group.id} scenes={[props.scene]}>
+              <section className="dsh-invest-market-quote-region" data-group={group.id}>
+                {compare && groups.length > 1 ? (
+                  <GroupFilter name={t(group.titleKey ?? 'lens.sample')} market={compare} range={comparison.range}
+                    active={active === group.id} choose={() => choose(active ? '' : group.id)} t={t} quotes={groupQuotes(group)} />
+                ) : group.titleKey === undefined ? null : (
+                  <h4 className="dsh-invest-market-quote-region-title">
+                    {t(group.titleKey)}
+                    {action && <CardMore aria-expanded={open}
+                      aria-label={t(group.titleKey) + ' · ' + action}
+                      onClick={() => setUnfolded(prev => open ? prev.filter(id => id !== group.id) : [...prev, group.id])}>
+                      {action}
+                    </CardMore>}
+                  </h4>
+                )}
+                <div className="dsh-invest-market-quote-grid">
+                  {ids.map((id) => {
+                    const quote = byId.get(id);
+                    return (
+                      <QuoteCell
+                        key={id}
+                        id={id}
+                        quote={quote}
+                        expanded={expanded}
+                        range={comparison.range}
+                        label={props.labelOf?.(id) ?? t(`quote.${id}`)}
+                        futures={props.scene === SCENE_FUTURES}
+                        fund={group.id === 'etf'}
+                        t={t}
+                        locale={locale}
+                        {...(quote === undefined || props.onOpen === undefined
+                          ? {}
+                          : {
+                            onOpen: () => { props.onOpen?.(id, quote); },
+                          })}
+                      />
+                    );
+                  })}
+                </div>
+              </section>
+            </ModuleTile>
+          );
+        })}
       </ModuleGrid>
     </div>
   );

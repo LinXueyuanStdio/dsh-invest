@@ -316,7 +316,7 @@ test.describe('US-2 首页发现卡片', () => {
       const turnoverDetail = page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('turnover')}"]`);
       await expect(turnoverDetail).toBeVisible({ timeout: 15_000 });
       await expect(turnoverDetail.locator('[data-home-card-detail="turnover"]')).toBeVisible();
-      // 上游缺一根时是 29 行，不把「最近 30 个交易日」绑成固定行数。
+      // 上游可能缺少部分交易日。
       await expect.poll(async () => turnoverDetail.locator('[data-turnover-index]').count(), {
         timeout: 15_000,
       }).toBeGreaterThan(0);
@@ -338,16 +338,16 @@ test.describe('US-2 首页发现卡片', () => {
       await expect(async () => {
         const source = await frame.getAttribute('data-source');
         expect(source).toMatch(/^(sina|tencent):global$/);
-        await expect(global).toContainText(source === 'sina:global'
-          ? /数据来源：新浪财经|Source: Sina Finance/
-          : /数据来源：腾讯行情|Source: Tencent quotes/);
+        await expect(frame.locator('button.dsh-invest-home-card-source')).toHaveText(source === 'sina:global'
+          ? /新浪财经|Sina Finance/
+          : /腾讯财经|Tencent Finance/);
       }).toPass({ timeout: 15_000 });
       await global.locator('.dsh-invest-home-card-title').click();
       const globalDetail = page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('global')}"]`);
       await expect(globalDetail).toBeVisible({ timeout: 15_000 });
       await expect(globalDetail.locator('[data-home-card-detail="global"]')).toBeVisible();
       await expect(globalDetail.locator('[data-global-detail-index]')).toHaveCount(7);
-      await expect(globalDetail).toContainText(/新浪财经|腾讯行情|Sina Finance|Tencent quotes/);
+      await expect(globalDetail.locator('.dsh-invest-page-actions .dsh-invest-home-card-source')).toHaveText(/新浪财经|腾讯财经|Sina Finance|Tencent Finance/);
       await shot(page, testInfo, 'us2-global-detail');
       await page.keyboard.press('Escape');
       await expect(globalDetail).toBeHidden({ timeout: 15_000 });
@@ -363,7 +363,9 @@ test.describe('US-2 首页发现卡片', () => {
     await settleCard(page, calendar);
     await shot(page, testInfo, 'us2-calendar');
     if (await calendar.getAttribute('data-card-state') === 'ready') {
-      await expect(calendar).toContainText(/数据来源：华尔街见闻|Source: Wallstreetcn/);
+      const source = await calendar.locator('article.dsh-invest-home-card').getAttribute('data-source');
+      await expect(calendar).toContainText(source === 'forex-factory:calendar'
+        ? /数据来源：Forex Factory|Source: Forex Factory/ : /数据来源：华尔街见闻|Source: Wallstreetcn/);
       /*
        * 事件标题在上游给了原文页时就是链接:点它开新标签页,不压开卡片详情栈。
        * 上游有些条目没有 uri(前瞻/全天事件),所以按「有没有链接」决定是否点。
@@ -541,10 +543,22 @@ test.describe('US-2 首页发现卡片', () => {
      */
     const cardShot = testInfo.outputPath('us2-data-center-card.png');
     const box = await card.boundingBox();
-    if (box !== null) {
+    const viewport = page.viewportSize();
+    if (box !== null && viewport !== null) {
+      // 卡片可能在视口底部还差一行（轮询只要求 >90% 可见），clip 越出视口会直接抛错；
+      // 取卡片与视口的交集，截到完整可见的那部分。
+      const left = Math.max(0, box.x);
+      const top = Math.max(0, box.y);
+      const clip = {
+        x: left,
+        y: top,
+        width: Math.min(box.width, viewport.width - left),
+        height: Math.min(box.height, viewport.height - top),
+      };
+      if (clip.width <= 0 || clip.height <= 0) throw new Error('数据中心卡不在视口内，无法截图');
       await page.screenshot({
         path: cardShot,
-        clip: { x: box.x, y: box.y, width: box.width, height: box.height },
+        clip,
       });
       await testInfo.attach('us2-data-center-card', { path: cardShot, contentType: 'image/png' });
     }

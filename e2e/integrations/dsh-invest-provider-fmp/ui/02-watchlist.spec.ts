@@ -1,7 +1,7 @@
 /**
  * 用户故事 FMP-2：FMP 标的进自选，价格来自真实 EOD。
  *
- * 行为轨迹：打开自选 → 点「+」→ 在手动输入行写 `fmp:AAPL` → 加入
+ * 行为轨迹：打开自选 → 点「+」→ 在搜索框输入 `fmp:AAPL` → 加入
  * → 看到 FMP 的真实收盘价与涨跌幅 → 截图。
  *
  * FMP 免费订阅**没有盘中端点**(1 分钟/小时线一律 402),所以自选的最新价来自
@@ -12,7 +12,7 @@
  * @module e2e/integrations/dsh-invest-provider-fmp/02-watchlist
  */
 
-import { checkUnavailable } from '../../../support/upstream.ts';
+import { expectUnavailable } from '../../../support/upstream.ts';
 import { expect, test } from '@playwright/test';
 import { openWatchlist, resetWatchlist, surface, watchlistDocument } from '../../../support/watchlist.ts';
 
@@ -38,15 +38,19 @@ test.describe('FMP-2 自选', () => {
       const body = await response.json().catch(() => null) as { ok?: boolean; code?: string; message?: string } | null;
       return { status: response.status, code: body?.code, message: body?.message };
     });
-    if (probe.status !== 200) checkUnavailable('FMP 自选', probe.status, probe);
+    if (probe.status !== 200) {
+      expectUnavailable('FMP 自选', probe.status, probe);
+      await page.screenshot({ path: testInfo.outputPath('fmp-watchlist-restricted.png'), fullPage: true });
+      return;
+    }
 
     const panel = surface(page);
     const dialog = page.getByTestId('batch-dialog');
     await panel.getByTestId('batch-add-button').click();
     await expect(dialog).toBeVisible();
 
-    const manual = dialog.getByTestId('batch-manual-input');
-    await manual.fill('fmp:AAPL');
+    const input = dialog.getByTestId('batch-input');
+    await input.fill('fmp:AAPL');
     await dialog.getByTestId('batch-manual-add').click();
 
     // 行情是异步的:先等表格行出现真实价格,再关弹窗。

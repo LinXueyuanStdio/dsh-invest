@@ -77,7 +77,7 @@ export function investOf(value: unknown): MarketInvestService | undefined {
   const nav = asRecord(face['nav']);
   if (nav === null || typeof nav['register'] !== 'function') return undefined;
   const data = asRecord(face['data']);
-  if (data === null || typeof data['subscribe'] !== 'function') return undefined;
+  if (data === null || typeof asRecord(data['scene'])?.['subscribe'] !== 'function') return undefined;
   return value as MarketInvestService;
 }
 

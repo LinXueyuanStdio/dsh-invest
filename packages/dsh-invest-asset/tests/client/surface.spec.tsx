@@ -279,21 +279,32 @@ describe('挂载时的缓存', () => {
 });
 
 describe('持仓账目', () => {
-  it('点持仓标的把结构化目标交给核心详情入口', async () => {
+  it('持仓展示名称与代码，相同只显示一次，打开详情仍用原始标的', async () => {
     const onOpenInstrument = vi.fn();
     mounted = mount(createElement(AssetSurface, {
       localeSource: createLocaleSource(),
       settings: readySettings(),
       visible: true,
-      portfolios: fakeApi().api,
+      portfolios: fakeApi({
+        portfolios: [{
+          ...ACCOUNT_WIRE,
+          positions: [
+            { ...ACCOUNT_WIRE.positions[0], instrument: { venue: 'test', market: 'stock', ticker: '603667', name: '五洲新春' } },
+            { ...ACCOUNT_WIRE.positions[1], instrument: { venue: 'test', market: 'etf', ticker: 'sh588950', name: 'sh588950' } },
+          ],
+        }],
+        failures: [],
+      }).api,
       workspace: '/work/demo',
       onOpenInstrument,
     }));
     await settle();
     const button = mounted.query('.dsh-invest-asset-symbol-button') as HTMLElement | null;
-    expect(button).not.toBeNull();
+    expect(button?.textContent).toContain('五洲新春');
+    expect(button?.textContent).toContain('603667');
+    expect(mounted.queryAll('.dsh-invest-asset-symbol-button')[1]?.textContent).toBe('sh588950');
     await flush(() => { button?.click(); });
-    expect(onOpenInstrument).toHaveBeenCalledWith({ venue: 'binance', ticker: 'BTC/USDT' });
+    expect(onOpenInstrument).toHaveBeenCalledWith({ venue: 'test', market: 'stock', ticker: '603667' });
   });
 
   it('四列 + 副行保住数量、均价与现价,权重带百分数与条', async () => {
@@ -370,7 +381,10 @@ describe('持仓账目', () => {
             scope: { kind: 'account', accountId: 'live' },
             label: 'Test · Live',
             availableCash: 1234,
-            positions: [{ ...ACCOUNT_WIRE.positions[0], leverage: 10, margin: 600, marginMode: 'cross' }],
+            positions: [{
+              ...ACCOUNT_WIRE.positions[0], leverage: 10, margin: 600, marginMode: 'cross',
+              instrument: { ...ACCOUNT_WIRE.positions[0].instrument, name: 'Bitcoin' },
+            }],
             executor: {
               executorId: 'live:test:linear-usdt',
               pluginId: 'test',
@@ -389,6 +403,7 @@ describe('持仓账目', () => {
       await settle();
       const card = mounted.query('[data-executor-ui-slot="position"]') as HTMLElement | null;
       expect(card).not.toBeNull();
+      expect(card?.textContent).toContain('Bitcoin');
       expect(card?.textContent).toContain('10x');
       expect(card?.textContent).toContain('600.00');
       expect(card?.textContent).toContain('1,234.00');
@@ -480,16 +495,133 @@ describe('对账', () => {
 });
 
 describe('账户 / 策略切换', () => {
-  it('切到策略后 hero 不再声称权益,显示策略持仓', async () => {
+  it('同一策略的同名会话独立展开，推送后按会话 ID 保留选择，空仓不借用另一条仓位', async () => {
+    const session = (id: string): AssetPortfolio => ({
+      ...STRATEGY_WIRE, id: STRATEGY_WIRE.id + ':' + id, sessionTitle: '趋势',
+      scope: { ...STRATEGY_WIRE.scope, executorSessionId: id },
+    });
+    const first = session('es_a');
+    const second = { ...session('es_b'), positions: [], exposure: { net: 0, gross: 0 }, unrealizedPnl: 0 };
+    const source = fakeApi({ portfolios: [first, second], failures: [] });
+    const view = render(source, readySettings({ defaultSlice: 'strategy' }));
+    await settle();
+    expect(tabOf(view, DICT_EN['asset.slice.strategy']).querySelector('.dsh-invest-asset-tab-count')?.textContent).toBe('1');
+    expect(view.queryAll('.dsh-invest-asset-book-session').map(node => node.textContent)).toEqual(['es_a · 趋势', 'es_b · 趋势']);
+    expect(view.text()).toContain('SOL/USDT');
+    await flush(() => { (view.queryAll('.dsh-invest-asset-book-row')[1] as HTMLElement).click(); });
+    expect(view.text()).toContain(DICT_EN['asset.positions.empty']);
+    expect(view.text()).not.toContain('SOL/USDT');
+    await flush(() => source.emit({ portfolios: [second, first], failures: [] }));
+    expect(view.query('[aria-expanded="true"]')?.textContent).toContain('es_b');
+    await flush(() => source.emit({ portfolios: [{ ...first, realizedPnlIncomplete: true }], failures: [] }));
+    expect(view.query('.dsh-invest-asset-book-session')?.textContent).toContain('es_a');
+    expect(view.text()).toContain('SOL/USDT');
+    expect(view.text()).not.toContain('+$30.00');
+  });
+
+  it('单策略在名称下显示自身敞口、盈亏和持仓，页顶没有汇总', async () => {
     const view = render(fakeApi());
     await settle();
     await flush(() => { tabOf(view, DICT_EN['asset.slice.strategy']).click(); });
     const text = view.text();
     expect(text).toContain('BTC 动量');
     expect(text).toContain('SOL/USDT');
-    expect(text).toContain(DICT_EN['asset.hero.gross']);
+    expect(view.query('.dsh-invest-asset-hero, .dsh-invest-asset-band')).toBeNull();
+    expect(view.queryAll('.dsh-invest-asset-book .dsh-invest-asset-stat-value').map(item => item.textContent))
+      .toEqual(['$1,100.00', '+$1,100.00', '+$100.00', '+$30.00']);
+    expect(text).toContain(DICT_EN['asset.stat.gross']);
     expect(text).toContain(DICT_EN['asset.stat.unrealized']);
     expect(text).not.toContain(DICT_EN['asset.hero.equity']);
+  });
+
+  it('多个策略各自显示明细，展开、推送和切换时都不跨策略相加', async () => {
+    const second: AssetPortfolio = {
+      ...STRATEGY_WIRE, id: 'strat:second', scope: { kind: 'strategy', strategyId: 'second' },
+      label: 'Short', equity: 3200, exposure: { net: -250, gross: 250 }, realizedPnl: -12, unrealizedPnl: -8,
+      positions: [{ ...STRATEGY_WIRE.positions[0], instrument: { venue: 'test', ticker: 'TSLA/USDT' },
+        qty: -1, avgPrice: 242, markPrice: 250, notional: -250, unrealizedPnl: -8, weight: -1 }],
+    };
+    const source = fakeApi({ portfolios: [ACCOUNT_WIRE, STRATEGY_WIRE, second], failures: [] });
+    const view = render(source, readySettings({ defaultSlice: 'strategy' }));
+    await settle();
+    const noSummary = () => {
+      expect(view.query('.dsh-invest-asset-hero, .dsh-invest-asset-band, .dsh-invest-asset-recon')).toBeNull();
+      expect(view.text()).not.toContain(DICT_EN['asset.stat.concentration']);
+      expect(view.text()).not.toContain('$1,350.00');
+    };
+    noSummary();
+    const rows = view.queryAll('.dsh-invest-asset-book-row');
+    expect(rows[0]?.textContent).toContain('$1,100.00');
+    expect(rows[1]?.textContent).toContain('$250.00');
+    expect(view.text()).toContain('SOL/USDT');
+    await flush(() => { (rows[1] as HTMLElement).click(); });
+    expect(view.text()).toContain('TSLA/USDT');
+    expect(view.text()).not.toContain('SOL/USDT');
+    expect(view.query('.dsh-invest-asset-book-body')?.textContent).toContain('$3,200.00');
+    expect(view.query('.dsh-invest-asset-book-body')?.textContent).toContain('-$12.00');
+    await flush(() => source.emit({ portfolios: [ACCOUNT_WIRE, { ...second, realizedPnl: -18 }], failures: [] }));
+    noSummary();
+    expect(view.query('.dsh-invest-asset-book')?.textContent).toContain('-$18.00');
+    await flush(() => { tabOf(view, DICT_EN['asset.slice.account']).click(); });
+    expect(view.query('.dsh-invest-asset-hero-value')?.textContent).toBe('$10,500.00');
+    expect(view.query('.dsh-invest-asset-band')).not.toBeNull();
+  });
+
+  it('策略逐仓选择与账户相同的卡片，保留排序、筛选、权重和详情入口', async () => {
+    const open = vi.fn();
+    const dispose = registerExecutorUi({
+      pluginId: 'test',
+      kind: 'perp',
+      PositionCard: (props) => createElement(PositionCardFrame, {
+        ...props, provider: 'test', venue: { mark: 'T', name: 'Test', accent: '#5b9dff' },
+      }),
+    });
+    try {
+      const instrument = { venue: 'test', ticker: 'ETH/USDT:USDT', market: 'linear-usdt' };
+      const strategy = {
+        ...STRATEGY_WIRE,
+        positions: [
+          { ...STRATEGY_WIRE.positions[0], weight: 0.25, unrealizedPnl: 100 },
+          { instrument, qty: -1, avgPrice: 3200, markPrice: 3300, notional: -3300, unrealizedPnl: -100,
+            weight: -0.75, leverage: 10, marginMode: 'isolated' as const, margin: 350, liquidationPrice: 3520 },
+        ],
+        exposure: { net: -2200, gross: 4400 }, unrealizedPnl: 0,
+      };
+      const source = fakeApi({ portfolios: [strategy], failures: [] });
+      mounted = mount(createElement(AssetSurface, {
+        localeSource: createLocaleSource(), settings: readySettings(), visible: true,
+        portfolios: source.api, onOpenInstrument: open,
+      }));
+      await settle();
+      const view = mounted;
+      const cards = () => view.queryAll('[data-executor-ui-slot="position"]');
+      expect(cards()).toHaveLength(2);
+      expect(cards()[0]?.getAttribute('data-executor-ui')).toBe('test');
+      expect(cards()[0]?.getAttribute('data-pos-side')).toBe('short');
+      expect(cards()[0]?.textContent).toContain('75.0%');
+      expect(cards()[0]?.textContent).toContain('USDT');
+      expect(cards()[0]?.textContent).toContain('Isolated 10x');
+      expect(cards()[0]?.textContent).toContain('Margin (USDT)350.00');
+      expect(cards()[0]?.textContent).toContain('Liquidation price (USDT)3,520');
+      expect(cards()[0]?.textContent).not.toContain('Available margin');
+      expect(cards()[1]?.textContent).toContain('SOL/USDT');
+      expect(view.query('[data-pos-action], [data-mode], .dsh-invest-asset-table')).toBeNull();
+      await flush(() => (cards()[0] as HTMLElement).click());
+      expect(open).toHaveBeenCalledExactlyOnceWith(instrument);
+      const click = (label: string) => flush(() => {
+        (view.queryAll('button').find((node) => node.textContent === label) as HTMLElement).click();
+      });
+      await click(DICT_EN['asset.positions.sortPnl']);
+      expect(cards()[0]?.textContent).toContain('SOL/USDT');
+      await click(DICT_EN['asset.side.short']);
+      expect(cards()).toHaveLength(1);
+      expect(cards()[0]?.textContent).toContain('ETH/USDT:USDT');
+      expect(view.text()).toContain('1 / 2');
+      await flush(() => source.emit({ portfolios: [{
+        ...strategy, positions: [{ ...strategy.positions[1]!, weight: -1 }],
+      }], failures: [] }));
+      expect(cards()[0]?.textContent).toContain('100.0%');
+    } finally { dispose(); }
   });
 
   it('空分类给可断言的空态,而不是一块空白', async () => {
@@ -518,7 +650,8 @@ describe('默认切片', () => {
     const text = view.text();
     expect(text).toContain('BTC 动量');
     expect(text).toContain(DICT_EN['asset.empty.switchedToStrategy']);
-    expect(view.queryAll('.dsh-invest-asset-position')).toHaveLength(1);
+    expect(view.queryAll('[data-executor-ui-slot="position"]')).toHaveLength(1);
+    expect(view.query('.dsh-invest-asset-table')).toBeNull();
   });
 
   it('偏好策略时即使账户有数据也落在策略', async () => {
@@ -1174,5 +1307,147 @@ describe('连接交易账户', () => {
     const view = render(fakeApi());
     await settle();
     expect(view.query('[data-testid="asset-connect-account"]')).toBeNull();
+  });
+});
+
+describe('账户币种与对账归属', () => {
+  const account = (currency: string, equity: number): AssetPortfolio => ({
+    ...ACCOUNT_WIRE, id: 'acct:' + currency, label: currency + ' account', equity,
+    scope: { kind: 'account', accountId: currency },
+    executor: { executorId: currency, pluginId: 'test', venue: 'test', mode: 'live', kind: 'stock', currency },
+  });
+
+  it('每种记账币单独汇总权益与敞口，账目也标明币种', async () => {
+    const view = render(fakeApi({ portfolios: [account('CNY', 700), account('USD', 100)], failures: [] }));
+    await settle();
+    expect(view.queryAll('.dsh-invest-asset-hero-value').map((node) => node.textContent))
+      .toEqual(['700.00 CNY', '100.00 USD']);
+    expect(view.queryAll('.dsh-invest-asset-band')).toHaveLength(2);
+    expect(view.query('.dsh-invest-asset-book-figure')?.textContent).toContain('700.00 CNY');
+  });
+
+  it('两个账户只有一笔差额也要标明归属', async () => {
+    const view = render(fakeApi({ portfolios: [
+      { ...account('CNY', 700), reconciliation: [] }, account('USD', 100),
+    ], failures: [] }));
+    await settle();
+    expect(view.query('.dsh-invest-asset-recon tbody')?.textContent).toContain('USD account');
+  });
+});
+
+describe('持仓报价与账本的切换', () => {
+  function connect() {
+    let handlers: Parameters<InvestQuotesApi['subscribeRows']>[1];
+    const quotes: InvestQuotesApi = {
+      subscribeRows(_need, next) { handlers = next; return () => undefined; },
+    };
+    const props = { localeSource: createLocaleSource(), settings: readySettings(), visible: true, quotes };
+    const api = fakeApi();
+    const page = (workspace: string) => createElement(AssetSurface, { ...props, workspace, portfolios: api.api });
+    const view = mount(page('/one'));
+    mounted = view;
+    const quote = {
+      key: instrumentRefKey(ACCOUNT_WIRE.positions[0].instrument), price: 70_000, prevClose: 69_000,
+      pct: 1, chg: 1_000, providerId: 'test', asOf: Date.now(), fetchedAt: Date.now(), stale: false,
+    };
+    return { view, page, quote, stream: () => handlers };
+  }
+
+  it('换工作区时丢弃上一条订阅的价格和晚到帧', async () => {
+    const { view, page, stream, quote } = connect();
+    await settle();
+    const first = stream();
+    await flush(() => first.onQuotes([quote]));
+    expect(view.text()).toContain('Mark 70,000.00');
+    view.rerender(page('/two'));
+    await settle();
+    await flush(() => first.onQuotes([{ ...quote, price: 71_000 }]));
+    expect(view.text()).toContain('Mark 65,000.00');
+    expect(view.text()).toContain('$10,500.00');
+  });
+
+  it('报价停止时恢复账本价、权益及原时间，恢复后重新估值', async () => {
+    const { view, stream, quote } = connect();
+    await settle();
+    const time = () => view.query('.dsh-invest-asset-updated')?.textContent;
+    const ledgerTime = time();
+    await flush(() => stream().onQuotes([quote]));
+    await flush(() => stream().onStatus?.('down'));
+    expect(view.text()).toContain(DICT_EN['asset.quotes.stopped']);
+    expect(view.text()).toContain('Mark 65,000.00');
+    expect(view.text()).toContain('$10,500.00');
+    expect(time()).toBe(ledgerTime);
+    await flush(() => stream().onQuotes([quote]));
+    expect(view.text()).toContain('Mark 70,000.00');
+    expect(view.text()).not.toContain(DICT_EN['asset.quotes.stopped']);
+  });
+
+  it('过期价不能覆盖账本，行情时刻用数据时间', async () => {
+    const { view, stream, quote } = connect();
+    await settle();
+    const time = () => view.query('.dsh-invest-asset-updated')?.textContent;
+    const ledgerTime = time();
+    await flush(() => stream().onQuotes([{ ...quote, stale: true }]));
+    expect(view.text()).toContain('Mark 65,000.00');
+    expect(time()).toBe(ledgerTime);
+    expect(view.text()).toContain(DICT_EN['asset.quotes.stopped']);
+    await flush(() => stream().onQuotes([{ ...quote, asOf: ACCOUNT_WIRE.asOf }]));
+    expect(time()).toBe(ledgerTime);
+  });
+
+  it('部分过期只回退对应持仓，保留其他标的的有效报价', async () => {
+    const { view, stream, quote } = connect();
+    await settle();
+    await flush(() => stream().onQuotes([
+      quote, { ...quote, key: instrumentRefKey(ACCOUNT_WIRE.positions[1].instrument), price: 3000, stale: true },
+    ]));
+    expect(view.text()).toContain(DICT_EN['asset.quotes.partial']);
+    expect(view.text()).toContain('Mark 70,000.00');
+    expect(view.text()).toContain('Mark 2,800.00');
+  });
+
+  it('报价订阅 12 秒没有首帧时提示现价已停', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { view } = connect();
+      await settle();
+      await flush(() => { vi.advanceTimersByTime(12_000); });
+      expect(view.text()).toContain(DICT_EN['asset.quotes.stopped']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('实盘状态与打开结果的先后顺序', () => {
+  function withLive(liveSession: LiveSessionApi) {
+    mounted = mount(createElement(AssetSurface, {
+      localeSource: createLocaleSource(), settings: readySettings(), visible: true,
+      portfolios: fakeApi().api, liveSession,
+    }));
+    return mounted.query('[data-testid="asset-live-button"]') as HTMLButtonElement;
+  }
+
+  it('较早的状态读取不能将已打开的实盘改回空闲', async () => {
+    let finish!: (state: { running: boolean }) => void;
+    const button = withLive({
+      read: () => new Promise((resolve) => { finish = resolve; }),
+      open: async () => ({ ok: true, reused: false }),
+    });
+    await flush(() => button.click());
+    expect(button.dataset.state).toBe('running');
+    await flush(() => finish({ running: false }));
+    expect(button.dataset.state).toBe('running');
+  });
+
+  it('重读状态失败也要保留打开失败的弹窗', async () => {
+    const button = withLive({
+      read: async () => ({ error: 'offline' }),
+      open: async () => ({ ok: false, code: 'network', message: 'open failed', retryable: true }),
+    });
+    await settle();
+    await flush(() => button.click());
+    await settle();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('open failed');
   });
 });

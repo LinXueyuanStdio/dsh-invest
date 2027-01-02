@@ -398,7 +398,19 @@ export interface InvestRouterOptions {
       readonly market?: string;
     },
     workspace?: string,
-  ) => Promise<VenueTicker | undefined>;
+  ) => Promise<VenueTicker | QuoteUnavailable | undefined>;
+}
+
+/**
+ * quote 切面这次没读到数,而且是临时故障(上游超时/限流)。
+ *
+ * 与 `undefined` 不同:`undefined` 只说明「这条读没结果」,调用方还会回落到
+ * 旧快照;带上这个对象表示切面已经证明上游不可用,回落也没找到时就该报
+ * 可重试的上游错误,而不是「这个源没有报价能力」。
+ */
+export interface QuoteUnavailable {
+  readonly code: 'upstream-error';
+  readonly message: string;
 }
 
 /** 目录/快照/元数据/日历的读请求；都是 Router 的 unary 面。 */
@@ -900,7 +912,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
 
     async symbols(q) {
       try {
-        const result = await feed.symbols(q.venue);
+        const result = await feed.symbols(q.venue, q.market);
         const symbols = q.market === undefined
           ? result.symbols
           : result.symbols.filter((row) => row.market === q.market);
@@ -1068,26 +1080,32 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
        * 先问 `quote` 切面：声明它的源远多于声明 `snapshot` 的源（腾讯、东财、新浪、
        * ccxt、finnhub…都只有 quote）。返回 undefined/抛错才回落到旧快照。
        */
+      let unavailable: QuoteUnavailable | undefined;
       try {
         const viaQuote = await options.quotes?.({
           venue: resolution.venue.id,
           ticker: symbol,
           ...(market === undefined ? {} : { market }),
         }, options.workspace);
-        if (viaQuote !== undefined) {
+        if (viaQuote !== undefined && 'code' in viaQuote) unavailable = viaQuote;
+        else if (viaQuote !== undefined) {
           return { ok: true, data: { venue: resolution.venue.id, ticker: viaQuote }, asOf: now() };
         }
       } catch {
         // 切面失败按「没有报价」处理；下一段会给出可读的 not-covered/upstream-error。
       }
       if (feed.tickers === undefined) {
-        return fail('not-covered', `venue ${resolution.venue.id} 没有报价能力`);
+        return unavailable === undefined
+          ? fail('not-covered', `venue ${resolution.venue.id} 没有报价能力`)
+          : fail(unavailable.code, unavailable.message);
       }
       try {
         const snapshot = await feed.tickers(resolution.venue.id);
         const ticker = snapshot.tickers.find((one) => one.ticker === symbol);
         if (ticker === undefined) {
-          return fail('not-covered', `${resolution.venue.id} 的快照里没有 ${symbol}`);
+          return unavailable === undefined
+            ? fail('not-covered', `${resolution.venue.id} 的快照里没有 ${symbol}`)
+            : fail(unavailable.code, unavailable.message);
         }
         return { ok: true, data: { venue: resolution.venue.id, ticker }, asOf: snapshot.asOf };
       } catch (error) {

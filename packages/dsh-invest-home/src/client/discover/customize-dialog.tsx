@@ -15,7 +15,8 @@
  * @module dsh-invest-home/client/discover/customize-dialog
  */
 
-import { createElement, useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { createElement, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import { Button, Modal, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { HomeCardView } from '../../shared/cards.ts';
 import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../host/registry.ts';
@@ -26,6 +27,7 @@ import { DICT_ZH, type DictKey } from '../i18nZh.ts';
 /** 弹窗 props。 */
 export interface CustomizeDialogProps {
   readonly open: boolean;
+  readonly initialId?: string;
   /** 当前布局;`undefined` 表示还没收到首帧(只读)。 */
   readonly snapshot: HomeLayoutSnapshot | undefined;
   /** 标题;缺省用字典里的「自定义首页」。 */
@@ -138,6 +140,12 @@ export function CustomizeDialog(props: CustomizeDialogProps): ReactElement {
     setDraft((current) => mergeDraft(current, snapshot));
   }, [open, snapshot]);
 
+  const initialRow = useRef<HTMLDivElement>(null);
+  const ready = draft !== undefined && snapshot?.status !== 'unavailable';
+  useEffect(() => {
+    if (open && ready) initialRow.current?.scrollIntoView?.({ block: 'center' });
+  }, [open, ready, props.initialId]);
+
   const unavailable = snapshot === undefined || snapshot.status === 'unavailable';
   const readOnly = unavailable || busy;
 
@@ -247,6 +255,8 @@ export function CustomizeDialog(props: CustomizeDialogProps): ReactElement {
           key: row.id,
           className: 'dsh-invest-home-customize-row',
           'data-card-id': row.id,
+          'data-initial': props.initialId === row.id || undefined,
+          ref: props.initialId === row.id ? initialRow : undefined,
         },
         createElement('span', { className: 'dsh-invest-home-customize-row-title' }, title),
         createElement(Switch, {
@@ -261,14 +271,14 @@ export function CustomizeDialog(props: CustomizeDialogProps): ReactElement {
           'aria-label': interpolate(t('cards.customize.up'), { title }),
           disabled: readOnly || index === 0,
           onClick: () => { move(row.id, -1); },
-        }, '↑'),
+        }, createElement(ArrowUp, { size: 14, 'aria-hidden': true })),
         createElement('button', {
           type: 'button',
           className: 'dsh-invest-home-customize-row-action',
           'aria-label': interpolate(t('cards.customize.down'), { title }),
           disabled: readOnly || index === draft.rows.length - 1,
           onClick: () => { move(row.id, 1); },
-        }, '↓'),
+        }, createElement(ArrowDown, { size: 14, 'aria-hidden': true })),
         createElement('button', {
           type: 'button',
           className: 'dsh-invest-home-customize-row-span',

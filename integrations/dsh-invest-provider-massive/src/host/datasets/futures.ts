@@ -1,6 +1,7 @@
 /** 期货 dataset：产品、合约、交易时间表、快照、逐笔、报价与交易所。 */
 
 import {
+  booleanParam,
   dateParam,
   integerParam,
   massiveId,
@@ -58,7 +59,7 @@ export function futuresDatasets(): readonly MassiveDatasetSpec[] {
         return {
           ...(productCode === undefined ? {} : { product_code: productCode }),
           ...(ticker === undefined ? {} : { ticker }),
-          ...(typeof params['active'] === 'boolean' ? { active: params['active'] } : {}),
+          active: booleanParam(params, 'active'),
           limit: integerParam(params, 'limit', { min: 1, max: 1000, fallback: 100 }),
         };
       },

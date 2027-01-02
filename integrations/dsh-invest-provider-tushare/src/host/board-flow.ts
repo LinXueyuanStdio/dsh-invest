@@ -33,15 +33,15 @@ export function createBoardFlow(options: DatasetOptions = {}): DatasetProvider {
       limit: { type: 'number', description: '1–100' },
     },
     classifyError: error => error instanceof TushareError && error.code !== 'bad-args' ? error.code : undefined,
-    async read({ port, params }) {
+    async read({ port, params, signal, workspace }) {
       const query = boardQuery(params);
       if (!query) throw new TushareError('not-covered', 'Unsupported board type or period');
-      const token = await resolveToken(options);
+      const token = await resolveToken({ ...options, workspaceRoot: workspace ?? options.workspaceRoot });
       if (!token) throw missingTokenError();
       const { boardType, period, limit } = query;
       const content_type = types[boardType];
       const table = await latestTradingRows(client, port, {
-        api: 'moneyflow_ind_dc', token, params: { content_type }, now: options.now,
+        api: 'moneyflow_ind_dc', token, signal, params: { content_type }, now: options.now,
       });
       const day = table.rows[0]?.trade_date;
       if (typeof day !== 'string' || !/^\d{8}$/.test(day)) throw new TushareError('not-covered', 'No board data');

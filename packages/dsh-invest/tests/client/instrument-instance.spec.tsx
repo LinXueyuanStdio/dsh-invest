@@ -5,7 +5,9 @@
 import { describe, expect, test, vi } from 'vitest';
 import { act, createElement, type ReactNode } from 'react';
 import type { DetailApi } from '../../src/client/detail-api.ts';
+import { createInstrumentDetailFace } from '../../src/client/instrument/global.ts';
 import { createInstrumentDetailInstance } from '../../src/client/instrument/instance.tsx';
+import { InstrumentDetailOverlay } from '../../src/client/instrument/overlay.tsx';
 import {
   createNeedBus,
   installNeedBus,
@@ -236,18 +238,27 @@ describe('createInstrumentDetailInstance', () => {
   test('modal 的 Esc 走 onBack', async () => {
     const { deps: d } = deps();
     const onBack = vi.fn();
-    const instance = createInstrumentDetailInstance(d, {
-      target: { venue: 'binance', ticker: 'BTCUSDT' },
-      visible: true,
-      modal: true,
-      onBack,
+    const face = createInstrumentDetailFace({
+      templates: d.templates,
+      slots: d.slots,
+      ensureSession: async () => true,
+      createInstance: (options) => createInstrumentDetailInstance(d, {
+        ...options,
+        onBack: () => { onBack(); options.onBack?.(); },
+      }),
     });
-    const view = render(instance);
-    await settle();
-    await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
-    expect(onBack).toHaveBeenCalled();
-    view.unmount();
-    instance.dispose();
+    await face.open({ venue: 'binance', ticker: 'BTCUSDT' });
+    const view = mount(createElement(InstrumentDetailOverlay, { face }));
+    try {
+      const dialog = document.querySelector('[role="dialog"]');
+      expect(dialog).not.toBeNull();
+      await flush(() => { dialog?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      expect(onBack).toHaveBeenCalledTimes(1);
+      expect(face.isOpen()).toBe(false);
+    } finally {
+      view.unmount();
+      face.global()?.dispose();
+    }
   });
 
   test('header 价格来自 ticker，未到达时用 quoteHint', async () => {

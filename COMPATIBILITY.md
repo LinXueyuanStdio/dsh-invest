@@ -3,6 +3,46 @@
 本插件与宿主、与各个可选服务之间的**边界**,以及每条边界的证据。只记别的文件
 没有承载的**决定**与**限制**;代码能自证的不重复。
 
+## 应用插件的 1.x 兼容约定
+
+核心 1.0.0 与工作台 1.1.0 起，应用独立声明最低核心版本。工作台通过
+`dependencies` 安装核心，插件通过 `peerDependencies` 复用同一份核心。
+新应用在仓内写 `workspace:^1.0.0`，开发依赖仍写 `workspace:*`。
+发布前核对 tarball 的 peer 范围。需要新版必选接口时再提高下限。
+
+- 1.x 保留 `invest` 服务名、`nav.register`、`pages.register`、`data.scene` 的
+  `subscribe/peek/refresh`、host 的 `provideScene/provideSceneBinding/provideDataset`
+  以及注册和订阅返回的清理函数。已有调用的必填参数与数据语义保持兼容。
+- 新能力先检查服务及其方法是否存在。浏览器半的 `features` 表示支持的能力，
+  实际部署仍可能缺少数据面。`version` 仅用于诊断。场景载荷按场景版本匹配。
+- 「世界」和「产业链」只从核心导入类型。浏览器半通过 `ctx.invest.colorScheme`
+  读取涨跌配色，`getSnapshot()` 返回引用稳定的 `{ scheme, up, down }`，
+  `subscribe(notify)` 返回退订函数。旧核心缺少服务时观察页面根元素的
+  `data-dsh-invest-color-scheme` 标记。已有应用仍可使用原客户端导出。
+- 产业链 host 通过 `investMarket.catalog()` 读取目录。目录可以晚到，
+  指数成分另需 `investReads.dataset`，主营与公告另需 `investReads.detail`。
+  取数服务卸载时，两项业务分别撤销，目录与场景继续可用。
+- 「世界」和「产业链」支持 `>=0.17.0 <0.23.0 || ^1.0.0`，其余现有插件保留
+  `^0.22.0 || ^1.0.0`。组件有自己的依赖，核心范围不保证数据源已安装。
+- 整批 latest 发布对比上一个正式核心 tag，跳过目录与内联配色模块均未变且没有其他包依赖的独立应用。
+  单独更新时使用 `--only`。缺少历史时保留完整打包检查。
+- 运行 `node scripts/release/check-app-compat.mjs` 可用本地的 `v0.17.0` 和
+  `v0.22.0` 标签做双向挂载检查。测试使用当前安装的依赖和模拟网络帧，
+  只替换核心或两个应用的源码。完整安装与真实页面验证仍由发布工作流负责。
+
+### 检查公共 API
+
+在仓库根运行 `pnpm --filter dsh-invest run check:api`。该命令先生成声明，再用
+TypeScript 从 npm 包的五个公开代码入口编译 [1.0 基线](packages/dsh-invest/api)。
+核心构建也执行这一步。缺少导出、运行时导出改成纯类型、移除已有服务成员，
+或让 [插件调用](packages/dsh-invest/api/plugin-contract.ts) 的参数和返回值不再兼容时，编译会指出对应入口或调用。
+
+导出清单保护名称和导出种类，签名检查覆盖上述插件调用。新增接口允许通过。
+承诺长期支持新接口时，把名称及典型调用补入基线，保留已有用例。场景数据含义、
+订阅行为和清理时机仍由运行时测试检查。
+
+## DSH 宿主历史验证
+
 最后核对于 **2026-12-30**。核心 `0.21.0` / 工作台 `1.0.13` 的验证目标为
 `@deepseek-ai/dsh@0.4.0-rc.2`。该宿主要求 Node.js `^24.22.3 || >=26.13.1`，
 本地以 `24.22.3` 启动宿主。对比上游 `dsh-v0.4.0-rc.1` 与 `dsh-v0.4.0-rc.2`，
@@ -295,17 +335,16 @@ workbench,发起更新的组件会连同 state 一起消失。
    与 `src/**`。
 6. **没有格式化闸门**。`lint.yml` 跑 oxlint(`type-aware`)与 jscpd,只守「新问题不增加」;
    没有 prettier / biome 之类的排版检查。
-7. **存储 domain 的契约仍是结构化重述**(`src/host/storage/shape.ts` / `face.ts`):
-   不 `import { defineDomain }`,而是重述 `DomainSpec` / `DomainTableSpec` 的形状并
-   自己校验。D-17 已把「用户数据走 storageDomain」这条路线**裁定退役**(改存工作区 /
-   全局文件,按设计裁定 D-17),
-   但代码**尚未撤除**:`src/index.ts` 仍动态注入 `storageDomain`,`/health.storage`
-   仍回报三态;撤除是 D-17 的落地待办,重述层在撤除前保留。
-   - **风险与边界**:宿主对记录 schema 的唯一交互是 `tableSpec.valueSchema.parse(raw)`,
-     所以需要的运行期面只有 `parse`。这是当前 checkout 的实测事实,不是承诺 ——
-     若宿主改成 `safeParse` 或做 `instanceof` 判定,本层会失效。
-   - **缓解**:`selfCheckDomain` 在模块加载期做往返自检,抓「类型加了字段、校验器
-     忘了加」这类静默丢数据;接口漂移的探测点只有 `open()` 之后的第一次读写。
+7. **核心旧域与健康检查**。核心不再打开 `dsh_invest`，不读取、迁移或删除旧记录。
+   随包发布的变更日志已列出 `/health.storage`，「我的 → 诊断与日志」仍显示并复制
+   `storage.state`。核心 `apply` 注册的 `/dsh-invest/health` 和根路径保留四个字段，
+   固定为 `state: 'uninitialized'`、`persistent: false`、`storageError: null`、
+   `lastWriteError: null`，表示未尝试打开旧域。监控端不应再等待它变成 `ready`。
+   直接调用包根导出的 `createInvestHandler(prefs, storageStatus?, extras?)` 时，
+   仍由第二个参数提供状态，省略时响应不含 `storage`。
+   - 图表和自选的读写结果以各自的文件路由为准，不能从旧域状态推断。
+   - 宿主 `storageDomain` 仍供 `dsh-invest-schedule` 打开独立的
+     `dsh_invest_schedule`。该服务缺席时，自动化任务写路由返回 503。
 
 ## 8 · 手动核对记录
 

@@ -70,6 +70,7 @@ export interface JsonRequestOptions {
   readonly gate?: TokenGate;
   readonly bucket: MassiveBucket;
   readonly kind?: 'catalog';
+  readonly signal?: AbortSignal;
 }
 
 /**
@@ -79,7 +80,16 @@ export interface JsonRequestOptions {
  * @throws MassiveError 非 2xx、限流或传输失败。
  */
 export async function requestJson(options: JsonRequestOptions): Promise<unknown> {
-  await options.gate?.take(options.bucket, options.kind);
+  const release = await options.gate?.take(options.bucket, options.kind, options.signal);
+  try {
+    options.signal?.throwIfAborted();
+    return await fetchOnce(options);
+  } finally {
+    release?.();
+  }
+}
+
+async function fetchOnce(options: JsonRequestOptions): Promise<unknown> {
   let response: Awaited<ReturnType<FetchJsonLike>>;
   try {
     response = await options.fetch(options.url, {
@@ -119,6 +129,7 @@ export async function callMassive(options: {
   readonly gate?: TokenGate;
   readonly bucket: MassiveBucket;
   readonly kind?: 'catalog';
+  readonly signal?: AbortSignal;
   readonly supplied?: Readonly<Record<string, string>> | undefined;
 }): Promise<unknown> {
   const key = await resolveKey({ ...options.auth, supplied: options.supplied });
@@ -128,6 +139,7 @@ export async function callMassive(options: {
     url: options.url,
     key,
     bucket: options.bucket,
+    signal: options.signal,
     ...(options.gate === undefined ? {} : { gate: options.gate }),
     ...(options.kind === undefined ? {} : { kind: options.kind }),
   });

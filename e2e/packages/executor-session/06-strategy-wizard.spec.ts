@@ -7,7 +7,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openTrading, unique } from '../../support/trading.ts';
+import { openTrading, pickWizardSymbols, unique } from '../../support/trading.ts';
 
 /** 截图用:host 的深浅色由 html/body 的属性驱动,切换后等一帧让 CSS 变量生效。 */
 async function setTheme(page: import('@playwright/test').Page, dark: boolean): Promise<void> {
@@ -92,6 +92,13 @@ test.describe('US-8 创建策略向导', () => {
       await setTheme(page, false);
       await publicGroup.click();
     }
+    await wizard.getByTestId('wizard-source-search').fill('binance');
+    const binance = wizard.getByTestId('wizard-source-group-binance');
+    await expect(binance.getByRole('checkbox')).toHaveCount(3);
+    await binance.getByTestId('wizard-source-binance:linear-usdt').check();
+    await binance.getByTestId('wizard-source-binance:inverse-btc').check();
+    await expect(binance.getByTestId('wizard-source-binance:spot')).not.toBeChecked();
+    await page.screenshot({ path: testInfo.outputPath('us8-binance-markets.png') });
     await wizard.getByTestId('wizard-next').click();
 
     // 第 3 步:单选风控规则 + 硬上限;默认人类审批。
@@ -100,6 +107,11 @@ test.describe('US-8 创建策略向导', () => {
     await expect(wizard.getByTestId('wizard-max-order')).toBeVisible();
     await expect(wizard.getByTestId('wizard-max-position')).toHaveValue('3000');
     await expect(wizard.getByTestId('wizard-max-daily-loss')).toHaveValue('500');
+    const symbols = [
+      { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
+      { venue: 'binance', market: 'inverse-btc', ticker: 'BTC/USD:BTC' },
+    ];
+    await pickWizardSymbols(page, symbols, testInfo.outputPath('us8-symbol-search.png'));
     await page.screenshot({ path: testInfo.outputPath('us8-4-risk.png') });
     await wizard.getByTestId('wizard-next').click();
 
@@ -116,13 +128,20 @@ test.describe('US-8 创建策略向导', () => {
     await expect(wizard.getByTestId('wizard-step-title')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us8-5-small.png') });
     await page.setViewportSize({ width: 1440, height: 900 });
+    const saved = page.waitForResponse((response) =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/trading/strategies'));
     await wizard.getByTestId('wizard-create').click();
+    expect(await (await saved).json()).toMatchObject({
+      value: { riskRuleConfig: { limits: { symbolAllowlist: symbols } } },
+    });
 
     // 成功后向导关闭,列表重读并出现新行(slug 是 id 的一部分,行里同时有名字)。
     await expect(wizard).toBeHidden({ timeout: 20_000 });
     const row = page.locator('.dsh-invest-strategy-row').filter({ hasText: name }).first();
     await expect(row).toBeVisible({ timeout: 20_000 });
     await expect(row).toContainText(/Wizard Strategy|wizard-strategy-/i);
+    await expect(row).toContainText(/USDⓈ-M perpetual|U 本位永续/);
+    await expect(row).toContainText(/COIN-M perpetual|币本位永续/);
     await page.screenshot({ path: testInfo.outputPath('us8-strategy-wizard.png'), fullPage: true });
   });
 });

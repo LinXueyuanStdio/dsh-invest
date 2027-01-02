@@ -16,7 +16,7 @@ describe('公告、电话会与 AI dataset', () => {
   });
 
   it('电话会列表与单篇', async () => {
-    const fake = portOf(() => ({ status: 200, body: {} }));
+    const fake = portOf(() => ({ status: 200, body: { transcripts: [], transcript: [] } }));
     await byId('finnhub:transcript-list').read(ctxOf({ ticker: 'AAPL' }, fake.port));
     expect(fake.calls[0]!.url).toBe(`${BASE}/stock/transcripts/list?symbol=AAPL`);
     await byId('finnhub:transcript').read(ctxOf({ id: 't-1' }, fake.port));
@@ -31,7 +31,7 @@ describe('公告、电话会与 AI dataset', () => {
   });
 
   it('电话会直播窗口可空', async () => {
-    const fake = portOf(() => ({ status: 200, body: {} }));
+    const fake = portOf(() => ({ status: 200, body: { event: [] } }));
     await byId('finnhub:earnings-call-live').read(ctxOf({}, fake.port));
     expect(fake.calls[0]!.url).toBe(`${BASE}/stock/earnings-call-live`);
   });

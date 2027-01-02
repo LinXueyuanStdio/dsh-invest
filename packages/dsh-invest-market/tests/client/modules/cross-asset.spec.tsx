@@ -4,7 +4,7 @@
  * @module dsh-invest-market/tests/client/modules/cross-asset
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { CrossAssetStrip } from '../../../src/client/components/modules/cross-asset.tsx';
 import { createLocaleSource, DICT_EN } from '../../../src/client/i18n.ts';
@@ -29,7 +29,7 @@ function quote(id: string, price: number, previousClose: number, change: number)
   };
 }
 
-function mountStrip(options: { readonly errors?: Record<string, unknown> } = {}): {
+function mountStrip(options: { readonly errors?: Record<string, unknown>; onOpenInstrument?: () => void } = {}): {
   readonly view: Mounted;
   readonly callsOf: (id: string) => number;
 } {
@@ -43,6 +43,7 @@ function mountStrip(options: { readonly errors?: Record<string, unknown> } = {})
   }, options.errors === undefined ? {} : { errors: options.errors });
   const view = mount(createElement(CrossAssetStrip, {
     data: fake.api,
+    onOpenInstrument: options.onOpenInstrument,
     nonce: 0,
     localeSource: createLocaleSource(),
   }));
@@ -59,11 +60,33 @@ describe('CrossAssetStrip', () => {
     expect(view.text()).toContain('18.23');
     expect(view.text()).toContain('Dollar index');
     expect(view.text()).toContain('99.12');
-    // 美债 10Y：收益率带 %，变化按百分点显示。
+    // 美债 10Y：收益率带 %，变化按基点显示。
     expect(view.text()).toContain('4.12%');
-    expect(view.text()).toContain('+0.03pp');
+    expect(view.text()).toContain('+3 bp');
     expect(view.text()).toContain('WTI crude');
     expect(view.text()).toContain('COMEX gold');
+  });
+
+  it('六格直接打开各自的标的详情并携带报价', async () => {
+    const onOpenInstrument = vi.fn();
+    const { view } = mountStrip({ onOpenInstrument });
+    mounted = view;
+    await flush();
+    for (const [id, venue, ticker, price] of [
+      ['vix', 'cboe', 'VIX', 18.23],
+      ['dxy', 'sina.index.world', 'DINIW', 99.12],
+      ['us10y', 'cboe', 'TNX', 4.12],
+      ['wti', 'sina.futures', 'cl', 68.4],
+      ['brent', 'sina.futures', 'oil', 72.3],
+      ['gold', 'sina.futures', 'gc', 3795.42],
+    ] as const) {
+      const button = view.query('[data-asset="' + id + '"]') as HTMLButtonElement;
+      await flush(() => button.click());
+      expect(onOpenInstrument).toHaveBeenLastCalledWith(expect.objectContaining({
+        venue, ticker, template: 'market:index', price,
+      }));
+    }
+    expect(onOpenInstrument).toHaveBeenCalledTimes(6);
   });
 
   it('新浪四格带各自的 asset 参数，VIX / 10Y 不带', async () => {

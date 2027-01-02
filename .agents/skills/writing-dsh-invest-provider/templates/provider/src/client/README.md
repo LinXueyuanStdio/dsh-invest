@@ -6,7 +6,7 @@
 | 文件 | 演示什么 | 对应指南 |
 |---|---|---|
 | `index.tsx` | 浏览器半入口：动态注入 + 三处首页注册 + 详情 tab | [页面与 tab](https://docs.dsh-invest.com/page-tabs) |
-| `home-tab.tsx` | 首页 tab：`invest.data` 订阅、四态、`active` 门控 | 技能 writing-dsh-invest-provider 的首页分册 |
+| `home-tab.tsx` | 首页 tab：`data.scene` 快照与订阅、旧值提示、重试、`active` 门控 | 技能 writing-dsh-invest-provider 的首页分册 |
 | `home-card.tsx` | 首页卡片的组件与详情（**不取数**） | 技能 writing-dsh-invest-provider 的首页分册 |
 | `detail-tab.tsx` | 标的详情 tab：注册、`when`、`ctx.market` | [页面与 tab](https://docs.dsh-invest.com/page-tabs) |
 

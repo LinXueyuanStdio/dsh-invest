@@ -4,7 +4,7 @@ import { formatAmount, formatPct } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
 import type { BoardFlowPayload, BoardFlowRow } from '../../market-data.ts';
 import type { OpenInstrumentTarget } from '../../types.ts';
-import { boardTargetOf } from '../../instrument-target.ts';
+import { boardAction } from '../../instrument-target.ts';
 import { EmptyState, listOf } from './shared.tsx';
 
 export function SectorHeatmap(props: {
@@ -21,18 +21,17 @@ export function SectorHeatmap(props: {
     .map(row => flow ? { ...row, changePct: row?.mainPct } : row)
     .filter((row): row is BoardFlowRow & { changePct: number } => Number.isFinite(row?.changePct))
     .sort((a, b) => b.changePct - a.changePct);
-  const { plot, visible } = useFlowPlot(rows, row => row.mainNet, t, locale);
+  const { plot, visible } = useFlowPlot(rows, row => row.mainNet, t, locale, 'sector');
   if (!rows.length) return <EmptyState t={t} closed={closed} />;
   const turnover = props.value.weight === 'turnover';
   const peak = flow ? 15 : 3;
   const cells = rows.filter((_, i) => flow || preview || visible(i)).map(row => {
-    const target = boardTargetOf(flow || props.value.period !== 'today' ? { code: row.code, name: row.name } : row);
     const weight = turnover ? row.amount : row.mainNet;
     return {
       id: row.code, board: row.code, name: row.name, value: formatPct(row.changePct),
       change: row.changePct, peak, net: weight,
       detail: weight === undefined ? undefined : formatAmount(weight, locale),
-      onClick: onOpenInstrument && target ? () => onOpenInstrument(target) : undefined,
+      onClick: boardAction(!flow && props.value.period === 'today' ? row : { code: row.code, name: row.name }, onOpenInstrument),
     };
   });
   return <>

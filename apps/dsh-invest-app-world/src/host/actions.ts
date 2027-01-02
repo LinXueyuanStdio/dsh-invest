@@ -1,5 +1,5 @@
 /**
- * 世界的宿主动作：`world.focus` / `world.compare`。
+ * 世界的宿主动作：`world.focus`。
  *
  * 它们不读数据：只把人的意图（看哪个国家 / 指标 / 年份 / 对比）变成一条页面栈的
  * 自动展示请求。真正的数值仍由浏览器通过 `invest.data` 订阅。
@@ -8,7 +8,6 @@ import type { ActionRegistry, InvestAction } from 'dsh-invest';
 import { WORLD_LENSES, type WorldLensId } from '../shared/metrics.ts';
 import type { WorldFocus } from '../shared/contracts.ts';
 import {
-  WORLD_ACTION_COMPARE,
   WORLD_ACTION_FOCUS,
   WORLD_PAGE_KIND,
 } from '../shared/world.ts';
@@ -43,11 +42,11 @@ function textArg(record: Record<string, unknown>, key: string, max: number): str
   return text;
 }
 
-function countriesArg(record: Record<string, unknown>, key: string, min: number): readonly string[] | undefined {
+function countriesArg(record: Record<string, unknown>, key: string): readonly string[] | undefined {
   const value = record[key];
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) failure(`${key} 必须是国家代码数组。`);
-  if (value.length < min || value.length > 3) failure(`${key} 需要 ${min}–3 个国家。`);
+  if (value.length > 3) failure(`${key} 最多支持 3 个国家。`);
   const out: string[] = [];
   for (const one of value) {
     if (typeof one !== 'string' || one.trim() === '' || one.trim().length > 64) {
@@ -62,7 +61,7 @@ function focusOf(value: unknown): WorldFocus {
   const record = recordOf(value);
   if (record === undefined) failure('参数必须是 JSON 对象。');
   const country = textArg(record, 'country', 64);
-  const indicator = textArg(record, 'indicator', 64);
+  const indicator = textArg(record, 'indicatorCode', 64);
   if (indicator !== undefined && !/^[A-Za-z0-9_.-]+$/.test(indicator)) {
     failure('indicator 必须是单个 World Bank 指标代码（如 NY.GDP.PCAP.CD）。');
   }
@@ -81,7 +80,7 @@ function focusOf(value: unknown): WorldFocus {
     else if (/^\d{4}$/.test(yearText)) year = yearText;
     else failure('year 必须是四位年份或 latest。');
   }
-  const compare = countriesArg(record, 'compare', 0);
+  const compare = countriesArg(record, 'compare');
   return {
     ...(country === undefined ? {} : { country }),
     ...(indicator === undefined ? {} : { indicator }),
@@ -92,8 +91,12 @@ function focusOf(value: unknown): WorldFocus {
   };
 }
 
-function focusResult(focus: WorldFocus): { readonly focus: WorldFocus } {
-  return { focus };
+function worldParams({ indicatorCode, ...focus }: Record<string, unknown>) {
+  return { ...focus, ...(indicatorCode ? { indicator: indicatorCode } : {}) };
+}
+
+function focusResult({ indicator, ...focus }: WorldFocus) {
+  return { focus: { ...focus, ...(indicator && { indicatorCode: indicator }) } };
 }
 
 interface WorldViewRequest {
@@ -107,7 +110,7 @@ function revealOf(result: unknown): WorldViewRequest | undefined {
   if (focus === undefined) return undefined;
   return {
     kind: WORLD_PAGE_KIND,
-    params: focus as Record<string, unknown>,
+    params: worldParams(focus as Record<string, unknown>),
     title: '世界',
   };
 }
@@ -116,7 +119,7 @@ const FOCUS_ARGS = {
   type: 'object',
   properties: {
     country: { type: 'string', description: '国家 ISO3 / ISO2 或中英文名称，如 CHN / China / 中国' },
-    indicator: { type: 'string', description: 'World Bank WDI 指标代码，如 NY.GDP.PCAP.CD；省略则保持当前指标' },
+    indicatorCode: { type: 'string', description: 'World Bank WDI 指标代码，如 NY.GDP.PCAP.CD；省略则保持当前指标' },
     lens: {
       type: 'string',
       enum: WORLD_LENSES.map((one) => one.id),
@@ -133,30 +136,13 @@ const FOCUS_ARGS = {
   },
 };
 
-const COMPARE_ARGS = {
-  type: 'object',
-  properties: {
-    countries: {
-      type: 'array',
-      items: { type: 'string' },
-      minItems: 2,
-      maxItems: 3,
-      description: '要比较的 2–3 个国家（ISO3 / ISO2 / 名称）',
-    },
-    indicator: { type: 'string', description: 'World Bank WDI 指标代码；省略则保持当前指标' },
-    mode: { type: 'string', enum: ['level', 'change'], description: 'level = 指标水平；change = 年度变化' },
-    year: { type: 'string', description: '四位年份如 2024；latest 或不传 = 各国最新可用' },
-  },
-  required: ['countries'],
-};
-
 /** 把世界页的动作注册进宿主动作表；返回一次性撤销器。 */
 export function registerWorldActions(registry: ActionRegistry): () => void {
   const disposers: Array<() => void> = [];
   const hint = typeof (registry as unknown as { describe?: unknown }).describe === 'function'
     ? (registry as unknown as { describe(id: string, text: string): () => void }).describe(
       'world',
-      '世界页：真实发展指标着色的地球；world.focus 定位国家 / 指标，world.compare 并排比较 2–3 个国家。',
+      '世界页：真实发展指标着色的地球；world.focus 定位国家 / 指标，compare 传入 2–3 个国家可并排比较。',
     )
     : undefined;
   if (hint !== undefined) disposers.push(hint);
@@ -174,28 +160,8 @@ export function registerWorldActions(registry: ActionRegistry): () => void {
     },
     reveal: (result) => revealOf(result),
   };
-  const compare: InvestAction = {
-    name: WORLD_ACTION_COMPARE,
-    side: 'host',
-    class: 'display',
-    title: '把 2–3 个国家放进世界页的对照表',
-    args: COMPARE_ARGS,
-    idempotency: 'pure',
-    timeoutMs: 10_000,
-    async run(args) {
-      const record = recordOf(args);
-      if (record === undefined) failure('参数必须是 JSON 对象。');
-      const countries = countriesArg(record, 'countries', 2);
-      if (countries === undefined) failure('countries 必填。');
-      const rest = focusOf({ ...record, country: countries[0], compare: countries });
-      return focusResult(rest);
-    },
-    reveal: (result) => revealOf(result),
-  };
-
   try {
     disposers.push(registry.register(focus));
-    disposers.push(registry.register(compare));
   } catch (error) {
     for (const dispose of disposers.splice(0).reverse()) {
       try {

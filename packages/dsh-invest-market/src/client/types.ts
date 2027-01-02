@@ -14,7 +14,10 @@ import type {
   InvestHistoryApi,
   InvestNavEntry,
   InvestPagesApi,
+  InvestWorkbenchServiceLike,
 } from 'dsh-invest/client/service';
+import type { PredictionVenue } from '../shared/prediction-scenes.ts';
+import type { TopicFilter } from './components/topic-shelf.tsx';
 import type { DictKey, LocaleSource } from './i18n.ts';
 
 /** 语言快照。 */
@@ -41,12 +44,15 @@ export interface MarketInvestService {
   readonly features: readonly string[];
   readonly data: InvestDataApi;
   readonly nav: MarketNav;
+  readonly onboarding?: Partial<InvestWorkbenchServiceLike['onboarding']>;
   /** 标的详情面；旧宿主可能没有，缺了只让卡片不可点/没有成分股 tab。 */
   readonly instrumentDetail?: InstrumentDetailFace;
   /** 核心的页面栈（D-18）；旧宿主可能没有，缺了详情退回窗口级浮层。 */
   readonly pages?: InvestPagesApi;
   /** 行情历史面（spark / trends）；旧宿主可能没有，缺了保留载荷缓存。 */
   readonly history?: InvestHistoryApi;
+  readonly sceneSelection?: InvestWorkbenchServiceLike['sceneSelection'];
+  readonly preferences?: InvestWorkbenchServiceLike['preferences'];
 }
 
 /** 浏览器半的 ctx 最小切面。 */
@@ -111,8 +117,14 @@ export interface CategoryMeta {
   readonly datasets: readonly string[];
 }
 
+export interface PredictionRoute {
+  venue: PredictionVenue;
+  topic: TopicFilter;
+}
+
 /** 一个分类页收到的环境。 */
 export interface MarketTabProps {
+  readonly onPrediction?: (route: PredictionRoute) => void;
   readonly data: InvestDataApi;
   readonly localeSource: LocaleSource;
   /** 一键刷新的 nonce：变化时每页重新订阅自己的 dataset。 */

@@ -29,7 +29,9 @@ interface TickerCache {
 /** 模块级缓存：整个进程共用一份（详情与 dataset 都走它）。 */
 let cached: TickerCache | undefined;
 /** 并发读共用一次请求。 */
-let flight: Promise<ReadonlyMap<string, string> | undefined> | undefined;
+const LIMITED = Symbol('SEC ticker map rate limit');
+type TickerResult = ReadonlyMap<string, string> | typeof LIMITED | undefined;
+let flight: Promise<TickerResult> | undefined;
 
 /**
  * 丢掉进程内缓存。
@@ -90,17 +92,18 @@ export function parseTickerMap(body: unknown): ReadonlyMap<string, string> | und
  * 取映射表；命中 24h 缓存就不再请求。
  * @param fetchJson - 宿主出站面。
  * @param url - 映射表地址（测试/镜像可换）。
- * @returns 映射表；拉取失败且无缓存时 undefined。
+ * @returns 映射表、限流标志，或普通失败且无缓存时的 undefined。
  */
 export async function tickerMap(
   fetchJson: DetailFetchJson,
   url: string = CIK_MAP_URL,
-): Promise<ReadonlyMap<string, string> | undefined> {
+): Promise<TickerResult> {
   if (cached !== undefined && Date.now() - cached.at < CIK_MAP_TTL_MS) return cached.map;
   if (flight !== undefined) return flight;
   flight = (async () => {
     try {
       const response = await fetchJson(url, { headers: { ...REQUEST_HEADERS } });
+      if (response.status === 429) return LIMITED;
       if (response.status < 200 || response.status >= 300) return undefined;
       const map = parseTickerMap(response.body);
       if (map !== undefined) cached = { at: Date.now(), map };
@@ -122,6 +125,7 @@ export async function tickerMap(
 export type CikLookup =
   | { readonly kind: 'found'; readonly cik: string }
   | { readonly kind: 'missing' }
+  | { readonly kind: 'rate-limited' }
   /** 映射表本身没读到，与「这家公司不存在」不同。 */
   | { readonly kind: 'failed' };
 
@@ -148,7 +152,7 @@ export function lookupCik(
  * @param ticker - 已规范化的大写 ticker。
  * @param fetchJson - 宿主出站面。
  * @param url - 映射表地址（测试/镜像可换）。
- * @returns 三态结果；`missing` 才是「上游没有这家公司」。
+ * @returns 仅 missing 表示上游没有这家公司。
  */
 export async function resolveCik(
   ticker: string,
@@ -156,6 +160,7 @@ export async function resolveCik(
   url?: string,
 ): Promise<CikLookup> {
   const map = await tickerMap(fetchJson, url);
+  if (map === LIMITED) return { kind: 'rate-limited' };
   if (map === undefined) return { kind: 'failed' };
   const cik = lookupCik(map, ticker);
   return cik === undefined ? { kind: 'missing' } : { kind: 'found', cik };

@@ -2135,7 +2135,16 @@ export function createVelaController(
               await waitModel(() => handle.setProps(study.props as never));
             }
           }
-          const context = await handle.context(['plots', 'warnings', 'barIndex', 'variables']);
+          let context = await handle.context(['plots', 'warnings', 'barIndex', 'variables']);
+          /*
+           * Vela 在整批 bars 替换时先停掉会话、稍后重跑,`ready` 之后可能正好落在这个
+           * 空档里(context 返回 null)。空上下文重试一小会儿,别把瞬时的会话空档报成
+           * 「图表执行上下文不可用」。
+           */
+          for (let attempt = 0; !context && attempt < 40 && currentCell().chart === chart; attempt += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 250));
+            context = await handle.context(['plots', 'warnings', 'barIndex', 'variables']);
+          }
           if (!context || currentCell().chart !== chart) throw new Error('图表执行上下文不可用');
           const plots = Object.entries(context.plots).map(([title, points]) => ({
             title, values: points.map(({ value }) => typeof value === 'boolean' || typeof value === 'string'

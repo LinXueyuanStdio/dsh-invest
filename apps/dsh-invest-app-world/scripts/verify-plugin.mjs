@@ -2,6 +2,7 @@
  * 包清单与打包内容验证。
  */
 import { execFileSync } from 'node:child_process';
+import { pnpmCommand } from '../../../scripts/release/process.mjs';
 import { readFile } from 'node:fs/promises';
 
 const failures = [];
@@ -26,7 +27,7 @@ check(pkg.exports?.['./locale/*.json'] === './locale/*.json', 'exports["./locale
 const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
 check(patch.includes('dsh-invest-app-world'), 'cordis.patch.yml 里的 insert 用完整包名');
 const peers = pkg.peerDependencies ?? {};
-check(String(peers['dsh-invest'] ?? '').startsWith('workspace:'), 'peerDependencies 用 workspace 协议依赖核心');
+check(peers['dsh-invest'] === 'workspace:>=0.17.0 <0.23.0 || ^1.0.0', '核心 peer 覆盖 0.17 至 0.22 系列和 1.x');
 check(pkg.license === 'MIT', `清单 license 是 MIT（${pkg.license}）`);
 
 const screenshots = await readFile(new URL('../screenshots.json', import.meta.url), 'utf8');
@@ -44,7 +45,8 @@ check(
 console.log('打包内容:');
 let files = null;
 try {
-  const raw = execFileSync('pnpm', ['pack', '--dry-run', '--json'], {
+  const [pnpm, ...args] = pnpmCommand();
+  const raw = execFileSync(pnpm, [...args, 'pack', '--dry-run', '--json'], {
     encoding: 'utf8', maxBuffer: 32 << 20,
   });
   const parsed = JSON.parse(raw);

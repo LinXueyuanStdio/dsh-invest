@@ -1,9 +1,8 @@
 /**
- * indicator.* 与 executor.indicator_attach。
+ * indicator.* 与 executor.attach_indicator。
  */
 
 import { mkdtemp, rm } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -24,7 +23,6 @@ async function setup(): Promise<{ registry: IndicatorActionRegistry; store: Retu
   dirs.push(dir);
   const store = createIndicatorStore({
     file: join(dir, 'indicators.sqlite'),
-    env: { DSH_E2E_ALLOW_LOOPBACK_SOURCES: '1', DSH_INVEST_INDICATOR_OFFICIAL_INDEX: fileURLToPath(new URL('../fixtures/official/index.json', import.meta.url)) } as NodeJS.ProcessEnv,
   });
   stores.push(store);
   const actions = new Map<string, CandidateAction>();
@@ -41,15 +39,15 @@ describe('指标库 Agent 动作', () => {
     const { registry } = await setup();
     const search = registry.get('indicator.search');
     expect(search).toBeDefined();
-    const result = await search!.run({ q: 'ema', limit: 5 }) as { items: { id: string; title: string }[] };
+    const result = await search!.run({ query: 'ema', limit: 5 }) as { items: { indicatorId: string; title: string }[] };
     expect(result.items.length).toBeGreaterThan(0);
     const get = registry.get('indicator.get');
-    const source = await get!.run({ id: result.items[0]!.id }) as { source: string; sourceHash: string };
+    const source = await get!.run({ indicatorId: result.items[0]!.indicatorId }) as { source: string; sourceHash: string };
     expect(source.source).toContain('//@version=6');
     expect(source.sourceHash).toHaveLength(64);
   });
 
-  it('executor.indicator_attach 复用 script.write 并带来源 hash', async () => {
+  it('executor.attach_indicator 复用 script.write 并带来源 hash', async () => {
     const { registry, store } = await setup();
     const id = store.saveMy({
       title: 'E2E 挂载', family: 'trend', overlay: true, pine: '//@version=6\nplot(close)', scope: 'global',
@@ -63,20 +61,20 @@ describe('指标库 Agent 动作', () => {
       name: 'executor.submit', side: 'host', title: 'submit', args: {}, idempotency: 'mutable',
       run: submit,
     });
-    const attach = registry.get('executor.indicator_attach');
+    const attach = registry.get('executor.attach_indicator');
     const result = await attach!.run({ executorSessionId: 'es_1', indicatorId: id }) as {
-      attached: boolean; name: string; scriptId?: string; digest?: string; chars?: number;
+      attached: boolean; scriptName: string; scriptId?: string; digest?: string; chars?: number;
     };
     expect(result.attached).toBe(true);
-    expect(result.name).toBe('E2E 挂载');
+    expect(result.scriptName).toBe('E2E 挂载');
     expect(result).toMatchObject({ scriptId: 'scr_1', digest: 'd1', chars: 7 });
     expect(submit).toHaveBeenCalledWith(expect.objectContaining({
-      executorSessionId: 'es_1', name: 'script.write', target: expect.objectContaining({ kind: 'compose' }),
-      args: expect.objectContaining({ indicatorId: id, title: 'E2E 挂载', script: '//@version=6\nplot(close)' }),
+      executorSessionId: 'es_1', actionName: 'script.write', target: expect.objectContaining({ kind: 'compose' }),
+      actionArgs: expect.objectContaining({ indicatorId: id, title: 'E2E 挂载', script: '//@version=6\nplot(close)' }),
     }), undefined);
   });
 
-  it('indicator.attach_strategy 写策略模板而不是会话', async () => {
+  it('strategy.attach_indicator 写策略模板而不是会话', async () => {
     const { registry, store } = await setup();
     const id = store.saveMy({
       title: '策略指标', family: 'trend', overlay: true, pine: '//@version=6\nplot(close)', scope: 'global',
@@ -86,7 +84,7 @@ describe('指标库 Agent 动作', () => {
       name: 'strategy.signal.set', side: 'host', title: 'set', args: {}, idempotency: 'mutable',
       run: setSignal,
     });
-    const attach = registry.get('indicator.attach_strategy');
+    const attach = registry.get('strategy.attach_indicator');
     const result = await attach!.run({ strategyId: 'st_1', indicatorId: id }) as { attached: boolean; strategyId: string };
     expect(result).toMatchObject({ attached: true, strategyId: 'st_1' });
     expect(setSignal).toHaveBeenCalledWith(expect.objectContaining({
@@ -107,8 +105,8 @@ describe('指标库 Agent 动作', () => {
       name: 'executor.submit', side: 'host', title: 'submit', args: {}, idempotency: 'mutable',
       run: async () => ({}),
     });
-    const attach = registry.get('executor.indicator_attach');
-    await expect(attach!.run({ executorSessionId: 'es_1', indicatorId: id, plot: 'missing' }))
+    const attach = registry.get('executor.attach_indicator');
+    await expect(attach!.run({ executorSessionId: 'es_1', indicatorId: id, plotId: 'missing' }))
       .rejects.toMatchObject({ code: 'plot-not-found' });
   });
 });

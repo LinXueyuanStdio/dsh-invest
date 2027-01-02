@@ -322,6 +322,7 @@ export function apply(ctx: ClientCtx): void {
     return createElement(LazyWatchlistSurface, {
       ctx,
       scope,
+      seat: props.seat ?? 'tab',
       // 保活页面切走后容器是 0×0:面板自己的可见性观察会停表、停订阅、暂停详情。
       visible: true,
       localeSource,
@@ -371,23 +372,25 @@ export function apply(ctx: ClientCtx): void {
    * 会话面板的「自选」区：宿主 `ui-session-panel` 声明这个列表席。旧宿主没有它时
    * `slots.inject` 等不到回调，只少这一块，不影响自选页与工作台。
    */
+  const panelView = {
+    id: WATCHLIST_PANEL_SECTION_ID,
+    order: WATCHLIST_PANEL_SECTION_ORDER,
+    label: () => translateWith(localeSource, 'panel.watch.title'),
+  };
+  const WatchlistPanelEntry = (props: Record<string, unknown>): ReactElement => {
+    const invest = useSyncExternalStore(investHolder.subscribe, investHolder.getSnapshot, investHolder.getSnapshot);
+    const content = createElement(WatchlistPanelSection, {
+      ...(props as unknown as WatchPanelSectionProps),
+      localeSource, settings, investSource: investHolder,
+      openWatchlist: openTab, openInstrument: openWatchlistInstrument,
+    });
+    const View = invest?.sessionPanel?.View;
+    return View ? createElement(View, { id: panelView.id, session: props }, content) : content;
+  };
   ctx.effect(() => {
     if (entrySeated(slots, SESSION_PANEL_SECTION_SLOT, WATCHLIST_PANEL_SECTION_ID)) return undefined;
     return slots.inject(SESSION_PANEL_SECTION_SLOT, () => slots.register(
-      {
-        name: SESSION_PANEL_SECTION_SLOT,
-        id: WATCHLIST_PANEL_SECTION_ID,
-        order: WATCHLIST_PANEL_SECTION_ORDER,
-        label: () => translateWith(localeSource, 'panel.watch.title'),
-      },
-      (props: Record<string, unknown>) => createElement(WatchlistPanelSection, {
-        ...(props as unknown as WatchPanelSectionProps),
-        localeSource,
-        settings,
-        investSource: investHolder,
-        openWatchlist: openTab,
-        openInstrument: openWatchlistInstrument,
-      }),
+      { name: SESSION_PANEL_SECTION_SLOT, ...panelView }, WatchlistPanelEntry,
     ));
   }, 'dsh-invest-watchlist: session panel');
 
@@ -542,6 +545,13 @@ export function apply(ctx: ClientCtx): void {
     investHolder.set(invest);
     setWatchlistHistory(invest.history);
     const disposers: Array<() => void> = [];
+    if (invest.sessionPanel) {
+      try {
+        disposers.push(invest.sessionPanel.register(panelView));
+      } catch (error) {
+        log.warn(`自选会话面板设置注册被拒:${String(error)}`);
+      }
+    }
     if (invest.features.includes('windowType') && !windowOwners.has(invest)) {
       windowOwners.add(invest);
       try {

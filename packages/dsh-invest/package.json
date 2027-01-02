@@ -2,7 +2,7 @@
   "name": "dsh-invest",
   "description": "DSH 插件:在官方右侧栏提供「dsh-invest」投资全生命周期工作台(发现·研究·交易) | DSH plugin: an investment life-cycle workbench in the official right sidebar.",
   "icon": "icon.svg",
-  "version": "0.21.1",
+  "version": "1.0.0",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -25,6 +25,11 @@
       "types": "./lib/identity.d.ts",
       "import": "./lib/identity.js",
       "default": "./lib/identity.js"
+    },
+    "./actions": {
+      "types": "./lib/actions.d.ts",
+      "import": "./lib/actions.js",
+      "default": "./lib/actions.js"
     },
     "./testing": {
       "types": "./lib/testing.d.ts",
@@ -64,6 +69,7 @@
     "lib/client.js",
     "lib/identity.js",
     "lib/testing.js",
+    "lib/actions.js",
     "lib/**/*.d.ts",
     "locale/*.json",
     "cordis.patch.yml",
@@ -93,7 +99,8 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "node scripts/build.mjs && node scripts/build-types.mjs",
+    "build": "node scripts/build.mjs && pnpm run check:api",
+    "check:api": "node scripts/build-types.mjs && tsc -p tsconfig.api.json",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.tests.json",
     "test": "vitest run",
     "test:watch": "vitest",

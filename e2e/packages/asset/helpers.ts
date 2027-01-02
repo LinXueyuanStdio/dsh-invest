@@ -74,12 +74,13 @@ export interface PortfoliosMock {
 export async function mockPortfolios(
   page: Page,
   initial: unknown,
-  options: { readonly pushOnSubscribe?: boolean } = {},
+  options: { readonly pushOnSubscribe?: boolean; readonly holdQuotes?: boolean } = {},
 ): Promise<PortfoliosMock> {
   let frame = initial;
   let failure: PortfoliosMockError | undefined;
   let subscribes = 0;
   const ids = new Set<string>();
+  const heldQuotes = new Set<string>();
   let pushTo: ((id: string) => void) | undefined;
   await page.routeWebSocket(/\/dsh-invest\/mux(?:\?|$)/, (ws) => {
     const server = ws.connectToServer();
@@ -105,6 +106,19 @@ export async function mockPortfolios(
         return;
       }
       const id = typeof decoded?.id === 'string' ? decoded.id : undefined;
+      /*
+       * 版面用例不该被实时行情改掉 markPrice：quotes 订阅只回 ack、不推帧，
+       * 持仓继续用组合帧里的 notional。其它故事不打开这个开关，照常走真宿主。
+       */
+      if (options.holdQuotes === true && decoded?.ch === 'sub' && decoded.kind === 'quotes' && id !== undefined) {
+        heldQuotes.add(id);
+        ws.send(JSON.stringify({ ch: 'ack', id, mode: 'stream' }));
+        return;
+      }
+      if (id !== undefined && heldQuotes.has(id)) {
+        if (decoded?.ch === 'unsub') heldQuotes.delete(id);
+        return;
+      }
       if (decoded?.ch === 'sub' && decoded.kind === 'portfolios' && id !== undefined) {
         if (!ids.has(id)) {
           ids.add(id);

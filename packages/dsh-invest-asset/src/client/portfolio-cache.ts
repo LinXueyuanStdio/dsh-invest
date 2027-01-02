@@ -20,7 +20,7 @@ export interface CachedPortfolios {
 }
 
 /** 键里带版本:形状变了就换前缀,不让旧值当成新格式读。 */
-const KEY_PREFIX = 'dsh-invest-asset:portfolios:v2:';
+const KEY_PREFIX = 'dsh-invest-asset:portfolios:v3:';
 
 function keyOf(workspace: string | undefined): string {
   return `${KEY_PREFIX}${workspace ?? ''}`;
@@ -102,6 +102,7 @@ function instrumentOf(value: unknown): boolean {
   const row = value as Record<string, unknown>;
   if (typeof row['venue'] !== 'string' || row['venue'] === '') return false;
   if (typeof row['ticker'] !== 'string' || row['ticker'] === '') return false;
+  if (row['name'] !== undefined && typeof row['name'] !== 'string') return false;
   if (row['market'] !== undefined && typeof row['market'] !== 'string') return false;
   return true;
 }

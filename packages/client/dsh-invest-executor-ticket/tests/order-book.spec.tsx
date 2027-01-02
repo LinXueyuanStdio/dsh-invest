@@ -215,7 +215,9 @@ it('groups the symbol and quote above the order form and book', () => {
 });
 
 it('shows the form name on a cold catalog and the latest trade above a one-sided spread', () => {
+  const onChange = vi.fn();
   const props = formTicketProps({
+    onChange,
     draft: { instrument: '600022', qty: '100', price: '10' },
     book: [{ price: '10.12', qty: '100', side: 'bid' }],
     subscribeTicker: (_venue: string, _symbol: string, _market: string, push: (tick: { last: number; changePct: number }) => void) => {
@@ -227,6 +229,8 @@ it('shows the form name on a cold catalog and the latest trade above a one-sided
   expect(view.query('.dsh-invest-ticket-symbol-name')?.textContent).toBe('山东钢铁');
   expect(view.query('.dsh-invest-ticket-symbol-code')?.textContent).toBe('600022');
   expect(view.query('[data-ob-mid]')?.textContent).toContain('最新10.23价差 —');
+  act(() => (view.query('[data-ob-mid] button') as HTMLButtonElement).click());
+  expect(onChange).toHaveBeenLastCalledWith({ ...props.draft, price: '10.23' });
   view.unmount();
 });
 

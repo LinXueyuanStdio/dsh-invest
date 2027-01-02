@@ -147,6 +147,18 @@ export function createFlowOrders<Book extends object>(options: {
       order.status = 'canceled';
       return true;
     },
+    pending(book: Book) {
+      return list(book).filter(order => order.status === 'open');
+    },
+    cancelMatching(book: Book, matches: (symbol: string) => boolean) {
+      const ids: string[] = [];
+      for (const order of list(book)) {
+        if (order.status !== 'open' || !matches(order.intent.instrument.ticker)) continue;
+        order.status = 'canceled';
+        ids.push(order.intent.clientOrderId);
+      }
+      return ids;
+    },
     state(book: Book) {
       return list(book).map(({ queue, ...order }) => ({ ...order, ...queueFields(queue) }));
     },

@@ -89,7 +89,7 @@ test.describe('US-43 聊天页 header 的执行会话入口', () => {
     await page.getByRole('button', { name: /收起右侧边栏|Collapse right sidebar/i }).first().click();
     await expect(page.locator('[data-rightbar-collapsed]')).toHaveCount(1, { timeout: 10_000 });
     /*
-     * agent 的 `auto_open_path` 可能还留着一次待完成的 `ui.ensure`，它会在面板收起
+     * agent 的 `autoOpenPath` 可能还留着一次待完成的 `ui.ensure`，它会在面板收起
      * 之后又把面板打开。等一拍再确认一次，截图才是真的收起状态。
      */
     await page.waitForTimeout(1_500);

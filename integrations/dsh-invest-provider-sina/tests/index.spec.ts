@@ -34,6 +34,7 @@ describe('apply', () => {
       'sina:etf-quotes',
       'sina:a-share-movers',
       'sina:index-constituents',
+      'sina:board-members',
       'sina:option-chain',
       'sina:adjust-factor',
       'sina:lockup',
@@ -49,6 +50,12 @@ describe('apply', () => {
       'sina:hk-losers',
       'sina:hk-movers',
       'sina:futures-movers',
+      'sina:world-fx',
+      'sina:world-extra',
+      'sina:futures-closes',
+      'sina:signal-minutes',
+      'sina:reverse-repo-closes',
+      'sina:board-quote',
     ]);
     for (const dispose of disposers) dispose();
     expect(datasets).toEqual([]);
@@ -68,6 +75,17 @@ describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑
       },
     } as unknown as InvestHostCtx;
     apply(ctx);
+    const adapters = (bindings as import('dsh-invest').SceneBinding[]).filter((one) => one.adapt);
+    expect(adapters).toHaveLength(18);
+    for (const { scene, source, adapt } of adapters) {
+      const key = source === 'sina:futures-movers' ? 'quotes' : 'rows';
+      const label = `${source} → ${scene}`;
+      for (const bad of [{ unrelated: true }, null, { [key]: {} }, { [key]: [{ unrelated: true }] }]) {
+        expect(() => adapt!(bad), label).toThrow();
+      }
+      // 成交额加权榜必须有可用成交额，其余映射允许显式空数组。
+      if (scene !== 'market:sector-flow') expect(() => adapt!({ [key]: [] }), label).not.toThrow();
+    }
     expect(bindings).toEqual(expect.arrayContaining([
       { scene: 'market:global', sceneVersion: 1, source: 'sina:global', plugin: name },
       expect.objectContaining({ scene: 'market:cross-asset:dxy', sceneVersion: 1, source: 'sina:cross-asset', plugin: name }),
@@ -107,7 +125,17 @@ describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑
     ]));
     expect(bindings).toContainEqual(expect.objectContaining({ scene: 'market:hk-movers', source: 'sina:hk-movers' }));
     expect(bindings).toContainEqual(expect.objectContaining({ scene: 'market:hotspots', source: 'sina:hotspots' }));
-    expect(bindings).toHaveLength(48);
+    expect(bindings).toHaveLength(56);
+    for (const scene of ['instrument:board-members', 'instrument:board-quote']) {
+      const binding = (bindings as import('dsh-invest').SceneBinding[]).find(one => one.scene === scene)!;
+      expect(binding.supports!({ params: { board: 'gn_TOPCon' } })).toBe(true);
+      expect(binding.supports!({ params: { board: 'BK0475' } })).toBe(false);
+    }
+    for (const id of ['signal-minutes', 'reverse-repo-closes']) {
+      expect(bindings).toContainEqual(expect.objectContaining({ scene: 'market:' + id, source: 'sina:' + id, sceneVersion: 1 }));
+    }
+    expect(bindings).toContainEqual(expect.objectContaining({ scene: 'market:futures-closes', source: 'sina:futures-closes' }));
+    expect(bindings).toContainEqual(expect.objectContaining({ scene: 'market:world-fx', source: 'sina:world-fx' }));
     const boards = bindings.filter(b => b.scene === 'market:sector-flow') as import('dsh-invest').SceneBinding[];
     expect(boards.map(b => b.source)).toEqual(['sina:sector-boards', 'sina:concept-boards']);
     for (const [i, boardType] of ['industry', 'concept'].entries()) {
@@ -149,7 +177,7 @@ describe('apply venue 注册', () => {
       },
     } as unknown as InvestHostCtx;
     apply(ctx);
-    expect(manifests.map((one) => one.id)).toEqual(['sina.cn', 'sina.cn.etf', 'sina.cn.index', 'sina.futures']);
+    expect(manifests.map((one) => one.id)).toEqual(['sina.cn', 'sina.cn.etf', 'sina.cn.index', 'sina.board', 'sina.futures', 'sina.index.world']);
     expect(manifests[0]?.plugin).toBe(name);
     expect(manifests.find((one) => one.id === 'sina.cn.etf')?.assetClass).toBe('etf');
     expect(manifests.find((one) => one.id === 'sina.cn.index')?.assetClass).toBe('index');

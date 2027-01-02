@@ -27,6 +27,7 @@ import type { FeedBar, FetchJson, VenueSymbol } from './index.ts';
 
 /** 一次上游请求的初始化面(`fetch` 的子集)。 */
 export interface VenueInit {
+  timeoutMs?: number;
   method?: string;
   headers?: Record<string, string>;
   body?: string;
@@ -227,7 +228,7 @@ export interface Venue {
    */
   bars?(query: VenueQuery, ports: { readonly fetchJson: FetchJson }): Promise<readonly FeedBar[]>;
   /** SDK 型源的标的枚举;与 `symbolsRequest`/`parseSymbols` 二选一。 */
-  symbols?(ports: { readonly fetchJson: FetchJson }): Promise<readonly VenueSymbol[]>;
+  symbols?(ports: { readonly fetchJson: FetchJson }, market?: string): Promise<readonly VenueSymbol[]>;
   lookupSymbol?(market: string, ticker: string, ports: { readonly fetchJson: FetchJson }): Promise<VenueSymbol | undefined>;
   /**
    * SDK 型源的错误分类(可选)。

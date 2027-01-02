@@ -234,9 +234,44 @@ describe('版本', () => {
     if (!parsed.ok) expect(parsed.message).toContain('不覆盖');
   });
 
-  it('旧版本(1/2)与坏版本 → invalid,并说明已废弃', () => {
+  it('v2 用结构化字段优先补齐标的,保留合约代码、分组和用户设置', () => {
+    const base = { groupId: DEFAULT_GROUP_ID, order: 0, addedAt: 1 };
+    const raw = docRaw({
+      schemaVersion: 2, revision: 9, custom: true,
+      labels: { 'tencent:600519': { code: '600519', name: '贵州茅台', market: 'TENCENT', updatedAt: 1 } },
+      items: [
+        { ...base, id: 'a', instrumentId: 'tencent:600519', pinned: true, note: '长期', tags: ['白酒'] },
+        { ...base, id: 'b', instrumentId: 'CCXT.BYBIT:linear-usdt:BTC/USDT:USDT', origin: 'dynamic' },
+        { ...base, id: 'c', instrumentId: 'old:ABC', provider: 'new', ticker: 'XYZ', market: 'spot', name: '名称' },
+        { ...base, id: 'd', instrumentId: 'ANT/USDT:USDT', quoteId: 'ccxt.bybit:ANT/USDT:USDT' },
+      ],
+    });
+    const parsed = parseWatchlist(raw);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.doc).toMatchObject({ schemaVersion: 3, revision: 9, custom: true, groups: raw.groups, view: raw.view });
+    expect(parsed.doc).not.toHaveProperty('labels');
+    expect(parsed.doc.items).toEqual([
+      { ...base, id: 'a', venue: 'tencent', ticker: '600519', name: '贵州茅台', pinned: true, note: '长期', tags: ['白酒'] },
+      { ...base, id: 'b', venue: 'ccxt.bybit', market: 'linear-usdt', family: 'perp', ticker: 'BTC/USDT:USDT', origin: 'dynamic' },
+      { ...base, id: 'c', venue: 'new', ticker: 'XYZ', market: 'spot', family: 'spot', name: '名称' },
+      { ...base, id: 'd', venue: 'ccxt.bybit', ticker: 'ANT/USDT:USDT' },
+    ]);
+    expect(raw).toHaveProperty('labels');
+    expect(parseWatchlist(parsed.doc)).toEqual({ ok: true, doc: parsed.doc });
+  });
+
+  it('v2 迁移前检查行情字段,迁移后检查身份冲突', () => {
+    const base = { id: 'a', groupId: DEFAULT_GROUP_ID, order: 0, addedAt: 1, instrumentId: 'cn:1' };
+    expectInvalid(docRaw({ schemaVersion: 2, labels: { 'cn:1': { price: 1 } } }), '行情字段');
+    expectInvalid(docRaw({ schemaVersion: 2, labels: [] }), 'labels');
+    expectInvalid(docRaw({ schemaVersion: 2, labels: { 'cn:1': { name: 123 } } }), 'labels');
+    expectInvalid(docRaw({ schemaVersion: 2, items: [base, { ...base, id: 'b', instrumentId: 'CN:1' }] }), '重复');
+  });
+
+  it('v1 与坏版本 → invalid', () => {
     expectInvalid({ schemaVersion: 1 }, '已废弃');
-    expectInvalid({ schemaVersion: 2 }, '已废弃');
+    expectInvalid({ schemaVersion: 2 });
     expectInvalid({ schemaVersion: 0 });
     expectInvalid({});
     expectInvalid({ schemaVersion: '2' });

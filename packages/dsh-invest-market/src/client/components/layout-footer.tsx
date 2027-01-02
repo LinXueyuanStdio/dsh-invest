@@ -8,12 +8,12 @@
  * @module dsh-invest-market/client/components/layout-footer
  */
 
-import { useState, type ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
 import { LayoutGrid } from 'lucide-react';
 import type { LocaleSource } from '../i18n.ts';
 import { PAGE_MODULES } from '../module-prefs.ts';
 import { useLocale } from './modules/shared.tsx';
-import { SettingsDialog } from './settings-dialog.tsx';
+import { OpenSettings } from './settings-dialog.tsx';
 
 /** 底部入口的入参。 */
 export interface LayoutFooterProps {
@@ -30,7 +30,7 @@ export interface LayoutFooterProps {
 export function LayoutFooter(props: LayoutFooterProps): ReactNode {
   const { pageKey, localeSource } = props;
   const { t } = useLocale(localeSource);
-  const [open, setOpen] = useState(false);
+  const customize = useContext(OpenSettings);
   if (PAGE_MODULES[pageKey] === undefined) return null;
   return (
     <footer className="dsh-invest-market-layout-footer">
@@ -38,17 +38,11 @@ export function LayoutFooter(props: LayoutFooterProps): ReactNode {
         type="button"
         className="dsh-invest-market-layout-customize"
         data-testid="market-customize"
-        onClick={() => { setOpen(true); }}
+        onClick={() => customize({ pageKey })}
       >
         <LayoutGrid size={14} aria-hidden="true" />
         {t('layout.customize')}
       </button>
-      <SettingsDialog
-        open={open}
-        onClose={() => { setOpen(false); }}
-        pageKeys={[pageKey]}
-        localeSource={localeSource}
-      />
     </footer>
   );
 }

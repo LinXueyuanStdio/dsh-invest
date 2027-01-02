@@ -132,7 +132,10 @@ describe('参数校验', () => {
     [{ symbol: 'AA PL', concept: 'NetIncomeLoss' }, 'symbol'],
     [{ symbol: 'AAPL', concept: 'Net Income Loss' }, 'concept'],
     [{ symbol: 'AAPL', concept: 'NetIncomeLoss', taxonomy: 'US-GAAP' }, 'taxonomy'],
-  ])('bad-args：%o（%s）', (params, _label) => {
+  ])('bad-args：%o（%s）且不查询 CIK', async (params, _label) => {
+    const { provider, fetchJson, calls } = xbrl();
+    await expect(provider.read(readContext(params, fetchJson))).rejects.toMatchObject({ code: 'bad-args' });
+    expect(calls).toHaveLength(0);
     expect(() => paramsOf(params)).toThrowError(DatasetError);
     try {
       paramsOf(params);
@@ -148,6 +151,14 @@ describe('参数校验', () => {
 });
 
 describe('read', () => {
+  it('保留空单位序列，拒绝非空但日期或数值全坏的单位序列', async () => {
+    const params = { symbol: 'AAPL', concept: 'NetIncomeLoss' };
+    const empty = xbrl({ conceptBody: { units: { USD: [] } } });
+    await expect(empty.provider.read(readContext(params, empty.fetchJson))).resolves.toMatchObject({ points: [] });
+    const bad = xbrl({ conceptBody: { units: { USD: [{ val: 1 }, { end: '2026-01-01' }] } } });
+    await expect(bad.provider.read(readContext(params, bad.fetchJson))).rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
   it('ticker → CIK → companyconcept；解析出 tag/label/unit 与尾部点', async () => {
     const { provider, calls, fetchJson } = xbrl();
     const payload = await provider.read(readContext({ symbol: 'AAPL', concept: 'NetIncomeLoss' }, fetchJson)) as unknown as XbrlPayload;
@@ -217,6 +228,14 @@ describe('read', () => {
     const payload = parseConcept(conceptBody(), 'AAPL', '0000320193', 'NetIncomeLoss', 40);
     const point = payload?.points.find((one) => one.date === '2025-12-27');
     expect(point).toEqual({ date: '2025-12-27', value: 42123000000 });
+  });
+
+  it('代码表 429 使并发等待者一起收到限流，冷却期不再请求', async () => {
+    const limited = xbrl({ tickersStatus: 429 });
+    const read = () => limited.provider.read(readContext({ symbol: 'AAPL', concept: 'Assets' }, limited.fetchJson));
+    await Promise.all([read(), read()].map(result => expect(result).rejects.toMatchObject({ code: 'rate-limited' })));
+    await expect(read()).rejects.toMatchObject({ code: 'rate-limited' });
+    expect(limited.calls).toHaveLength(1);
   });
 
   it('404 → not-covered；429 → rate-limited；5xx → upstream-error', async () => {

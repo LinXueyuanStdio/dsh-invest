@@ -19,7 +19,7 @@ describe('cboe manifest', () => {
     expect(manifest.markets).toHaveLength(1);
     const market = manifest.markets[0]!;
     expect(market.family).toBe('stock');
-    expect(market.display).toEqual({ zh: 'Cboe 波动率指数', en: 'Cboe volatility indices' });
+    expect(market.display).toEqual({ zh: 'Cboe 指数', en: 'Cboe indices' });
     expect(market.clock?.timezone).toBe('America/New_York');
     expect(market.clock?.sessions).toEqual([{ open: '09:30', close: '16:00' }]);
   });

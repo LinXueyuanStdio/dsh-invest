@@ -654,6 +654,13 @@ export const ASSET_CSS = `
   font-variant-numeric: tabular-nums;
 }
 
+.dsh-invest-asset-book-session {
+  color: var(--asset-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
 .dsh-invest-asset-book-colhead {
   display: grid;
   grid-template-columns: var(--asset-book-cols);
@@ -920,8 +927,18 @@ export const ASSET_CSS = `
   min-width: 0;
   font-family: var(--dsw-alias-font-mono, ui-monospace, SFMono-Regular, monospace);
   font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-asset-symbol-name {
+  font-family: system-ui, sans-serif;
+  font-weight: 500;
+}
+
+.dsh-invest-asset-symbol-code {
+  color: var(--asset-muted);
+  font-size: 11px;
 }
 
 .dsh-invest-asset-symbol-button {

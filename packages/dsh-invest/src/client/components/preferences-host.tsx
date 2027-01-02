@@ -61,7 +61,8 @@ export function PreferencesHost({ t, seat, api, settingsApi, trading }: Preferen
 
   if (preferences === undefined || !snapshot.open || snapshot.seat !== seat) return null;
   return createElement(SettingsDialog, {
-    key: snapshot.tab,
+    key: JSON.stringify([snapshot.tab, snapshot.providerId]),
+    initialProviderId: snapshot.providerId,
     t,
     initialTab: snapshot.tab,
     ...(settingsApi === undefined ? {} : { api: settingsApi }),

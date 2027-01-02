@@ -76,6 +76,20 @@ const LEGACY_MODULE_IDS: Readonly<Record<string, string>> = {
   'c.losers': 'crypto.losers',
 };
 
+// 旧布局中的一张组合卡在原位展开，沿用其开关。首次编辑后只保存独立卡片。
+const SPLIT_MODULES: Readonly<Record<string, readonly CardId[]>> = {
+  'a-share.pulse': ['a-share.breadth', 'a-share.turnover'],
+  'global.movers': ['global.usGainers', 'global.usLosers', 'global.hkGainers', 'global.hkLosers'],
+  'global.flows': ['global.goldPositions', 'global.etfFlows'],
+  'global.liquidity': ['global.overnight', 'global.shibor', 'global.bondSpread'],
+  'global.crypto': ['global.coins', 'global.cryptoStats'],
+  'global.inventory': ['global.metalPositions', 'global.metalStocks'],
+  'hk.movers': ['hk.gainers', 'hk.losers'],
+  'hk.valuation': ['hk.hsi', 'hk.hstech'],
+  'us.movers': ['us.gainers', 'us.losers'],
+  'us.valuation': ['us.spx', 'us.ixic'],
+};
+
 /** 读存储时的 id 规范化。 */
 function canonicalModuleId(id: string): string {
   return LEGACY_MODULE_IDS[id] ?? id;
@@ -89,9 +103,43 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
       modules: [
         { id: 'global.cross-asset', titleKey: 'section.crossAsset' },
         { id: 'global.heat', titleKey: 'heat.world' },
-        { id: 'global.indices', titleKey: 'section.globalIndices' },
         { id: 'global.futures', titleKey: 'section.indexFutures' },
-        { id: 'global.movers', titleKey: 'section.globalMovers' },
+        { id: 'global.rank', titleKey: 'world.rank' },
+        { id: 'global.events', titleKey: 'world.events' },
+        { id: 'global.breadth', titleKey: 'world.breadth' },
+        { id: 'global.sectors', titleKey: 'world.sectors' },
+        { id: 'global.usGainers', titleKey: 'movers.usGainers' },
+        { id: 'global.usLosers', titleKey: 'movers.usLosers' },
+        { id: 'global.hkGainers', titleKey: 'movers.hkGainers' },
+        { id: 'global.hkLosers', titleKey: 'movers.hkLosers' },
+        { id: 'global.tech', titleKey: 'world.tech' },
+        { id: 'global.chinaStocks', titleKey: 'world.chinaStocks' },
+        { id: 'global.earnings', titleKey: 'world.earnings' },
+        { id: 'global.clock', titleKey: 'world.clock' },
+        { id: 'global.indices', titleKey: 'section.globalIndices' },
+        { id: 'global.holidays', titleKey: 'world.holidays' },
+        { id: 'global.compare', titleKey: 'world.compare' },
+        { id: 'global.risk', titleKey: 'world.risk' },
+        { id: 'global.goldPositions', titleKey: 'world.goldPositions' },
+        { id: 'global.etfFlows', titleKey: 'world.etfFlows' },
+        { id: 'global.etfs', titleKey: 'world.etfs' },
+        { id: 'global.valuation', titleKey: 'world.valuation' },
+        { id: 'global.cny', titleKey: 'world.cny' },
+        { id: 'global.fx', titleKey: 'world.fx' },
+        { id: 'global.bonds', titleKey: 'world.bonds' },
+        { id: 'global.curve', titleKey: 'world.curve' },
+        { id: 'global.policy', titleKey: 'world.policy' },
+        { id: 'global.overnight', titleKey: 'world.overnight' },
+        { id: 'global.shibor', titleKey: 'world.shibor' },
+        { id: 'global.bondSpread', titleKey: 'world.bondSpread' },
+        { id: 'global.commodities', titleKey: 'world.commodities' },
+        { id: 'global.coins', titleKey: 'world.coins' },
+        { id: 'global.cryptoStats', titleKey: 'world.cryptoStats' },
+        { id: 'global.ratios', titleKey: 'world.ratios' },
+        { id: 'global.metalPositions', titleKey: 'world.metalPositions' },
+        { id: 'global.metalStocks', titleKey: 'world.metalStocks' },
+        { id: 'global.correlation', titleKey: 'world.correlation' },
+        { id: 'global.economies', titleKey: 'world.economies' },
       ],
     }],
   },
@@ -100,16 +148,25 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     groups: [{
       modules: [
         { id: 'a-share.indices', titleKey: 'section.indices' },
-        { id: 'a-share.pulse', titleKey: 'section.pulse' },
-        { id: 'a-share.heat', titleKey: 'heat.stocks' },
+        { id: 'a-share.breadth', titleKey: 'breadth.label' },
+        { id: 'a-share.turnover', titleKey: 'turnover.label' },
         { id: 'a-share.distribution', titleKey: 'section.distribution' },
         { id: 'a-share.size-style', titleKey: 'section.sizeStyle' },
+        { id: 'a-share.leaders', titleKey: 'activity.sectors' },
+        { id: 'a-share.heat', titleKey: 'heat.stocks' },
+        { id: 'a-share.timeline', titleKey: 'activity.timeline' },
+        { id: 'a-share.activity', titleKey: 'activity.stocks' },
         { id: 'a-share.sentiment', titleKey: 'section.sentiment' },
         { id: 'a-share.limit-review', titleKey: 'section.limitReview' },
-        { id: 'a-share.valuation', titleKey: 'section.valuation' },
+        { id: 'a-share.mood', titleKey: 'signals.mood' },
+        { id: 'a-share.flows', titleKey: 'signals.flows' },
         { id: 'a-share.capital', titleKey: 'section.capitalFlow' },
         { id: 'a-share.margin', titleKey: 'section.margin' },
         { id: 'a-share.lockup', titleKey: 'section.lockup' },
+        { id: 'a-share.valuation', titleKey: 'signals.valuation' },
+        { id: 'a-share.linkage', titleKey: 'signals.linkage' },
+        { id: 'a-share.money', titleKey: 'signals.money' },
+        { id: 'a-share.bonds', titleKey: 'signals.bonds' },
       ],
     }],
   },
@@ -138,8 +195,10 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     groups: [{
       modules: [
         { id: 'hk.quotes', titleKey: 'section.quotes' },
-        { id: 'hk.movers', titleKey: 'section.hkMovers' },
-        { id: 'hk.valuation', titleKey: 'section.valuation' },
+        { id: 'hk.gainers', titleKey: 'movers.hkGainers' },
+        { id: 'hk.losers', titleKey: 'movers.hkLosers' },
+        { id: 'hk.hsi', titleKey: 'valuation.hsi' },
+        { id: 'hk.hstech', titleKey: 'valuation.hstech' },
       ],
     }],
   },
@@ -148,8 +207,10 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     groups: [{
       modules: [
         { id: 'us.quotes', titleKey: 'section.quotes' },
-        { id: 'us.movers', titleKey: 'section.usMovers' },
-        { id: 'us.valuation', titleKey: 'section.valuation' },
+        { id: 'us.gainers', titleKey: 'movers.usGainers' },
+        { id: 'us.losers', titleKey: 'movers.usLosers' },
+        { id: 'us.spx', titleKey: 'valuation.spx' },
+        { id: 'us.ixic', titleKey: 'valuation.ixic' },
       ],
     }],
   },
@@ -263,7 +324,8 @@ function readStored(): StoredPrefs {
         if (typeof item !== 'object' || item === null) continue;
         const one = item as { id?: unknown; enabled?: unknown };
         if (typeof one.id !== 'string' || typeof one.enabled !== 'boolean') continue;
-        list.push({ id: canonicalModuleId(one.id), enabled: one.enabled });
+        const id = canonicalModuleId(one.id);
+        for (const card of SPLIT_MODULES[id] ?? [id]) list.push({ id: card, enabled: one.enabled });
       }
       pages[key] = list;
     }
@@ -365,7 +427,8 @@ export interface ModulePrefsView {
   readonly enabled: (id: string) => boolean;
   readonly order: (id: string) => number;
   readonly toggle: (id: string) => void;
-  readonly move: (id: string, direction: -1 | 1) => void;
+  readonly move: (id: string, direction: -1 | 1 | 'first' | 'last') => void;
+  readonly reorder: (ids: readonly string[]) => void;
   readonly reset: () => void;
 }
 
@@ -398,15 +461,26 @@ export function useModulePrefs(pageKey: string): ModulePrefsView {
     commit(next);
   }, [pageKey]);
 
-  const move = useCallback((id: string, direction: -1 | 1): void => {
+  const move = useCallback((id: string, direction: -1 | 1 | 'first' | 'last'): void => {
     const list = [...normalizedOf(pageKey)];
     const at = list.findIndex((one) => one.id === id);
-    const target = at + direction;
+    const target = direction === 'first' ? 0 : direction === 'last' ? list.length - 1 : at + direction;
     if (at < 0 || target < 0 || target >= list.length) return;
     const [item] = list.splice(at, 1);
     if (item === undefined) return;
     list.splice(target, 0, item);
     commit(list);
+  }, [pageKey]);
+
+  // 卡片网格、设置列表和搜索结果各自只调整参与排序的槽位，开关跟着卡片走。
+  const reorder = useCallback((ids: readonly string[]): void => {
+    const list = normalizedOf(pageKey);
+    const selected = new Set(ids);
+    const byId = new Map(list.map(row => [row.id, row]));
+    if (selected.size !== ids.length || ids.some(id => !byId.has(id))) return;
+    let index = 0;
+    const next = list.map(row => selected.has(row.id) ? byId.get(ids[index++]!)! : row);
+    if (next.some((row, i) => row.id !== list[i]?.id)) commit(next);
   }, [pageKey]);
 
   const reset = useCallback((): void => {
@@ -426,6 +500,7 @@ export function useModulePrefs(pageKey: string): ModulePrefsView {
     order: (id) => indexOf.get(id) ?? -1,
     toggle,
     move,
+    reorder,
     reset,
   };
 }

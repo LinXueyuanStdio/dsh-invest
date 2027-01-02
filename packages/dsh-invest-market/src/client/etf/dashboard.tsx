@@ -1,3 +1,5 @@
+import { SourceSetup } from '../components/source-setup.tsx';
+import { FrameSources } from '../components/card-sources.tsx';
 import { useState } from 'react';
 import type { MarketTabProps } from '../types.ts';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
@@ -51,8 +53,14 @@ export function EtfDashboard({ page, amount }: { page: MarketTabProps; amount: D
   const unit = t(metric === 'delta' ? 'etf.flow.shares' : 'etf.flow.yuan');
   const signed = metric !== 'amount';
   const since = panel?.since[periods.indexOf(period)];
+  if (!funds.length && (flow.status === 'unconfigured' || amount.status === 'unconfigured')) {
+    return <Section kind="etf-flow" title={t('etf.flow.title')}>
+      <SourceSetup t={t} states={[flow, amount]} />
+    </Section>;
+  }
   return (
     <Section kind="etf-flow" title={t('etf.flow.title')}>
+      <FrameSources t={t} states={[flow, amount]} />
       <div className="dsh-invest-market-flow" aria-busy={pending}>
         <div className="etf-tools etf-sub" role="status">
           {panel && !selected && metric !== 'flow' && <span>{t('depth.navPending')}</span>}
@@ -90,7 +98,7 @@ export function EtfDashboard({ page, amount }: { page: MarketTabProps; amount: D
               <button type="button" disabled={!group && !query && !asset && !alerts && !coveredOnly && !slice} onClick={reset}>{t('etf.flow.reset')}</button>
             </div>
             {panel && (
-              <div className="etf-tools">
+              <div className="etf-tools etf-assets">
                 <div className="etf-choice">
                   {['', ...assets].map((key) => (
                     <button type="button" key={key} aria-pressed={asset === key}

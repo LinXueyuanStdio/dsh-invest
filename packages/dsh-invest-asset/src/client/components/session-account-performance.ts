@@ -20,13 +20,43 @@ function amountOf(raw: string | null | undefined): number | undefined {
   return Number.isFinite(value) ? value : undefined;
 }
 
+function marksOf(quotes: ReadonlyMap<string, WatchlistQuote>): ReadonlyMap<string, number> {
+  const marks = new Map<string, number>();
+  for (const [key, quote] of quotes) {
+    if (!quote.stale && Number.isFinite(quote.price) && quote.price > 0) marks.set(key, quote.price);
+  }
+  return marks;
+}
+
+function paperPerformance(equity: number | undefined, initial: number): AccountPerformance | undefined {
+  if (equity === undefined || !Number.isFinite(initial) || initial <= 0) return undefined;
+  const pnl = equity - initial;
+  return { pnl, equity, totalReturn: (pnl / initial) * 100 };
+}
+
 /** 账户总盈亏与总收益率；没有完整账户数据时不拿权益历史顶替。 */
 export function accountPerformanceOf(
   view: ExecutorSessionView,
   portfolios: readonly AssetPortfolio[] | undefined,
   quotes: ReadonlyMap<string, WatchlistQuote>,
 ): AccountPerformance | undefined {
-  if (view.accounts.length === 0) return undefined;
+  if (view.accounts.length === 0 || view.portfolio.currency === 'mixed') return undefined;
+  if (view.accounts.every((account) => account.mode === 'paper')) {
+    // 权益已扣除费用。逐户兜底只接受完整快照，不能把未知余额当成零。
+    let initial = 0;
+    let balance = 0;
+    const equity = amountOf(view.portfolio.equity);
+    for (const account of view.accounts) {
+      if (account.initialCash === undefined) return undefined;
+      initial += account.initialCash;
+      if (equity === undefined) {
+        const value = amountOf(account.equity);
+        if (value === undefined) return undefined;
+        balance += value;
+      }
+    }
+    return paperPerformance(equity ?? balance, initial);
+  }
   if (portfolios !== undefined) {
     const accountIds = new Set(view.accounts.map((account) => account.accountId));
     const liveAccounts = view.accounts.filter((account) => account.mode === 'live' || account.mode === 'testnet');
@@ -34,15 +64,10 @@ export function accountPerformanceOf(
     const covered = liveAccounts.length > 0 && liveAccounts.every((account) =>
       slices.some((slice) => slice.scope.kind === 'account' && slice.scope.accountId === account.accountId));
     const currency = view.portfolio.currency;
-    const currencyOk = currency !== '' && currency !== 'mixed'
+    const currencyOk = currency !== ''
       && slices.every((slice) => slice.executor?.currency === undefined || slice.executor.currency === currency);
     if (covered && currencyOk) {
-      const marks = new Map<string, number>();
-      for (const [key, quote] of quotes) {
-        if (quote.price !== undefined && Number.isFinite(quote.price) && quote.price > 0) marks.set(key, quote.price);
-      }
-      const marked = viewsWithMarks(portfolios, marks).filter((slice) =>
-        slice.scope.kind === 'account' && accountIds.has(slice.scope.accountId));
+      const marked = viewsWithMarks(slices, marksOf(quotes));
       let pnl = 0;
       let equity = 0;
       let capital = 0;
@@ -68,19 +93,11 @@ export function accountPerformanceOf(
   const equity = amountOf(view.portfolio.equity);
   const unrealized = amountOf(view.portfolio.unrealizedPnl);
   if (equity !== undefined && unrealized !== undefined
-    && view.portfolio.currency !== '' && view.portfolio.currency !== 'mixed') {
+    && view.portfolio.currency !== '') {
     const realized = view.accounts.reduce((sum, account) => sum + (amountOf(account.realizedPnl) ?? 0), 0);
     const pnl = realized + unrealized;
     const capital = equity - pnl;
     if (capital > 0) return { pnl, equity, totalReturn: (pnl / capital) * 100 };
-  }
-  if (view.accounts.every((account) => account.initialCash !== undefined && Number.isFinite(account.initialCash))) {
-    const initial = view.accounts.reduce((sum, account) => sum + (account.initialCash ?? 0), 0);
-    const equity = amountOf(view.portfolio.equity) ?? view.accounts.reduce((sum, account) => sum + (amountOf(account.equity) ?? 0), 0);
-    if (initial > 0) {
-      const pnl = equity - initial;
-      return { pnl, equity, totalReturn: (pnl / initial) * 100 };
-    }
   }
   return undefined;
 }
@@ -94,14 +111,14 @@ export function accountPerformanceOfAccount(
 ): AccountPerformance | undefined {
   const account = view.accounts.find((one) => one.accountId === accountId);
   if (account === undefined || account.currency === null || account.currency.trim() === '') return undefined;
+  const equity = amountOf(account.equity);
+  if (account.mode === 'paper' && account.initialCash !== undefined) {
+    return paperPerformance(equity, account.initialCash);
+  }
   if (portfolios !== undefined) {
     const slice = portfolios.find((one) => one.scope.kind === 'account' && one.scope.accountId === accountId);
     if (slice !== undefined) {
-      const marks = new Map<string, number>();
-      for (const [key, quote] of quotes) {
-        if (quote.price !== undefined && Number.isFinite(quote.price) && quote.price > 0) marks.set(key, quote.price);
-      }
-      const marked = viewsWithMarks([slice], marks)[0];
+      const marked = viewsWithMarks([slice], marksOf(quotes))[0];
       if (marked !== undefined && marked.equity !== undefined && Number.isFinite(marked.equity)) {
         const pnl = marked.realizedPnl + marked.unrealizedPnl;
         const capital = marked.equity - pnl;
@@ -109,20 +126,16 @@ export function accountPerformanceOfAccount(
       }
     }
   }
-  const equity = amountOf(account.equity);
-  const unrealized = view.positions
-    .filter((position) => position.accountId === accountId)
-    .reduce((sum, position) => sum + (amountOf(position.unrealizedPnl) ?? 0), 0);
+  const unrealized = amountOf(account.unrealizedPnl)
+    ?? amountOf(view.portfolio.byAccount.find((slice) => slice.accountId === accountId)?.unrealizedPnl)
+    ?? view.positions
+      .filter((position) => position.accountId === accountId)
+      .reduce((sum, position) => sum + (amountOf(position.unrealizedPnl) ?? 0), 0);
   const realized = amountOf(account.realizedPnl) ?? 0;
   if (equity !== undefined) {
     const pnl = realized + unrealized;
     const capital = equity - pnl;
     return { pnl, equity, totalReturn: capital > 0 ? (pnl / capital) * 100 : undefined };
-  }
-  if (account.initialCash !== undefined && Number.isFinite(account.initialCash) && account.initialCash > 0) {
-    const fallbackEquity = amountOf(account.equity) ?? account.initialCash;
-    const pnl = fallbackEquity - account.initialCash;
-    return { pnl, equity: fallbackEquity, totalReturn: (pnl / account.initialCash) * 100 };
   }
   return undefined;
 }

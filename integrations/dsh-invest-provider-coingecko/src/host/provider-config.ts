@@ -29,7 +29,7 @@ export function createProviderConfig(
       key: 'apiKey',
       label: { zh: 'CoinGecko Demo API Key', en: 'CoinGecko Demo API Key' },
       kind: 'secret',
-      env: refOf(),
+      get env() { return refOf(); },
       description: {
         zh: '可选。留空走公共端点(按 IP 限速);填了优先用 Key,每次请求解析。',
         en: 'Optional. Empty uses the public endpoint (IP rate-limited); a key is used first and resolved per request.',

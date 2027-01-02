@@ -2,7 +2,7 @@
  * paper 执行器的**公开市场数据**面。
  *
  * paper 和 live 的价格/估值/过滤器应当来自同一批公开端点；paper 只该在撮合和
- * 账本上不同。这个模块只做三件事：
+ * 账本上不同。没有账户档位时，U 本位表单读取公开风险表。
  *
  *  - `filters()`：`exchangeInfo` 的 tick/step/minQty/minNotional/contractSize；
  *  - `markPrice()`：永续的 `premiumIndex.markPrice`、现货的 `ticker/price.price`；
@@ -14,13 +14,16 @@
  */
 
 import type { EgressFetch, TradingAccount } from 'dsh-invest';
+import { PUBLIC_BRACKETS, publicBracketRows, tiersOf } from './instrument-context.ts';
+import { SPOT_DATA_BASE } from '../shared/descriptor.ts';
 import { createBinanceRest, quoteRecord, fieldNumber, symbolFiltersOf, type SymbolFilters } from './binance-rest.ts';
 
 /** paper 的三种市场。 */
 export type BinancePaperPublicKind = 'spot' | 'usdm' | 'coinm';
 
 const BASES: Readonly<Record<BinancePaperPublicKind, string>> = {
-  spot: 'https://api.binance.com',
+  // 模拟盘只取公开规则和报价，与现货目录、K 线共用行情域名。
+  spot: SPOT_DATA_BASE,
   usdm: 'https://fapi.binance.com',
   coinm: 'https://dapi.binance.com',
 };
@@ -50,6 +53,7 @@ const PUBLIC_ACCOUNT: TradingAccount = {
 
 /** paper 执行器真正用到的公开数据面。 */
 export interface BinancePaperPublic {
+  leverageMax?(symbol: string): Promise<number | undefined>;
   /** 交易所过滤器；拿不到时返回空对象（调用方回退旧路径）。 */
   filters(symbol: string): Promise<SymbolFilters>;
   /** 标记价（永续）或最新价（现货）；拿不到时 undefined。 */
@@ -79,7 +83,7 @@ function usefulFilters(filters: SymbolFilters): boolean {
 /**
  * 造一个公开数据读取器。
  * @param options - 出站面、市场与诊断出口。
- * @returns `filters` 与 `markPrice`。
+ * @returns 标的过滤器、杠杆上限与标记价。
  */
 export function createBinancePaperPublic(options: BinancePaperPublicOptions): BinancePaperPublic {
   const rest = createBinanceRest({
@@ -90,10 +94,28 @@ export function createBinancePaperPublic(options: BinancePaperPublicOptions): Bi
     now: () => Date.now(),
   });
   const filterCache = new Map<string, SymbolFilters>();
+  // 无只读密钥的模拟盘也能读取公开档位。全市场共用一张表，按执行器合并并发请求。
+  let limits: { until: number; rows: Promise<ReturnType<typeof publicBracketRows>> } | undefined;
+  async function readLimits() {
+    const fetch = await options.egress();
+    const response = await fetch(PUBLIC_BRACKETS, { signal: AbortSignal.timeout(3000) });
+    if (!response.ok) return [];
+    return publicBracketRows(await response.json());
+  }
   let warnedFilters = false;
   let warnedMark = false;
 
   return {
+    async leverageMax(symbol) {
+      if (options.kind !== 'usdm') return undefined;
+      if (!limits || limits.until <= Date.now()) {
+        limits = { until: Date.now() + 60_000, rows: readLimits().catch(() => []) };
+      }
+      const row = (await limits.rows).find(item => item.symbol === symbol);
+      if (!row) return undefined;
+      try { return tiersOf(row)[0]?.maxLeverage; } catch { return undefined; }
+    },
+
     async filters(symbol) {
       const cached = filterCache.get(symbol);
       if (cached !== undefined) return cached;

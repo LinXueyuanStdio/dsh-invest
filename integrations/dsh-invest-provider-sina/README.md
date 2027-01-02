@@ -12,16 +12,17 @@
 
 把**新浪财经的全球行情快照**注册进核心 `dsh-invest` 的发现页数据面。
 
-装上它，宿主多出一个可订阅的 dataset：
+装上它后，可通过 `market:global` 场景订阅以下快照。
 
 ```text
 dataset:  sina:global   （上证 / 恒生 / 纳指 / 韩综 / 日经 / 布伦特 / 纽约金）
 ```
 
-另有一个 K 线 venue（不是 dataset）：
+以下历史行情通过 K 线 venue 提供。
 
 ```text
 venue:    sina.futures   （期货 / 贵金属的日线；id 与 sina:futures / sina:metals 的资产 id 一致）
+venue:    sina.index.world （美元指数 DINIW，读取新浪外汇日线，按日线合成周线和月线）
 ```
 
 另有三个新浪行情 venue，复用同一套 `getKLineData` 的 1 分钟到周线：
@@ -39,11 +40,19 @@ venue:    sina.futures   （期货 / 贵金属的日线；id 与 sina:futures / 
 `GlobalFuturesService.getGlobalFuturesDailyKLine`；上游只有日线，周/月由本包从
 日线聚合。行情页的期货/黄金详情靠它画图，快照仍走 dataset。
 
-卸掉它，依赖它的卡片显示 `dataset-missing`，其它界面不受影响。
+A 股大盘的 `market:futures-closes` 通过 `sina:futures-closes` 复用期货日线。传 `symbol` 为 `a50`、`ym`、`t` 或 `ts`，返回最近最多 270 个交易日的日期和收盘价。最短更新间隔和缓存均为一小时，与详情日线共用出站主机。
 
-首页的「全球机会」卡（`tencent:global`，组件在 `dsh-invest-provider-tencent-finance`
-的浏览器半）消费这条 dataset：卡片的宿主元数据把 dataset 指向 `sina:global`
-且**不带参数**，所以界面上七个资产的数据口径全部来自本包，不是腾讯。
+`market:signal-minutes` 对应 `sina:signal-minutes`。例如 `{"symbol":"a50"}` 返回 `symbol` 和最新交易时段的 `points`，每点有北京时间 `date`（YYYY-MM-DD HH:mm）与数值 `value`。支持上述四个期货、`USDCNY`、`GC001`、`000001`、`000016`、`399296` 和 `turnover`。两市成交额以元累计，沪深两路按分钟取交集。海外期货沿用上游单场时段，人民币凌晨报价归入前一交易时段。缓存与轮询下限均为 60 秒。
+
+`market:reverse-repo-closes` 绑定 `sina:reverse-repo-closes`，无参数，返回沪市隔夜逆回购 GC001 最近 120 个交易日的收盘利率，缓存和轮询下限为一小时。以上三个数据集在插件内按主机共享请求预算，每 5 秒最多 8 次、最多 5 个在途，超限直接返回限流，遇 HTTP 429 后该主机冷却 60 秒。
+
+行情页的 `market:futures` 场景优先使用 `sina:futures`。快照与目录共用代码表，
+一次请求包含 79 个国内主连和 30 个海外品种。伦敦金银现货只进贵金属快照。
+`gsi` 是广期所工业硅，`si` 是纽约银。纽约铜按新浪原值显示，单位为美分/磅。
+快照缺行时，`unavailable` 保留缺失品种的 id。
+
+首页「全球机会」由 `dsh-invest-home` 渲染，订阅行情插件声明的 `market:global` 场景。
+新浪和腾讯都可提供整帧，实际来源见 `source`。卸载本包后，仍可选用已安装的腾讯源。
 
 ## 它接什么、不接什么
 
@@ -57,14 +66,17 @@ history 切面用，不进 dataset。
 一段 base64 块注释。本包按 `binary: true` 取字节、自己按「第一个 `{` 到配平处」截，
 所以不依赖上游把文件写成合法 JSON。
 
-**不接**：新浪的板块目录、HTML 页面、个股公告页。它们是 GBK，而宿主的出站口
-（`host/feed/index.ts`）把响应体一律按 UTF-8 解码 —— 中文名必然是乱码。数值是
-ASCII，所以行情快照不受影响；需要中文名的数据走东财的 UTF-8 JSON。
+**覆盖差异**　新浪可覆盖全部七个资产，腾讯可覆盖其中五个。每帧只使用同一个源，
+缺失项放在 `unavailable`，页面按资产 ID 显示相应的缺失状态。
 
-**为什么整张卡只用一个源**：腾讯的 `qt.gtimg.cn` 能取恒生/纳指/布伦特/纽约金，
-但取不到 KOSPI/日经（实测返回 `pv_none_match`）。如果五个走腾讯、两个走新浪，
-同一张卡里两个数字的口径可能不一致（实测两边给纳指的值差很多）。所以七个资产
-全部走新浪。
+## 行业与概念板块
+
+`sina.board` 使用新浪原始节点代码，行业以 `new_` 开头，概念以 `gn_` 开头，保留大小写。两个场景都接收 `board` 参数。
+
+- `instrument:board-quote` 绑定 `sina:board-quote`，从新浪行业和概念榜读取板块均价、涨跌幅、成交额和领涨股。缓存 60 秒。均价按元展示。
+- `instrument:board-members` 绑定 `sina:board-members`，通过 `Market_Center.getHQNodeDataSimple` 按节点查询成分股，缓存 10 分钟。名单只代表本次查询时新浪返回的成员。
+
+在新浪 `CN_MarketDataService.getKLineData` 上测试 `new_dzxx` 和 `gn_hwqc`，日线和 1 分钟线均返回空值。当前仅注册报价能力，详情页不绘制板块分时或 K 线。
 
 ## 复权因子（`sina:adjust-factor`）
 
@@ -89,7 +101,8 @@ ASCII，所以行情快照不受影响；需要中文名的数据走东财的 UT
   以及同一合约的 `delta` / `gamma` / `theta` / `vega` / `ivPct`。
 - **希腊字母的行权价必须与报价一致**：对不上时整组不返回（不贴别人的 Delta）。
 - `month=all` 一次取前 8 个月；每多一个月是 3 次上游请求，所以更远的月份请点名要。
-- 上游没有这个月份 / 没有这个 ETF 的期权 → `not-covered`；`month` 写法不对 → `bad-args`。
+- 月份列表为空或不包含所选月份时返回 `not-covered`。月份字段缺失、类型错误或非空列表中没有可解析的月份时返回 `upstream-error`。
+- `month` 写法不对时在请求前返回 `bad-args`。
 
 ## 载荷
 
@@ -128,9 +141,7 @@ ASCII，所以行情快照不受影响；需要中文名的数据走东财的 UT
 没有参数。任何 `params` 都会得到 `bad-args` —— 这个 dataset 的身份就是
 「七个固定资产」，让调用方传 `symbols` 会把它变成第二个报价接口。
 
-订阅方因此必须把 `params` 留空：首页 seed 里旧的 `{ limit: 20 }` 是给
-`tencent:global` 那个占位 id 写的；「全球机会」卡注册时换了 dataset id，也**不声明
-参数**，订阅的才是这条无参数的快照。
+订阅 `market:global` 时传空参数 `{}`。
 
 ## 失败语义
 
@@ -139,7 +150,8 @@ ASCII，所以行情快照不受影响；需要中文名的数据走东财的 UT
 | 响应里没有 `hq_str_` 行 | `upstream-error`（**不**当空表） |
 | 有行但**所有**资产都解析失败 | `upstream-error`（接口结构变了） |
 | 部分资产缺失/坏行 | `quotes` + `unavailable`（200，部分可用） |
-| HTTP 非 2xx / 网络失败 | `upstream-error` |
+| HTTP 429 | `rate-limited`，指数成分 JSON 接口被限流时不再尝试分页入口 |
+| 其它 HTTP 非 2xx / 网络失败 | `upstream-error` |
 | 带任何参数 | `bad-args` |
 
 ## 数据完整性
@@ -172,4 +184,10 @@ MIT。上游端点是公开接口，没有 SLA；使用前请自行确认服务�
 
 `Market_Center.getHQNodeDataSimple?node=zhishu_<code>&num=5000` 优先（JSON，一次全量；
 上证 2221 行）；空数组/结构不认时回退 `vII_NewestComponent.php` 的 GBK 分页，最多
-12 页，绝不截断。旧 HTML 只作为小指数/异常时的回退。
+12 页，绝不截断。分页入口返回 404、410 或明确标注共 0 页时返回 `not-covered`。
+分页响应成功却没有可解析的成分行时，整次读取返回 `upstream-error`，避免缓存残缺名单。
+
+不同页出现同一成分代码时，保留第一次出现的行，返回 `partial: true` 和跨页去掉的行数
+`duplicateCount`。用这份数据计算指数权重前需要核实覆盖范围。2026 年 12 月 31 日
+复核沪深 300（`000300`）时，JSON 入口返回空数组，分页入口的 8 页共 300 行中有
+10 行跨页重复，去重后保留 290 个代码。

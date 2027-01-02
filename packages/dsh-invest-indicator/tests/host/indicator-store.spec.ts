@@ -6,36 +6,43 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
-import { createIndicatorStore } from '../../src/host/store.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
+import { bundledManifest, type SourceInput } from '../../src/host/fetch.ts';
+import { sha256Hex } from '../../src/host/schema.ts';
+import { createIndicatorStore, OFFICIAL_SOURCE_URL } from '../../src/host/store.ts';
 
 const ROOT = new URL('../fixtures/official/', import.meta.url);
-const OFFICIAL = pathToFileURL(new URL('index.json', ROOT).pathname).toString();
-const OPENMARKET = pathToFileURL(new URL('openmarket/index.json', ROOT).pathname).toString();
+const OPENMARKET = new URL('openmarket/index.json', ROOT).href;
 const dirs: string[] = [];
 const stores: ReturnType<typeof createIndicatorStore>[] = [];
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
   for (const store of stores.splice(0)) store.close();
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
-async function storeOf(): Promise<{ store: ReturnType<typeof createIndicatorStore>; env: NodeJS.ProcessEnv }> {
+async function storeOf(fetchBytes?: SourceInput['fetchBytes']) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-indicator-store-'));
   dirs.push(dir);
   const env = {
     DSH_E2E_ALLOW_LOOPBACK_SOURCES: '1',
-    DSH_INVEST_INDICATOR_OFFICIAL_INDEX: new URL('index.json', ROOT).pathname,
   } as NodeJS.ProcessEnv;
-  const store = createIndicatorStore({ file: join(dir, 'indicators.sqlite'), env });
+  const file = join(dir, 'indicators.sqlite');
+  const store = createIndicatorStore({ file, env, fetchBytes });
   stores.push(store);
-  return { store, env };
+  return { store, file };
 }
 
 describe('指标库存储', () => {
-  it('首次同步官方 fixture，并按分类 / 关键词 / refs 搜索', async () => {
-    const { store } = await storeOf();
-    await store.ensureOfficial();
+  it('首次离线载入官方指标，并按分类 / 关键词 / refs 搜索', async () => {
+    const fetch = vi.fn().mockRejectedValue(new Error('offline'));
+    vi.stubGlobal('fetch', fetch);
+    const store = createIndicatorStore({ file: ':memory:', env: {} });
+    stores.push(store);
+    await Promise.all([store.ensureOfficial(), store.ensureOfficial()]);
+    expect(fetch).not.toHaveBeenCalled();
     const sources = store.listSources();
     expect(sources).toHaveLength(1);
     expect(sources[0]?.kind).toBe('official');
@@ -51,6 +58,78 @@ describe('指标库存储', () => {
     const source = store.readSource(refs.items[0]!.id);
     expect(source?.source).toContain('//@version=6');
     expect(source?.sourceHash).toHaveLength(64);
+  });
+
+  it('在原有 404 占位记录上安装内置库，断网检查和更新不影响本地状态', async () => {
+    const fetchBytes = vi.fn().mockRejectedValue(new Error('offline'));
+    const { store, file } = await storeOf(fetchBytes);
+    const db = new DatabaseSync(file);
+    try {
+      db.exec(`
+        INSERT INTO sources (id, slug, kind, url, transport, title_zh, title_en, description_zh, description_en,
+          version, revision, format_version, index_sha256, enabled, trusted, fetched_at, last_error)
+        VALUES ('previous', 'dsh-invest-official-indicators', 'official', 'https://example.org/old.json', 'local',
+          '官方指标库', 'Official', '', '', '0.0.0', 0, 1, '', 1, 1, '', 'HTTP 404')
+      `);
+    } finally {
+      db.close();
+    }
+    await store.ensureOfficial();
+    expect(fetchBytes).not.toHaveBeenCalled();
+    const [source] = store.listSources();
+    expect(source).toMatchObject({ id: 'previous', url: OFFICIAL_SOURCE_URL, transport: 'https', count: 143 });
+    expect(source?.lastError).toBeUndefined();
+    await expect(store.previewSource('previous')).rejects.toThrow('offline');
+    await expect(store.refresh('previous')).rejects.toThrow('offline');
+    expect(store.listSources()).toEqual([source]);
+    expect(store.search().total).toBe(143);
+  });
+
+  it('检查只取索引，确认后只取改变的源码，重启保留新版和收藏', async () => {
+    const fetchBytes = vi.fn<NonNullable<SourceInput['fetchBytes']>>();
+    const { store, file } = await storeOf(fetchBytes);
+    await store.ensureOfficial();
+    const original = store.listSources()[0]!;
+    const manifest = bundledManifest();
+    const pine = '//@version=6\nplot(open)';
+    const first = manifest.indicators[0]!;
+    const id = store.search({ refs: [manifest.slug + ':' + first.key] }).items[0]!.id;
+    store.favorite(id, true);
+    const next = {
+      ...JSON.parse(manifest.raw),
+      revision: manifest.revision + 1,
+      indicators: [
+        { ...first, version: '2.0.0', source: { type: 'file', url: './changed.pine', sha256: sha256Hex(pine) } },
+        ...manifest.indicators.slice(1),
+      ],
+    };
+    const requests: string[] = [];
+    const updatedUrl = new URL('./changed.pine', OFFICIAL_SOURCE_URL).href;
+    let response = 'bad hash';
+    fetchBytes.mockImplementation(async (url, init) => {
+      requests.push(url);
+      expect(init?.redirect).toBe('manual');
+      expect(init?.maxBytes).toBe(url === OFFICIAL_SOURCE_URL ? 8 * 1024 * 1024 : 200 * 1024);
+      if (url === OFFICIAL_SOURCE_URL) return { status: 200, bytes: new TextEncoder().encode(JSON.stringify(next)) };
+      if (url === updatedUrl) return { status: 200, bytes: new TextEncoder().encode(response) };
+      throw new Error('意外的请求 ' + url);
+    });
+    expect(await store.previewSource(original.id)).toMatchObject({ updated: 1, inserted: 0, removed: 0 });
+    expect(requests).toEqual([OFFICIAL_SOURCE_URL]);
+    expect(store.listSources()).toEqual([original]);
+    await expect(store.refresh(original.id)).rejects.toThrow(/sha256/);
+    expect(store.listSources()).toEqual([original]);
+    requests.length = 0;
+    response = pine;
+    await store.refresh(original.id);
+    expect(requests).toEqual([OFFICIAL_SOURCE_URL, updatedUrl]);
+    const reopened = createIndicatorStore({ file, env: {} });
+    stores.push(reopened);
+    await reopened.ensureOfficial();
+    expect(reopened.listSources()[0]?.revision).toBe(next.revision);
+    expect(reopened.search({ favorite: true }).items[0]?.id).toBe(id);
+    expect(reopened.readSource(id)?.source).toBe(pine);
+    expect(requests).toHaveLength(2);
   });
 
   it('导入第三方 fixture，按源过滤并可移除', async () => {

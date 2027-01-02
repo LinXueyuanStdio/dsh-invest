@@ -12,12 +12,14 @@
  */
 
 import {
+  useContext,
   useEffect,
   useRef,
   useSyncExternalStore,
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
 import { formatClock, type Tone } from '../../format.ts';
 import {
   boundTranslate,
@@ -27,8 +29,11 @@ import {
   type Translate,
 } from '../../i18n.ts';
 import { isQuietPhase } from '../../market-phase.ts';
-import { hiddenByConfiguration, type DatasetState } from '../../use-dataset.ts';
+import { isNotCovered, type DatasetState } from '../../use-dataset.ts';
 import type { MarketStatus } from '../../market-data.ts';
+import { SourceSetup } from '../source-setup.tsx';
+import { CardSources, FrameSources, useSourceHeader } from '../card-sources.tsx';
+import { ModuleHandle, ModuleHandleContext } from '../module-handle.tsx';
 
 /** 当前语言 + 翻译函数（语言面晚到时页面自己重渲染）。 */
 export function useLocale(source: LocaleSource): { t: Translate; locale: string } {
@@ -196,31 +201,30 @@ export function EmptyCard(props: {
   );
 }
 
-/**
- * 只在至少一个数据态 ready 时画卡片。
- *
- * 可选增强（估值这类）不能用 loading 当「会出现」的信号：候选全缺 Token 时
- * 先画骨架再收到 unconfigured 会闪一下。loading / empty / error / unconfigured
- * 全部先不画，数据到了再出现。
- */
-export function ConfiguredGate(props: {
-  readonly states: readonly DatasetState<unknown>[];
-  readonly children: ReactNode;
-}): ReactNode {
-  return props.states.some((state) => state.status === 'ready') ? props.children : null;
-}
-
 /** 一个分区的数据态外壳。 */
-export function SectionBody<T>(props: {
+interface SectionBodyProps<T> {
   readonly state: DatasetState<T>;
   readonly t: Translate;
   readonly closed: boolean;
+  readonly related?: readonly DatasetState<unknown>[];
   readonly skeleton?: ReactNode;
   readonly children: (value: T) => ReactNode;
+}
+
+export function SectionBody<T>(props: SectionBodyProps<T>): ReactNode {
+  const states = [props.state, ...(props.related ?? [])];
+  if (props.state.status === 'unconfigured') return <SourceSetup states={states} t={props.t} />;
+  return <>
+    <FrameSources states={states} t={props.t} />
+    <BodyContents {...props} state={props.state} />
+  </>;
+}
+
+function BodyContents<T>(props: SectionBodyProps<T> & {
+  state: Exclude<DatasetState<T>, { status: 'unconfigured' }>;
 }): ReactNode {
   const { state, t, closed, skeleton, children } = props;
-  // 全未配置 / 一个可用 provider 都没装：不给一张永远点不好的错误卡。
-  if (hiddenByConfiguration(state)) return null;
+  if (isNotCovered(state)) return null;
   if (state.status === 'loading') {
     return (
       <div className="dsh-invest-market-loading" aria-busy="true" aria-label={t('state.loading')}>
@@ -243,15 +247,52 @@ export function SectionBody<T>(props: {
   if (state.status === 'empty') {
     return <EmptyState t={t} closed={closed} />;
   }
-  if (state.status !== 'ready') return null;
-  return <>{children(state.value)}</>;
+  return children(state.value);
+}
+
+/** 跳转用右箭头，原地展开和收起用上下箭头。 */
+export function CardMore({ children, ...props }: {
+  children: string;
+  onClick: () => void;
+  'aria-expanded'?: boolean;
+  'aria-label'?: string;
+  'data-venue'?: string;
+}) {
+  const expanded = props['aria-expanded'];
+  const Arrow = expanded === undefined ? ChevronRight : expanded ? ChevronUp : ChevronDown;
+  return <button type="button" className="dsh-invest-market-card-more is-action" {...props}>
+    {children}<Arrow size={12} strokeWidth={1.75} aria-hidden="true" />
+  </button>;
+}
+
+/** 悬停层只在标题范围内，右侧来源和操作始终可以点击。 */
+export function CardHeading({ children, source, chips, retry, more, rule }: {
+  children: ReactNode;
+  rule?: boolean;
+  more?: ReactNode;
+  source: ReactNode;
+  chips?: readonly ChipSpec[] | undefined;
+  retry?: { label: string; onClick: () => void } | undefined;
+}) {
+  return <>
+    <div className="dsh-invest-market-heading">
+      {!!(chips?.length || retry) && <span className="dsh-invest-market-chips">
+        {chips?.map(chip => <Chip key={chip.tone + ':' + chip.label} spec={chip} />)}
+        {retry && <button type="button" className="dsh-invest-market-chip is-action" onClick={retry.onClick}>
+          {retry.label}
+        </button>}
+      </span>}
+      {children}
+    </div>
+    {rule && <span className="dsh-invest-market-section-rule" aria-hidden="true" />}
+    <div className="dsh-invest-market-card-meta">{source}{more}</div>
+  </>;
 }
 
 /**
  * 一个顶层分区。
  *
- * 标题后面拖一条细线到状态条：它把「这一节叫什么」和「这一节的状态」拉成一行，
- * 代替原来每节一张带边框的卡片 —— 分区之间的分隔靠留白与细线，不靠叠盒子。
+ * 正文上报当前可见的来源，悬停时在左侧标题位置显示数据状态。
  */
 export function Section(props: {
   readonly more?: ReactNode;
@@ -261,29 +302,26 @@ export function Section(props: {
   readonly retry?: { readonly label: string; readonly onClick: () => void };
   readonly children: ReactNode;
 }): ReactNode {
-  const chips = props.chips ?? [];
+  const sources = useSourceHeader();
+  const chips = props.chips ?? maybeChip(sources.status?.chip);
   return (
     <section
       className="dsh-invest-market-section"
+      {...sources.events}
       data-section={props.kind}
+      aria-busy={chips.some(chip => chip.tone === 'loading') || undefined}
       aria-label={props.title}
     >
       <div className="dsh-invest-market-section-head">
-        <h3 className="dsh-invest-market-section-title">{props.title}</h3>
-        <span className="dsh-invest-market-section-rule" aria-hidden="true" />
-        {chips.length === 0 && props.retry === undefined ? null : (
-          <span className="dsh-invest-market-chips">
-            {chips.map((chip) => <Chip key={`${chip.tone}:${chip.label}`} spec={chip} />)}
-            {props.retry === undefined ? null : (
-              <button type="button" className="dsh-invest-market-chip is-action" onClick={props.retry.onClick}>
-                {props.retry.label}
-              </button>
-            )}
-          </span>
-        )}
-        {props.more}
+        <CardHeading rule source={sources.label} chips={chips} retry={props.retry ?? sources.status?.retry} more={props.more}>
+          <h3 className="dsh-invest-market-section-title">{props.title}</h3>
+        </CardHeading>
+        {sources.menu}
+        <ModuleHandle title={props.title} />
       </div>
-      {props.children}
+      <CardSources.Provider value={sources.report}>
+        <ModuleHandleContext.Provider value={null}>{props.children}</ModuleHandleContext.Provider>
+      </CardSources.Provider>
     </section>
   );
 }
@@ -303,28 +341,31 @@ export function Card(props: {
   readonly t: Translate;
   readonly children: ReactNode;
 }): ReactNode {
+  // 同一分区内的并列小表共用标题，独立排序的卡片各自标注。
+  const sources = useSourceHeader(useContext(ModuleHandleContext) === null);
   return (
     <div
       className={`dsh-invest-market-card${props.className === undefined ? '' : ` ${props.className}`}`}
+      {...sources.events}
       data-module={props.module}
+      role="group"
+      aria-label={props.title}
+      aria-busy={props.chips?.some(chip => chip.tone === 'loading') || undefined}
     >
       <div className="dsh-invest-market-card-head">
-        <h4 className="dsh-invest-market-card-title">
-          {props.tone === undefined ? null : (
-            <span className={`dsh-invest-market-card-dot ${toneClass(props.tone)}`} aria-hidden="true" />
-          )}
-          {props.title}
-        </h4>
-        <span className="dsh-invest-market-chips">
-          {props.chips?.map((chip) => <Chip key={`${chip.tone}:${chip.label}`} spec={chip} />)}
-          {props.retry === undefined ? null : (
-            <button type="button" className="dsh-invest-market-chip is-action" onClick={props.retry}>
-              {props.t('state.retry')}
-            </button>
-          )}
-        </span>
+        <CardHeading source={sources.label} chips={props.chips}
+          retry={props.retry && { label: props.t('state.retry'), onClick: props.retry }}>
+          <h4 className="dsh-invest-market-card-title">
+            {props.tone === undefined ? null : (
+              <span className={`dsh-invest-market-card-dot ${toneClass(props.tone)}`} aria-hidden="true" />
+            )}
+            <span>{props.title}</span>
+          </h4>
+        </CardHeading>
+        {sources.menu}
+        <ModuleHandle title={props.title} />
       </div>
-      {props.children}
+      <CardSources.Provider value={sources.report}>{props.children}</CardSources.Provider>
     </div>
   );
 }
@@ -366,13 +407,7 @@ export function useReportDataTime(
   useEffect(() => { ref.current?.(latest); }, [latest]);
 }
 
-/**
- * 一行标的/板块。
- *
- * `heat`（0..1）只在板块热点里给：它把行背景染成一条按幅度伸缩的色带，让「哪个
- * 板块最热」在一眼之内可读，而不必逐行比较百分比。榜单不给色带 —— 名次徽标
- * 已经承担了同一件事。
- */
+/** 一行标的或板块。 */
 export function Row(props: {
   rank: number;
   name: string;
@@ -382,23 +417,15 @@ export function Row(props: {
   secondary?: string;
   /** 次要值的涨跌色：资金榜里「金额的方向」和「当天涨跌」不是一回事。 */
   secondaryTone?: Tone;
-  heat?: number;
   onOpen?: () => void;
   openLabel?: string;
 }): ReactNode {
-  const { onOpen, heat } = props;
+  const { onOpen } = props;
   return (
     <li
       className={`dsh-invest-market-row${onOpen === undefined ? '' : ' is-clickable'}`}
       {...clickableRowProps(onOpen, props.openLabel)}
     >
-      {heat === undefined ? null : (
-        <span
-          className={`dsh-invest-market-heat-bar ${toneClass(props.tone)}`}
-          style={{ width: `${Math.max(0, Math.min(1, heat)) * 100}%` }}
-          aria-hidden="true"
-        />
-      )}
       <span className={`dsh-invest-market-rank${props.rank === 1 ? ` ${toneClass(props.tone)}` : ''}`}>
         {props.rank}
       </span>

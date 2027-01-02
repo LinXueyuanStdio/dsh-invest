@@ -9,6 +9,7 @@
 import type { InstrumentDetailFace } from 'dsh-invest/client/service';
 import { createElement } from 'react';
 import { translateWith } from '../i18n.ts';
+import { DetailDatasetContext } from '../use-dataset.ts';
 import { MarketVisibilityContext } from '../visibility.ts';
 import { ConstituentsTab } from './index-constituents.tsx';
 import { SectorsTab } from './sectors.tsx';
@@ -21,10 +22,12 @@ import { EventsTab } from './events.tsx';
 import { FundamentalsTab } from './fundamentals.tsx';
 import { GlobalQuoteTab } from './global-quote.tsx';
 import { WorldQuoteTab } from './world-quote.tsx';
+import { CrossQuoteTab } from './cross-quote.tsx';
+import { crossAssetOf } from '../cross-asset.ts';
 import { OptionsTab } from './options.tsx';
 import { RelatedEtfsTab } from './related-etfs.tsx';
 import { optionUnderlyingOf } from '../instrument-link.ts';
-import { globalIdOf, worldIndexIdOf } from '../instrument-link.ts';
+import { fxIdOf, globalIdOf, worldIndexIdOf } from '../instrument-link.ts';
 import { etfHoldingsOf } from '../instrument-link.ts';
 import { aShareParamsOf, lixingerCompanyOf } from '../instrument-link.ts';
 import { boardCodeOfInstrument, indexCodeOfInstrument } from '../instrument-link.ts';
@@ -55,6 +58,25 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     order: 30,
     when: (ctx) => globalIdOf(ctx.target) !== undefined,
     render: (ctx, deps) => createElement(GlobalQuoteTab, { ctx, deps }),
+  },
+  {
+    id: 'market:cross-quote',
+    titleKey: 'detail.globalQuote',
+    templates: ['market:index'],
+    order: 30,
+    when: ctx => crossAssetOf(ctx.target) !== undefined,
+    render: (ctx, deps) => {
+      const asset = crossAssetOf(ctx.target);
+      return asset ? createElement(CrossQuoteTab, { asset, deps }) : null;
+    },
+  },
+  {
+    id: 'market:fx-quote',
+    titleKey: 'world.fx',
+    templates: ['market:index'],
+    order: 30,
+    when: ctx => fxIdOf(ctx.target) !== undefined,
+    render: (ctx, deps) => createElement(WorldQuoteTab, { ctx, deps }),
   },
   {
     id: 'market:world-quote',
@@ -189,7 +211,10 @@ export function registerDetailTabs(
         render: (ctx) => createElement(
           MarketVisibilityContext.Provider,
           { value: ctx.visible },
-          spec.render(ctx, deps),
+          // 相邻页签会离屏预热，保留预取，但不把它们的来源放进当前页的菜单。
+          ctx.warm
+            ? createElement(DetailDatasetContext.Provider, { value: null }, spec.render(ctx, deps))
+            : spec.render(ctx, deps),
         ),
       }));
     } catch (error) {

@@ -1,12 +1,13 @@
 /**
- * 上期所三个数据面：期货日行情 / 期权日行情 / 持仓排名。
+ * 上期所期货日行情、期权日行情、持仓排名和库存周报。
  *
- * 上游是按日发布的 JSON 文件（`/data/tradedata/{future,option}/dailydata/…`），没有 API。
+ * 前三项是按日发布的 JSON 文件（`/data/tradedata/{future,option}/dailydata/…`），没有 API。
  * 默认不填 `date` 就从今天往回找 {@link LOOKBACK_DAYS} 天。
  *
  * @module dsh-invest-provider-shfe/host/datasets
  */
 
+import { weeklyStock } from './weekly-stock.ts';
 import type { DatasetProvider, EgressPort } from 'dsh-invest';
 import {
   FUTURES_DAILY_DATASET,
@@ -147,9 +148,12 @@ interface Fetched {
  * @param port - 出站面。
  * @param url - 地址。
  * @param what - 诊断用。
+ * @param date - 当前候选日，自动回看和指定日期都须与文件内的交易日一致。
+ * @param signal - 取消后不再请求下一个候选日。
  * @returns 解析好的 JSON 或 `missing`。
  */
-export async function fetchJsonFile(port: Port, url: string, what: string): Promise<Fetched> {
+async function fetchJsonFile(port: Port, url: string, what: string, date: string, signal: AbortSignal): Promise<Fetched> {
+  signal.throwIfAborted();
   let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
   try {
     response = await port.fetchJson(url, { headers: { 'user-agent': USER_AGENT, accept: 'application/json,*/*' } });
@@ -163,6 +167,10 @@ export async function fetchJsonFile(port: Port, url: string, what: string): Prom
   }
   if (typeof response.body !== 'object' || response.body === null) {
     throw new ShfeError('upstream-error', `${what}返回的不是 JSON 对象，接口可能已变。`);
+  }
+  const day = reportDayOf(response.body);
+  if (day !== undefined && day !== compact(date)) {
+    throw new ShfeError('upstream-error', '请求 ' + date + ' 的' + what + '，却拿到 ' + day + ' 的文件。');
   }
   return { missing: false, body: response.body };
 }
@@ -193,7 +201,7 @@ function unpublished<T extends { readonly close?: number }>(rows: readonly T[]):
 }
 
 /**
- * 造三个 dataset 面。
+ * 造交易所 dataset 面。
  * @param options - 时钟、出站与「保留哪一半」可注入。
  * @returns dataset 列表。
  */
@@ -227,12 +235,8 @@ export function shfeDatasets(
       const params = paramsOf(ctx.params);
       const port = portOf(ctx.port);
       for (const date of candidatesOf(params.date, now())) {
-        const file = await fetchJsonFile(port, dailyUrl(date), '上期所期货日行情');
+        const file = await fetchJsonFile(port, dailyUrl(date), '上期所期货日行情', date, ctx.signal);
         if (file.missing) continue;
-        const day = reportDayOf(file.body);
-        if (params.date !== undefined && day !== undefined && day !== compact(params.date)) {
-          throw new ShfeError('upstream-error', `请求 ${params.date} 的日行情，却拿到 ${day} 的文件。`);
-        }
         const rows = parseDaily(file.body, side);
         if (rows.length === 0 || unpublished(rows)) continue;
         const filtered = params.product === undefined ? rows : rows.filter((row) => row.product === params.product);
@@ -262,12 +266,8 @@ export function shfeDatasets(
       const params = paramsOf(ctx.params, { requireProduct: true });
       const port = portOf(ctx.port);
       for (const date of candidatesOf(params.date, now())) {
-        const file = await fetchJsonFile(port, optionUrl(date), '上期所期权日行情');
+        const file = await fetchJsonFile(port, optionUrl(date), '上期所期权日行情', date, ctx.signal);
         if (file.missing) continue;
-        const day = reportDayOf(file.body);
-        if (params.date !== undefined && day !== undefined && day !== compact(params.date)) {
-          throw new ShfeError('upstream-error', `请求 ${params.date} 的期权行情，却拿到 ${day} 的文件。`);
-        }
         const rows = parseOptions(file.body, side).filter((row) => row.product === params.product);
         if (rows.length === 0 || unpublished(rows)) continue;
         const { rows: out, total } = capped(rows, params.limit);
@@ -296,12 +296,8 @@ export function shfeDatasets(
       const params = paramsOf(ctx.params, { allowLevel: true });
       const port = portOf(ctx.port);
       for (const date of candidatesOf(params.date, now())) {
-        const file = await fetchJsonFile(port, rankUrl(date), '上期所持仓排名');
+        const file = await fetchJsonFile(port, rankUrl(date), '上期所持仓排名', date, ctx.signal);
         if (file.missing) continue;
-        const day = reportDayOf(file.body);
-        if (params.date !== undefined && day !== undefined && day !== compact(params.date)) {
-          throw new ShfeError('upstream-error', `请求 ${params.date} 的持仓排名，却拿到 ${day} 的文件。`);
-        }
         const rows = parseRank(file.body, side).filter((row) => row.level === params.level)
           .filter((row) => params.product === undefined || row.product === params.product);
         if (rows.length === 0) continue;
@@ -312,5 +308,25 @@ export function shfeDatasets(
     },
   };
 
-  return [futuresDaily, optionDaily, positionRank];
+  const inventory: DatasetProvider = {
+    id: 'shfe:weekly-stock', title: { zh: '上期所库存周报', en: 'SHFE weekly stocks' },
+    minIntervalMs: 3600000, cacheTtlMs: 3600000,
+    async read({ port, signal }) {
+      // 通常周五发布，节前可能提前至本周的最后一个交易日。
+      const today = shanghaiToday(now());
+      for (let back = 0; back <= 12; back++) {
+        signal.throwIfAborted();
+        const date = shiftDay(today, -back);
+        if ([0, 6].includes(new Date(date).getUTCDay())) continue;
+        const url = SHFE_BASE + '/data/tradedata/future/stockdata/weeklystock_' + compact(date) + '/ZH/all.html';
+        const res = await portOf(port).fetchJson(url, { headers: { 'user-agent': USER_AGENT, accept: 'text/html' } });
+        if (res.status === 404) continue;
+        if (res.status === 429) throw new ShfeError('rate-limited', 'SHFE HTTP 429');
+        if (res.status !== 200 || typeof res.body !== 'string') throw new ShfeError('upstream-error', 'SHFE HTTP ' + res.status);
+        return weeklyStock(res.body, date);
+      }
+      throw new ShfeError('not-covered', '近期没有库存周报');
+    },
+  };
+  return [futuresDaily, optionDaily, positionRank, ...(side === 'shfe' ? [inventory] : [])];
 }

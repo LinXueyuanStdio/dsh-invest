@@ -2,7 +2,7 @@
   "name": "dsh-invest-provider-cboe",
   "icon": "icon.svg",
   "description": "Cboe 波动率指数（VIX / VVIX / SKEW 等）的日线与最新截面；无需 API Key，免费；可选。 | Daily Cboe volatility indices (VIX, VVIX, SKEW and peers) plus the latest cross-section; no API key needed, free; optional.",
-  "version": "0.6.15",
+  "version": "0.6.17",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
@@ -69,7 +69,7 @@
     "prepublishOnly": "pnpm run check:all"
   },
   "peerDependencies": {
-    "dsh-invest": "workspace:^"
+    "dsh-invest": "workspace:^0.22.0 || ^1.0.0"
   },
   "devDependencies": {
     "dsh-invest-market-calendars": "workspace:*",

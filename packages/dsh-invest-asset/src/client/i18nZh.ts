@@ -21,6 +21,7 @@ export const DICT_ZH = {
   'asset.neverUpdated': '尚未读取',
   'asset.subscriptionUnavailable': '资产订阅不可用。',
   'asset.timeout': '宿主没有回应，可以重试。',
+  'asset.quotes.partial': '部分现价不可用，对应持仓按账本价格显示。',
   'asset.quotes.stopped': '现价已停，持仓按账本价格显示。',
   'asset.notify.refreshed': '资产已刷新。',
   'asset.connectAccount': '连接交易账户',
@@ -42,11 +43,8 @@ export const DICT_ZH = {
   'asset.empty.switchedToAccount': '策略还没数据，已切到账户。',
 
   'asset.hero.equity': '总权益',
-  'asset.hero.gross': '毛敞口',
   'asset.hero.cash': '现金 {value}',
-  'asset.hero.net': '净敞口 {value}',
   'asset.hero.accounts': '{n} 个账户',
-  'asset.hero.strategies': '{n} 个策略合计',
 
   'asset.composition.long': '多 {pct}',
   'asset.composition.short': '空 {pct}',
@@ -61,6 +59,7 @@ export const DICT_ZH = {
   'asset.stat.concentration': '最大单一标的',
 
   'asset.book.label': '组合',
+  'asset.book.sessions': '策略 / 执行会话',
   'asset.book.asOf': '计算于 {time}',
   'asset.book.col.equity': '权益',
 

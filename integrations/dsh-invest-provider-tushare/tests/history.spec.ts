@@ -62,12 +62,9 @@ function query(overrides: Partial<HistoryQuery> = {}): HistoryQuery {
  * @param warn - 诊断出口。
  * @returns 切面。
  */
-/** 真实客户端（不带兜底 token：切面每次调用都会自己带一个）。 */
-const client = createTushareClient({});
-
 function facetOf(_port: RecordedPort, warn?: (message: string) => void, venue: ExchangeVenue = SH_VENUE) {
   return createTushareHistory({
-    client,
+    client: createTushareClient({}),
     venue,
     now: () => NOW,
     environment: () => ({ TUSHARE_TOKEN: 'test-token-not-real' }),
@@ -390,6 +387,7 @@ describe('tushare history：错误与凭据', () => {
 
   it('按工作区的凭据优先于环境变量', async () => {
     const port = fixtures();
+    const client = createTushareClient({});
     const tokens: (string | undefined)[] = [];
     const facet = createTushareHistory({
       client: {

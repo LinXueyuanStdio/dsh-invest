@@ -66,15 +66,24 @@ describe('readDayTicks', () => {
     }
   });
 
-  it('limit 只取最近的笔数；没翻到第一笔时 complete=false', async () => {
+  it('最新一页已满足 limit 就停止，没翻到第一笔时 complete=false', async () => {
     const all = tapeOf(250);
     const payload = await readDayTicks(PORTS, 'sh600519', 3, readerOf('2026-12-04', all));
-    expect(payload.complete).toBe(true);
+    expect(payload.pages).toBe(1);
+    expect(payload.complete).toBe(false);
     expect(payload.rows).toHaveLength(3);
     // 取的是最近的 3 笔
     expect(payload.rows.map((one) => one.time)).toEqual([
       all[247]?.clock ?? '', all[248]?.clock ?? '', all[249]?.clock ?? '',
     ]);
+  });
+
+  it('只翻到覆盖所需时间窗，跨页重叠不计入 limit', async () => {
+    const all = tapeOf(500);
+    const payload = await readDayTicks(PORTS, 'sh600519', 200, readerOf('2026-12-04', all));
+    expect(payload.pages).toBe(3);
+    expect(payload.complete).toBe(false);
+    expect(payload.rows.map(tick => tick.time)).toEqual(all.slice(-200).map(tick => tick.clock));
   });
 
   it('当日还没有成交时报 upstream-error', async () => {
@@ -84,6 +93,54 @@ describe('readDayTicks', () => {
 });
 
 describe('ticksProvider', () => {
+  it('倒序接口跨副本重编序号，接缝处相同的两笔保留两次且不多拼', async () => {
+    const same = '09:30:03/10.00/0/1/1000/B';
+    const newest = ['48/09:30:06/10.01/0.01/1/1001/S', '47/' + same, '46/' + same];
+    const older = ['44/09:30:06/10.01/0.01/1/1001/S', '43/' + same, '42/' + same,
+      '41/09:30:00/10.00/0/1/1000/S'];
+    const cursors: Array<string | null> = [];
+    const port = { async fetchJson(url: string) {
+      const id = new URL(url).searchParams.get('id');
+      cursors.push(id);
+      return { status: 200, body: { code: 0, data: { date: '20261204', data: id ? older : newest } } };
+    } };
+    const result = await ticksProvider().read({
+      params: { symbol: 'sh600519', limit: 4 }, port, signal: new AbortController().signal,
+    });
+    expect(cursors).toEqual([null, '66']);
+    expect(result).toMatchObject({ pages: 2, complete: false, rows: [
+      { seq: 0, time: '09:30:00' }, { seq: 1, time: '09:30:03' },
+      { seq: 2, time: '09:30:03' }, { seq: 3, time: '09:30:06' },
+    ] });
+  });
+
+  it('上限 8000 笔能翻到当日第一笔，整份载荷在声明预算内', async () => {
+    const provider = ticksProvider({ reader: readerOf('2026-12-04', tapeOf(8000)) });
+    const payload = await provider.read({
+      params: { symbol: 'sh600519', limit: 8000 }, port: PORTS, signal: new AbortController().signal,
+    }) as { rows: unknown[]; complete: boolean };
+    expect(payload.rows).toHaveLength(8000);
+    expect(payload.complete).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThan(provider.maxBytes ?? 524288);
+  });
+
+  it('首次读取前和分页间取消时都不再向上游请求', async () => {
+    const abort = new AbortController();
+    let calls = 0;
+    const provider = ticksProvider({ reader: {
+      async readLatest() {
+        calls++;
+        abort.abort();
+        return { day: '2026-12-04', ticks: tapeOf(200).slice(-100) };
+      },
+      async readBefore() { calls++; return undefined; },
+    } });
+    const read = () => provider.read({ params: { symbol: 'sh600519' }, port: PORTS, signal: abort.signal });
+    await expect(read()).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(read()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(calls).toBe(1);
+  });
+
   it('北交所与指数是 bad-args；非法 limit 也是', async () => {
     const provider = ticksProvider({ reader: readerOf('2026-12-04', []) });
     const read = (params: Record<string, unknown>) => provider.read({

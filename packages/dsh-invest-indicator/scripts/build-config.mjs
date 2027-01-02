@@ -24,6 +24,7 @@ export const CLIENT_BANNER = clientBanner(pkg.name);
 export const HOST_BUILD = {
   entryPoints: ['src/index.ts'],
   outfile: 'lib/index.js',
+  define: { __INDICATOR_ASSETS__: JSON.stringify('./indicators/') },
   bundle: true,
   format: 'esm',
   platform: 'node',

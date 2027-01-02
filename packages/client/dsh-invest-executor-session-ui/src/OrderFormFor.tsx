@@ -148,7 +148,7 @@ function OrderFormStatus(props: {
 /**
  * 读取执行器表单。标的切换完成后再挂载独立的新草稿。
  *
- * 表单按 `(sessionId, accountId, ticker)` 缓存在页面生命周期内；`not-covered`
+ * 合约档位与持仓杠杆会变，切回合约时重新读取。其余表单按账户和标的缓存；`not-covered`
  * 是终态，网络错误可重试。
  */
 export function OrderFormFor(props: OrderFormForProps): ReactElement {
@@ -192,7 +192,7 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
     void loader(account.accountId, ticker)
       .then((form) => {
         if (!alive) return;
-        if (form !== undefined) formCacheRef.current.set(key, form);
+        if (form !== undefined && !form?.leverage) formCacheRef.current.set(key, form);
         setFormState(form === null ? { status: 'none' } : form === undefined ? { status: 'failed' } : { status: 'ready', ticker, form });
       })
       .catch((error: unknown) => {

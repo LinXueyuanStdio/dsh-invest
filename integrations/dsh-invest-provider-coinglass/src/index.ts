@@ -1,8 +1,7 @@
 /**
  * 宿主半入口：把 CoinGlass 的加密衍生品指标注册进核心的微内核。
  *
- * 两个面，各自注册：`ctx.invest.provideDatasets` 四个只读 dataset；
- * `ctx.invest.provideProviderConfig` 一枚 `COINGLASS_API_KEY` 的 secret 字段。
+ * 注册基础和扩展只读 dataset、行情页场景绑定与 COINGLASS_API_KEY 配置项。
  *
  * 本模块不 value-import 核心，也不被核心 import —— 两侧只共享类型契约。
  *
@@ -10,7 +9,7 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
-import { COINGLASS_SCENE_BINDINGS } from './host/bindings.ts';
+import { coinglassSceneBindings } from './host/bindings.ts';
 import { coinglassDatasets } from './host/datasets.ts';
 import { coinglassExtendedDatasets } from './host/extended.ts';
 import { createCoinglassGate } from './host/gate.ts';
@@ -53,7 +52,7 @@ export function apply(ctx: InvestHostCtx): void {
   ), 'coinglass:datasets');
   if (typeof ctx.invest.provideSceneBinding === 'function') {
     ctx.effect(() => {
-      const disposers = COINGLASS_SCENE_BINDINGS.map((binding) => ctx.invest.provideSceneBinding!(binding));
+      const disposers = coinglassSceneBindings(auth).map((binding) => ctx.invest.provideSceneBinding!(binding));
       return () => {
         for (const dispose of disposers) {
           if (typeof dispose === 'function') dispose();

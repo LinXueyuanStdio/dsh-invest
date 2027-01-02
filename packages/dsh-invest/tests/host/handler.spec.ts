@@ -193,6 +193,18 @@ describe('GET /health', () => {
     expect(body.prefs).toEqual(DEFAULT_PREFS);
   });
 
+  test('直接构造处理器时按调用方提供的状态回报 storage，省略回调则不附加该字段', () => {
+    const status = {
+      state: 'unavailable' as const,
+      persistent: false,
+      storageError: 'offline',
+      lastWriteError: null,
+    };
+    const custom = createInvestHandler(DEFAULT_PREFS, () => status);
+    expect(json(call(custom, { url: '/health' })).storage).toEqual(status);
+    expect(json(call(handler, { url: '/health' }))).not.toHaveProperty('storage');
+  });
+
   test('根路径等同于 health', () => {
     expect(call(handler, { url: '/' }).statusCode).toBe(200);
   });
@@ -205,10 +217,12 @@ describe('GET /health', () => {
 
   test('生效偏好来自构造参数,而不是恒为默认值', () => {
     const custom = createInvestHandler({
+      ...DEFAULT_PREFS,
       panelSwitch: 'ask', pinToSidebar: false, colorScheme: 'intl', externalLinkOpening: 'in-app',
       updateChannel: 'next', experienceImprovement: false,
     });
     expect(json(call(custom, { url: '/health' })).prefs).toEqual({
+      ...DEFAULT_PREFS,
       panelSwitch: 'ask', pinToSidebar: false, colorScheme: 'intl', externalLinkOpening: 'in-app',
       updateChannel: 'next', experienceImprovement: false,
     });
@@ -351,7 +365,7 @@ describe('GET /actions', () => {
     });
     // 客户端动作必须在出口被滤掉:CLI 拿到也执行不了,列出来只会让 list 说谎。
     registry.register({
-      name: 'chart.set_symbol',
+      name: 'chart.set_instrument',
       side: 'client',
       title: '切换标的',
       args: {},
@@ -379,7 +393,7 @@ describe('GET /actions', () => {
     const listed = body.actions as unknown as Array<{ side: string; name: string }>;
     expect(listed.every((action) => action.side === 'host')).toBe(true);
     expect(listed.some((action) => action.name === 'settings.get')).toBe(true);
-    expect(listed.some((action) => action.name === 'chart.set_symbol')).toBe(false);
+    expect(listed.some((action) => action.name === 'chart.set_instrument')).toBe(false);
   });
 
   test('没有接动作面 → 503 not-implemented（不是 404）', async () => {
@@ -444,7 +458,7 @@ describe('POST /actions/:name', () => {
   });
   // 客户端动作没有 HTTP 执行体:派发它只能得到一个说不清的失败。
   registry.register({
-    name: 'chart.set_symbol',
+    name: 'chart.set_instrument',
     side: 'client',
     title: '切换标的',
     args: {},
@@ -493,7 +507,7 @@ describe('POST /actions/:name', () => {
   });
 
   test('客户端动作不在派发面 → 200 + action-unknown', async () => {
-    const res = await post('/actions/chart.set_symbol', { args: {} });
+    const res = await post('/actions/chart.set_instrument', { args: {} });
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body)).toMatchObject({ ok: false, code: 'action-unknown' });
   });
@@ -700,7 +714,7 @@ describe('方法门与 404', () => {
 
 describe('apply 的接线', () => {
   /** 收集注册到的路由与清理回调。 */
-  function makeCtx(options: { webServer?: unknown; storageDomain?: unknown; skills?: unknown } = {}): {
+  function makeCtx(options: { webServer?: unknown; skills?: unknown } = {}): {
     ctx: Parameters<typeof apply>[0];
     routes: Array<{ kind: string; path: string; handler: Handler }>;
     cleanups: Array<() => void>;
@@ -713,7 +727,7 @@ describe('apply 的接线', () => {
     });
     const provided = new Map<string, unknown>();
     const webServer = options.webServer === undefined
-      ? { register(route: { kind: string; path: string; handler: Handler }) { routes.push(route); return () => { /* 撤销 */ }; } }
+      ? { register(route: { kind: string; path: string; handler: Handler }) { routes.push(route); return () => { routes.splice(routes.indexOf(route), 1); }; } }
       : options.webServer;
     return {
       routes,
@@ -728,14 +742,9 @@ describe('apply 的接线', () => {
           provided.set(name, value);
         },
         inject(deps: readonly string[], fn: (server: { get(name: string): unknown }) => void) {
-          /*
-           * Cordis 的语义是**依赖都在**才跑回调。替身必须照做:无条件调用会把
-           * "服务缺席"这条路悄悄测成"服务在场",而那条路正是降级逻辑的所在
-           * (storageDomain 加进来的当天,这个替身立刻说了一句假话)。
-           */
+          // 与 Cordis 一致，依赖齐全时才执行回调。
           const services: Record<string, unknown> = {
             webServer,
-            storageDomain: options.storageDomain,
             skills: options.skills,
           };
           if (deps.every((dep) => services[dep] !== undefined)) {
@@ -753,7 +762,8 @@ describe('apply 的接线', () => {
     expect(routes).toHaveLength(1);
     expect(routes[0]?.kind).toBe('prefix');
     expect(routes[0]?.path).toBe(ROUTE_PREFIX);
-    expect(cleanups).toHaveLength(20);
+    for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+    expect(routes).toHaveLength(0);
   });
 
   test('把宿主动作注册表提供为 investActions,子插件注册的动作就在清单里', () => {
@@ -772,63 +782,6 @@ describe('apply 的接线', () => {
     expect(registry!.list().map((info) => info.name)).toContain('watchlist.list');
     done();
     expect(registry!.list().map((info) => info.name)).not.toContain('watchlist.list');
-  });
-
-  test('storageDomain 缺席:不登记存储 effect,但 health 里说得出"服务还没到"', () => {
-    const { ctx, routes, cleanups } = makeCtx();
-    apply(ctx);
-    expect(cleanups).toHaveLength(20);
-    const body = json(call(routes[0]!.handler, { url: '/health' }));
-    expect(body.storage).toEqual({
-      state: 'uninitialized',
-      persistent: false,
-      storageError: null,
-      lastWriteError: null,
-    });
-  });
-
-  test('storageDomain 在:打开接在 effect 上,清理时关闭', async () => {
-    let closed = 0;
-    const { ctx, routes, cleanups } = makeCtx({
-      storageDomain: {
-        open: async () => ({
-          name: 'dsh_invest',
-          table: () => ({
-            get: () => undefined,
-            entries: () => new Map().entries(),
-            put: async () => { /* 落盘 */ },
-            delete: async () => true,
-          }),
-          close: async () => { closed += 1; },
-        }),
-      },
-    });
-    apply(ctx);
-    expect(cleanups).toHaveLength(21);
-    // 打开是异步的(inject 回调是同步的,所以不等它 —— 等它会把激活链变成
-    // 一个会 pending 的异步边界)。
-    await new Promise((resolve) => { setTimeout(resolve, 0); });
-    const body = json(call(routes[0]!.handler, { url: '/health' }));
-    expect(body.storage).toEqual({
-      state: 'ready',
-      persistent: true,
-      storageError: null,
-      lastWriteError: null,
-    });
-    // 存储 effect 的清理会关掉 domain；不依赖具体下标，全部撤一遍。
-    for (const cleanup of cleanups.splice(0).reverse()) cleanup();
-    await new Promise((resolve) => { setTimeout(resolve, 0); });
-    expect(closed).toBe(1);
-  });
-
-  test('storageDomain 形状不符(没有 open):降级而不是抛错', async () => {
-    const { ctx, routes, cleanups } = makeCtx({ storageDomain: { open: 1 } });
-    expect(() => apply(ctx)).not.toThrow();
-    // 形状不符也算"服务在场"⇒ 回调跑了 ⇒ 存储 effect 登记了;打开会降级。
-    expect(cleanups).toHaveLength(21);
-    await new Promise((resolve) => { setTimeout(resolve, 0); });
-    const body = json(call(routes[0]!.handler, { url: '/health' }));
-    expect(body.storage).toMatchObject({ state: 'unavailable' });
   });
 
   test('路由处理器真的服务请求(端到端穿一遍配置解析)', () => {
@@ -889,9 +842,6 @@ describe('apply 的接线', () => {
         if (typeof off === 'function') cleanups.push(off);
       },
       inject(deps: readonly string[], fn: (injected: { get(name: string): unknown }) => unknown) {
-        // 只提供 webServer:替身照 cordis 的语义走 —— 依赖不齐就不跑回调,
-        // 否则这条用例会顺手把 storage 那条 effect 也挂上。清理链本身是最后注册
-        // 的那条 effect,所以断言看的是它(`.at(-1)`)。
         if (!deps.includes('webServer')) return { dispose() { /* 无 */ } };
         fn({
           get: () => ({
@@ -917,37 +867,6 @@ describe('apply 的接线', () => {
     void chained;
     expect(() => cleanups.at(-1)?.()).not.toThrow();
     expect(second).toBe(0);
-  });
-
-  test('存储接线抛错时 apply 不抛错,路由照常注册', () => {
-    // 两条可选注入的失败必须互不牵连:存储那条断了,HTTP 接缝还得在。
-    const routes: Array<{ kind: string; path: string; handler: Handler }> = [];
-    const cleanups: Array<() => void> = [];
-    const ctx = {
-      effect(fn: () => (() => void) | void) {
-        const off = fn();
-        if (typeof off === 'function') cleanups.push(off);
-      },
-      inject(deps: readonly string[], fn: (injected: { get(name: string): unknown }) => unknown) {
-        if (deps.includes('storageDomain')) throw new Error('存储那根线断了');
-        // 第三条可选注入(tools)不该被这个替身误当成 webServer:依赖不齐就不跑回调,
-        // 否则工具会拿着路由注册函数去注册,顺手把 routes 变成 2 条。
-        if (!deps.includes('webServer')) return { dispose() { /* 无 */ } };
-        fn({
-          get: () => ({
-            register(route: { kind: string; path: string; handler: Handler }) {
-              routes.push(route);
-              return () => { /* 撤销 */ };
-            },
-          }),
-        });
-        return { dispose() { /* 无 */ } };
-      },
-    };
-    expect(() => apply(ctx as never)).not.toThrow();
-    expect(routes).toHaveLength(1);
-    expect(cleanups).toHaveLength(19);
-    for (const cleanup of cleanups.reverse()) cleanup();
   });
 
   test('skills 服务在场时 apply 注册交易 playbook', () => {

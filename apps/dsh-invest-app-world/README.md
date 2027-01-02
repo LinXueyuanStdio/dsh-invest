@@ -80,7 +80,7 @@ dsh plugin --profile web add dsh-invest-app-world
 - **世界切面**：中位数 / 均值 / 有效国家数、分布、领先与落后、收入组构成。
 - **AI 研究提示**：用当前国家 / 指标 / 对比生成一段提示词，优先送进宿主的新对话；
   没有该能力时复制到剪贴板。
-- **agent 动作**：`world.focus` 与 `world.compare`，用 `reveal` 在页面栈里打开世界页。
+- **agent 动作**：`world.focus`（传 `compare` 对比国家），用 `reveal` 在页面栈里打开世界页。
 
 页面外框、HUD、下拉层和数据面板都读取宿主的文字、边框、卡片与背景令牌；亮色与暗色主题
 跟随宿主切换。地球与被指标着色的数据面保持深色，以便海陆边界、色阶与文字稳定可读。
@@ -135,7 +135,7 @@ pnpm --filter dsh-invest-app-world run check:all
 - `src/client/snapshot-model.ts`：横截面派生统计、排名、分布。
 - `src/client/use-dataset.ts`：把 `ctx.invest.data` 推送折成页面状态（缓存、超时、重试）。
 - `src/client/world-page.tsx`：状态编排与数据订阅。
-- `src/host/actions.ts`：`world.focus` / `world.compare`。
+- `src/host/actions.ts`：`world.focus`。
 
 ### 新增一个指标
 

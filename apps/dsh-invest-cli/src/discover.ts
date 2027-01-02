@@ -2,8 +2,7 @@ import { resolve } from 'node:path';
 
 import type { EndpointRecord } from 'dsh-invest';
 
-import { hostUrl, type HostConnection } from './client.ts';
-import { endpointsDir, isAlive, readEndpoint, readEndpoints } from './endpoint.ts';
+import { hostUrl, type HostConnection, endpointsDir, isAlive, readEndpoint, readEndpoints } from 'dsh-invest-host-client';
 import { EXIT } from './exit.ts';
 import { liveWriter } from './sentinel.ts';
 import { SpawnError } from './spawn.ts';
@@ -207,6 +206,7 @@ async function probe(fetchImpl: typeof fetch, origin: string, token: string): Pr
   return withDeadline(false, async (signal) => {
     const response = await fetchImpl(hostUrl(origin, '/actions'), {
       method: 'GET',
+      redirect: 'error',
       headers: { 'x-dsh-invest-token': token, 'content-type': 'application/json' },
       signal,
     });

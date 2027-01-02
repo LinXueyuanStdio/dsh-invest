@@ -253,7 +253,7 @@ describe('sqlite executor session storage', () => {
 describe('session call history', () => {
   const sample = {
     kind: 'strategy', caller: 'same', at: 123, action: 'executor.read_market', meta: false,
-    outcome: 'ok', ms: 1, argKeys: ['instrument'],
+    outcome: 'ok', ms: 1, argKeys: ['symbol'],
   } as const;
 
   test('isolates a busy strategy, persists on close and pages both ways across concurrent inserts', async () => {

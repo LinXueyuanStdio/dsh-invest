@@ -11,6 +11,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import type { InvestAction } from 'dsh-invest';
 import { resolveKey, type FinnhubAuthOptions } from './auth.ts';
+import type { TokenGate } from './gate.ts';
 import { endpoint } from './http.ts';
 
 /** 出站字节面的最小形状。 */
@@ -28,14 +29,14 @@ function codedError(code: string, message: string): Error {
   return Object.assign(new Error(message), { code });
 }
 
-function resolveDir(cwd: string, dir: string): string {
-  if (dir.startsWith('/') || dir.startsWith('\\') || /^[A-Za-z]:/.test(dir)) {
-    throw codedError('bad-args', 'dir 必须是相对工作区的路径。');
+function resolveDir(cwd: string, outputDir: string): string {
+  if (outputDir.startsWith('/') || outputDir.startsWith('\\') || /^[A-Za-z]:/.test(outputDir)) {
+    throw codedError('bad-args', 'outputDir 必须是相对工作区的路径。');
   }
-  const target = resolve(cwd, dir);
+  const target = resolve(cwd, outputDir);
   const root = resolve(cwd);
   if (target !== root && !target.startsWith(root + sep)) {
-    throw codedError('bad-args', 'dir 不能跳出工作区。');
+    throw codedError('bad-args', 'outputDir 不能跳出工作区。');
   }
   return target;
 }
@@ -43,14 +44,15 @@ function resolveDir(cwd: string, dir: string): string {
 /**
  * 造下载动作。
  * @param options - 认证面与出站字节面。
- * @returns `finnhub.download_filing`。
+ * @returns `research.finnhub.download_filing`。
  */
 export function finnhubDownloadAction(options: {
   readonly auth: FinnhubAuthOptions;
+  readonly gate?: TokenGate;
   readonly fetchBytes?: FetchBytesLike;
 }): InvestAction {
   return {
-    name: 'finnhub.download_filing',
+    name: 'research.finnhub.download_filing',
     side: 'host',
     class: 'headless',
     title: '下载 Finnhub 全球公告原文到工作区',
@@ -58,7 +60,7 @@ export function finnhubDownloadAction(options: {
       type: 'object',
       properties: {
         documentId: { type: 'string', description: '公告文档 id（全球公告搜索结果的 documents[].documentId）' },
-        dir: { type: 'string', description: `相对工作区的目录，缺省 ${DEFAULT_DIR}` },
+        outputDir: { type: 'string', description: `相对工作区的目录，缺省 ${DEFAULT_DIR}` },
       },
       required: ['documentId'],
     },
@@ -75,14 +77,15 @@ export function finnhubDownloadAction(options: {
       if (fetchBytes === undefined) {
         throw codedError('not-implemented', '这个部署没有提供出站字节面（ctx.invest.fetchBytes）。');
       }
-      const key = await resolveKey(options.auth);
+      const key = await resolveKey({ ...options.auth, workspaceRoot: cwd });
       if (key === undefined) throw codedError('data-unavailable', '缺少 FINNHUB_API_KEY。');
       let response: Awaited<ReturnType<FetchBytesLike>>;
       try {
-        response = await fetchBytes(
+        const send = () => fetchBytes(
           endpoint('/global-filings/download', { documentId }),
           { headers: { 'X-Finnhub-Token': key } },
         );
+        response = options.gate ? await options.gate.run(key, send) : await send();
       } catch (error) {
         throw codedError('data-unavailable', `公告下载失败：${error instanceof Error ? error.message : String(error)}`);
       }
@@ -93,9 +96,9 @@ export function finnhubDownloadAction(options: {
       if (bytes === undefined || bytes.byteLength === 0) {
         throw codedError('data-unavailable', 'Finnhub 没有返回文件内容。');
       }
-      const dir = typeof input['dir'] === 'string' && input['dir'].trim() !== '' ? input['dir'].trim() : DEFAULT_DIR;
-      const target = join(resolveDir(cwd, dir), documentId);
-      await mkdir(resolveDir(cwd, dir), { recursive: true });
+      const outputDir = typeof input['outputDir'] === 'string' && input['outputDir'].trim() !== '' ? input['outputDir'].trim() : DEFAULT_DIR;
+      const target = join(resolveDir(cwd, outputDir), documentId);
+      await mkdir(resolveDir(cwd, outputDir), { recursive: true });
       await writeFile(target, bytes);
       return { path: target, bytes: bytes.byteLength };
     },

@@ -51,6 +51,8 @@ test.describe('US-14 手机上的头像账号弹窗', () => {
     const root = await openHome(page);
     const avatar = root.locator('.dsh-invest-home-avatar');
     const dialog = page.getByRole('dialog').last();
+    const viewPlan = dialog.getByRole('button', { name: /查看 Token Plan|View Token Plan/ });
+    const website = dialog.getByRole('link', { name: /打开官网|Open website/ });
 
     // 共享 profile 可能已经从上一个故事登录过:先退掉,故事才从匿名开始。
     if (await avatar.getAttribute('data-status') === 'authenticated') {
@@ -68,6 +70,8 @@ test.describe('US-14 手机上的头像账号弹窗', () => {
     const password = dialog.getByLabel(/密码|Password/);
     await expect(username).toBeVisible();
     await expect(password).toBeVisible();
+    await expect(viewPlan).toHaveCount(0);
+    await expect(website).toHaveCount(0);
     await page.waitForTimeout(350);
 
     // ── 390:卡片 342、正文 294;输入 16px、主操作与注册入口都整宽够高 ──
@@ -118,8 +122,42 @@ test.describe('US-14 手机上的头像账号弹窗', () => {
     expect(width).toBeGreaterThan(260);
     await page.waitForTimeout(250);
     await page.screenshot({ path: testInfo.outputPath('us14-signed-in-390.png') });
+    await expect(website).toHaveAttribute('target', '_blank');
+    const site = process.env.DSH_E2E_TOKEN_PLAN_BASE_URL!.replace(/\/+$/, '');
+    await expect(website).toHaveAttribute('href', site);
+    const popup = page.waitForEvent('popup');
+    await website.click();
+    const tab = await popup;
+    await expect(tab).toHaveURL(new URL(site).href);
+    await tab.close();
+
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
+    await expect(viewPlan).toBeInViewport({ ratio: 1 });
+    await expect(website).toBeInViewport({ ratio: 1 });
+    await dialog.screenshot({ path: testInfo.outputPath('us14-signed-in-320-dark.png') });
+    await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await viewPlan.click();
+    await expect(dialog).toBeHidden();
+    const plan = page.locator('.dsh-invest-ai-page');
+    await expect(plan).toContainText('$12.40');
+    await expect(plan.getByTestId('token-plan-site')).toHaveAttribute('href', site);
+    await plan.locator('.dsh-invest-ai-back').click();
+    await expect(plan).toBeHidden();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await avatar.click();
+    await viewPlan.focus();
+    await page.keyboard.press('Tab');
+    await expect(website).toBeFocused();
+    await dialog.screenshot({ path: testInfo.outputPath('us14-signed-in-wide.png') });
+    await page.keyboard.press('Tab');
+    await expect(signOut).toBeFocused();
+    await page.setViewportSize({ width: 390, height: 844 });
     await signOut.click();
     await expect(avatar).toHaveAttribute('data-status', 'anonymous', { timeout: 20_000 });
+    await expect(viewPlan).toHaveCount(0);
+    await expect(website).toHaveCount(0);
     await dialog.getByRole('button', { name: /关闭账号面板|Close account panel/ }).click();
     await expect(dialog).toBeHidden();
   });

@@ -64,6 +64,7 @@ import { getShell } from '../shell.ts';
 import type { ChartInstrument } from '../../shared/document.ts';
 import type { PinePanelHost, PinePanelState, PineTab } from './pine-panel/types.ts';
 import { mountPinePanel } from './pine-panel/view.ts';
+import { DEFAULT_PINE } from './pine-panel/templates.ts';
 import type { ChartApi } from '../../shared/chart-contributions/types.ts';
 import { mountOrderPanel, type OrderPanelContext } from './order-panel.ts';
 import { mountStockDetailPanel, type StockDetailChart } from './stock-detail-panel.ts';
@@ -623,24 +624,6 @@ const pineTheme = EditorView.theme({
     backgroundColor: 'rgba(41, 98, 255, 0.25)',
   },
 });
-
-/** 代码编辑器的初始脚本。 */
-const DEFAULT_PINE = [
-  '//@version=6',
-  '// 双均线策略示例：快线上穿慢线开多，下穿平仓。',
-  '// 修改参数后点右上角 Run，脚本和参数会一起应用并生成回测。',
-  'strategy("双均线示例", overlay=true, initial_capital=100000)',
-  '',
-  'fastLength = input.int(10, "快线周期", minval=1, group="均线")',
-  'slowLength = input.int(30, "慢线周期", minval=1, group="均线")',
-  'fast = ta.sma(close, fastLength)',
-  'slow = ta.sma(close, slowLength)',
-  '',
-  'if ta.crossover(fast, slow)',
-  '    strategy.entry("L", strategy.long)',
-  'if ta.crossunder(fast, slow)',
-  '    strategy.close("L")',
-].join('\n');
 
 /** datetime-local 需要的本地时间字符串。 */
 function toLocalInput(time: number): string {
@@ -1666,7 +1649,6 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
             }),
         },
         body,
-        host: ctx.host,
         locale: () => bridgeOf()?.locale() ?? 'zh',
         openPicker: (request) => {
           const page = bridgeOf();

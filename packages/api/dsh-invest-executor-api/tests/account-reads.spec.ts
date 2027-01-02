@@ -28,6 +28,13 @@ it('fences paged fills at the first page and recomputes the weighted average onl
   expect(() => sessionFills(snapshot(2), { accountId: 'unknown' })).toThrow('unknown account');
 });
 
+it('distinguishes unavailable account ledgers from invalid filters', () => {
+  const view = snapshot(1);
+  const accounts = view.accounts.map(account => ({ ...account, reads: undefined }));
+  expect(() => sessionLedger({ ...view, accounts }, { accountId }, []))
+    .toThrow(expect.objectContaining({ code: 'ledger-unsupported' }));
+});
+
 it('paginates same-millisecond ledger rows by stable identity and omits retransmissions', () => {
   const entries = ['pnl', 'fee'].map(key => ({ ledgerEntryId: key, type: key, amount: '-1', currency: 'USD', time: 123 }));
   const events = [1, 2].map(seq => ({ type: 'plugin:executor-state', seq, data: { accountId, executorId, ledger: entries } }));

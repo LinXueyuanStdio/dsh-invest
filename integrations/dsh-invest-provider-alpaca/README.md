@@ -10,16 +10,28 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-alpaca/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-Alpaca 的美股分钟与日线 K 线。
+[Alpaca](https://alpaca.markets/) 提供市场数据和证券交易 API。本包接入美股目录、IEX 分钟线与日线，并支持本地模拟、券商 Paper 和实盘交易。
+
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-alpaca
+```
+
+登录 [Alpaca 控制台](https://app.alpaca.markets/brokerage/dashboard/overview)，切换到目标账户后，在 **API Keys** 中选择 **Generate New Keys**。请同时保存 Key ID 和 Secret Key，Paper 与 Live 分别生成。详见[行情 API 指南](https://docs.alpaca.markets/us/docs/getting-started-with-alpaca-market-data)。
+
+在「投资 → 设置 → 提供商配置」中选择对应的 Alpaca 账户，保存同一环境的两项凭据。也可以在启动宿主前设置以下环境变量。只用 Paper 也能读取目录和 K 线。
+
+- 实盘使用 `APCA_API_KEY_ID` 和 `APCA_API_SECRET_KEY`。
+- 券商模拟盘使用 `APCA_PAPER_API_KEY_ID` 和 `APCA_PAPER_API_SECRET_KEY`。
+
+K 线优先使用完整的实盘凭据，缺少其中一项时才查找 Paper 凭据。
+
+## 美股行情
 
 | venue | 市场 | 标的写法 | 周期 |
 |---|---|---|---|
 | `alpaca` | 美股 | `AAPL` / `BRK.B` | `1m / 5m / 15m / 30m / 1h / 1d` |
-
-## 配置
-
-两个 Key：`APCA_API_KEY_ID` 与 `APCA_API_SECRET_KEY`（工作区凭据 → 启动环境）。
-请求头用 `APCA-API-KEY-ID` / `APCA-API-SECRET-KEY`。
 
 ## 目录
 

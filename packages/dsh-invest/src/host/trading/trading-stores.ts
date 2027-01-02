@@ -1,7 +1,7 @@
 /**
- * 交易集合文件存储：账户全机共享，策略/归因按工作区。
+ * 交易集合文件存储：账户全机共享，策略按工作区。
  *
- * 这三种文件只能有**一个**实例：`CollectionStore` 按 revision 做 CAS，并缓存
+ * 每个文件只能有**一个**实例：`CollectionStore` 按 revision 做 CAS，并缓存
  * 文件身份；同一个路径建两份，会让两边看到不同的 revision，
  * 后写的覆盖先写的。
  *
@@ -10,21 +10,17 @@
 
 import { join } from 'node:path';
 import {
-  allocationKey,
   parseAccount,
-  parseAllocation,
   parseStrategy,
-  type Allocation,
   type Strategy,
   type TradingAccount,
 } from '../../shared/trading/index.ts';
 import { createCollectionStore, type CollectionStore } from './collection-store.ts';
 
-/** 一个工作区的三张交易集合表。 */
+/** 工作区可用的账户和策略表。 */
 export interface TradingStores {
   readonly accounts: CollectionStore<TradingAccount>;
   readonly strategies: CollectionStore<Strategy>;
-  readonly allocations: CollectionStore<Allocation>;
 }
 
 export interface TradingStoresOptions {
@@ -54,7 +50,7 @@ export function createAccountsStore(file: string): CollectionStore<TradingAccoun
 /**
  * 造一个工作区的交易集合存储。
  * @param options - 工作区目录。
- * @returns 三张共享的表。
+ * @returns 共享的账户和策略表。
  */
 export function createTradingStores(options: TradingStoresOptions): TradingStores {
   const { root } = options;
@@ -70,12 +66,6 @@ export function createTradingStores(options: TradingStoresOptions): TradingStore
       key: 'strategies',
       parse: parseStrategy,
       idOf: (strategy) => strategy.id,
-    }),
-    allocations: createCollectionStore<Allocation>({
-      file: join(root, 'allocations.json'),
-      key: 'allocations',
-      parse: parseAllocation,
-      idOf: allocationKey,
     }),
   };
 }

@@ -10,6 +10,9 @@
 
 import { readExecutorSessionEquity, type ExecutorEquityQuery, type ExecutorEquityPointView, type ExecutorPositionMarkSeriesView } from 'dsh-invest/client';
 
+/** 请求身份与分页过滤条件分开，agent 是曲线过滤参数。 */
+export type EquityIdentity = Pick<ExecutorEquityQuery, 'sessionId' | 'workspace'>;
+
 /** 一页权益点的形状（与 `readExecutorSessionEquity` 的返回一致）。 */
 export interface SessionEquityPage {
   readonly points: readonly ExecutorEquityPointView[];
@@ -30,6 +33,8 @@ const entries = new Map<string, Entry>();
 function keyOf(sessionId: string, query: ExecutorEquityQuery): string {
   return [
     sessionId,
+    query.sessionId ?? '',
+    query.workspace ?? '',
     query.agent ?? '',
     query.account ?? '',
     query.before === undefined ? '' : String(query.before),

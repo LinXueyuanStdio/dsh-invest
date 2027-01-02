@@ -4,15 +4,15 @@
  * 行为轨迹：打开自选 → 写入主板/创业板/科创板/场内 ETF/加密货币五条
  * → 第二行看到代码与实心标签（交易所 / 板块 / 交收）。
  *
- * 标签由条目自己的 ticker 判定，不依赖行情是否到达，所以这条故事不挂行情替身，
- * 也不联网：它只回答「五种标的分别带哪些标签」。
+ * 同时打开各标签列，验证数据来源独立，其他标签与名称格一致。
  */
 
 import { expect, test } from '@playwright/test';
 import { DOMESTIC } from '../../support/personas.ts';
-import { gridRows, openWatchlist, resetWatchlist, rowOf, seedWatchlist } from '../../support/watchlist.ts';
+import { columnIds, gridRows, openWatchlist, resetWatchlist, rowOf, seedWatchlist, setColumn } from '../../support/watchlist.ts';
 
-test.use(DOMESTIC.browser);
+// Glide 只为视口内的列生成读屏单元格。
+test.use({ ...DOMESTIC.browser, viewport: { width: 2400, height: 900 } });
 
 test.describe('US-30 自选第一列的 A 股标签', () => {
   test.beforeEach(async ({ page }) => {
@@ -39,9 +39,16 @@ test.describe('US-30 自选第一列的 A 股标签', () => {
       return (await row.textContent()) ?? '';
     };
 
+    const cell = async (name: RegExp, kind: string) => {
+      const id = `dsh-invest-watchlist:${kind}`;
+      await expect.poll(() => columnIds(page)).toContain(id);
+      const index = (await columnIds(page)).indexOf(id);
+      return rowOf(page, name).locator(`[data-testid^="glide-cell-${index}-"]`);
+    };
     const main = await textOf(/贵州茅台/);
     expect(main).toContain('600519');
-    expect(main).toContain('TENCENT');
+    await expect(await cell(/贵州茅台/, 'name')).not.toContainText('TENCENT');
+    await expect(await cell(/贵州茅台/, 'source')).toHaveText('TENCENT');
     // 浏览器语言与 DSH 已保存的界面语言独立，三个标签须使用同一套词典。
     const zh = main.includes('主板');
     expect(main).toMatch(zh ? /主板/ : /\bMain\b/);
@@ -66,6 +73,20 @@ test.describe('US-30 自选第一列的 A 股标签', () => {
     expect(crypto).toContain('BINANCE');
     expect(crypto).not.toMatch(/主板|创业板|科创板|\b(?:Main|ChiNext|STAR)\b|T\+0|T\+1/);
 
+    await setColumn(page, /^(交易所|Exchange)$/, true);
+    await expect(await cell(/贵州茅台/, 'exchange')).toHaveText('SH');
+    await setColumn(page, /^(板块|Board)$/, true);
+    await expect(await cell(/宁德时代/, 'board')).toHaveText(zh ? '创业板' : 'ChiNext');
+    await setColumn(page, /^(交收周期|Settlement)$/, true);
+    await expect(await cell(/中芯国际/, 'settle')).toHaveText('T+1');
+    await expect(await cell(/中芯国际/, 'name')).toContainText('T+1');
+    await setColumn(page, /^(交易类型|Trade type)$/, true);
+    await expect(await cell(/BTCUSDT/, 'tradeType')).toHaveText(zh ? '现货' : 'Spot');
     await page.screenshot({ path: testInfo.outputPath('us30-a-share-tags.png') });
+    await setColumn(page, /^(数据来源|Data source)$/, false);
+    await expect(rowOf(page, /贵州茅台/)).not.toContainText('TENCENT');
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await expect(await cell(/贵州茅台/, 'name')).toContainText('T+1');
+    await page.screenshot({ path: testInfo.outputPath('us30-narrow.png') });
   });
 });

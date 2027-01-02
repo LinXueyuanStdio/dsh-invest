@@ -47,7 +47,12 @@ it('记账币未知时按目录里最常见的计价币兜底', () => {
   expect(list.map((entry) => entry.symbol)).toEqual(['B/USDT', 'C/USDT', 'A/TRY']);
 });
 
-it('市场过滤后一条不剩时退回未收窄的目录', () => {
+it('目录仅返回其他市场时不把现货交给永续票据', () => {
+  const rows = [{ ticker: 'BTC/USDT', market: 'spot' }];
+  expect(symbolsOf({ venue: 'binance', rows, marketType: 'linear-usdt' })).toEqual([]);
+});
+
+it('未声明市场的目录行仍可选择', () => {
   expect(symbolsOf({ venue: 'binance', rows: [{ ticker: 'BTC/USDT' }, { ticker: 'ETH/USDT' }], marketType: 'linear-usdt' }))
     .toEqual(['BTC/USDT', 'ETH/USDT']);
 });
@@ -75,6 +80,13 @@ it('主流标的按金融语义排序：BTC、ETH 在自造币前面', () => {
     ],
   });
   expect(list.map((entry) => entry.symbol)).toEqual(['BTC/USDT', 'ETH/USDT', 'SOL/USDT', '0G/USDT']);
+});
+
+it('其他市场的账户名单和历史选择不能混入合约票据', () => {
+  const spot = { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' };
+  expect(ticketInstrumentsOf({
+    venue: 'binance', marketType: 'linear-usdt', rows: [], preferred: [spot], restore: spot,
+  })).toEqual([]);
 });
 
 it('上次选中的标的排到第一，默认就选它', () => {

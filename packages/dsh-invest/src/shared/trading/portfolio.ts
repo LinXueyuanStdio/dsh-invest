@@ -6,8 +6,7 @@
  *
  * - `account`：「这个资金账户现在持有什么、权益多少」。持仓与现金取**场地**的口径
  *   （paper 账本或执行器快照），因为外部活动（别处下的单）只体现在那里。
- * - `strategy`：「这个策略在各账户上的合并头寸与盈亏」。策略不拥有资金，所以没有
- *   cash/equity；头寸只能由它自己的成交合并出来。
+ * - `strategy`：资产页按执行会话展示快照；strategy.status 单独提供跨会话成交归因。
  *
  * 空头用**有符号持仓**表示：`qty < 0` 是空头，`avgPrice` 随之为负数（成本口径），
  * 这样 `(mark - avg) * qty` 对多空都给出正确方向的未实现盈亏。
@@ -15,23 +14,26 @@
  * @module dsh-invest/shared/trading/portfolio
  */
 
-import { positionValuationOf } from 'dsh-invest-executor';
+import { isInverseInstrument, positionValuationOf } from 'dsh-invest-executor';
 import { instrumentKeyOf, type ExecutionMode, type HoldingView, type OrderInstrumentRef } from './types.ts';
 
 /** 切片维度。 */
 export type PortfolioScope =
   | { readonly kind: 'account'; readonly accountId: string }
-  | { readonly kind: 'strategy'; readonly strategyId: string };
+  | { readonly kind: 'strategy'; readonly strategyId: string; readonly executorSessionId?: string };
 
 /** 组合里的一行持仓。 */
 export interface PortfolioPosition extends Pick<HoldingView, 'leverage' | 'marginMode' | 'margin' | 'liquidationPrice'> {
-  readonly instrument: OrderInstrumentRef;
+  /** 目录名称只供展示，不参与交易标的身份比较。 */
+  readonly instrument: OrderInstrumentRef & { readonly name?: string };
   /** 有符号：负数是空头。 */
   readonly qty: number;
   /** 有符号成本；空头为负。 */
   readonly avgPrice: number;
   /** 最近观察价；没有行情时等于 `avgPrice`（与 `HoldingView` 同口径）。 */
   readonly markPrice: number;
+  /** 策略没有标记价时使用成本，仅作估算。 */
+  readonly markSource?: 'snapshot' | 'cost';
   readonly notional: number;
   readonly unrealizedPnl: number;
   /** 占权益（account）或占 gross（strategy）的有符号比例；空头为负，分母为 0 时为 0。 */
@@ -55,10 +57,11 @@ export interface PortfolioExecutor {
 
 /** 组合视图。 */
 export interface PortfolioView {
-  /** `acct:<accountId>` 或 `strat:<strategyId>`。 */
+  /** 账户或策略切片的稳定标识，策略下的会话各有独立标识。 */
   readonly id: string;
   readonly scope: PortfolioScope;
   readonly label: string;
+  readonly sessionTitle?: string;
   /** 重算时刻（epoch 毫秒）。 */
   readonly asOf: number;
   /** 只有 account 切片有：策略不拥有资金。 */
@@ -68,12 +71,13 @@ export interface PortfolioView {
   readonly positions: readonly PortfolioPosition[];
   /** 只有 account 切片有：账户绑定的执行器身份。 */
   readonly executor?: PortfolioExecutor;
-  /** 敞口：net = Σ signed notional；gross = Σ |signed notional|。 */
+  /** 账户敞口按结算币计，反向合约保留报价币面值在持仓 notional 中。 */
   readonly exposure: { readonly net: number; readonly gross: number };
   /** 对账残差（只有 account 切片有）：场所快照 vs 本地账本。 */
   readonly reconciliation?: readonly PortfolioReconciliationRow[];
-  /** 本系统记录到的已实现盈亏（含手续费）；外部活动不在其中。 */
+  /** 会话切片取执行器报告的已实现盈亏；缺报时不展示部分账户的合计。 */
   readonly realizedPnl: number;
+  readonly realizedPnlIncomplete?: boolean;
   readonly unrealizedPnl: number;
 }
 
@@ -107,7 +111,8 @@ export interface BookPosition {
 
 /** 组合 id。 */
 export function portfolioViewId(scope: PortfolioScope): string {
-  return scope.kind === 'account' ? `acct:${scope.accountId}` : `strat:${scope.strategyId}`;
+  if (scope.kind === 'account') return `acct:${scope.accountId}`;
+  return `strat:${scope.strategyId}` + (scope.executorSessionId ? `:${scope.executorSessionId}` : '');
 }
 
 /**
@@ -156,23 +161,38 @@ export function bookFromFills(fills: readonly PortfolioFill[]): { readonly book:
   return { book, realizedPnl };
 }
 
+/** 只补充能归属于策略持仓的合约信息。反向合约的报价币面值不能用张数乘价格得到。 */
+export type StrategyPositionFacts = Pick<PortfolioPosition, 'leverage' | 'marginMode' | 'margin' | 'liquidationPrice'> & {
+  readonly inverseFace?: number;
+};
+
 /** 把账本按给定的 mark 价格标成组合行。 */
 export function valueBook(
   book: ReadonlyMap<string, BookPosition>,
   marks: ReadonlyMap<string, number>,
+  facts?: ReadonlyMap<string, StrategyPositionFacts>,
 ): { readonly positions: readonly PortfolioPosition[]; readonly unrealizedPnl: number } {
   const positions: PortfolioPosition[] = [];
   let unrealizedPnl = 0;
   for (const [key, position] of book) {
     const markPrice = marks.get(key) ?? position.avgPrice;
-    const unrealized = (markPrice - position.avgPrice) * position.qty;
+    const { inverseFace, ...risk } = facts?.get(key) ?? {};
+    const notional = inverseFace === undefined ? position.qty * markPrice : Math.sign(position.qty) * inverseFace;
+    const inverse = inverseFace === undefined ? undefined : positionValuationOf({
+      instrument: position.instrument, qty: position.qty, avg: position.avgPrice, mark: markPrice, notional,
+      leverage: risk.leverage, margin: risk.margin,
+    });
+    const unrealized = inverse?.unrealizedPnl ?? (markPrice - position.avgPrice) * position.qty;
     unrealizedPnl += unrealized;
     positions.push({
       instrument: position.instrument,
       qty: position.qty,
       avgPrice: position.avgPrice,
       markPrice,
-      notional: position.qty * markPrice,
+      markSource: marks.has(key) ? 'snapshot' : 'cost',
+      ...risk,
+      ...(inverse?.margin !== undefined && { margin: inverse.margin }),
+      notional,
       unrealizedPnl: unrealized,
       // 具体分母由调用方给（account 用 equity，strategy 用 gross）;这里只给 0 占位。
       weight: 0,
@@ -204,7 +224,7 @@ export function buildAccountPortfolio(input: {
   readonly accountId: string;
   readonly label: string;
   readonly asOf: number;
-  readonly cash: number;
+  readonly cash?: number;
   readonly availableCash?: number;
   readonly equity?: number;
   readonly positions: readonly HoldingView[];
@@ -244,10 +264,17 @@ export function buildAccountPortfolio(input: {
       };
     })
     .sort((left, right) => instrumentKeyOf(left.instrument).localeCompare(instrumentKeyOf(right.instrument)));
-  const positions: PortfolioPosition[] = rows.map((position) => ({
-    ...position,
-    weight: equity === undefined || equity === 0 ? 0 : position.notional / equity,
-  }));
+  let net = 0;
+  let gross = 0;
+  const positions: PortfolioPosition[] = rows.map((position) => {
+    const market = position.instrument.market ?? input.executor?.marketType;
+    const value = isInverseInstrument({ market })
+      ? (position.markPrice > 0 ? position.notional / position.markPrice : 0)
+      : position.notional;
+    net += value;
+    gross += Math.abs(value);
+    return { ...position, weight: equity === undefined || equity === 0 ? 0 : value / equity };
+  });
   const unrealizedPnl = positions.reduce((sum, position) => sum + position.unrealizedPnl, 0);
   const scope: PortfolioScope = { kind: 'account', accountId: input.accountId };
   return {
@@ -255,12 +282,12 @@ export function buildAccountPortfolio(input: {
     scope,
     label: input.label,
     asOf: input.asOf,
-    cash: input.cash,
+    ...(input.cash === undefined ? {} : { cash: input.cash }),
     ...(input.availableCash === undefined ? {} : { availableCash: input.availableCash }),
     ...(equity === undefined ? {} : { equity }),
     positions,
     ...(input.executor === undefined ? {} : { executor: input.executor }),
-    exposure: exposureOf(positions),
+    exposure: { net, gross },
     ...(input.ours === undefined ? {} : { reconciliation: reconciliationOf(input.ours, input.positions) }),
     realizedPnl: input.realizedPnl,
     unrealizedPnl,
@@ -298,11 +325,12 @@ export function buildStrategyPortfolio(input: {
   readonly asOf: number;
   readonly fills: readonly PortfolioFill[];
   readonly marks: ReadonlyMap<string, number>;
+  readonly positionFacts?: ReadonlyMap<string, StrategyPositionFacts>;
   /** 标的 → 场所；策略的成交可能来自多个场所，逐标的给。 */
   readonly venues?: ReadonlyMap<string, string>;
 }): PortfolioView {
   const { book, realizedPnl } = bookFromFills(input.fills);
-  const { positions, unrealizedPnl } = valueBook(book, input.marks);
+  const { positions, unrealizedPnl } = valueBook(book, input.marks, input.positionFacts);
   const exposure = exposureOf(positions);
   const weighted = positions.map((position) => ({
     ...position,

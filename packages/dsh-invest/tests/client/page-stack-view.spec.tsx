@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createElement, type ReactElement } from 'react';
+import { act, createElement, type ReactElement } from 'react';
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
+import { PageOrModal, SURFACE_PAGE, SurfacePage } from '../../src/client/pages/page-or-modal.tsx';
+import { setCurrentInvestService } from '../../src/client/invest/current.ts';
 import { createRoot, type Root } from 'react-dom/client';
-import { act } from 'react-dom/test-utils';
 import { createPages } from '../../src/client/invest/pages.ts';
 import { PageStackView } from '../../src/client/pages/page-stack-view.tsx';
 import { usePageExit } from '../../src/client/pages/page-exit.ts';
@@ -20,11 +22,42 @@ describe('PageStackView', () => {
   });
   afterEach(() => {
     act(() => { root.unmount(); });
+    setCurrentInvestService(undefined);
     container.remove();
   });
   const renderView = (element: ReactElement): void => {
     act(() => { root.render(element); });
   };
+
+  it('窄屏压入工作台，先关闭嵌套 Modal，再返回底页', () => {
+    const pages = createPages();
+    pages.register({ kind: SURFACE_PAGE, component: SurfacePage });
+    pages.retainSeat('tab');
+    setCurrentInvestService({ pages } as Parameters<typeof setCurrentInvestService>[0]);
+    const closePage = vi.fn();
+    const closeModal = vi.fn();
+    const render = (open: boolean) => renderView(<>
+      <PageStackView pages={pages} t={t} seat="tab" />
+      <PageOrModal title="Navigation" narrow className="settings" onClose={closePage}>
+        <div data-settings="">Draft</div>
+        <Modal open={open} headless title="Confirm" onClose={closeModal}>Confirm</Modal>
+      </PageOrModal>
+    </>);
+    const escape = () => act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    render(false);
+    expect(container.querySelector('[data-dsh-invest-page-stack] [data-settings]')?.textContent).toBe('Draft');
+    render(true);
+    escape();
+    expect(closeModal).toHaveBeenCalledOnce();
+    expect(closePage).not.toHaveBeenCalled();
+    expect(pages.top()?.kind).toBe(SURFACE_PAGE);
+    render(false);
+    escape();
+    expect(closePage).toHaveBeenCalledOnce();
+    expect(pages.stack()).toHaveLength(0);
+  });
 
   it('空栈不渲染；非活动席位不渲染', () => {
     const pages = createPages();

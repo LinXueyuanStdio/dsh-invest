@@ -28,7 +28,7 @@ export const FIELD_COUNT = 9;
 const BLANK_COLUMNS = [1, 2, 3, 4, 5] as const;
 
 /** `YYYY-MM-DD` 且真实存在。 */
-function isDay(value: string): boolean {
+export function isDay(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const at = Date.parse(`${value}T00:00:00Z`);
   return !Number.isNaN(at) && new Date(at).toISOString().slice(0, 10) === value;

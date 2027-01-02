@@ -48,6 +48,22 @@ function port(handler: (url: string, init?: unknown) => { status?: number; body:
   };
 }
 
+describe('dataset 限流', () => {
+  it.each([
+    'global', 'hk', 'us', 'world-indices', 'futures', 'metals', 'cross-asset',
+    'convertibles', 'etf-quotes', 'a-share-movers', 'option-chain', 'index-constituents',
+  ])('%s 收到 429 后立即停止，不换接口重试', async local => {
+    const fake = port(() => ({ status: 429, body: null }));
+    const dataset = sinaDatasets().find(one => one.id === 'sina:' + local)!;
+    const params = local === 'cross-asset' ? { asset: 'wti' }
+      : local === 'option-chain' ? { underlying: '510050' }
+        : local === 'index-constituents' ? { index: '000300' } : {};
+    await expect(dataset.read({ params, port: fake.port, signal: new AbortController().signal }))
+      .rejects.toMatchObject({ code: 'rate-limited' });
+    expect(fake.calls).toHaveLength(1);
+  });
+});
+
 describe('parseAssignments', () => {
   it('拆出每个 symbol 的字段数组', () => {
     const rows = parseAssignments(SAMPLE);

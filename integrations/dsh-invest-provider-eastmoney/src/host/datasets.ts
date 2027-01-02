@@ -203,7 +203,7 @@ import { fundNav, fundProfile } from './fund-nav.ts';
 import { classifyFeedError, FeedError } from './errors.ts';
 import { EASTMONEY_REFERER, getJson, UA, WSCN_REFERER } from './http.ts';
 import { classifyPacing, pacedFetchJson } from './pacing.ts';
-import { parseEastmoneyKline } from './facets.ts';
+import { A_SHARE_HOLIDAYS, parseEastmoneyKline } from './facets.ts';
 import { marketOfVenue } from './symbol.ts';
 import { numberOf, textOf } from './parse.ts';
 import { computeChips, type ChipBar } from './chips.ts';
@@ -305,7 +305,7 @@ function rowsOf(value: unknown): Record<string, unknown>[] | undefined {
 }
 
 /**
- * 读 `limit`：缺省上限 100，非数值退回缺省。
+ * 读 `limit`：缺省上限 100。
  * @param params - 调用方参数。
  * @param fallback - 缺省行数。
  * @returns 限定范围内的整数。
@@ -337,21 +337,23 @@ function tickerParamOf(params: DatasetReadContext['params']): string | undefined
   return undefined;
 }
 
+const closedDays = new Set<string>(A_SHARE_HOLIDAYS);
+
 /**
- * 涨停池 09:25 集合竞价出结果前，默认沿用上一工作日。
+ * 涨停池 09:25 集合竞价出结果前，默认沿用上一交易日。
  * @param params - 调用方参数。
  * @param now - 当前时刻（测试注入）。
  * @returns `YYYY-MM-DD`。
  */
 function dateOf(params: DatasetReadContext['params'], now: number): string {
-  const raw = params['date'];
+  const raw = dateParamOf(params, 'date');
   if (raw === undefined) {
     const day = new Date(shanghaiToday(now - (9 * 60 + 25) * 60_000));
-    while (day.getUTCDay() === 0 || day.getUTCDay() === 6) day.setUTCDate(day.getUTCDate() - 1);
-    return day.toISOString().slice(0, 10);
-  }
-  if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-    throw new FeedError('bad-args', 'date 必须是 YYYY-MM-DD。');
+    for (;;) {
+      const date = day.toISOString().slice(0, 10);
+      if (day.getUTCDay() !== 0 && day.getUTCDay() !== 6 && !closedDays.has(date)) return date;
+      day.setUTCDate(day.getUTCDate() - 1);
+    }
   }
   return raw;
 }
@@ -361,7 +363,7 @@ function dateOf(params: DatasetReadContext['params'], now: number): string {
  *
  * 判据只有一条：**换一台主机拿到的还是不是同一份答案**。
  *
- * - 网络层失败与 5xx：换一台是唯一的办法，也是镜像存在的理由；
+ * - 网络层失败与 5xx：普通单机故障可以换镜像。push2 连接中断时整组退避；
  * - 响应结构错误（`getJson` 的「返回的不是 JSON 对象」，没有 `status`；或 2xx 下的
  *   同类错误）：主站经本机代理时会回 **200 + 空/非 JSON body**，这正是线上 A 股的
  *   breadth/movers/capital-flow/hotspots 全红、而 `84.push2` 明明可用的原因。
@@ -373,7 +375,7 @@ function dateOf(params: DatasetReadContext['params'], now: number): string {
  * @param error - `getJson` 抛出的错误。
  * @returns 该不该试下一台主机。
  */
-function isMirrorRetryable(error: unknown): boolean {
+function isMirrorRetryable(error: unknown): error is FeedError {
   if (!(error instanceof FeedError) || error.code !== 'upstream-error') return false;
   if (error.transport) return true;
   // 结构错误没有 status：主站回 200 却不是 JSON 时就是这一支。
@@ -381,79 +383,57 @@ function isMirrorRetryable(error: unknown): boolean {
   return error.status >= 500 || (error.status >= 200 && error.status < 300);
 }
 
-/**
- * 按主机顺序试 `clist`：主站在部分网络下会连接失败，编号镜像回的是同一份数据。
- *
- * 每次读仍然只发一次成功请求；重试只发生在网络层/5xx/响应结构错误，429 与 4xx 不重试。
- * @param port - 出站面。
- * @param query - 不含 `ut` 的查询串。
- * @param what - 诊断用的动作名。
- * @returns 第一份可用的响应体。
- */
-async function getClist(
+/** 同组镜像共用出站闸。若上一次失败触发整组退避，保留实际传输失败的分类。 */
+async function getCatalogJson(
   port: EgressPort,
-  query: string,
+  path: string,
   what: string,
 ): Promise<Record<string, unknown>> {
   let lastError: FeedError | undefined;
   for (const host of CATALOG_HOSTS) {
     try {
-      return await getJson(port, `${host}${CLIST_PATH}?${query}&ut=${CATALOG_UT}`, what);
+      return await getJson(port, host + path, what);
     } catch (error) {
+      if (lastError && error instanceof FeedError && error.code === 'rate-limited' && error.status === undefined) {
+        throw lastError;
+      }
       if (!isMirrorRetryable(error)) throw error;
-      lastError = error instanceof FeedError ? error : new FeedError('upstream-error', `${what}请求失败。`, { transport: true });
+      lastError = error;
     }
   }
   throw lastError ?? new FeedError('upstream-error', `${what}没有可用主机。`);
 }
 
-/** `slist` 的读取（与 `clist` 同源、不同路径）。 */
-async function getSlist(
-  port: EgressPort,
-  query: string,
-  what: string,
-): Promise<Record<string, unknown>> {
-  let lastError: FeedError | undefined;
-  for (const host of CATALOG_HOSTS) {
-    try {
-      return await getJson(port, `${host}${SLIST_PATH}?${query}`, what);
-    } catch (error) {
-      if (!isMirrorRetryable(error)) throw error;
-      lastError = error instanceof FeedError
-        ? error
-        : new FeedError('upstream-error', `${what}请求失败。`, { transport: true });
-    }
-  }
-  throw lastError ?? new FeedError('upstream-error', `${what}没有可用主机。`);
+function getClist(port: EgressPort, query: string, what: string) {
+  return getCatalogJson(port, `${CLIST_PATH}?${query}&ut=${CATALOG_UT}`, what);
 }
 
-/**
- * 一段数据的抓取结果。
- *
- * `datacenter` 的失败只折成这一段的 error；调用方用 `Promise.all` 并行，单段
- * 失败不会让整个 tab 变成错误页。
- */
+function getSlist(port: EgressPort, query: string, what: string) {
+  return getCatalogJson(port, `${SLIST_PATH}?${query}`, what);
+}
+
+function getUlist(port: EgressPort, query: string, what: string) {
+  return getCatalogJson(port, `${ULIST_PATH}?${query}&ut=${CATALOG_UT}`, what);
+}
+
 async function sectionOf<T>(
   request: Promise<Record<string, unknown>[]>,
   map: (row: Record<string, unknown>) => T | undefined,
 ): Promise<OwnershipSection<T>> {
-  try {
-    const raw = await request;
-    const rows: T[] = [];
-    for (const row of raw) {
-      const one = map(row);
-      if (one !== undefined) rows.push(one);
-    }
-    return rows.length === 0
-      ? { status: 'empty', rows: [] }
-      : { status: 'ready', rows };
-  } catch (error) {
-    return {
-      status: 'error',
-      rows: [],
-      message: error instanceof Error ? error.message : String(error),
-    };
+  const raw = await request;
+  const rows: T[] = [];
+  for (const row of raw) {
+    const one = map(row);
+    if (one !== undefined) rows.push(one);
   }
+  if (raw.length > 0 && !rows.length) throw new FeedError('upstream-error', '东财股东数据没有可用行。');
+  return { status: rows.length ? 'ready' : 'empty', rows };
+}
+
+function ownershipResult<T>(result: PromiseSettledResult<OwnershipSection<T>>): OwnershipSection<T> {
+  if (result.status === 'fulfilled') return result.value;
+  const error: unknown = result.reason;
+  return { status: 'error', rows: [], message: error instanceof Error ? error.message : String(error) };
 }
 
 /**
@@ -553,8 +533,8 @@ async function datacenterPage(
       `东财 ${reportName} 返回失败：${String(body['message'] ?? '')}`);
   }
   const result = body['result'];
-  if (result === null || result === undefined) return { rows: [] };
-  if (typeof result !== 'object' || Array.isArray(result)) {
+  if (result === null && body['success'] === true) return { rows: [] };
+  if (result === null || typeof result !== 'object' || Array.isArray(result)) {
     throw new FeedError('upstream-error', `东财 ${reportName} result 不是对象。`);
   }
   const record = result as Record<string, unknown>;
@@ -563,12 +543,16 @@ async function datacenterPage(
   const count = typeof rawCount === 'number' && Number.isFinite(rawCount) && rawCount >= 0
     ? rawCount
     : undefined;
-  if (data === null || data === undefined) return { rows: [], ...(count === undefined ? {} : { count }) };
+  if (data === null && count === undefined) return { rows: [] };
+  if ((data === null || data === undefined) && count === 0) {
+    return { rows: [], count };
+  }
   if (!Array.isArray(data)) {
     throw new FeedError('upstream-error', `东财 ${reportName} data 不是数组。`);
   }
   const rows = data.filter((one): one is Record<string, unknown> =>
     typeof one === 'object' && one !== null && !Array.isArray(one));
+  if (data.length > 0 && !rows.length) throw new FeedError('upstream-error', `东财 ${reportName} 没有有效行。`);
   return { rows, ...(count === undefined ? {} : { count }) };
 }
 
@@ -623,33 +607,27 @@ function secidOfStock(venue: string, ticker: string): string | undefined {
   return resolved.includes('.sh.') ? `1.${code}` : `0.${code}`;
 }
 
-/**
- * `slist` 的成分行。
- *
- * `data:null` 是「这个代码不被覆盖」，抛 `not-covered`（让多来源回退继续）；
- * 只有 `data.total === 0` 才是合法空表。
- * @param body - 响应根对象。
- * @param what - 诊断名。
- * @returns 成分行。
- */
+/** 成分和所属板块都用 slist。先辨认代码与名称，再按业务筛选 A 股或 BK 行。 */
+function slistRowsOf(body: Record<string, unknown>, what: string): Record<string, unknown>[] {
+  const data = dataOf(body, what);
+  if (data === undefined) {
+    throw new FeedError('not-covered', `${what}没有覆盖这个代码。`);
+  }
+  const rows = rowsOf(data['diff']);
+  if (!rows) throw new FeedError('upstream-error', `${what}缺少 diff 数组。`);
+  const hasRecords = Object.keys(data['diff'] as object).length > 0 || countOf(data, 0) > 0;
+  if (hasRecords && !rows.some((row) => (textOf(row['f12']) || tickerOf(row['f12'])) && textOf(row['f14']))) {
+    throw new FeedError('upstream-error', `${what}缺少可用的代码与名称。`);
+  }
+  return rows;
+}
+
 function parseSlistConstituents(
   body: Record<string, unknown>,
   what: string,
 ): IndexConstituent[] {
-  const data = body['data'];
-  if (data === null || data === undefined) {
-    throw new FeedError('not-covered', `${what}没有返回成分表（可能不覆盖这个代码）。`);
-  }
-  if (typeof data !== 'object' || Array.isArray(data)) {
-    throw new FeedError('upstream-error', `${what} data 不是对象。`);
-  }
-  const record = data as Record<string, unknown>;
-  const rows = rowsOf(record['diff']);
-  if (rows === undefined) {
-    throw new FeedError('upstream-error', `${what}缺少 diff 数组。`);
-  }
   const out: IndexConstituent[] = [];
-  for (const row of rows) {
+  for (const row of slistRowsOf(body, what)) {
     const code = tickerOf(row['f12']);
     const name = textOf(row['f14']);
     if (code === undefined || name === undefined) continue;
@@ -660,22 +638,30 @@ function parseSlistConstituents(
 }
 
 /**
- * `data` 字段：缺席/null 是「上游没有这份数据」，不是故障。
+ * 上游以显式 null 表示无数据，缺字段则是协议错误。
  * @param body - 响应根对象。
  * @param what - 诊断用的动作名（不含 URL）。
- * @returns 数据对象；null 表示没有。
+ * @returns 数据对象；undefined 表示没有。
  */
 function dataOf(body: Record<string, unknown>, what: string): Record<string, unknown> | undefined {
-  const data = body['data'];
-  if (data === undefined || data === null) return undefined;
+  const data = dataField(body, what);
+  if (data === null) return undefined;
   if (typeof data !== 'object' || Array.isArray(data)) {
     throw new FeedError('upstream-error', `${what}的 data 不是对象，接口可能已变。`);
   }
   return data as Record<string, unknown>;
 }
 
+function dataField(body: Record<string, unknown>, what: string): unknown {
+  if (body['rc'] !== undefined && numberOf(body['rc']) !== 0) {
+    throw new FeedError('upstream-error', `${what}返回失败。`);
+  }
+  if (body['data'] === undefined) throw new FeedError('upstream-error', `${what}缺少 data。`);
+  return body['data'];
+}
+
 /**
- * 榜单行：缺席/null 是空表；不是行集合时抛（结构变了不能假装「今天没有」）。
+ * 只有明确的空结果才是空榜。
  * @param data - `data` 对象。
  * @param key - `diff` / `pool`。
  * @param what - 诊断用的动作名。
@@ -692,14 +678,17 @@ function rankRowsOf(
      * 上游自报还有行（`tc` / `total` > 0）却找不到行集合：这是结构变了，不是
      * 「今天没有」。返回空表会让卡片永远停在 empty，比报错更难诊断。
      */
-    const claimed = countOf(data, 0);
+    const claimed = countOf(data, -1);
+    if (data !== undefined && raw === undefined && claimed < 0) {
+      throw new FeedError('upstream-error', `${what}缺少 ${key}，接口可能已变。`);
+    }
     if (claimed > 0) {
       throw new FeedError('upstream-error', `${what}声称有 ${claimed} 行，但没有 ${key}，接口可能已变。`);
     }
     return [];
   }
   const rows = rowsOf(raw);
-  if (rows === undefined) {
+  if (rows === undefined || (!rows.length && Object.keys(raw).length > 0)) {
     throw new FeedError('upstream-error', `${what}的 ${key} 不是行集合，接口可能已变。`);
   }
   return rows;
@@ -773,7 +762,8 @@ function parseLimitUp(body: Record<string, unknown>): LimitUpPayload {
       : undefined;
     const streak = numberOf(row['lbc']) ?? tallyBoards;
     // 首次封板时间；老数据里偶尔只有最后封板时间，那就退到 lbt。
-    const time = sealTimeOf(row['fbt']) ?? sealTimeOf(row['lbt']);
+    const lastSeal = sealTimeOf(row['lbt']);
+    const time = sealTimeOf(row['fbt']) ?? lastSeal;
     // 东财把行业板块名同时当作「涨停原因」；两个字段的值因此相同，语义不同。
     const industry = textOf(row['hybk']);
     rows.push({
@@ -784,6 +774,7 @@ function parseLimitUp(body: Record<string, unknown>): LimitUpPayload {
       changePct,
       ...(streak === undefined ? {} : { streak }),
       ...(time === undefined ? {} : { time }),
+      ...(time && lastSeal && lastSeal > time ? { lastSeal } : {}),
       ...(industry === undefined ? {} : { reason: industry, industry }),
     });
   }
@@ -845,30 +836,6 @@ const CALENDAR_MIN_INTERVAL_MS = 60_000;
 function nonNegativeInteger(value: unknown): number | undefined {
   const numeric = numberOf(value);
   return numeric !== undefined && Number.isInteger(numeric) && numeric >= 0 ? numeric : undefined;
-}
-
-/**
- * 按主机顺序试 `ulist`；与 `getClist` 同一条退避纪律。
- * @param port - 出站面。
- * @param query - 不含 `ut` 的查询串。
- * @param what - 诊断用的动作名。
- * @returns 第一份可用的响应体。
- */
-async function getUlist(
-  port: EgressPort,
-  query: string,
-  what: string,
-): Promise<Record<string, unknown>> {
-  let lastError: FeedError | undefined;
-  for (const host of CATALOG_HOSTS) {
-    try {
-      return await getJson(port, `${host}${ULIST_PATH}?${query}&ut=${CATALOG_UT}`, what);
-    } catch (error) {
-      if (!isMirrorRetryable(error)) throw error;
-      lastError = error instanceof FeedError ? error : new FeedError('upstream-error', `${what}请求失败。`, { transport: true });
-    }
-  }
-  throw lastError ?? new FeedError('upstream-error', `${what}没有可用主机。`);
 }
 
 /**
@@ -1791,7 +1758,7 @@ function hotspotQuery(fs: string, limit: number): string {
   // `+` 在 query 里是空格；`%2B` 才是板块过滤器要的字面加号
   // （`searchParams.set` 同样会编码）。
   return `pn=1&pz=${limit}&po=1&np=1&fltt=2&invt=2&fid=f3`
-    + `&fs=${encodeURIComponent(fs)}&fields=f2,f3,f12,f14`;
+    + `&fs=${encodeURIComponent(fs)}&fields=f2,f3,f12,f14,f128,f136`;
 }
 
 /** 把 `clist` 的板块行映射成热点；代码/名称/涨跌幅必需。 */
@@ -1803,7 +1770,10 @@ function parseHotspotRows(body: Record<string, unknown>, what: string): HotspotR
     const changePct = numberOf(row['f3']);
     if (code === undefined || name === undefined || changePct === undefined) continue;
     const price = numberOf(row['f2']);
-    rows.push({ code, name, changePct, ...(price === undefined ? {} : { price }) });
+    const leader = textOf(row['f128']);
+    const leaderPct = numberOf(row['f136']);
+    rows.push({ code, name, changePct, ...(price === undefined ? {} : { price }),
+      ...(leader && leader !== '-' ? { leader, ...(leaderPct === undefined ? {} : { leaderPct }) } : {}) });
   }
   return rows;
 }
@@ -1887,7 +1857,12 @@ function parseTrends(body: Record<string, unknown>, id: string): IndexTrend | un
     const averagePrice = numberOf(fields[7]);
     if (time === undefined || price === undefined || averagePrice === undefined) continue;
     if (price <= 0 || averagePrice <= 0) continue;
-    points.push({ time, price, averagePrice });
+    const open = numberOf(fields[1]);
+    const high = numberOf(fields[3]);
+    const low = numberOf(fields[4]);
+    const range = open && high && low && low > 0 && low <= Math.min(open, price) && high >= Math.max(open, price)
+      ? { open, high, low } : {};
+    points.push({ time, price, averagePrice, ...range });
   }
   if (points.length === 0) return undefined;
   return { id, previousClose, points };
@@ -1945,11 +1920,12 @@ async function dailyBars(
     end: '20500101',
     lmt: String(count),
   });
-  const response = await pacedFetchJson(port, `${KLINE_BASE}/api/qt/stock/kline/get?${params.toString()}`);
-  if (response.status < 200 || response.status >= 300) {
-    throw new FeedError('upstream-error', `东财${label}日线返回 HTTP ${response.status}。`);
+  const body = await getJson(port, `${KLINE_BASE}/api/qt/stock/kline/get?${params.toString()}`, `东财${label}日线`);
+  try {
+    return parseEastmoneyKline(body);
+  } catch {
+    throw new FeedError('upstream-error', `东财${label}日线缺少有效的 K 线数据。`);
   }
-  return parseEastmoneyKline(response.body);
 }
 
 function closingPrices(kind: 'index' | 'etf'): DatasetProvider {
@@ -2143,7 +2119,6 @@ function isAshareTicker(code: string): boolean {
   return /^\d{6}$/.test(code) && (code.startsWith('92') || /^[03468]/.test(code));
 }
 
-/** `YYYY-MM-DD` 加天数（UTC 运算，不碰本地时区）。 */
 /** 可选的 `YYYY-MM-DD` 参数；给了但不是日期就报 bad-args。 */
 function dateParamOf(params: DatasetReadContext['params'], key: string): string | undefined {
   const raw = params[key];
@@ -2157,6 +2132,7 @@ function dateParamOf(params: DatasetReadContext['params'], key: string): string 
   return raw;
 }
 
+/** `YYYY-MM-DD` 加天数（UTC 运算，不碰本地时区）。 */
 function addDays(day: string, days: number): string {
   const at = Date.parse(`${day}T00:00:00Z`);
   return new Date(at + days * 86_400_000).toISOString().slice(0, 10);
@@ -2312,6 +2288,7 @@ function parseMonitor(
   limit: number,
 ): MonitorPayload {
   const rows: MonitorRow[] = [];
+  let parsed = 0;
   for (const item of raw) {
     const row = recordOf(item);
     if (row === undefined) continue;
@@ -2320,12 +2297,13 @@ function parseMonitor(
     const from = dateTextOf(row['VALIDATESTARTDATE']);
     const to = dateTextOf(row['VALIDATEENDDATE']);
     if (ticker === undefined || name === undefined || from === undefined || to === undefined) continue;
+    parsed += 1;
     // 名单会提前发布下一周的窗口（上游今天给的是下周一起算的 5 天），所以判据是
     // 「还没结束」而不是「今天落在窗口里」—— 后者在周末会把整张名单滤空。
     if (activeOnly && to < today) continue;
     rows.push({ ticker, name, market: monitorMarketOf(row['MARKET']), from, to });
   }
-  if (raw.length > 0 && rows.length === 0) {
+  if (raw.length > 0 && parsed === 0) {
     throw new FeedError('upstream-error', `东财监控名单 ${raw.length} 行没有一行能解析，格式可能已变。`);
   }
   rows.sort((left, right) => left.to.localeCompare(right.to) || left.ticker.localeCompare(right.ticker));
@@ -2428,11 +2406,20 @@ function parseIpo(raw: readonly Record<string, unknown>[], from: string, limit: 
   return { from, count: rows.length, rows: rows.slice(0, limit) };
 }
 
-/** 人气榜里的 `SH600519` → `600519`（只认带前缀的 6 位码）。 */
-function hotRankTickerOf(value: unknown): string | undefined {
-  const text = textOf(value);
-  const match = text === undefined ? null : /^(?:SH|SZ|BJ)(\d{6})$/.exec(text.toUpperCase());
-  return match?.[1];
+/** 交易所由人气榜原始代码给出，名称补全失败时详情页仍要用它定位行情。 */
+function hotRankRows(rows: readonly Record<string, unknown>[]): HotRankRow[] {
+  const out: HotRankRow[] = [];
+  for (const row of rows) {
+    const symbol = textOf(row['sc'])?.toLowerCase();
+    const market = symbol?.slice(0, 2);
+    const ticker = symbol?.slice(2);
+    const rank = numberOf(row['rk']);
+    if (market !== 'sh' && market !== 'sz' && market !== 'bj') continue;
+    if (ticker === undefined || !/^\d{6}$/.test(ticker) || rank === undefined) continue;
+    const rankChange = numberOf(row['hisRc']);
+    out.push({ ticker, market, rank, ...(rankChange === undefined ? {} : { rankChange }) });
+  }
+  return out.sort((left, right) => left.rank - right.rank);
 }
 
 /**
@@ -2441,21 +2428,16 @@ function hotRankTickerOf(value: unknown): string | undefined {
  * 人气榜本身只给代码与名次。补全失败（`push2` 被风控）时返回空表 —— 排名仍然是
  * 真实的，卡片只用不到名称，不该因此整张榜失败。
  * @param port - 出站面。
- * @param rows - 人气榜原始行。
+ * @param rows - 已解析的人气榜。
  * @returns 代码 → 名称/价格/涨跌幅。
  */
 async function hotRankNames(
   port: EgressPort,
-  rows: readonly Record<string, unknown>[],
+  rows: readonly HotRankRow[],
 ): Promise<ReadonlyMap<string, { name?: string; price?: number; changePct?: number }>> {
-  const codes = rows.map((row) => hotRankTickerOf(row['sc']))
-    .filter((code): code is string => code !== undefined);
   const empty = new Map<string, { name?: string; price?: number; changePct?: number }>();
-  if (codes.length === 0) return empty;
-  const secids = codes.map((ticker) => {
-    const market = ticker.startsWith('92') || /^[48]/.test(ticker) ? 0 : /^[569]/.test(ticker) ? 1 : 0;
-    return `${String(market)}.${ticker}`;
-  });
+  if (rows.length === 0) return empty;
+  const secids = rows.map(({ market, ticker }) => `${market === 'sh' ? 1 : 0}.${ticker}`);
   try {
     const body = await getUlist(port, `fltt=2&invt=2&fields=f12,f14,f2,f3&secids=${secids.join(',')}`, '东财人气榜补全');
     const map = new Map<string, { name?: string; price?: number; changePct?: number }>();
@@ -2475,31 +2457,6 @@ async function hotRankNames(
   } catch {
     return empty;
   }
-}
-
-/** 解析人气榜；名称/价格由调用方补全，补不上不影响排名。 */
-function parseHotRank(
-  rows: readonly Record<string, unknown>[],
-  names: ReadonlyMap<string, { name?: string; price?: number; changePct?: number }>,
-): HotRankPayload {
-  const out: HotRankRow[] = [];
-  for (const row of rows) {
-    const ticker = hotRankTickerOf(row['sc']);
-    const rank = numberOf(row['rk']);
-    if (ticker === undefined || rank === undefined) continue;
-    const rankChange = numberOf(row['hisRc']);
-    const meta = names.get(ticker);
-    out.push({
-      ticker,
-      rank,
-      ...(rankChange === undefined ? {} : { rankChange }),
-      ...(meta?.name === undefined ? {} : { name: meta.name }),
-      ...(meta?.price === undefined ? {} : { price: meta.price }),
-      ...(meta?.changePct === undefined ? {} : { changePct: meta.changePct }),
-    });
-  }
-  out.sort((left, right) => left.rank - right.rank);
-  return { count: out.length, rows: out, enriched: out.every((one) => one.name !== undefined) };
 }
 
 /** 四池一页的上限：一次就取全，`limit` 只截返回行数（计数要用全量算）。 */
@@ -3275,7 +3232,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     ),
     params: {
       limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_LIMIT_UP_LIMIT}` },
-      date: { type: 'string', description: '交易日 YYYY-MM-DD，默认取北京时间 09:25 已到的最近工作日' },
+      date: { type: 'string', description: '交易日 YYYY-MM-DD，默认取北京时间 09:25 已到的最近交易日' },
     },
     async read(ctx) {
       const limit = limitOf(ctx.params, DEFAULT_LIMIT_UP_LIMIT);
@@ -3666,6 +3623,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
       if (typeof ticker !== 'string' || !/^\d{6}$/.test(ticker)) throw new FeedError('bad-args', '基金代码须为六位数字。');
       const text = await getText(port, `${FUND_BASE}/FundArchivesDatas.aspx?type=gmbd&code=${ticker}`,
         '基金规模变动', `${FUND_BASE}/gmbd_${ticker}.html`);
+      if (!/<table\b/i.test(text)) throw new FeedError('upstream-error', '基金规模变动缺少表格。');
       const rows = [];
       for (const cells of tableRows(text)) {
         const date = cells[0];
@@ -3746,7 +3704,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
       if (secidOfStock(venue, ticker) === undefined) {
         throw new FeedError('bad-args', 'venue/ticker 不是可识别的沪深个股。');
       }
-      const [dragonTiger, margin, holders, dividends, blockTrades] = await Promise.all([
+      const sections = await Promise.allSettled([
         sectionOf<DragonTigerRow>(
           datacenter(ctx.port, 'RPT_DAILYBILLBOARD_DETAILSNEW', `(SECURITY_CODE="${ticker}")`, 20, 'TRADE_DATE'),
           (row) => {
@@ -3823,7 +3781,22 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
           },
         ),
       ]);
-      return { venue, ticker, sections: { dragonTiger, margin, holders, dividends, blockTrades } } satisfies StockOwnershipPayload;
+      // 有可用分段才降级。全段失败要交给 Reader 回退旧值，不能把错误写成成功快照。
+      const failed = sections.filter((one) => one.status === 'rejected');
+      if (failed.length === sections.length) {
+        const limited = failed.find((one) => classifyPacing(one.reason));
+        throw (limited ?? failed[0]!).reason;
+      }
+      return {
+        venue, ticker,
+        sections: {
+          dragonTiger: ownershipResult(sections[0]),
+          margin: ownershipResult(sections[1]),
+          holders: ownershipResult(sections[2]),
+          dividends: ownershipResult(sections[3]),
+          blockTrades: ownershipResult(sections[4]),
+        },
+      } satisfies StockOwnershipPayload;
     },
   };
 
@@ -3865,8 +3838,8 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
         '东财研报',
         'https://data.eastmoney.com/',
       );
-      const data = body['data'];
-      if (data === null || data === undefined) {
+      const data = dataField(body, '东财研报');
+      if (data === null) {
         throw new FeedError('not-covered', '东财没有返回这只股票的研报。');
       }
       // 这个端点把数组直接放在 `data` 下（与其它 `data.diff` 的形状不同）。
@@ -3901,6 +3874,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
         });
       }
       const hits = numberOf(record?.['hits'] ?? body['hits']) ?? items.length;
+      if (list.length && !items.length) throw new FeedError('upstream-error', '东财研报没有可解析的行。');
       return { venue, ticker, hits, items } satisfies StockResearchPayload;
     },
   };
@@ -3936,14 +3910,11 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
         `${KLINE_BASE}/api/qt/stock/fflow/daykline/get?${query}`,
         '东财资金流',
       );
-      const data = body['data'];
-      if (data === null || data === undefined) {
+      const data = dataOf(body, '东财资金流');
+      if (data === undefined) {
         throw new FeedError('not-covered', '东财没有返回这只股票的资金流。');
       }
-      if (typeof data !== 'object' || Array.isArray(data)) {
-        throw new FeedError('upstream-error', '东财资金流 data 不是对象。');
-      }
-      const klines = (data as Record<string, unknown>)['klines'];
+      const klines = data['klines'];
       if (!Array.isArray(klines)) {
         throw new FeedError('upstream-error', '东财资金流缺少 klines 数组。');
       }
@@ -3969,6 +3940,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
           ...(superLargeNet === undefined ? {} : { superLargeNet }),
         });
       }
+      if (klines.length && !points.length) throw new FeedError('upstream-error', '东财资金流没有可解析的行。');
       return {
         venue,
         ticker,
@@ -4001,17 +3973,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
       const query = `fltt=2&invt=2&secid=${secid}&spt=3&pi=0&pz=100&po=1`
         + `&fields=f12,f14,f2,f3`;
       const body = await getSlist(ctx.port, query, '东财所属板块');
-      const data = body['data'];
-      if (data === null || data === undefined) {
-        throw new FeedError('not-covered', '东财没有返回这只股票的所属板块。');
-      }
-      if (typeof data !== 'object' || Array.isArray(data)) {
-        throw new FeedError('upstream-error', '东财所属板块 data 不是对象。');
-      }
-      const rows = rowsOf((data as Record<string, unknown>)['diff']);
-      if (rows === undefined) {
-        throw new FeedError('upstream-error', '东财所属板块缺少 diff 数组。');
-      }
+      const rows = slistRowsOf(body, '东财所属板块');
       const sectors: Array<{ code: string; name: string; price?: number; changePct?: number }> = [];
       for (const row of rows) {
         const code = textOf(row['f12'])?.toUpperCase();
@@ -4250,11 +4212,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
       limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_LIST_LIMIT}` },
     },
     async read(ctx) {
-      const rawDate = ctx.params['date'];
-      if (rawDate !== undefined
-        && (typeof rawDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(rawDate))) {
-        throw new FeedError('bad-args', 'date 必须是 YYYY-MM-DD。');
-      }
+      const rawDate = dateParamOf(ctx.params, 'date');
       const limit = limitOf(ctx.params, DEFAULT_LIST_LIMIT);
       const date = rawDate ?? await latestBillboardDate(ctx.port);
       const { rows } = await datacenterPage(
@@ -4319,10 +4277,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
       from: { type: 'string', description: '申购日下限 YYYY-MM-DD，缺省北京时间今天' },
     },
     async read(ctx) {
-      const rawFrom = ctx.params['from'];
-      if (rawFrom !== undefined && (typeof rawFrom !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(rawFrom))) {
-        throw new FeedError('bad-args', 'from 必须是 YYYY-MM-DD。');
-      }
+      const rawFrom = dateParamOf(ctx.params, 'from');
       const limit = limitOf(ctx.params, DEFAULT_LIST_LIMIT);
       // 缺省窗口往回看一周：周末/空档期没有待申购时，卡片还能显示最近几批与其中签率。
       const from = rawFrom ?? addDays(shanghaiToday(now()), -7);
@@ -4362,7 +4317,10 @@ function rankQuery(limit: number, sort: string, fs: string): string {
       if (rows === undefined) {
         throw new FeedError('upstream-error', '东财人气榜的 data 不是行集合，接口可能已变。');
       }
-      return parseHotRank(rows, await hotRankNames(ctx.port, rows));
+      const ranked = hotRankRows(rows);
+      const names = await hotRankNames(ctx.port, ranked);
+      const items = ranked.map(row => ({ ...row, ...names.get(row.ticker) }));
+      return { count: items.length, rows: items, enriched: items.every(row => row.name !== undefined) } satisfies HotRankPayload;
     },
   };
 
@@ -4379,7 +4337,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
     cacheTtlMs: 60_000,
     params: {
       limit: { type: 'number', description: `每池行数 1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_POOL_LIMIT}` },
-      date: { type: 'string', description: '交易日 YYYY-MM-DD，默认取北京时间 09:25 已到的最近工作日' },
+      date: { type: 'string', description: '交易日 YYYY-MM-DD，默认取北京时间 09:25 已到的最近交易日' },
     },
     async read(ctx) {
       const limit = limitOf(ctx.params, DEFAULT_POOL_LIMIT);
@@ -4392,7 +4350,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
         limitPoolOf(ctx.port, 'getYesterdayZTPool', 'zs:desc', compact, '东财昨日涨停池'),
       ]);
       // 涨停池沿用已有解析（`p` 是元×1000、`zttj` 退到连板数）。
-      const upPayload = parseLimitUp({ data: up });
+      const upPayload = parseLimitUp({ data: up ?? null });
       const brokenRows = rankRowsOf(broken, 'pool', '东财炸板池')
         .map(brokenRowOf)
         .filter((one): one is LimitBrokenRow => one !== undefined);
@@ -4493,7 +4451,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
         'https://data.eastmoney.com/',
       );
       const list = body['data'];
-      if (list === null || list === undefined) {
+      if (list === null && !(Number(body['hits']) > 0)) {
         // 行业码写错与「这个行业确实没有研报」上游分不出来：都按空表给，hits 为 0。
         return { industry, hits: 0, items: [] } satisfies IndustryResearchPayload;
       }
@@ -4595,10 +4553,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
       limit: { type: 'number', description: `返回条数 1–${LPR_LIMIT_MAX}，缺省 60` },
     },
     async read(ctx) {
-      const rawFrom = ctx.params['from'];
-      if (rawFrom !== undefined && (typeof rawFrom !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(rawFrom))) {
-        throw new FeedError('bad-args', 'from 必须是 YYYY-MM-DD。');
-      }
+      const rawFrom = dateParamOf(ctx.params, 'from');
       const rawLimit = ctx.params['limit'];
       const limit = typeof rawLimit === 'number' && Number.isFinite(rawLimit)
         ? Math.min(LPR_LIMIT_MAX, Math.max(1, Math.round(rawLimit)))
@@ -4631,10 +4586,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
       reportDate: { type: 'string', description: '报告期 YYYY-MM-DD，如 2026-09-30；缺省最近公告' },
     },
     async read(ctx) {
-      const rawReport = ctx.params['reportDate'];
-      if (rawReport !== undefined && (typeof rawReport !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(rawReport))) {
-        throw new FeedError('bad-args', 'reportDate 必须是 YYYY-MM-DD。');
-      }
+      const rawReport = dateParamOf(ctx.params, 'reportDate');
       const limit = limitOf(ctx.params, DEFAULT_LIST_LIMIT);
       const filter = rawReport === undefined ? '' : `(REPORT_DATE='${rawReport}')`;
       const { rows } = await datacenterPage(
@@ -4815,25 +4767,26 @@ function rankQuery(limit: number, sort: string, fs: string): string {
         '东财日线（筹码）',
         EASTMONEY_REFERER,
       );
-      const data = body['data'];
-      if (data === null || data === undefined) {
+      const data = dataOf(body, '东财日线（筹码）');
+      if (data === undefined) {
         throw new FeedError('not-covered', '东财没有返回这只票的日线。');
       }
-      const klines = (data as Record<string, unknown>)['klines'];
+      const klines = data['klines'];
       if (!Array.isArray(klines)) {
         throw new FeedError('upstream-error', '东财日线的 klines 不是数组。');
       }
       const bars: ChipBar[] = [];
       for (const raw of klines) {
-        if (typeof raw !== 'string') continue;
+        if (typeof raw !== 'string') throw new FeedError('upstream-error', '东财日线行不是字符串。');
         const cells = raw.split(',');
         if (cells.length < 11) throw new FeedError('upstream-error', '东财日线列数不足 11，接口可能已变。');
         const date = cells[0] ?? '';
-        const high = Number(cells[3]);
-        const low = Number(cells[4]);
-        const close = Number(cells[2]);
-        const turnover = Number(cells[10]);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || [high, low, close, turnover].some((one) => !Number.isFinite(one))) {
+        const high = numberOf(cells[3]);
+        const low = numberOf(cells[4]);
+        const close = numberOf(cells[2]);
+        const turnover = numberOf(cells[10]);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || high === undefined || low === undefined
+          || close === undefined || turnover === undefined) {
           throw new FeedError('upstream-error', '东财日线里有认不出的数值，接口可能已变。');
         }
         bars.push({ date, high, low, close, turnover });
@@ -4914,7 +4867,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
     },
   };
 
-  return [
+  const providers: DatasetProvider[] = [
     hotStocks, hotSectors, limitUp, breadth, heat, distribution, sizeStyle, indexQuotes, movers, hotspots,
     capitalFlow, marginTradingProvider(), calendar, ma, headlines, flash, trends, symbolTrends, indexConstituents,
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
@@ -4923,6 +4876,43 @@ function rankQuery(limit: number, sort: string, fs: string): string {
     earningsForecast, institutionSurvey, holderTrades, buyback, chipDistribution, pledge, fundProfile, fundNav, fundUnits,
     closingPrices('index'), closingPrices('etf'),
   ];
+  const marketSummary = new Set([indexQuotes, breadth, distribution, sizeStyle]);
+  // 每次读取独立携带取消信号和调度类别，避免并发的 dataset 改写共享 EgressPort。
+  return providers.map((provider) => ({
+    ...provider,
+    async read(ctx) {
+      const port = {
+        fetchJson: ctx.port.fetchJson.bind(ctx.port),
+        signal: ctx.signal,
+        marketSummary: marketSummary.has(provider),
+      };
+      return provider.read({ ...ctx, port, params: validatedParams(provider, ctx.params) });
+    },
+  }));
+}
+
+// HTTP 查询可携带数字串；组合查询中的 symbol/code 等别名继续交给各接口处理。
+function validatedParams(provider: DatasetProvider, raw: DatasetReadContext['params']): DatasetReadContext['params'] {
+  const params = { ...raw };
+  for (const [key, rule] of Object.entries(provider.params ?? {})) {
+    const value = raw[key];
+    if (value === undefined) continue;
+    const type = recordOf(rule)?.['type'];
+    if (type === 'number' || type === 'integer') {
+      const n = numberOf(value);
+      if (n !== undefined && (type === 'number' || Number.isInteger(n))) {
+        params[key] = n;
+        continue;
+      }
+    } else if (type === 'boolean' && (value === 'true' || value === 'false')) {
+      params[key] = value === 'true';
+      continue;
+    } else if (type === 'array' ? Array.isArray(value) : typeof value === type) {
+      continue;
+    }
+    throw new FeedError('bad-args', `${key} 参数类型错误。`);
+  }
+  return params;
 }
 
 /**

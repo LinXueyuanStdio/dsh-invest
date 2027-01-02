@@ -58,7 +58,7 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | Use indicators | Chart extension APIs | `dsh-invest-indicator` for the library and `dsh-invest-pine` for Pine scripts |
 | Follow markets | Watchlist files, quote services and data subscriptions | `dsh-invest-home`, `dsh-invest-market` and `dsh-invest-watchlist` for their respective pages |
 | Test and run strategies | Strategy documents, backtests, paper trading, executor sessions and risk checks | A trading-enabled broker or exchange plugin for live orders and `dsh-invest-asset` for Assets |
-| Work in DSH chat | The `invest_action` tool and actions such as `quote.read` and `catalog.*` | `dsh-invest-schedule` for scheduled tasks |
+| Work in DSH chat | The `invest_action` tool and actions such as `data.read_quotes` and `data.list_catalogs` | `dsh-invest-schedule` for scheduled tasks |
 
 The host registers `/dsh-invest/*` routes. The browser provides the workbench and manages its windows. Plugins register providers, executors and UI components through `ctx.invest`. The host selects data sources for subscriptions from the UI. See the [core source](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/packages/dsh-invest/src) and the [CLI](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/apps/dsh-invest-cli).
 
@@ -154,10 +154,18 @@ The workbench bundle also installs [`dsh-invest-telemetry`](https://github.com/L
 
 ## Watchlist
 
-The data belongs to the core (`<workspace>/.dsh/invest/watchlist.json` or the global
-`$DSH_HOME/invest/watchlist.json`, `schemaVersion: 2`); the table UI belongs to
-`dsh-invest-watchlist`. Writes are `tmp → fsync → rename` with a `.bak` backup and a
-revision CAS; a corrupt file is never overwritten. Prices never enter the document.
+The core stores watchlists in `<workspace>/.dsh/invest/watchlist.json` or globally in
+`$DSH_HOME/invest/watchlist.json`. The table UI belongs to `dsh-invest-watchlist`.
+In `schemaVersion: 3`, each group identifies an item by `venue`, optional `market` and
+`ticker`. The item can also carry a display `name`. Prices never enter the document.
+
+On first read, the core backs up a valid v2 file byte for byte as **`watchlist.json.v2.bak`**
+in the same directory, then atomically replaces the original with v3. It fills missing
+fields from `instrumentId`, copies names from `labels` and preserves the revision and
+timestamps. If validation or backup fails, the original stays intact. If a different
+migration backup already exists, move it aside before retrying. The core leaves v1 and
+versions newer than v3 untouched. Regular saves check the revision and rotate only
+`.bak` before replacing the file.
 
 The browser half contributes columns, row actions and detail tabs through
 `ctx.invest.watchlist`; ids are `<plugin>:<local>` and a duplicate id throws.
@@ -192,8 +200,8 @@ timers.
 | `class` | Example | Without a page |
 |---|---|---|
 | `render` | `chart.screenshot` | fails with `client-unavailable` |
-| `display` | `chart.set_symbol` / `set_timeframe` / `apply_script` | runs and persists; the page catches up |
-| `headless` | accounts / strategies / executor sessions / trading / `quote.read` / `catalog.*` | runs without a page |
+| `display` | `chart.set_instrument` / `set_timeframe` / `apply_script` | runs and persists; the page catches up |
+| `headless` | accounts / strategies / executor sessions / trading / `data.read_quotes` / `data.list_catalogs` | runs without a page |
 
 Background sessions therefore do not need the panel open. `list_actions` may open the panel
 as a display suggestion; failing to do so never blocks an action.

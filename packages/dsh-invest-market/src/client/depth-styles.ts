@@ -1,3 +1,5 @@
+import { YIELD_CSS } from './yield-styles.ts';
+
 export const DEPTH_CSS = `
 .dsh-invest-market-depth {
   container: depth / inline-size;
@@ -54,13 +56,7 @@ export const DEPTH_CSS = `
   .dsh-invest-market-depth-split { grid-template-columns: minmax(0, 1fr) minmax(218px, 32%); gap: 24px; }
   .dsh-invest-market-depth-readings { border-inline-start: 1px solid var(--market-divider); padding-inline-start: 16px; }
 }
-.dsh-invest-market-yield-plot { display: grid; gap: 3px; min-width: 0; }
-.dsh-invest-market-yield-plot svg { display: block; width: 100%; height: 164px; overflow: visible; }
-.dsh-invest-market-tenors { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); }
-.dsh-invest-market-tenors button { padding-inline: 0; }
-.dsh-invest-market-yield-key { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-inline-end: 6px; }
-.dsh-invest-market-yield-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 8px; }
-.dsh-invest-market-yield-cards > div { display: grid; gap: 6px; border-radius: 8px; padding: 10px; background: var(--market-sheet); }
+${YIELD_CSS}
 .dsh-invest-market-depth-bars { padding: 6px 8px; gap: 4px; font-size: 11px; }
 .dsh-invest-market-depth-bars .dsh-invest-market-depth-action { padding-inline: 6px; }
 .dsh-invest-market-bars-plot { display: flex; min-width: 0; }
@@ -98,11 +94,13 @@ export const DEPTH_CSS = `
 .dsh-invest-market-flow .etf-balance-parts button[aria-pressed=true] { background: var(--market-accent-bg); }
 .dsh-invest-market-flow .etf-balance button { min-height: 40px; }
 .dsh-invest-market-flow .etf-balance button:disabled { opacity: .55; }
-.dsh-invest-market-metal {
-  width: 100%; display: grid; align-items: center;
-  grid-template-columns: 5em minmax(0, 1fr) 4em; gap: 6px; text-align: start;
+.dsh-invest-market-metal-pairs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 78px), 1fr));
+  gap: 4px;
 }
-.dsh-invest-market-metal b { text-align: end; }
+.dsh-invest-market-metal b { display: block; font-size: 14px; color: var(--market-text); }
+.dsh-invest-market-metal-detail { display: flex; flex-wrap: wrap; gap: 2px 12px; justify-content: space-between; }
 .dsh-invest-market-stat.dsh-invest-market-dominance {
   border: 0; font: inherit; color: inherit; cursor: pointer;
   flex-direction: row; justify-content: center; gap: 6px; padding-inline: 4px;

@@ -11,12 +11,12 @@
 import type { ReactNode } from 'react';
 import { formatAmount, formatCount, formatPct } from '../../format.ts';
 import type { DictKey, Translate } from '../../i18n.ts';
-import type { LocaleSource } from '../../i18n.ts';
 import type { IndexFundamentalPayload } from '../../market-data.ts';
 import type { MarketTabProps } from '../../types.ts';
-import { useDataset, type DatasetState } from '../../use-dataset.ts';
+import { isNotCovered, useDataset, type DatasetState } from '../../use-dataset.ts';
 import { SCENE_INDEX_VALUATION } from '../../../shared/scenes.ts';
-import { Card, ConfiguredGate, Section, SectionBody, SkeletonRows, dataChip, maybeChip, retryActionOf, useLocale } from './shared.tsx';
+import { SourceSetup } from '../source-setup.tsx';
+import { Card, Section, SectionBody, SkeletonRows, dataChip, maybeChip, retryActionOf, useLocale } from './shared.tsx';
 
 /** 一个要展示的指数。 */
 export interface ValuationSpec {
@@ -44,7 +44,7 @@ function PercentileBar({ value, five }: { readonly value: number; readonly five?
 }
 
 /** 一张估值卡的内容。 */
-function ValuationBody(props: {
+export function ValuationBody(props: {
   readonly value: IndexFundamentalPayload;
   readonly t: Translate;
   readonly locale: string;
@@ -148,6 +148,11 @@ export function ValuationSection(props: {
   readonly locale: string;
 }): ReactNode {
   const { title, cards, t, locale } = props;
+  const states = cards.map(card => card.state);
+  const missing = states.find(state => state.status === 'unconfigured');
+  if (missing && states.every(state => state.status === 'unconfigured' || isNotCovered(state))) {
+    return <SourceSetup states={states} t={t} />;
+  }
   return (
     <div className="dsh-invest-market-valuations" aria-label={title}>
       {cards.map(({ spec, state }) => (
@@ -169,42 +174,18 @@ export function ValuationSection(props: {
 }
 
 
-/**
- * 报价页追加的一对估值卡（港股/美股各两个指数）。
- *
- * 自己订阅、自己收数据态：没配理杏仁 Token 时两条都会失败，整段隐藏，而不是在报价
- * 页下面摆「数据源暂时不可用」；有 Token 时先进 loading 再出数。固定两个槽位是为了
- * 让 hooks 数量稳定（页面配置不会在运行期变长）。
- * @param props - 两个指数、数据面、缓存、刷新 nonce 与语言面。
- * @returns 分区，或 null。
- */
-export function IndexValuationPair(props: {
-  readonly specs: readonly [ValuationSpec, ValuationSpec];
-  readonly data: MarketTabProps['data'];
-  readonly nonce: number;
-  readonly localeSource: LocaleSource;
-}): ReactNode {
-  const { specs, data, nonce, localeSource } = props;
-  const first = useDataset<IndexFundamentalPayload>(
-    data, SCENE_INDEX_VALUATION, { market: specs[0].market, index: specs[0].index }, nonce, {},
+/** 可选估值没有覆盖时不占位，临时错误仍可在对应指数上重试。 */
+export function IndexValuationCard({ spec, page }: { spec: ValuationSpec; page: MarketTabProps }) {
+  const { t, locale } = useLocale(page.localeSource);
+  const state = useDataset<IndexFundamentalPayload>(
+    page.data, SCENE_INDEX_VALUATION, { market: spec.market, index: spec.index }, page.nonce,
   );
-  const second = useDataset<IndexFundamentalPayload>(
-    data, SCENE_INDEX_VALUATION, { market: specs[1].market, index: specs[1].index }, nonce, {},
-  );
-  const { t, locale } = useLocale(localeSource);
+  if (isNotCovered(state) || state.status === 'loading' || state.status === 'empty') return null;
   return (
-    <ConfiguredGate states={[first, second]}>
-      <Section kind="valuation" title={t('section.valuation')}>
-        <ValuationSection
-          title={t('section.valuation')}
-          cards={[
-            { spec: specs[0], state: first },
-            { spec: specs[1], state: second },
-          ]}
-          t={t}
-          locale={locale}
-        />
-      </Section>
-    </ConfiguredGate>
+    <Section kind="valuation" title={t(spec.labelKey)} chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
+      <SectionBody state={state} t={t} closed={false}>
+        {value => <ValuationBody value={value} t={t} locale={locale} />}
+      </SectionBody>
+    </Section>
   );
 }

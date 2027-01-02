@@ -729,7 +729,12 @@ function quotesProvider(): DatasetProvider {
           unavailable.push(symbol);
           continue;
         }
-        quotes.push({ symbol, ...raw });
+        const limitUp = numberOf(fields?.[47]);
+        const limitDown = numberOf(fields?.[48]);
+        quotes.push({ symbol, ...raw,
+          ...(limitUp && limitUp > 0 ? { limitUp } : {}),
+          ...(limitDown && limitDown > 0 ? { limitDown } : {}),
+        });
       }
       return { quotes, unavailable } satisfies QuotesPayload;
     },
@@ -756,7 +761,7 @@ const intraday: DatasetProvider = {
     const symbol = tencentTradableSymbolOf(ticker);
     if (!symbol) throw new DatasetError('bad-args', '无法识别的个股代码。');
     const { points } = await latestMinutes(port, symbol);
-    return { ticker, market: 'cn', points };
+    return { ticker, market: 'cn', points: points.map(({ time, price }) => ({ time, price })) };
   },
 };
 
@@ -772,15 +777,23 @@ async function latestMinutes(port: EgressPort, symbol: string) {
   const chinaTime = (ms: number) => new Date(ms + 8 * 3600_000).toISOString().slice(0, 16).replace('T', ' ');
   const last = bars.at(-1);
   const date = last && chinaTime(last.time).slice(0, 10);
-  const points = bars.map(bar => ({ time: chinaTime(bar.time), price: bar.close }))
+  const points = bars.map(({ time, close, open, high, low }) => ({
+    time: chinaTime(time), price: close,
+    ...(low > 0 && low <= Math.min(open, close) && high >= Math.max(open, close) ? { open, high, low } : {}),
+  }))
     .filter(point => point.price > 0 && date && point.time.startsWith(date));
   return { points, date, snapshot };
+}
+
+function failedSeries(lines: readonly PromiseSettledResult<unknown>[]): never {
+  const errors = lines.filter(line => line.status === 'rejected');
+  throw (errors.find(line => classifyDatasetError(line.reason) === 'rate-limited') ?? errors[0]!).reason;
 }
 
 const indexTrends: DatasetProvider = {
   id: 'tencent:trends',
   title: { zh: '指数分时', en: 'Index intraday' },
-  description: { zh: '沪深四指数分钟收盘价与昨收', en: 'Minute closes and previous close for four mainland indices' },
+  description: { zh: '沪深四指数分钟开高低收与昨收', en: 'Minute OHLC and previous close for four mainland indices' },
   minIntervalMs: 30_000, cacheTtlMs: 30_000,
   classifyError: classifyDatasetError,
   async read(ctx) {
@@ -792,10 +805,10 @@ const indexTrends: DatasetProvider = {
         || String(snapshot[30]).slice(0, 8) !== date?.replaceAll('-', '')) {
         throw new DatasetError('upstream-error', '指数分时与昨收快照不匹配。');
       }
-      return { id, previousClose, venue: 'tencent', points: points.map(p => ({ ...p, time: p.time.slice(-5) })) };
+      return { id, date, previousClose, venue: 'tencent', points: points.map(p => ({ ...p, time: p.time.slice(-5) })) };
     }));
     const series = lines.flatMap(line => line.status === 'fulfilled' ? [line.value] : []);
-    if (!series.length) throw lines.find(line => line.status === 'rejected')!.reason;
+    if (!series.length) failedSeries(lines);
     return { series, unavailable: INDEX_CODES.filter((_, i) => lines[i]?.status === 'rejected').map(row => row.id) };
   },
 };
@@ -827,7 +840,7 @@ function closingPrices(kind: 'index' | 'etf'): DatasetProvider {
         return { ticker, points };
       }));
       const series = lines.flatMap(line => line.status === 'fulfilled' ? [line.value] : []);
-      if (!series.length) throw lines.find(line => line.status === 'rejected')!.reason;
+      if (!series.length) failedSeries(lines);
       return { series };
     },
   };
@@ -1089,16 +1102,18 @@ const etfHistory: DatasetProvider = {
   id: 'tencent:etf-history',
   title: { zh: '深市 ETF 历史成交与对照指数', en: 'Shenzhen ETF turnover and benchmark history' },
   minIntervalMs: 3600000, cacheTtlMs: 3600000, classifyError: classifyDatasetError,
-  params: { symbol: { type: 'string', description: 'sz15xxxx / sh000001 / sz399006' } },
+  params: { symbol: { type: 'string', description: 'sz15xxxx / sh000001 / sz399006 / sh000300 / hkHSTECH' } },
   async read({ port, params }) {
     const { symbol } = params;
-    if (typeof symbol !== 'string' || !/^(sz15\d{4}|sh000001|sz399006)$/.test(symbol)) {
+    if (typeof symbol !== 'string' || !/^(sz15\d{4}|sh000001|sz399006|sh000300|hkHSTECH)$/.test(symbol)) {
       throw new DatasetError('bad-args', '需要深市 ETF 或对照指数。');
     }
-    const body = await readDailyBody(port, symbol, 1500, 'ETF 历史成交');
+    const benchmark = symbol === 'sh000300' || symbol === 'hkHSTECH';
+    const body = await readDailyBody(port, symbol, benchmark ? 360 : 1500, 'ETF 历史成交', benchmark ? 'qfq' : '');
     const node = recordOf(recordOf(recordOf(body)?.data)?.[symbol]);
     if (!Array.isArray(node?.day)) throw new DatasetError('upstream-error', '缺少 ETF 日线。');
     const rows = [];
+    let readable = false;
     let previous: string | undefined;
     for (const row of node.day) {
       if (!Array.isArray(row)) continue;
@@ -1107,6 +1122,7 @@ const etfHistory: DatasetProvider = {
       if (symbol.startsWith('sz15')) {
         const lots = numberOf(row[5]);
         const pct = numberOf(row[7]);
+        if (lots !== undefined && (lots === 0 || pct !== undefined)) readable = true;
         // 成交量为手，换手率为百分数。低于 1% 时仅舍入一项就可能超过 0.5% 相对误差。
         // 深市换手率的分母取上一交易日总份额，不能按自然日减一。
         if (previous && date > previous && lots && lots > 0 && pct && pct >= 1) {
@@ -1115,9 +1131,13 @@ const etfHistory: DatasetProvider = {
         previous = date;
       } else {
         const close = numberOf(row[2]);
-        if (close && close > 0) rows.push({ date, close });
+        if (close && close > 0) {
+          readable = true;
+          rows.push({ date, close });
+        }
       }
     }
+    if (node.day.length && !readable) throw new DatasetError('upstream-error', '没有有效的 ETF 或指数日线。');
     return { symbol, rows };
   },
 };

@@ -7,6 +7,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
+import { HomeSources, type HomeSourceServices } from '../../../src/client/discover/scene-sources.tsx';
 import { CardFrame } from '../../../src/client/discover/card-frame.tsx';
 import type { HomeCardData, HomeCardView } from '../../../src/shared/cards.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
@@ -40,6 +41,47 @@ async function click(node: Element | null | undefined): Promise<void> {
 }
 
 describe('CardFrame', () => {
+
+  it('用实际供数帧覆盖静态来源，菜单按场景参数查询并在当前席位预选凭据后端', async () => {
+    const open = vi.fn();
+    const onOpen = vi.fn();
+    const choices = vi.fn(async () => ({
+      mode: 'auto' as const, pinned: null,
+      candidates: [
+        { source: 'sina:hot', status: 'available' as const },
+        { source: 'ths:api-hot', providerId: 'provider-config', status: 'unconfigured' as const },
+      ],
+    }));
+    const value: HomeSourceServices = {
+      seat: 'main', sceneSelection: { choices, setPinned: vi.fn() },
+      preferences: { open, close: vi.fn(), subscribe: vi.fn(), getSnapshot: vi.fn() },
+    };
+    const card = cardOf({
+      source: { zh: '东方财富', en: 'Eastmoney' },
+      resolved: { via: 'scene', id: 'home:hot-stocks', params: { limit: 10 } },
+    });
+    const render = (data: HomeCardData) => createElement(HomeSources.Provider, { value },
+      createElement(CardFrame, { card, data, openable: true, onOpen }, '股票列表'));
+    mounted = mount(render({ status: 'ready', value: {}, asOf: 1, source: 'sina:hot' }));
+    const badge = mounted.query('button.dsh-invest-home-card-source');
+    expect(badge?.textContent).toBe('新浪财经');
+    await click(badge);
+    expect(choices).toHaveBeenCalledWith('home:hot-stocks', [{ limit: 10 }]);
+    const key = [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent?.includes('添加 Key'));
+    await click(key);
+    expect(open).toHaveBeenCalledWith('providers', 'main', 'provider-config');
+    mounted.rerender(render({ status: 'error', code: 'unconfigured', message: '', retry: vi.fn() }));
+    await flush();
+    expect(mounted.text()).toContain('配置 同花顺');
+    expect(mounted.text()).not.toContain('股票列表');
+    expect(mounted.query('.dsh-invest-home-card-dot')).toBeNull();
+    await click(mounted.query('.dsh-invest-home-source-setup button'));
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(onOpen).not.toHaveBeenCalled();
+    mounted.rerender(render({ status: 'ready', value: {}, asOf: 2, source: 'ths:api-hot' }));
+    expect(mounted.query('button.dsh-invest-home-card-source')?.textContent).toBe('同花顺');
+    expect(mounted.text()).toContain('股票列表');
+  });
 
   it('shows a source switch only when the local has multiple variants', async () => {
     const variants = [
@@ -149,26 +191,22 @@ describe('CardFrame', () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it('starts a drag from the handle only', async () => {
-    const onDragStart = vi.fn();
+  it('opens layout settings from the handle without opening card details', async () => {
+    const onOpen = vi.fn();
+    const onHandleActivate = vi.fn();
     mounted = mount(createElement(CardFrame, {
       card: cardOf(),
       openable: true,
-      onOpen: () => undefined,
-      onDragStart,
-    }, createElement('div', { 'data-card-body': 'true' }, '正文')));
-
+      onOpen,
+      onReorder: vi.fn(),
+      onHandleActivate,
+    }));
     const handle = mounted.query('button.dsh-invest-home-card-handle');
-    expect(handle).not.toBeNull();
-    await flush(() => {
-      handle?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-    });
-    expect(onDragStart).toHaveBeenCalledTimes(1);
-
-    await flush(() => {
-      mounted?.query('[data-card-body]')?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-    });
-    expect(onDragStart).toHaveBeenCalledTimes(1);
+    expect(handle?.getAttribute('title')).toContain('热门股票');
+    expect(handle?.getAttribute('aria-haspopup')).toBe('dialog');
+    await click(handle);
+    expect(onHandleActivate).toHaveBeenCalledTimes(1);
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it('follows the locale for the title and marks unavailable cards', () => {
@@ -236,23 +274,30 @@ describe('CardFrame:数据状态', () => {
     expect(mounted.query('.dsh-invest-home-card-chip')?.textContent).toBe('正在读取');
   });
 
-  it('实时帧画「实时」章,失败画「读取失败」并把原因留在 title 里', () => {
-    mounted = mount(createElement(CardFrame, {
-      card: cardOf(),
-      openable: true,
-      data: { status: 'ready', value: { n: 1 }, asOf: Date.now() },
-      onOpen: () => undefined,
-    }, createElement('div', null, 'body')));
-    expect(mounted.query('.dsh-invest-home-card-chip')?.getAttribute('data-tone')).toBe('live');
-    // 实时章不播报:每次推送都会变的是数字,不是状态。
-    expect(mounted.query('.dsh-invest-home-card-chip')?.getAttribute('role')).toBeNull();
+  it('标题上的状态层重试不打开详情，最新数据只保留来源', async () => {
+    const retry = vi.fn();
+    const onOpen = vi.fn();
+    const card = cardOf({ resolved: { id: 'home:hot-stocks', via: 'scene' } });
+    const render = (data: HomeCardData) => createElement(CardFrame, {
+      card, openable: true, data, onOpen, onReorder: vi.fn(),
+    }, 'body');
+    mounted = mount(render({ status: 'ready', value: {}, asOf: 1, cached: true, source: 'sina:hot', retry }));
+    expect(mounted.query('.dsh-invest-home-card-meta > .dsh-invest-home-card-source')?.textContent).toBe('新浪财经');
+    expect(mounted.query('.dsh-invest-home-card-chip')?.textContent).toBe('缓存');
+    expect(mounted.query('.dsh-invest-home-card-meta + .dsh-invest-home-card-handle')).not.toBeNull();
+    await click(mounted.query('.dsh-invest-home-card-status button'));
+    expect(retry).toHaveBeenCalledOnce();
+    expect(onOpen).not.toHaveBeenCalled();
+    mounted.rerender(render({ status: 'ready', value: {}, asOf: Date.now(), source: 'sina:hot' }));
+    expect(mounted.query('.dsh-invest-home-card-retry')).toBeNull();
+    expect(mounted.query('.dsh-invest-home-card-chip')).toBeNull();
+    expect(mounted.query('.dsh-invest-home-card-dot')).toBeNull();
+    expect(mounted.query('.dsh-invest-home-card-source')?.textContent).toBe('新浪财经');
 
-    mounted.rerender(createElement(CardFrame, {
-      card: cardOf(),
-      openable: true,
-      data: { status: 'error', code: 'upstream-error', message: '上游挂了', retry: () => undefined },
-      onOpen: () => undefined,
-    }, createElement('div', null, 'body')));
+    mounted.rerender(render({ status: 'error', code: 'upstream-error', message: '上游挂了', retry }));
+    await click(mounted.query('.dsh-invest-home-card-retry'));
+    expect(retry).toHaveBeenCalledTimes(2);
+    expect(onOpen).not.toHaveBeenCalled();
     const chip = mounted.query('.dsh-invest-home-card-chip');
     expect(chip?.getAttribute('data-tone')).toBe('error');
     expect(chip?.textContent).toBe('读取失败');

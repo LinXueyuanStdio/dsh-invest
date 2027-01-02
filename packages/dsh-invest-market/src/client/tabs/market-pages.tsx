@@ -1,147 +1,47 @@
-/**
- * 港股 / 美股页：报价板 + 指数估值（配了理杏仁 Token 才有）。
- *
- * 报价板（`QuoteSection`）与估值（`IndexValuationPanel`）各自订阅、各自收数据态：
- * 估值日频、报价十秒级，不该被同一条错误拖垮；没配 Token 时估值面板整段隐藏，
- * 报价页看起来与之前一致。涨跌榜的行同样点开有 K 线（东财港美股 venue）。
- *
- * @module dsh-invest-market/client/tabs/market-pages
- */
-
-import type { CardId } from '../card-scenes.ts';
-import type { ReactNode } from 'react';
+/** 港美股的报价、涨跌榜和逐个指数的估值共用同一套布局。 */
 import type { MarketTabProps } from '../types.ts';
-import type { ValuationSpec } from '../components/modules/valuation.tsx';
-import { IndexValuationPair } from '../components/modules/valuation.tsx';
+import { IndexValuationCard } from '../components/modules/valuation.tsx';
 import { OverseasMoversBoard } from '../components/modules/overseas-movers.tsx';
-import type { DictKey } from '../i18n.ts';
-import { HK_MOVERS_PARAMS, US_MOVERS_PARAMS } from '../dataset-params.ts';
-import { SCENE_HK_MOVERS, SCENE_US_MOVERS } from '../../shared/surface-scenes.ts';
-import type { OverseasMoverRow } from '../market-data.ts';
-import { QuoteSection, HK_QUOTE_CONFIG, US_QUOTE_CONFIG, type QuotePageConfig } from './quote-tab.tsx';
-import { useModulePrefs, type ModulePrefsView } from '../module-prefs.ts';
+import { QuoteSection, HK_QUOTE_CONFIG, US_QUOTE_CONFIG } from './quote-tab.tsx';
+import { useModulePrefs } from '../module-prefs.ts';
 import { ModuleGrid, ModuleTile } from '../components/module-slot.tsx';
 import { LayoutFooter } from '../components/layout-footer.tsx';
 
-/** 港股页要展示的估值指数。 */
-const HK_VALUATIONS: readonly ValuationSpec[] = [
-  { id: 'hsi', labelKey: 'valuation.hsi', market: 'hk', index: 'HSI' },
-  { id: 'hstech', labelKey: 'valuation.hstech', market: 'hk', index: 'HSTECH' },
-];
+const VALUATIONS = {
+  hk: [
+    { id: 'hk.hsi', labelKey: 'valuation.hsi', index: 'HSI' },
+    { id: 'hk.hstech', labelKey: 'valuation.hstech', index: 'HSTECH' },
+  ],
+  us: [
+    { id: 'us.spx', labelKey: 'valuation.spx', index: '.INX' },
+    { id: 'us.ixic', labelKey: 'valuation.ixic', index: '.IXIC' },
+  ],
+} as const;
 
-/** 美股页要展示的估值指数。 */
-const US_VALUATIONS: readonly ValuationSpec[] = [
-  { id: 'spx', labelKey: 'valuation.spx', market: 'us', index: '.INX' },
-  { id: 'ixic', labelKey: 'valuation.ixic', market: 'us', index: '.IXIC' },
-];
-
-/** 涨跌榜的页面配置。 */
-interface MoversPageConfig {
-  readonly sceneId: string;
-  readonly params: Readonly<Record<string, unknown>>;
-  readonly titleKey: DictKey;
-  readonly kind: string;
-  readonly emptyHintKey: DictKey;
-  readonly targetOf: (row: OverseasMoverRow) => { readonly venue?: string; readonly ticker: string };
-}
-
-/** 报价 + 涨跌榜 + 估值的页面骨架。 */
-function QuoteWithValuations(props: {
-  readonly page: MarketTabProps;
-  /** 本页的设置 key（模块开关与顺序）。 */
-  readonly pageKey: string;
-  readonly config: QuotePageConfig;
-  readonly valuations: readonly ValuationSpec[];
-  readonly movers: MoversPageConfig;
-  readonly prefs: ModulePrefsView;
-  readonly quotesId: CardId;
-  readonly moversId: CardId;
-  readonly valuationId: CardId;
-}): ReactNode {
-  const { page, pageKey, config, valuations, movers, prefs, quotesId, moversId, valuationId } = props;
+function OverseasMarket({ market, page }: { market: 'hk' | 'us'; page: MarketTabProps }) {
+  const prefs = useModulePrefs(market);
   return (
     <div className="dsh-invest-market-page dsh-invest-market-overseas">
-      <ModuleGrid columns={3}>
-        <ModuleTile prefs={prefs} id={quotesId} full>
-          <QuoteSection {...page} config={config} />
+      <ModuleGrid columns={4} localeSource={page.localeSource}>
+        <ModuleTile prefs={prefs} id={market === 'hk' ? 'hk.quotes' : 'us.quotes'} full>
+          <QuoteSection {...page} config={market === 'hk' ? HK_QUOTE_CONFIG : US_QUOTE_CONFIG} />
         </ModuleTile>
-        <ModuleTile prefs={prefs} id={moversId} wide>
-          <OverseasMoversBoard
-            sceneId={movers.sceneId}
-            params={movers.params}
-            titleKey={movers.titleKey}
-            kind={movers.kind}
-            emptyHintKey={movers.emptyHintKey}
-            data={page.data}
-            nonce={page.nonce}
-            localeSource={page.localeSource}
-            {...(page.onOpenInstrument === undefined ? {} : { onOpenInstrument: page.onOpenInstrument })}
-            targetOf={movers.targetOf}
-            template="market:index"
-          />
-        </ModuleTile>
-        <ModuleTile prefs={prefs} id={valuationId}>
-          {valuations.length === 2 ? (
-            <IndexValuationPair
-              specs={valuations as unknown as [ValuationSpec, ValuationSpec]}
-              data={page.data}
-              nonce={page.nonce}
-              localeSource={page.localeSource}
-            />
-          ) : null}
-        </ModuleTile>
+        <OverseasMoversBoard market={market} page={page} prefs={prefs} />
+        {VALUATIONS[market].map(spec => (
+          <ModuleTile key={spec.id} prefs={prefs} id={spec.id}>
+            <IndexValuationCard spec={{ ...spec, market }} page={page} />
+          </ModuleTile>
+        ))}
       </ModuleGrid>
-      <LayoutFooter pageKey={pageKey} localeSource={page.localeSource} />
+      <LayoutFooter pageKey={market} localeSource={page.localeSource} />
     </div>
   );
 }
 
-/** 港股页。 */
-export function HkTab(props: MarketTabProps): ReactNode {
-  const prefs = useModulePrefs('hk');
-  return (
-    <QuoteWithValuations
-      page={props}
-      pageKey="hk"
-      prefs={prefs}
-      quotesId="hk.quotes"
-      moversId="hk.movers"
-      valuationId="hk.valuation"
-      config={HK_QUOTE_CONFIG}
-      valuations={HK_VALUATIONS}
-      movers={{
-        sceneId: SCENE_HK_MOVERS,
-        params: HK_MOVERS_PARAMS,
-        titleKey: 'section.hkMovers',
-        kind: 'hk-movers',
-        emptyHintKey: 'movers.hkEmpty',
-        targetOf: (row) => ({ venue: 'eastmoney.hk.stock', ticker: row.code }),
-      }}
-    />
-  );
+export function HkTab(page: MarketTabProps) {
+  return <OverseasMarket market="hk" page={page} />;
 }
 
-/** 美股页。 */
-export function UsTab(props: MarketTabProps): ReactNode {
-  const prefs = useModulePrefs('us');
-  return (
-    <QuoteWithValuations
-      page={props}
-      pageKey="us"
-      prefs={prefs}
-      quotesId="us.quotes"
-      moversId="us.movers"
-      valuationId="us.valuation"
-      config={US_QUOTE_CONFIG}
-      valuations={US_VALUATIONS}
-      movers={{
-        sceneId: SCENE_US_MOVERS,
-        params: US_MOVERS_PARAMS,
-        titleKey: 'section.usMovers',
-        kind: 'us-movers',
-        emptyHintKey: 'movers.usEmpty',
-        targetOf: (row) => ({ venue: 'eastmoney.us.stock', ticker: row.code.toUpperCase() }),
-      }}
-    />
-  );
+export function UsTab(page: MarketTabProps) {
+  return <OverseasMarket market="us" page={page} />;
 }

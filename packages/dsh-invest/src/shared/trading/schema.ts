@@ -306,7 +306,24 @@ export function parseStrategy(raw: unknown): Parsed<Strategy> {
   }
   const description = text(value.description);
   const tags = strings(value.tags);
-  const sourceIds = strings(value.sourceIds);
+  const sourceIds = new Set(strings(value.sourceIds));
+  const sourceMarkets: { sourceId: string; market: string }[] = [];
+  if (value.sourceMarkets !== undefined) {
+    if (!Array.isArray(value.sourceMarkets)) return { ok: false, message: 'strategy.sourceMarkets must be an array' };
+    const seen = new Set<string>();
+    for (const entry of value.sourceMarkets) {
+      const sourceId = text(entry?.sourceId);
+      const market = text(entry?.market);
+      if (sourceId === undefined || market === undefined || (value.sourceIds !== undefined && !sourceIds.has(sourceId))) {
+        return { ok: false, message: 'strategy.sourceMarkets requires a selected sourceId and a market' };
+      }
+      const key = JSON.stringify([sourceId, market]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      sourceIds.add(sourceId);
+      sourceMarkets.push({ sourceId, market });
+    }
+  }
   // 同一条会话可能被先后记两次（并发创建的 CAS 重试），去重但保持创建顺序。
   const executorSessionIds = [...new Set(strings(value.executorSessionIds))];
   const riskRuleId = text(value.riskRuleId);
@@ -329,7 +346,8 @@ export function parseStrategy(raw: unknown): Parsed<Strategy> {
       // 而缺省才是「没写」。
       ...(description === undefined ? {} : { description }),
       ...(tags.length === 0 ? {} : { tags }),
-      ...(sourceIds.length === 0 ? {} : { sourceIds }),
+      ...(sourceIds.size === 0 ? {} : { sourceIds: [...sourceIds] }),
+      ...(sourceMarkets.length === 0 ? {} : { sourceMarkets }),
       ...(riskRuleId === undefined ? {} : { riskRuleId }),
       ...(riskRuleConfig.value === undefined ? {} : { riskRuleConfig: riskRuleConfig.value }),
       ...(reconcilePolicyId === undefined ? {} : { reconcilePolicyId }),

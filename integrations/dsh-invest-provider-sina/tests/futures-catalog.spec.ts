@@ -18,6 +18,10 @@ describe('sina.futures 目录', () => {
       type: 'commodity',
       description: expect.stringContaining('沪金'),
     });
+    for (const id of ['pt', 'pd', 'pr', 'ad', 'br', 'op', 'cm', 'li', 'cj', 'cy', 'pl', 'px', 'rs', 'so']) {
+      expect(rows.find(row => row.ticker === id)).toMatchObject({ type: 'commodity' });
+      expect(SINA_FUTURES_SYMBOLS[id]).toMatchObject({ service: 'inner', symbol: id.toUpperCase() + '0' });
+    }
     expect(rows.find((row) => row.ticker === 'gc')).toMatchObject({ type: 'commodity' });
     expect(rows.find((row) => row.ticker === 'if')).toMatchObject({ type: 'futures' });
   });

@@ -7,7 +7,8 @@
  * @module dsh-invest-provider-binance/host/top-tickers
  */
 
-import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
+import type { DatasetProvider, DatasetReadContext } from 'dsh-invest';
+import { readJson } from './dataset-http.ts';
 import { SPOT_DATA_BASE } from '../shared/descriptor.ts';
 
 /** dataset id。 */
@@ -41,6 +42,9 @@ export function supportsRanking(params: unknown): boolean {
 /** 行数上限。 */
 const MAX_LIMIT = 100;
 
+// limit 只裁剪展示结果，24h 全市场正文实测需 10 秒以上。与行情榜的 12 秒预算对齐。
+const TOP_TICKERS_TIMEOUT_MS = 12_000;
+
 /** 缺省行数。 */
 const DEFAULT_LIMIT = 50;
 
@@ -64,19 +68,22 @@ function numberOf(value: unknown): number | undefined {
  */
 export function topTickersOf(payload: readonly unknown[]): TopTickerRow[] {
   const byBase = new Map<string, { price: number; changePct24h: number; volume24h?: number }>();
+  let hasQuote = false;
   for (const raw of payload) {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
     const row = raw as Record<string, unknown>;
     const symbol = typeof row['symbol'] === 'string' ? row['symbol'].trim().toUpperCase() : '';
+    const price = numberOf(row['lastPrice']);
+    const changePct24h = numberOf(row['priceChangePercent']);
+    if (!symbol || price === undefined || changePct24h === undefined) continue;
+    hasQuote = true;
     if (!/^[A-Z0-9]{2,15}USDT$/u.test(symbol)) continue;
     const base = symbol.slice(0, -'USDT'.length);
     if (byBase.has(base)) continue;
-    const price = numberOf(row['lastPrice']);
-    const changePct24h = numberOf(row['priceChangePercent']);
-    if (price === undefined || changePct24h === undefined) continue;
     const volume24h = numberOf(row['quoteVolume']);
     byBase.set(base, { price, changePct24h, ...(volume24h === undefined ? {} : { volume24h }) });
   }
+  if (payload.length && !hasQuote) throw failure('upstream-error', 'Binance 24h ticker 缺少有效行情。');
   return [...byBase.entries()].map(([base, one]) => ({
     id: base,
     symbol: base,
@@ -106,6 +113,7 @@ export function createTopTickersDataset(
     },
     minIntervalMs: 30_000,
     cacheTtlMs: 30_000,
+    readTimeoutMs: TOP_TICKERS_TIMEOUT_MS,
     classifyError(error) {
       return (error as { code?: unknown }).code === 'rate-limited' ? 'rate-limited' : undefined;
     },
@@ -115,28 +123,20 @@ export function createTopTickersDataset(
     },
     async read(ctx: DatasetReadContext): Promise<TopTickersPayload> {
       const rawLimit = ctx.params['limit'];
-      const limit = typeof rawLimit === 'number' && Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= MAX_LIMIT
-        ? rawLimit
-        : DEFAULT_LIMIT;
+      const limit = rawLimit === undefined ? DEFAULT_LIMIT : rawLimit;
+      if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
+        throw failure('bad-args', `limit 需在 1–${MAX_LIMIT} 之间。`);
+      }
       const rawSort = ctx.params['sort'];
       if (rawSort !== undefined && rawSort !== 'gainers' && rawSort !== 'volume' && rawSort !== 'losers') {
         throw failure('bad-args', 'sort 只能是 gainers / losers / volume');
       }
       const sort: TopSort = rawSort ?? 'gainers';
-      let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
-      try {
-        response = await ctx.port.fetchJson(`${origin}/api/v3/ticker/24hr`);
-      } catch (error) {
-        throw failure('upstream-error', `Binance 24h ticker 请求失败：${error instanceof Error ? error.message : String(error)}`);
-      }
-      if (response.status === 429) throw failure('rate-limited', 'Binance 24h ticker 被限速（HTTP 429）。');
-      if (response.status < 200 || response.status >= 300) {
-        throw failure('upstream-error', `Binance 24h ticker 返回 HTTP ${String(response.status)}。`);
-      }
-      if (!Array.isArray(response.body)) {
+      const body = await readJson(ctx.port, `${origin}/api/v3/ticker/24hr`, { timeoutMs: TOP_TICKERS_TIMEOUT_MS });
+      if (!Array.isArray(body)) {
         throw failure('upstream-error', 'Binance 24h ticker 返回的不是数组。');
       }
-      const sorted = topTickersOf(response.body)
+      const sorted = topTickersOf(body)
         .sort((left, right) => (sort === 'volume'
           ? (right.volume24h ?? 0) - (left.volume24h ?? 0)
           : (sort === 'losers' ? 1 : -1) * (left.changePct24h - right.changePct24h)))

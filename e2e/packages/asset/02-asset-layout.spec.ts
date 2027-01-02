@@ -64,7 +64,8 @@ const BODY = {
 
 test.describe('US-2 资产页的版面', () => {
   test('默认栏宽看得懂构成,390 与深色仍可读', async ({ page }, testInfo) => {
-    await mockPortfolios(page, BODY);
+    // 版面只验固定数据：掐掉实时报价，避免 markPrice 随上游波动改掉构成比例。
+    await mockPortfolios(page, BODY, { holdQuotes: true });
 
     const root = await openAssets(page);
     const surface = assetsSurface(page);
@@ -122,5 +123,41 @@ test.describe('US-2 资产页的版面', () => {
     const overflow = await root.evaluate((element) => element.scrollWidth - element.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
     await page.screenshot({ path: testInfo.outputPath('asset-rich-390.png'), fullPage: true });
+  });
+
+  test('持仓长名称换行后仍可见代码和方向', async ({ page }, testInfo) => {
+    const fund = '示例科技创新产业主题交易型开放式指数证券投资基金';
+    await mockPortfolios(page, {
+      portfolios: [{
+        id: 'acct:cn',
+        scope: { kind: 'account', accountId: 'cn' },
+        label: 'A 股持仓',
+        asOf: 1_763_800_698_000,
+        cash: 1966.8,
+        equity: 253000,
+        exposure: { net: 251033.2, gross: 251033.2 },
+        realizedPnl: 0,
+        unrealizedPnl: 15871.8,
+        positions: [
+          { instrument: { venue: 'tencent', market: 'stock', ticker: '603667', name: '五洲新春' }, qty: 2200, avgPrice: 52.405, markPrice: 60.77, notional: 133694, unrealizedPnl: 18403, weight: 0.53 },
+          { instrument: { venue: 'tencent', market: 'etf', ticker: 'sh588950', name: fund }, qty: 90400, avgPrice: 1.326, markPrice: 1.298, notional: 117339.2, unrealizedPnl: -2531.2, weight: 0.46 },
+        ],
+      }],
+      failures: [],
+    }, { holdQuotes: true });
+    const root = await openAssets(page);
+    const lines = root.locator('.dsh-invest-asset-symbol-line');
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(lines.first()).toContainText('五洲新春 603667');
+      await expect(lines.last()).toContainText(fund + ' sh588950');
+      // 等宿主侧栏完成收起，避免把遮住名称的过渡帧当作窄屏结果。
+      await lines.last().locator('.dsh-invest-asset-symbol-name').click({ trial: true });
+      await expect(lines.last().locator('.dsh-invest-asset-side')).toBeInViewport();
+      for (const element of [root.locator('.dsh-invest-asset-table-wrap'), lines.last(), lines.last().locator('.dsh-invest-asset-symbol')]) {
+        expect(await element.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      }
+      await page.screenshot({ path: testInfo.outputPath(`asset-names-${width}.png`), animations: 'disabled' });
+    }
   });
 });

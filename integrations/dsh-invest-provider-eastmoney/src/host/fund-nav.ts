@@ -30,9 +30,12 @@ export const fundProfile: DatasetProvider = {
   async read({ port, params }) {
     const ticker = fundTicker(params);
     const body = await getJson(port, fundUrl('FundDetailInformation', ticker), '基金资料', 'https://fundf10.eastmoney.com/');
+    if (body.Datas === null) throw new FeedError('not-covered', '没有该基金的资料。');
     const fund = recordOf(body.Datas);
     const name = textOf(fund?.FULLNAME) ?? textOf(fund?.SHORTNAME);
-    if (!fund || !name || textOf(fund.FCODE) !== ticker) throw new FeedError('not-covered', '没有该基金的资料。');
+    if (!fund || !name || textOf(fund.FCODE) !== ticker) {
+      throw new FeedError('upstream-error', '基金资料不完整或返回代码与查询不一致。');
+    }
     return {
       ticker, name, shortName: textOf(fund.SHORTNAME), fundType: textOf(fund.FTYPE),
       inceptionDate: textOf(fund.ESTABDATE)?.slice(0, 10), company: textOf(fund.JJGS), manager: textOf(fund.JJJL),
@@ -44,9 +47,14 @@ export const fundProfile: DatasetProvider = {
 export function navSeries(body: unknown) {
   const text = typeof body === 'string' && /\bData_netWorthTrend\s*=\s*(\[[^;]*?\])\s*;/.exec(body)?.[1];
   if (!text) throw new FeedError('upstream-error', '天天基金缺少单位净值序列。');
-  const data: unknown = JSON.parse(text);
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new FeedError('upstream-error', '基金单位净值序列不是有效 JSON。');
+  }
   if (!Array.isArray(data)) throw new FeedError('upstream-error', '基金单位净值序列无效。');
-  return data.flatMap((item, i) => {
+  const rows = data.flatMap((item, i) => {
     const time = numberOf(item?.x);
     const netValue = numberOf(item?.y);
     if (!time || time < 0 || time > 1e13 || !netValue || netValue < 0) return [];
@@ -68,6 +76,8 @@ export function navSeries(body: unknown) {
     }
     return [{ date, netValue }];
   });
+  if (data.length && !rows.length) throw new FeedError('upstream-error', '基金单位净值没有可解析的行。');
+  return rows;
 }
 
 export const fundNav: DatasetProvider = {
@@ -99,6 +109,7 @@ export const fundNav: DatasetProvider = {
         return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date))
           && netValue && netValue > 0 ? [{ date, netValue }] : [];
       });
+      if (data.LSJZList.length && !rows.length) throw new FeedError('upstream-error', '基金近期净值没有可解析的行。');
     } else {
       const response = await pacedFetchJson(port, 'https://fund.eastmoney.com/pingzhongdata/' + ticker + '.js', {
         headers: { 'user-agent': UA, referer: 'https://fund.eastmoney.com/' },

@@ -100,6 +100,7 @@ describe('parseHotList', () => {
   });
 
   it('status_code 非 0 / stock_list 缺失 → undefined（不返回空表）', () => {
+    expect(parseHotList({ status_code: 0, data: { stock_list: [{}] } }, 10)).toBeUndefined();
     expect(parseHotList({ status_code: 1 }, 10)).toBeUndefined();
     expect(parseHotList({ status_code: 0, data: {} }, 10)).toBeUndefined();
   });
@@ -196,6 +197,7 @@ describe('北向资金', () => {
     expect(parseNorthbound({ time: ['09:30'], hgt: [1, 2] })).toBeUndefined();
     expect(parseNorthbound({ time: ['0930'], hgt: [1] })).toBeUndefined();
     expect(parseNorthbound({ time: ['09:30'], hgt: ['x'] })).toBeUndefined();
+    expect(parseNorthbound({ time: ['24:01'] })).toBeUndefined();
     expect(parseNorthbound({ time: [] })).toBeUndefined();
     expect(parseNorthbound(null)).toBeUndefined();
   });
@@ -320,6 +322,8 @@ describe('涨停揭秘', () => {
   });
 
   it('计数块缺失 / status_code 非 0 / 坏日期 → undefined（不返回半个池子）', () => {
+    expect(parseLimitUp({ ...LIMIT_UP, data: { ...LIMIT_UP.data, info: [{}] } }, 10)).toBeUndefined();
+    expect(parseLimitUp({ ...LIMIT_UP, data: { ...LIMIT_UP.data, date: '20260229' } }, 10)).toBeUndefined();
     expect(parseLimitUp({ status_code: 1 }, 10)).toBeUndefined();
     expect(parseLimitUp({ status_code: 0, data: { info: [], date: '20261118' } }, 10)).toBeUndefined();
     expect(parseLimitUp({ status_code: 0, data: { info: [], date: '2026-11-18' } }, 10)).toBeUndefined();

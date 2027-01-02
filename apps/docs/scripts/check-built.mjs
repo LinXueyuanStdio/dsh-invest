@@ -20,6 +20,15 @@ assert.ok(read("provider-catalog-history/index.html").includes("notCoveredStatus
 assert.ok(read("charts.md").includes("chart.run_script"), "图表页缺少供 Agent 阅读的动作说明");
 assert.ok(!read("charts/index.html").includes("chart.run_script"), "图表动作说明不应出现在操作指南中");
 
+// 折叠条目需要保留网页锚点，Markdown 镜像也要能直接复制调用与 schema。
+const reference = readFileSync(new URL("../content/actions.mdx", import.meta.url), "utf8");
+const actionIds = (source) => [...source.matchAll(/\bid="(action-[^"]+)"/gu)].map((match) => match[1]);
+const ids = actionIds(reference);
+assert.ok(ids.length > 0 && new Set(ids).size === ids.length, "动作锚点缺失或重复");
+assert.deepEqual(actionIds(read("actions/index.html")), ids, "网页缺少动作条目");
+const blocks = (source) => [...source.matchAll(/^```(?:json|text)\r?\n([\s\S]*?)^```/gmu)].map((match) => JSON.parse(match[1]));
+assert.deepEqual(blocks(read("actions.md")), blocks(reference), "Markdown 中的调用或 schema 与参考页不符");
+
 // 同一个包可提供多条来源。逐行核对链接及实际发布的 SVG，兼容根路径和项目子路径部署。
 const repo = "https://github.com/LinXueyuanStdio/dsh-invest";
 for (const slug of ["packages", "venues"]) {
@@ -70,6 +79,7 @@ const queries = [
   ["执行会话", "/trading"],
   ["备份", "/privacy"],
   ["VenueManifest", "/provider-manifest-fields"],
+  ["invest_action", "/invest-action"],
   ["pinToSidebar", "/config"],
 ];
 for (const [term, route] of queries) {

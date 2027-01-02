@@ -4,6 +4,16 @@ import type { DatasetReadContext } from 'dsh-invest';
 import { globalQuotes } from '../src/host/quotes.ts';
 import { yahooManifests } from '../src/shared/manifest.ts';
 
+it('批量行情在拆批前拒绝空列表、非法标的与超出 80 个不同标的的请求', async () => {
+  const fetchJson = vi.fn(async () => ({ status: 200, body: {} }));
+  for (const symbols of ['', 'AAPL,?bad', Array.from({ length: 81 }, (_, i) => 'ABC' + i).join(',')]) {
+    await expect(globalQuotes.read({
+      params: { symbols }, port: { fetchJson }, signal: new AbortController().signal,
+    })).rejects.toMatchObject({ code: 'bad-args' });
+  }
+  expect(fetchJson).not.toHaveBeenCalled();
+});
+
 it('只接受请求内的标的，按交易地时间和本币返回报价，窗口前收不作为昨日收盘', async () => {
   const make = (symbol: string) => ({
     symbol,
@@ -130,7 +140,7 @@ it('单批 HTTP 失败不丢掉后续批次', async () => {
 });
 
 it('行情场景按各自标的读取，当日窗口才允许使用窗口前收，缺格不补零', async () => {
-  expect(marketBindings.map(b => b.scene)).toEqual(['market:us-movers', 'market:futures', 'market:metals',
+  expect(marketBindings.map(b => b.scene)).toEqual(['market:us-movers', 'market:world-sectors', 'market:world-fx', 'market:world-extra', 'market:world-contracts', 'market:futures', 'market:metals',
     ...['vix', 'dxy', 'us10y', 'wti', 'brent', 'gold'].map(id => 'market:cross-asset:' + id)]);
   const read = (id: string, symbol: string) => marketDatasets.find(d => d.id === id)!.read({
     params: {}, signal: new AbortController().signal, port: { async fetchJson(url) {
@@ -143,7 +153,47 @@ it('行情场景按各自标的读取，当日窗口才允许使用窗口前收�
   expect(await read('yahoo:cross-asset-gold', 'GC=F')).toMatchObject({ id: 'gold', change: 1, changePct: 10 });
   expect(await read('yahoo:metals', 'GC=F')).toMatchObject({ quotes: [{ id: 'gc' }],
     unavailable: expect.arrayContaining(['xau', 'si']) });
+  expect(await read('yahoo:world-fx', 'USDCNH=X')).toMatchObject({ quotes: [{ id: 'cnh' }], unavailable: expect.arrayContaining(['cny']) });
+  expect(await read('yahoo:world-sectors', 'IXN')).toMatchObject({ quotes: [{ id: 'IXN' }] });
+  expect(await read('yahoo:world-extra', '^NDX')).toMatchObject({ quotes: [{ id: 'ndx' }] });
+  expect(await read('yahoo:world-contracts', 'ES=F')).toMatchObject({ quotes: [{ id: 'es' }] });
+  expect(await read('yahoo:world-contracts', 'HG=F')).toMatchObject({
+    quotes: [{ id: 'hg', price: 1100, previousClose: 1000, change: 100, changePct: 10 }],
+  });
   await expect(read('yahoo:futures', 'ABC')).rejects.toThrow();
+});
+
+it.each(marketDatasets.filter(d => d.id !== 'yahoo:us-movers'))('$id 只接收匹配标的且有昨收的报价', async dataset => {
+  const read = (mode: 'ok' | 'empty' | 'broken') => dataset.read({
+    params: {}, signal: new AbortController().signal, port: { async fetchJson(url) {
+      const symbol = new URL(url).searchParams.get('symbols')!.split(',')[0]!;
+      const meta = { symbol, currency: 'USD', gmtoffset: 0, regularMarketTime: 1704067200,
+        regularMarketPrice: 11, chartPreviousClose: mode === 'ok' ? 10 : null };
+      const result = mode === 'empty' ? [] : [{ symbol, response: [{ meta }] }];
+      return { status: 200, body: { spark: { result } } };
+    } },
+  });
+  const quote = { price: 11, previousClose: 10 };
+  await expect(read('ok')).resolves.toMatchObject(dataset.id.includes('cross-asset') ? quote : { quotes: [quote] });
+  for (const mode of ['empty', 'broken'] as const) {
+    await expect(read(mode)).rejects.toMatchObject({ kind: 'upstream-error' });
+  }
+});
+
+it('美股榜非法行数不出站，两侧全失败时保留限流分类', async () => {
+  const dataset = marketDatasets.find(d => d.id === 'yahoo:us-movers')!;
+  let calls = 0;
+  const read = (limit: number) => dataset.read({
+    params: { limit }, signal: new AbortController().signal, port: { async fetchJson(url) {
+      calls++;
+      return { status: url.includes('day_losers') ? 429 : 200, body: {} };
+    } },
+  });
+  await expect(read(101)).rejects.toMatchObject({ code: 'bad-args' });
+  expect(calls).toBe(0);
+  const error = await read(10).catch((cause: unknown) => cause);
+  expect(dataset.classifyError?.(error)).toBe('rate-limited');
+  expect(calls).toBe(2);
 });
 
 it('美股涨跌榜过滤缺价行，保留单边结果', async () => {

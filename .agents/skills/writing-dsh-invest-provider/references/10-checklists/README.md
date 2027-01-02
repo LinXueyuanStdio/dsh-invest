@@ -10,7 +10,7 @@
 | `<skill_dir>/references/10-checklists/03-chart-client.md` | 图表发现、标的、周期、图表贡献 | 源不出现在图表里，或你要往图表里加东西 |
 | `<skill_dir>/references/10-checklists/04-detail-quote-stream.md` | 资讯/公告/简况、批量报价、24h 快照、推送（含盘口与私有流） | catalog/history 之外的读面与推送面 |
 | `<skill_dir>/references/10-checklists/05-execution.md` | 账户、下单、持仓、模拟盘 | 任何带 `execution` 切面的包 |
-| `<skill_dir>/references/10-checklists/06-dataset-and-config.md` | dataset、providerConfig、凭据 | 榜单/资金流、要用户填 Key |
+| [06 · Dataset 与 scene 强制验收](06-dataset-and-config.md) | D1–D9、配置、凭据 | 接入或修改 dataset / scene / 消费页面必须逐项报告，配置与凭据另见 §3–4 |
 | `<skill_dir>/references/10-checklists/07-client-plugin.md` | 浏览器半：窗口/面板/自选/导航/详情页 | 你要在界面里加东西 |
 | `<skill_dir>/references/10-checklists/08-packaging-and-verification.md` | 包、装进 DSH、测试、真实页面、发布 | 每一个包，提交前 |
 

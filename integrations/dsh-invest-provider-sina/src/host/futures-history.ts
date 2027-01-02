@@ -22,7 +22,7 @@ import { SINA_REFERER, USER_AGENT } from '../shared/datasets.ts';
 import { sinaFuturesHistoryOf } from '../shared/futures.ts';
 
 /** JSONP 端点前缀；`_dsh` 只是回调变量名，上游按最后一个 `/` 之后的路径分发。 */
-const KLINE_BASE = 'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_dsh=/';
+export const KLINE_BASE = 'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_dsh=/';
 
 /** 两条上游服务的方法名。 */
 const SERVICES = {
@@ -215,17 +215,23 @@ export function sinaFuturesHistoryFacet(baseUrl: string = KLINE_BASE): HistoryFa
         .filter((row): row is RawRow => row !== undefined)
         .map(barOf)
         .sort((a, b) => a.eventTime - b.eventTime);
-      const bars = timeframe === '1d' ? daily : aggregateBars(daily, timeframe === '1w' ? 'W' : 'M');
-      const from = q.from ?? 0;
-      const to = q.to ?? Date.now();
-      const limit = Math.max(1, Math.min(2000, Math.floor(q.limit ?? 2000)));
-      const inside = bars.filter((bar) => bar.eventTime <= to
-        && bucketEndOf(bar.eventTime, timeframe === '1w' ? 'W' : timeframe === '1M' ? 'M' : 'D') > from);
-      return { bars: inside.length > limit ? inside.slice(inside.length - limit) : inside };
+      return dailyPage(daily, q);
     },
     classifyError(error) {
       if (error instanceof Error && /HTTP 429/.test(error.message)) return 'rate-limited';
       return undefined;
     },
   };
+}
+
+/** 新浪按全量日线返回的序列先聚合再裁页，避免分页丢失周初或月初价格。 */
+export function dailyPage(daily: Bar[], q: HistoryQuery) {
+  const timeframe = q.series.timeframe;
+  const period = timeframe === '1w' ? 'W' : timeframe === '1M' ? 'M' : 'D';
+  const bars = period === 'D' ? daily : aggregateBars(daily, period);
+  const from = q.from ?? 0;
+  const to = q.to ?? Date.now();
+  const limit = Math.max(1, Math.min(2000, Math.floor(q.limit ?? 2000)));
+  const inside = bars.filter(bar => bar.eventTime <= to && bucketEndOf(bar.eventTime, period) > from);
+  return { bars: inside.slice(-limit) };
 }

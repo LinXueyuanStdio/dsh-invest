@@ -129,24 +129,27 @@ We hope 大烧货投资 helps you keep iterating on your own trading strategy, s
 | Pluggable | Data sources, exchanges, indicators, backtests, pages |
 | Agent | The same actions, a CLI, bundled skills |
 
-## 📦 Install
+<a id="-install"></a>
 
-You can install the workbench package directly:
+## Install the investment workbench
+
+For a first install, choose `dsh-invest-workbench`. It includes the core plugin, home page, markets, watchlist, portfolio and built-in data providers.
+
+**DSH Desktop** manages its own plugins. Open **Plugins → Add plugin**, enter `dsh-invest-workbench`, install and enable it, then restart the app.
+
+**DSH Web** users can run the following command on the machine running DSH. If you use a custom profile, replace `web` with the profile name used to start the service.
 
 ```bash
-# the bundle is dsh-invest-workbench, not dsh-invest (that one is the core)
 dsh plugin --profile web add dsh-invest-workbench
 ```
 
-After installing, **restart DSH and hard-reload the page**; an `投资` (Invest) tab appears in the right sidebar.
-The `pinToSidebar` preference (on by default) also registers a **global panel** in the left sidebar:
-the same workbench behind two entry points, so use whichever you prefer.
+Restart the DSH service and refresh your browser.
 
-Data sources, proxies, accounts and preferences are all configured in the UI — or ask the agent to change them for you. No hand-editing files.
+In either version, open **Invest** in the right sidebar. By default, the left sidebar also opens the full-page workbench (`pinToSidebar`). Use Invest settings to configure data sources, proxies, accounts and preferences.
 
-> 🖥️ **DSH Desktop**: the `desktop` profile is owned exclusively by the Electron app and cannot be changed from the CLI. Use the app's **Plugins** page → add plugin → enter `dsh-invest` or the absolute path of this **package directory**.
+## Choose individual plugins (optional)
 
-If you do not want the extra data-source plugins — say you only trade A-shares and not crypto — install the core plus the provider packages you need:
+Skip this section if you installed the workbench. For a smaller setup, install the core and add only the providers you need.
 
 - Core (required): [`dsh-invest`](./packages/dsh-invest)
 - Provider packages (optional): [`dsh-invest-provider-*`](./integrations)
@@ -176,18 +179,22 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 
 ## Data sources and exchanges the workbench supports
 
+Find a market below and select the package name for installation and configuration. For account access, see [broker and terminal credentials](#broker-and-terminal-credentials) or [exchange keys for CCXT](./integrations/dsh-invest-provider-ccxt/README.md#安装与配置). If the workbench already includes the plugin, skip the installation step.
+
+Default environment variables appear under the application links. Open Invest → Settings → Provider settings or use the gear on the plugin page to see the current names. CCXT uses exchange-specific names such as `COINBASE_API_KEY` and `COINBASE_API_SECRET`. For broker gateways, set the variables in the gateway process.
+
 ### 🇨🇳 A-shares
 
 | Name | Provider package | API KEY | What it provides |
 | ---- | ---- | ---- | ---- |
 | Tencent Finance | [dsh-invest-provider-tencent-finance](./integrations/dsh-invest-provider-tencent-finance) | Free | Shanghai, Shenzhen and Beijing A-shares, indices and ETFs: directory, minute-to-month candles, live quotes, order book and ticks; Hong Kong daily candles; the home "Turnover trend" card |
 | Eastmoney | [dsh-invest-provider-eastmoney](./integrations/dsh-invest-provider-eastmoney) | Free | Shanghai, Shenzhen and Beijing stocks, ETFs, sectors, indices, Hong Kong, US and global indices; directory, minute-to-month candles, an intraday view in instrument details; 38 data tables including hot lists, fund flow, the dragon-tiger list, limit-up, convertible bonds and the financial calendar; home discovery cards |
-| [Lixinger](https://www.lixinger.com/) | [dsh-invest-provider-lixinger](./integrations/dsh-invest-provider-lixinger) | [Get API KEY](https://www.lixinger.com/open/api/token) | Index valuation, constituents, candles and tracking funds; stock valuation, financials, dividends, filings and pledges; fund profiles, NAV and dividends; 15 data tables in total |
+| [Lixinger](https://www.lixinger.com/) | [dsh-invest-provider-lixinger](./integrations/dsh-invest-provider-lixinger) | [Get token](https://www.lixinger.com/open/api/token)<br>`LIXINGER_TOKEN` | Index valuation, constituents, candles and tracking funds; stock valuation, financials, dividends, filings and pledges; fund profiles, NAV and dividends; 15 data tables in total |
 | [BaoStock](https://www.baostock.com/) | [dsh-invest-provider-baostock](./integrations/dsh-invest-provider-baostock) | Free | A-share closing quotes, intraday and daily/weekly/monthly bars, financials, dividends, index constituents, calendar and macro data |
-| [TuShare](https://tushare.pro) | [dsh-invest-provider-tushare](./integrations/dsh-invest-provider-tushare) | [Get API KEY](https://tushare.pro/user/token) | Shanghai, Shenzhen and Beijing quotes: directory, daily / weekly / monthly candles (forward / backward adjusted); 9 data tables for daily metrics, the three financial statements, financial indicators, fund flow, the dragon-tiger list, shareholder counts, dividends, index valuation and market breadth; requires 2,000 credits |
-| THS | [dsh-invest-provider-ths](./integrations/dsh-invest-provider-ths) | Free | Popularity ranking, northbound minutes and limit-up reveals |
-| [KlineShare](https://klineshare.cn) | [dsh-invest-provider-klineshare](./integrations/dsh-invest-provider-klineshare) | Get API KEY | A-shares and ETFs: directory, multi-timeframe candles, live quotes and a per-symbol tick stream |
-| [TickDB](https://tickdb.ai) | [dsh-invest-provider-tickdb](./integrations/dsh-invest-provider-tickdb) | Get API KEY | A-shares: directory, multi-timeframe candles, live quotes and a tick stream |
+| [TuShare Pro](https://tushare.pro/) | [dsh-invest-provider-tushare](./integrations/dsh-invest-provider-tushare) | [Get token](https://tushare.pro/user/token)<br>`TUSHARE_TOKEN` | Shanghai, Shenzhen and Beijing stocks, financial statements, fund flows and trading calendars. Access varies by endpoint. |
+| [THS](https://fuyao.aicubes.cn/) | [dsh-invest-provider-ths](./integrations/dsh-invest-provider-ths) | [API key for official endpoints](https://fuyao.aicubes.cn/admin/)<br>`HITHINK_FINANCE_API_KEY` | Five public datasets need no key. Official quotes, fundamentals and aggregated calendars require one. |
+| [KlineShare](https://klineshare.cn/) | [dsh-invest-provider-klineshare](./integrations/dsh-invest-provider-klineshare) | [Create API key](https://data.klineshare.cn/user)<br>`KLINESHARE_API_KEY` | A-shares and ETFs: directory, multi-timeframe candles, live quotes and a per-symbol tick stream |
+| [TickDB](https://tickdb.ai/zh-cn/) | [dsh-invest-provider-tickdb](./integrations/dsh-invest-provider-tickdb) | [Get API key](https://tickdb.ai/login)<br>`TICKDB_API_KEY` | A-shares: directory, multi-timeframe candles, live quotes and a tick stream |
 | TDX | [dsh-invest-provider-tdx](./integrations/dsh-invest-provider-tdx) | Free | The official daily after-close package: a whole-market cross-section, plus per-symbol daily candles, directory and lake backfill assembled from it |
 | [HKEX](https://www.hkex.com.hk) | [dsh-invest-provider-hkex](./integrations/dsh-invest-provider-hkex) | Free | Daily market statistics: northbound (Stock Connect) and southbound turnover, trade counts, ETF turnover and top-10 active names |
 | [SWS Research](https://www.swsresearch.com) | [dsh-invest-provider-sws](./integrations/dsh-invest-provider-sws) | Free | A-share industry classification history: one row per reclassification, so any past date can be reconstructed |
@@ -205,8 +212,8 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 
 | Name | Provider package | API KEY | What it provides |
 | ---- | ---- | ---- | ---- |
-| [Longbridge](https://longbridge.com) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | [Get API KEY](https://open.longbridge.com/) | Hong Kong and US quotes, order book, news, profile, accounts and trading |
-| [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | [Get API KEY](https://docs.infoway.io/getting-started/api-key-application) | Directory, multi-timeframe candles, order book and paper trading |
+| [Longbridge](https://longbridge.com/) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | [Developer center](https://open.longbridge.com/dashboard)<br>`LONGBRIDGE_APP_KEY`<br>`LONGBRIDGE_APP_SECRET`<br>`LONGBRIDGE_ACCESS_TOKEN`<br>`LONGBRIDGE_CLIENT_ID`<br>`LONGBRIDGE_OAUTH_TOKEN` | Hong Kong and US quotes, order book, news, profile, accounts and trading |
+| [Infoway](https://infoway.io/) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | [Sign up for a plan key](https://infoway.io/en/create-account)<br>`INFOWAY_API_KEY` | Directory, multi-timeframe candles, order book and paper trading |
 | [Futu](https://www.futunn.com) | [dsh-invest-provider-futu](./integrations/dsh-invest-provider-futu) | Free | Hong Kong, US, Shanghai and Shenzhen directory and minute-to-daily candles; requires a local FutuOpenD |
 
 ### 🇺🇸 US
@@ -214,27 +221,50 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | Name | Provider package | API KEY | What it provides |
 | ---- | ---- | ---- | ---- |
 | [Yahoo Finance](https://finance.yahoo.com) | [dsh-invest-provider-yahoo](./integrations/dsh-invest-provider-yahoo) | Free | US, Hong Kong and A-share directory and minute-to-daily candles; unofficial endpoint, unadjusted |
-| [FMP](https://site.financialmodelingprep.com) | [dsh-invest-provider-fmp](./integrations/dsh-invest-provider-fmp) | [Get API KEY](https://site.financialmodelingprep.com/developer/docs) | Daily candles, directory, profile, news, ETF holdings, index constituents and movers |
-| [Finnhub](https://finnhub.io) | [dsh-invest-provider-finnhub](./integrations/dsh-invest-provider-finnhub) | [Get API KEY](https://finnhub.io/register) | US, FX and crypto: directory, minute-to-monthly candles, live quotes, profile, news, trade stream; 107 data tables for earnings and estimates, shareholders, funds / ETFs, bonds, macro and alternative data; the free tier excludes candles |
-| [Longbridge](https://longbridge.com) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | [Get API KEY](https://open.longbridge.com/) | Hong Kong and US quotes, order book, news, profile, accounts and trading |
-| [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | [Get API KEY](https://docs.infoway.io/getting-started/api-key-application) | Directory, multi-timeframe candles, order book and paper trading |
+| [FMP](https://site.financialmodelingprep.com/) | [dsh-invest-provider-fmp](./integrations/dsh-invest-provider-fmp) | [Register for an API key](https://site.financialmodelingprep.com/register)<br>`FMP_API_KEY` | Daily candles, directory, profile, news, ETF holdings, index constituents and movers |
+| [Finnhub](https://finnhub.io/) | [dsh-invest-provider-finnhub](./integrations/dsh-invest-provider-finnhub) | [Register for an API key](https://finnhub.io/register)<br>`FINNHUB_API_KEY` | US, FX and crypto: directory, minute-to-monthly candles, live quotes, profile, news, trade stream; 107 data tables for earnings and estimates, shareholders, funds / ETFs, bonds, macro and alternative data; the free tier excludes candles |
+| [Longbridge](https://longbridge.com/) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | [Developer center](https://open.longbridge.com/dashboard)<br>`LONGBRIDGE_APP_KEY`<br>`LONGBRIDGE_APP_SECRET`<br>`LONGBRIDGE_ACCESS_TOKEN`<br>`LONGBRIDGE_CLIENT_ID`<br>`LONGBRIDGE_OAUTH_TOKEN` | Hong Kong and US quotes, order book, news, profile, accounts and trading |
+| [Infoway](https://infoway.io/) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | [Sign up for a plan key](https://infoway.io/en/create-account)<br>`INFOWAY_API_KEY` | Directory, multi-timeframe candles, order book and paper trading |
 | [Futu](https://www.futunn.com) | [dsh-invest-provider-futu](./integrations/dsh-invest-provider-futu) | Free | Hong Kong, US, Shanghai and Shenzhen directory and minute-to-daily candles; requires a local FutuOpenD |
-| [Polygon](https://polygon.io) | [dsh-invest-provider-polygon](./integrations/dsh-invest-provider-polygon) | [Get API KEY](https://polygon.io/dashboard/api-keys) | Directory, minute-to-daily candles; free tier 5 requests/min and 2 years of history, unadjusted |
-| [Twelve Data](https://twelvedata.com) | [dsh-invest-provider-twelvedata](./integrations/dsh-invest-provider-twelvedata) | [Get API KEY](https://twelvedata.com/account/api-keys) | Directory, minute-to-daily candles; free tier 8 requests/min, unadjusted |
-| [Alpaca](https://alpaca.markets) | [dsh-invest-provider-alpaca](./integrations/dsh-invest-provider-alpaca) | [Get API KEY](https://app.alpaca.markets/signup) | Directory, minute-to-daily candles; free tier IEX, the last 15 minutes restricted |
-| [Tiingo](https://www.tiingo.com) | [dsh-invest-provider-tiingo](./integrations/dsh-invest-provider-tiingo) | [Get API KEY](https://www.tiingo.com/account/api/token) | Directory, minute-to-daily candles; free tier 500 symbols/month, unadjusted |
+| [Polygon.io](https://massive.com/) | [dsh-invest-provider-polygon](./integrations/dsh-invest-provider-polygon) | [Get Massive key](https://massive.com/dashboard/keys)<br>`POLYGON_API_KEY` | US listings and unadjusted candles using `POLYGON_API_KEY` |
+| [Twelve Data](https://twelvedata.com/) | [dsh-invest-provider-twelvedata](./integrations/dsh-invest-provider-twelvedata) | [Get API key](https://twelvedata.com/account/api-keys)<br>`TWELVEDATA_API_KEY` | US stock and FX directories, intraday and daily candles |
+| [Alpaca](https://alpaca.markets/) | [dsh-invest-provider-alpaca](./integrations/dsh-invest-provider-alpaca) | [Generate key pair](https://app.alpaca.markets/brokerage/dashboard/overview)<br>`APCA_API_KEY_ID`<br>`APCA_API_SECRET_KEY`<br>`APCA_PAPER_API_KEY_ID`<br>`APCA_PAPER_API_SECRET_KEY` | US listings, IEX data, local simulation, broker paper trading and live trading |
+| [Tiingo](https://www.tiingo.com/) | [dsh-invest-provider-tiingo](./integrations/dsh-invest-provider-tiingo) | [Get API token](https://api.tiingo.com/account/api/token)<br>`TIINGO_API_KEY` | US stock and FX directories, intraday and daily candles |
+
+### Broker and terminal credentials
+
+Select the broker for its website or the credential for setup instructions. Use credentials for the selected trading environment.
+
+| Broker or terminal | Plugin setup | Application and authorization |
+|---|---|---|
+| [Chief](https://www.chiefgroup.com.hk/) | [dsh-invest-provider-chief](./integrations/dsh-invest-provider-chief) | [APPID and SECRET](https://documents.chiefgroup.com.hk/open-link/) |
+| [Eastmoney Quant](https://emt.18.cn/) | [dsh-invest-provider-emquant](./integrations/dsh-invest-provider-emquant) | [Terminal token](https://emt.18.cn/api/quant-help/guide/guide.html)<br>`EMQUANT_TOKEN` |
+| [Zhongtai XTP](https://xtp.zts.com.cn/) | [dsh-invest-provider-xtp](./integrations/dsh-invest-provider-xtp) | [Software developer code](https://xtp.zts.com.cn/docs/xtp-api/交易Trader-API使用指南QuickStart.html)<br>`XTP_TESTNET_KEY`<br>`XTP_LIVE_KEY` |
+| [SinoPac](https://www.sinotrade.com.tw/) | [dsh-invest-provider-shioaji](./integrations/dsh-invest-provider-shioaji) | [API key and secret key](https://www.sinotrade.com.tw/newweb/PythonAPIKey/)<br>`SJ_API_KEY`<br>`SJ_SEC_KEY` |
+| [MUFG eSmart](https://kabu.com/) | [dsh-invest-provider-kabu](./integrations/dsh-invest-provider-kabu) | [Terminal API token](https://kabucom.github.io/kabusapi/ptal/howto.html) |
+| [KIS](https://securities.koreainvestment.com/) | [dsh-invest-provider-kis](./integrations/dsh-invest-provider-kis) | [App key, app secret and access token](https://apiportal.koreainvestment.com/about-howto) |
+| [Tiger Brokers](https://www.itiger.com/) | [dsh-invest-provider-tiger](./integrations/dsh-invest-provider-tiger) | [Tiger ID and signing key](https://developer.itigerup.com/profile) |
+| [uSMART SG](https://www.usmart.sg/) | [dsh-invest-provider-usmart](./integrations/dsh-invest-provider-usmart) | [Channel ID, signing key and token](https://www.usmart.sg/open-api) |
+| [E*TRADE](https://us.etrade.com/) | [dsh-invest-provider-etrade](./integrations/dsh-invest-provider-etrade) | [Consumer key, secret and OAuth 1.0](https://developer.etrade.com/getting-started/) |
+| [Webull](https://www.webull.com/) | [dsh-invest-provider-webull](./integrations/dsh-invest-provider-webull) | [App keys or Connect authorization](https://developer.webull.com/apis/docs/authentication/IndividualApplicationAPI/) |
+| [Trading 212](https://www.trading212.com/) | [dsh-invest-provider-trading212](./integrations/dsh-invest-provider-trading212) | [API key and API secret](https://helpcentre.trading212.com/hc/en-us/articles/14584770928157-Trading-212-API-key) |
+| [Tradier](https://tradier.com/) | [dsh-invest-provider-tradier](./integrations/dsh-invest-provider-tradier) | [Live and Sandbox tokens](https://web.tradier.com/user/api)<br>`TRADIER_MARKET_TOKEN` |
+| [TradeStation](https://www.tradestation.com/) | [dsh-invest-provider-tradestation](./integrations/dsh-invest-provider-tradestation) | [WebAPI key application, plugin uses OAuth token](https://api.tradestation.com/docs/faq/) |
+| [Saxo](https://www.home.saxo/) | [dsh-invest-provider-saxo](./integrations/dsh-invest-provider-saxo) | [App authorization, plugin uses OAuth token and AccountKey](https://www.developer.saxo/openapi/learn/request-app-access) |
+| [Robinhood](https://robinhood.com/) | [dsh-invest-provider-robinhood](./integrations/dsh-invest-provider-robinhood) | [Trading MCP authorization, read-only](https://robinhood.com/us/en/support/articles/agentic-trading-overview/) |
 
 ### 🌍 Global multi-market
 
 | Name | Provider package | API KEY | What it provides |
 | ---- | ---- | ---- | ---- |
-| [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | [Get API KEY](https://docs.infoway.io/getting-started/api-key-application) | US, Hong Kong, A-shares, Japan, India, Korea, Taiwan, crypto and FX: directory, multi-timeframe candles, order book, spot metals and paper trading |
+| [Massive](https://massive.com/) | [dsh-invest-provider-massive](./integrations/dsh-invest-provider-massive) | [Get API key](https://massive.com/dashboard/keys)<br>`MASSIVE_API_KEY` | US equities, indices, FX, crypto, futures and options using `MASSIVE_API_KEY` |
+| [Infoway](https://infoway.io/) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | [Sign up for a plan key](https://infoway.io/en/create-account)<br>`INFOWAY_API_KEY` | US, Hong Kong, A-shares, Japan, India, Korea, Taiwan, crypto and FX: directory, multi-timeframe candles, order book, spot metals and paper trading |
 | [Sina Finance](https://finance.sina.com.cn) | [dsh-invest-provider-sina](./integrations/dsh-invest-provider-sina) | Free | Global indices, futures, precious metals, convertible bonds, ETFs, A-share movers, Hong Kong, US, option chains and index constituents; futures daily candles |
 | [OpenFIGI](https://www.openfigi.com) | [dsh-invest-provider-openfigi](./integrations/dsh-invest-provider-openfigi) | Free | Security identifier mapping: TICKER / ISIN / CUSIP / SEDOL → FIGI |
 | [TWSE](https://www.twse.com.tw) | [dsh-invest-provider-twse](./integrations/dsh-invest-provider-twse) | Free | Taiwan listed-company directory, unadjusted daily candles and a closing snapshot |
 | [NSE India](https://www.nseindia.com) | [dsh-invest-provider-nse](./integrations/dsh-invest-provider-nse) | Free | Indian listing directory, unadjusted daily candles and a closing snapshot (history assembled from daily archive files) |
-| [JPX](https://www.jpx.co.jp) | [dsh-invest-provider-jpx](./integrations/dsh-invest-provider-jpx) | Directory free; daily candles need a [J-Quants](https://jpx.gitbook.io/j-quants-ja) KEY | Japanese listing directory and unadjusted daily candles |
-| [KRX](https://www.krx.co.kr) | [dsh-invest-provider-krx](./integrations/dsh-invest-provider-krx) | Directory free; daily candles need a [data.go.kr](https://www.data.go.kr) key | Korean listing directory and unadjusted daily candles |
+| [JPX](https://www.jpx.co.jp/) | [dsh-invest-provider-jpx](./integrations/dsh-invest-provider-jpx) | [J-Quants key for daily bars](https://jpx-jquants.com/dashboard/quickstart)<br>`JQUANTS_API_KEY` | Public listings and unadjusted daily candles |
+| [KRX](https://www.krx.co.kr/) | [dsh-invest-provider-krx](./integrations/dsh-invest-provider-krx) | [Service key for daily bars](https://www.data.go.kr/data/15094808/openapi.do)<br>`DATA_GO_KR_KEY` | Public listings and unadjusted daily candles |
 
 Infoway's nine markets are nine separate venues (`infoway.us` / `.hk` / `.cn` / `.jp` / `.in` /
 `.kr` / `.tw` / `.crypto` / `.fx`), and tickers use the upstream native form (with the exchange
@@ -275,15 +305,13 @@ Two prediction markets work out of the box, each from its own provider:
 
 | Name | Provider package | API KEY | What it provides |
 | ---- | ---- | ---- | ---- |
-| [Polymarket](https://polymarket.com) | [dsh-invest-provider-polymarket](./integrations/dsh-invest-provider-polymarket) | Free | Directory, probability candles, snapshots, profile and paper trading |
-| [Kalshi](https://kalshi.com) | [dsh-invest-provider-kalshi](./integrations/dsh-invest-provider-kalshi) | Free | Directory, 60-minute and daily probability candles, best bid/ask; read-only |
+| [Polymarket](https://polymarket.com/) | [dsh-invest-provider-polymarket](./integrations/dsh-invest-provider-polymarket) | [Live CLOB credentials](https://docs.polymarket.com/trading/quickstart)<br>`POLYMARKET_PRIVATE_KEY`<br>`POLYMARKET_API_KEY`<br>`POLYMARKET_API_SECRET`<br>`POLYMARKET_PASSPHRASE` | Public market data and local simulation. Live trading requires wallet signatures. |
+| [Kalshi](https://kalshi.com/) | [dsh-invest-provider-kalshi](./integrations/dsh-invest-provider-kalshi) | [Demo and live keys](https://docs.kalshi.com/getting_started/quick_start_authenticated_requests)<br>`KALSHI_API_KEY_ID`<br>`KALSHI_PRIVATE_KEY`<br>`KALSHI_DEMO_API_KEY_ID`<br>`KALSHI_DEMO_PRIVATE_KEY` | Public market data. Account access requires a key ID and private key. |
 
 Polymarket's instruments are **event contracts** (outcomes such as `Yes` / `No`), and the price is
 a probability between 0 and 1. Tickers look like `polymarket:<marketId>` or
 `polymarket:<marketId>.<outcomeIndex>`; the directory takes the top 300 markets by 24h volume, and
-probability candles are aggregated from CLOB points (there is no volume). This package does not
-place live orders — that needs wallet signatures and is out of scope for this version; only paper
-trading is available.
+probability candles use CLOB points without volume. Live trading requires wallet signatures and trading approvals.
 
 Polymarket's **perpetuals** site is a different product: the ccxt provider exposes it as venue
 `ccxt.polymarket` (the upstream exchange id is still `polymarket`), settled in `PUSD`.
@@ -299,14 +327,15 @@ Polymarket's **perpetuals** site is a different product: the ccxt provider expos
 | CNINFO | [dsh-invest-provider-cninfo](./integrations/dsh-invest-provider-cninfo) | Free | Filings for Shanghai, Shenzhen and Beijing listed companies, searchable per instrument |
 | [CoinDesk](https://www.coindesk.com) | [dsh-invest-provider-coindesk](./integrations/dsh-invest-provider-coindesk) | Free | Crypto news |
 | [The Block](https://www.theblock.co) | [dsh-invest-provider-theblock](./integrations/dsh-invest-provider-theblock) | Free | Crypto news |
-| [CoinGecko](https://www.coingecko.com) | [dsh-invest-provider-coingecko](./integrations/dsh-invest-provider-coingecko) | Free | Coin profiles, market data, links, market-cap ranking and global stats |
-| [CoinGlass](https://www.coinglass.com) | [dsh-invest-provider-coinglass](./integrations/dsh-invest-provider-coinglass) | API key (Hobbyist+) | Crypto perpetual liquidation, open interest, funding-rate history and daily crypto ETF flows |
+| [CoinGecko](https://www.coingecko.com/) | [dsh-invest-provider-coingecko](./integrations/dsh-invest-provider-coingecko) | [Optional Demo key](https://www.coingecko.com/en/developers/dashboard)<br>`COINGECKO_API_KEY` | Coin profiles, market data, links, market-cap ranking and global stats |
+| [CoinGlass](https://www.coinglass.com/) | [dsh-invest-provider-coinglass](./integrations/dsh-invest-provider-coinglass) | [Get API key](https://www.coinglass.com/user)<br>`COINGLASS_API_KEY` | Crypto perpetual liquidation, open interest, funding-rate history and daily crypto ETF flows |
 | [Viben](https://viben.com) | [dsh-invest-provider-viben](./integrations/dsh-invest-provider-viben) | Free | Home Following and Recommended, What to trade today; readable anonymously |
 
 ### 🪙 Crypto
 
 | Name | Provider package | API KEY | What it provides |
 | ---- | ---- | ---- | ---- |
+| [Binance](https://www.binance.com/) | [dsh-invest-provider-binance](./integrations/dsh-invest-provider-binance) | [Account and trading keys](https://www.binance.com/en/my/settings/api-management)<br>`BINANCE_API_KEY`<br>`BINANCE_API_SECRET`<br>`BINANCE_TESTNET_API_KEY`<br>`BINANCE_TESTNET_API_SECRET` | Public quotes. Configure spot and futures keys per environment. |
 | [DeFiLlama](https://defillama.com) | [dsh-invest-provider-defillama](./integrations/dsh-invest-provider-defillama) | Free | Chain TVL, single-chain history, stablecoin supply |
 | [DexScreener](https://dexscreener.com) | [dsh-invest-provider-dexscreener](./integrations/dsh-invest-provider-dexscreener) | Free | DEX pair search and snapshots |
 | [Alternative.me](https://alternative.me/crypto/fear-and-greed-index/) | [dsh-invest-provider-alternative-me](./integrations/dsh-invest-provider-alternative-me) | Free | Fear & Greed index |
@@ -321,16 +350,7 @@ futures / options, or whose settlement currency is unknown, get no venue — the
 authority on what you can actually select. Binance spot / perpetuals come from the native provider
 (venue `BINANCE`), so the `binance*` rows below do not register as `ccxt.*`.
 
-None of these 104 exchanges needs an API Key for public market data; only their accounts and trading
-need a key issued by the exchange. To add one, open Chart → the gear icon at the top right → the
-settings dialog → Trading accounts.
-
-Outside the exchanges, crypto quotes and trading come from [Binance](https://www.binance.com)
-([dsh-invest-provider-binance](./integrations/dsh-invest-provider-binance), spot / perpetuals /
-executor); coin profiles and market-cap rankings from [CoinGecko](https://www.coingecko.com)
-([dsh-invest-provider-coingecko](./integrations/dsh-invest-provider-coingecko)); on-chain /
-sentiment / DeFi data from the "Crypto" table above. News, filings and community sources are in the
-"News · filings · community" section above.
+Public quotes usually require no key. Each exchange issues its own trading credentials. See the [CCXT setup guide](./integrations/dsh-invest-provider-ccxt/README.md#安装与配置) for application links.
 
 | Name | logo | id | Provider package | API version |
 | ---- | ---- | ---- | ---- | :---- |
@@ -510,7 +530,7 @@ dsh plugin --profile web add dsh-invest-app-world
 
 - **Explore the data.** Choose from 70 indicators across ten topics or search the World Development Indicators catalog. Hover over a table row to locate that country.
 - **Compare countries.** View twelve indicators and annual trends in a country profile. Compare up to three countries side by side and check their observation years.
-- **Continue in chat.** Ask DSH to show a country, indicator and year, or start a research prompt from the current view. The app exposes `world.focus` and `world.compare`.
+- **Continue in chat.** Ask DSH to show a country, indicator and year, or start a research prompt from the current view. Use `world.focus` with `compare` to compare countries.
 
 ## 🏗️ Architecture: a small core, everything else registers in
 
@@ -539,7 +559,6 @@ Strategies, charts, watchlists and accounts are **plain files**: backup and migr
    └─ invest/                     ← ★ this plugin's workspace data directory, travels with the project
       ├─ settings.json            ← proxy settings only (everything else is in the global settings.json)
       ├─ strategies.json          ← strategy index
-      ├─ allocations.json         ← position attribution (one position split across strategies)
       ├─ strategies/<slug>/       ← one directory per strategy
       │  ├─ strategy.md           ← human-readable strategy notes
       │  ├─ signal.pine           ← signal script (Pine)
@@ -637,10 +656,12 @@ cash/positions ride in that session's checkpoint — never shared across Executo
 - **Atomic writes**: losing power halfway never leaves half a file, and a corrupt main file is
   **never overwritten** — it falls back to `.bak` and waits for you to fix it. `chart.json` and
   `watchlist.json` keep a backup chain; a corrupt `settings.json` simply falls back to defaults.
+  On first read, global and workspace watchlists back up valid v2 files as `watchlist.json.v2.bak`
+  in the same directory before upgrading to v3. Regular saves keep this backup intact.
 - **Secrets live only in the official DSH credential store** (default `~/.dsh/.credentials.yaml`, `0600`), and
   the API **never returns them**. Each provider writes into its own credential store when a connection/account is
   created, and environment variables / `.env` are defaults only; the Providers settings page (and the agent's
-  `provider.configure`) can override them. Backing up the workspace never carries secrets — they were never there.
+  `settings.configure_provider`) can override them. Backing up the workspace never carries secrets — they were never there.
 - These endpoints listen on **loopback only**; anything off-machine gets a `403`.
 
 ## 🩺 Diagnostics and telemetry
@@ -724,6 +745,8 @@ The public docs live in [`apps/docs`](./apps/docs) (online at [docs.dsh-invest.c
 user-facing charts / watchlist / trading / data sources, plus generated venue, action, HTTP route and
 config-field references. The CLI lives in [`apps/dsh-invest-cli`](./apps/dsh-invest-cli):
 `dsh-invest list` shows what this machine can do right now.
+Use [`dsh-invest-mcp`](./apps/dsh-invest-mcp) to connect Claude Code or Codex to a running workbench.
+Data queries are enabled by default. Grant additional host actions by name.
 
 ## 🤝 Contributing
 

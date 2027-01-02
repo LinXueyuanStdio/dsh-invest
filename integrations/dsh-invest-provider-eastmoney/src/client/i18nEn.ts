@@ -99,6 +99,7 @@ export const DICT_EN = {
   'detail.ma': 'Recent M&A and restructuring',
 
   'intraday.title': 'Intraday',
+  'intraday.unconfigured': 'Set up an intraday data source first',
   'intraday.aria': '{ticker} intraday',
   'intraday.price': 'Last',
   'intraday.average': 'Avg',

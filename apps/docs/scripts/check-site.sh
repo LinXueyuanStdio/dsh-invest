@@ -3,6 +3,8 @@
 set -eu
 
 pnpm --filter dsh-invest-docs check:reference
+pnpm --filter dsh-invest exec vitest run tests/host/actions/naming.spec.ts
+pnpm --filter dsh-invest exec vitest run --config vitest.returns.config.mjs
 pnpm --filter dsh-invest-docs check:screenshots
 pnpm --filter dsh-invest-docs validate
 DOCS_SITE=https://docs.dsh-invest.com DOCS_BASE=/ pnpm --filter dsh-invest-docs build

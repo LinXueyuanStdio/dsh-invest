@@ -7,6 +7,7 @@
  * @module dsh-invest-indicator
  */
 
+import type { InvestSeam } from 'dsh-invest';
 import { join } from 'node:path';
 import {
   createIndicatorHandler, INDICATOR_ROUTE_PREFIX,
@@ -65,6 +66,15 @@ export function apply(ctx: HostCtx): void {
     log.info('ctx.inject 不可用,指标库路由与动作未注册。');
     return;
   }
+  // 工作区的 store 比注入服务活得久，请求时再取当前宿主的代理和下载能力。
+  let download: InvestSeam['fetchBytes'] | undefined;
+  ctx.inject(['invest'], (injected) => {
+    const invest = injected.get('invest') as Partial<InvestSeam> | undefined;
+    if (typeof invest?.fetchBytes !== 'function' || !invest.features?.includes('fetchBytes.workspace')) return;
+    const current = invest.fetchBytes.bind(invest);
+    download = current;
+    return () => { if (download === current) download = undefined; };
+  });
   const stores = new Map<string, IndicatorStore>();
   let closed = false;
   const closeStores = (): void => {
@@ -78,6 +88,10 @@ export function apply(ctx: HostCtx): void {
     const existing = stores.get(key);
     if (existing !== undefined) return existing;
     const store = createIndicatorStore({
+      fetchBytes: (url, init) => {
+        if (!download) throw new Error('宿主未提供按工作区下载的能力，请检查 dsh-invest 版本');
+        return download(url, { ...init, workspace });
+      },
       ...(workspace === undefined ? {} : {
         workspaceFile: join(workspace, '.dsh', 'invest', 'indicators.sqlite'),
         workspaceKey: workspace,

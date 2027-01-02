@@ -74,6 +74,18 @@ const testnetCreds = {
 };
 
 describe('Binance COIN-M 永续执行器', () => {
+  it('按合约查询币本位档位，不混用同一币对的不同合约', async () => {
+    const { fetch } = exchange({
+      '/dapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/dapi/v2/leverageBracket': () => reply([
+        { symbol: 'BTCUSD_250328', brackets: [{ initialLeverage: 75 }] },
+        { symbol: 'BTCUSD_PERP', brackets: [{ initialLeverage: 20 }] },
+      ]),
+    });
+    const executor = createBinanceCoinmExecutor({ env: testnetCreds, fetch });
+    expect((await executor.orderForm!({ account: account(), ticker: 'BTC/USD:BTC' }))?.leverage?.max).toBe(20);
+  });
+
   it('声明执行器身份、模式与独立凭据前缀', () => {
     const executor = createBinanceCoinmExecutor({ env: {}, fetch: async () => reply({}) });
     expect(executor.id).toBe('binance');

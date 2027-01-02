@@ -1,7 +1,7 @@
 /**
  * 加密货币页的「加密衍生品」卡片区。
  *
- * 每张卡订阅一个场景；场景没有候选（`not-covered`）或全部未配置时整张卡不画。
+ * 每张卡订阅一个场景；场景没有候选（`not-covered`）时不画，缺 Key 时保留配置入口。
  * 卡片里的内容只消费场景载荷，不直接认 CoinGlass 的 dataset id。
  *
  * @module dsh-invest-market/client/components/modules/crypto-derivatives
@@ -12,7 +12,7 @@ import type { ReactNode } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import type { LocaleSource, Translate } from '../../i18n.ts';
 import { formatAmount, formatPct, formatSigned, toneOf, type Tone } from '../../format.ts';
-import { hiddenByConfiguration, useDataset, type DatasetState } from '../../use-dataset.ts';
+import { isNotCovered, useDataset, type DatasetState } from '../../use-dataset.ts';
 import { useModulePrefs } from '../../module-prefs.ts';
 import { ModuleGrid, ModuleTile } from '../module-slot.tsx';
 import { Sparkline } from '../sparkline.tsx';
@@ -449,7 +449,7 @@ export function CryptoDerivatives(props: CryptoDerivativesProps): ReactNode {
   const states = [liquidation, exchangeRank, perpPairs, longShort, etfFlows, maxPain, balance, basis] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], onDataTime);
 
-  if (states.every((state) => state.status === 'loading' || hiddenByConfiguration(state))) return null;
+  if (states.every((state) => state.status === 'loading' || isNotCovered(state))) return null;
 
   return (
     <Section kind="crypto-derivatives" title={t('section.cryptoDerivatives')}>
@@ -457,50 +457,50 @@ export function CryptoDerivatives(props: CryptoDerivativesProps): ReactNode {
         {states.some(s => s.status === 'ready' && s.source !== 'binance:long-short') && t('crypto.coinglassNote')}
         {longShort.status === 'ready' && longShort.source === 'binance:long-short' && ' ' + t('crypto.binanceRatio')}
       </p>
-      <ModuleGrid columns={states.filter(s => !hiddenByConfiguration(s)).length}>
-        {hiddenByConfiguration(liquidation) ? null : (
+      <ModuleGrid columns={states.filter(s => !isNotCovered(s)).length} localeSource={localeSource}>
+        {isNotCovered(liquidation) ? null : (
           <Board prefs={prefs} id="crypto.liquidation-rank" module="crypto-liquidation-rank"
             title={t('crypto.liquidationRank')} state={liquidation} t={t} locale={locale} rows={4}>
             {(value) => <LiquidationTable value={value} t={t} locale={locale} />}
           </Board>
         )}
-        {hiddenByConfiguration(exchangeRank) ? null : (
+        {isNotCovered(exchangeRank) ? null : (
           <Board prefs={prefs} id="crypto.exchange-rank" module="crypto-exchange-rank"
             title={t('crypto.exchangeRank')} state={exchangeRank} t={t} locale={locale} rows={4}>
             {(value) => <ExchangeRankTable value={value} t={t} locale={locale} />}
           </Board>
         )}
-        {hiddenByConfiguration(perpPairs) ? null : (
+        {isNotCovered(perpPairs) ? null : (
           <Board prefs={prefs} id="crypto.perp-pairs" module="crypto-perp-pairs"
             title={t('crypto.perpPairs')} state={perpPairs} t={t} locale={locale} rows={4}>
             {(value) => <PerpPairsTable value={value} t={t} locale={locale} />}
           </Board>
         )}
-        {hiddenByConfiguration(longShort) ? null : (
+        {isNotCovered(longShort) ? null : (
           <Board prefs={prefs} id="crypto.long-short" module="crypto-long-short"
             title={t('crypto.longShort')} state={longShort} t={t} locale={locale} rows={2}>
             {(value) => <LongShortBody value={value} t={t} />}
           </Board>
         )}
-        {hiddenByConfiguration(etfFlows) ? null : (
+        {isNotCovered(etfFlows) ? null : (
           <Board prefs={prefs} id="crypto.etf-flows" module="crypto-etf-flows"
             title={t('crypto.etfFlows')} state={etfFlows} t={t} locale={locale} rows={4}>
             {(value) => <EtfFlowsBody value={value} t={t} locale={locale} />}
           </Board>
         )}
-        {hiddenByConfiguration(maxPain) ? null : (
+        {isNotCovered(maxPain) ? null : (
           <Board prefs={prefs} id="crypto.max-pain" module="crypto-max-pain"
             title={t('crypto.maxPain')} state={maxPain} t={t} locale={locale} rows={4}>
             {(value) => <MaxPainTable value={value} t={t} locale={locale} />}
           </Board>
         )}
-        {hiddenByConfiguration(balance) ? null : (
+        {isNotCovered(balance) ? null : (
           <Board prefs={prefs} id="crypto.exchange-balance" module="crypto-exchange-balance"
             title={t('crypto.exchangeBalance')} state={balance} t={t} locale={locale} rows={4}>
             {(value) => <ExchangeBalanceTable value={value} t={t} locale={locale} />}
           </Board>
         )}
-        {hiddenByConfiguration(basis) ? null : (
+        {isNotCovered(basis) ? null : (
           <Board prefs={prefs} id="crypto.basis" module="crypto-basis"
             title={t('crypto.basis')} state={basis} t={t} locale={locale} rows={2}>
             {(value) => <BasisBody value={value} t={t} locale={locale} />}

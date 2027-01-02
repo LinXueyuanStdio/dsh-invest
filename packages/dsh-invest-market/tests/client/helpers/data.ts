@@ -31,6 +31,7 @@ export function framesData(
   options: {
     readonly failAll?: boolean;
     readonly silent?: boolean;
+    readonly sources?: Readonly<Record<string, string>>;
     /** 按 dataset id 注入失败（优先于帧）。 */
     readonly errors?: Readonly<Record<string, unknown>>;
   } = {},
@@ -67,7 +68,7 @@ export function framesData(
       onError?.({ code: 'upstream-error', message: 'boom' });
       return close;
     }
-    onData({ data: frames[id] ?? null, asOf: Date.now() });
+    onData({ data: frames[id] ?? null, asOf: Date.now(), source: options.sources?.[id] });
     return close;
   };
   const api = {

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import type { EndpointRecord } from 'dsh-invest';
 
-import { dshHome, readEndpoint } from './endpoint.ts';
+import { dshHome, readEndpoint } from 'dsh-invest-host-client';
 
 /**
  * 没有宿主时自己起一个。

@@ -26,10 +26,11 @@ export const newsResearch = {
   },
   filings: project(r => ({ name: r.title, ref: text(r.seq), date: text(r.date), url: articleUrl(r.pc_url) }), 'items'),
   filing(data: unknown) {
-    if (!object(data)) malformed();
-    const summary = data.summary;
-    if (!object(summary) || !Array.isArray(summary.items)) return { rows: [] };
-    return { rows: items(summary, 'items').flatMap(r => text(r.title) || text(r.content)
-      ? [{ name: text(r.title) ?? text(data.title), note: plainText(text(r.content) ?? '') }] : []) };
+    if (!object(data) || !text(data.seq)) malformed();
+    if (data.summary === null) return { rows: [] };
+    return { rows: items(data.summary, 'items').map(r => {
+      if (!text(r.title) && !text(r.content)) malformed();
+      return { name: text(r.title) ?? text(data.title), note: plainText(text(r.content) ?? '') };
+    }) };
   },
 };

@@ -411,6 +411,28 @@ describe('CCXT 账户边界', () => {
     expect(createOrder).not.toHaveBeenCalled();
   });
 
+  it('按合约用市场范围或同标的档位，不能改杠杆时不提交该字段', async () => {
+    const ticker = 'BTC/USDT:USDT';
+    const exchange = fakeExchange({
+      markets: {
+        [ticker]: { symbol: ticker, base: 'BTC', quote: 'USDT', swap: true, linear: true, settle: 'USDT',
+          limits: { leverage: { min: 2, max: 17 } } },
+        'ETH/USDT:USDT': { symbol: 'ETH/USDT:USDT', base: 'ETH', quote: 'USDT', swap: true, linear: true, settle: 'USDT' },
+      },
+      setLeverage: async () => ({}),
+      fetchLeverageTiers: async () => ({ [ticker]: [{ maxLeverage: 50 }], 'ETH/USDT:USDT': [{ maxLeverage: 9 }] }),
+    });
+    const options = { credentials: credentialStore(), info: INFO, market: 'linear-usdt', mode: 'live' as const,
+      scope: scope(), load: async () => exchange };
+    const executor = createCcxtExecutor(options);
+    expect((await executor.orderForm!({ account: ACCOUNT, ticker }))?.leverage).toEqual({ min: 2, max: 17, step: 1 });
+    expect((await executor.orderForm!({ account: ACCOUNT, ticker: 'ETH/USDT:USDT' }))?.leverage?.max).toBe(9);
+    const fixed = createCcxtExecutor({ ...options, info: { ...INFO, has: { ...INFO.has, setLeverage: false } } });
+    const form = await fixed.orderForm!({ account: ACCOUNT, ticker });
+    expect(form?.leverage).toBeUndefined();
+    expect(form?.entries[0]?.fields).not.toContain('leverage');
+  });
+
   it('换密钥或连接时重建客户端，旧密钥尾号相同也不复用', async () => {
     const values = { ...credentials };
     const load = vi.fn(async () => fakeExchange());

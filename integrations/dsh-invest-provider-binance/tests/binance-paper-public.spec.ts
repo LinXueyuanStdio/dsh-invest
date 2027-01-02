@@ -5,6 +5,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { EgressFetch, EgressResponse } from 'dsh-invest';
+import sample from './fixtures/tsla-usdm.json';
 import { createBinancePaperPublic } from '../src/host/binance-paper-public.ts';
 
 function response(body: unknown, status = 200): EgressResponse {
@@ -35,6 +36,20 @@ const EXCHANGE_INFO = {
 };
 
 describe('binance paper public data', () => {
+  it('无密钥时按合约匹配公开首档，共用同一次行情读取', async () => {
+    const calls = egressOf(sample.brackets);
+    const data = createBinancePaperPublic({ egress: calls.egress, kind: 'usdm' });
+    expect(await Promise.all([data.leverageMax!('TSLAUSDT'), data.leverageMax!('BTCUSDT')])).toEqual([25, undefined]);
+    expect(calls.urls).toHaveLength(1);
+  });
+
+  it('现货模拟盘的交易规则走公开行情端点', async () => {
+    const calls = egressOf(EXCHANGE_INFO);
+    const data = createBinancePaperPublic({ egress: calls.egress, kind: 'spot' });
+    await expect(data.filters('BTCUSDT')).resolves.toMatchObject({ tickSize: '0.10', minQty: 0.001 });
+    expect(calls.urls).toEqual(['https://data-api.binance.vision/api/v3/exchangeInfo?symbol=BTCUSDT']);
+  });
+
   it('USDⓈ-M filters 走 exchangeInfo，并解析 tick/step/minNotional', async () => {
     const calls = egressOf(EXCHANGE_INFO);
     const data = createBinancePaperPublic({ egress: calls.egress, kind: 'usdm' });
@@ -61,7 +76,7 @@ describe('binance paper public data', () => {
     const spot = egressOf({ symbol: 'BTCUSDT', price: '60000' });
     const spotData = createBinancePaperPublic({ egress: spot.egress, kind: 'spot' });
     await expect(spotData.markPrice('BTCUSDT')).resolves.toBe(60_000);
-    expect(spot.urls[0]).toContain('/api/v3/ticker/price');
+    expect(spot.urls[0]).toContain('https://data-api.binance.vision/api/v3/ticker/price');
   });
 
   it('失败时返回空过滤器/undefined，每类只告警一次', async () => {

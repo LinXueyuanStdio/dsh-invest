@@ -20,6 +20,8 @@ import type { Translate } from './i18n.ts';
 export interface SymbolPickerOptions {
   /** 只读这个市场（executor 的 pluginId / venue id）。 */
   readonly venue: string;
+  /** 场馆内的市场，区分现货和合约。 */
+  readonly market?: string;
   /** 当前标的。 */
   readonly current?: string;
   /** 当前语言的翻译函数。 */
@@ -67,7 +69,7 @@ export function openSymbolPicker(options: SymbolPickerOptions): Promise<SymbolSe
     settled = true;
     resolvePick?.(value);
   };
-  const api = createSymbolCatalogApi(options.fetch === undefined ? {} : { fetch: options.fetch });
+  const api = createSymbolCatalogApi(options);
   openSymbolSearchSurface({
     title: options.t('pick.title'),
     ...(options.pages === undefined ? {} : { pages: options.pages }),

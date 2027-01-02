@@ -3,7 +3,7 @@
  *
  * ## 为什么是一级页面，不是第二个右侧栏 tab
  *
- * 核心的右侧栏 `invest` tab 里已经有一套导航组（首页/图表/自选/策略），
+ * 核心的右侧栏 `invest` tab 里已经有一套导航组，
  * 子插件只需 `ctx.invest.nav.register` 加一项 —— 形状照宿主的
  * `sidebar.panellist`。给行情再开一个固定 tab 会多出一层 tab 条，而页面之间
  * 互相切走后没有常驻入口；所以这里与自选/资产同形。
@@ -17,7 +17,7 @@
  * @module dsh-invest-market/client
  */
 
-import { createElement, useSyncExternalStore, type ReactElement } from 'react';
+import { createElement, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { Activity } from 'lucide-react';
 import type { InvestNavPageProps, PageRenderProps } from 'dsh-invest/client/service';
 import { LazyMarketSurface } from './lazy-market-surface.tsx';
@@ -40,7 +40,7 @@ import { setMarketHistory, stripTrends } from './history.ts';
 import { SCENE_INTRADAY_TRENDS } from '../shared/surface-scenes.ts';
 import { PREDICTION_VENUES } from '../shared/prediction-scenes.ts';
 import { ensureStyles } from './styles.ts';
-import type { ClientCtx, MarketInvestService, OpenInstrumentTarget } from './types.ts';
+import type { ClientCtx, MarketInvestService, OpenInstrumentTarget, PredictionRoute } from './types.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
 export const name = 'dsh-invest-market';
@@ -48,10 +48,7 @@ export const name = 'dsh-invest-market';
 /** 导航页 id：同时是页面路径。 */
 export const MARKET_NAV_ID = 'market';
 
-/**
- * 导航顺序：home 0、chart/watchlist 20/30，行情放在首页之后、自选之前。
- * 数字只决定同组内的先后；平手保持注册顺序。
- */
+/** 行情默认放在首页之后、自选之前。 */
 export const MARKET_NAV_ORDER = 10;
 
 /** 导航图标（选中时加粗，不换字形）。 */
@@ -159,7 +156,9 @@ export function apply(ctx: ClientCtx): void {
         try {
           detailDisposers.push(pages.register({
             kind: MARKET_INSTRUMENT_PAGE,
-            component: createMarketInstrumentPage(detail),
+            component: createMarketInstrumentPage(detail, localeSource, () => ({
+              sceneSelection: invest.sceneSelection, preferences: invest.preferences, seat: pages.seat(),
+            })),
           }));
           pageOpenable = true;
         } catch (error) {
@@ -215,6 +214,27 @@ export function apply(ctx: ClientCtx): void {
         }
       };
 
+      const predictionKind = 'market:prediction';
+      let openPrediction: ((params: PredictionRoute) => void) | undefined;
+      if (pages) {
+        try {
+          detailDisposers.push(pages.register({
+            kind: predictionKind,
+            component: ({ params, back, t }: PageRenderProps<PredictionRoute>) =>
+              createElement(LazyMarketSurface, {
+                sceneSelection: invest.sceneSelection, preferences: invest.preferences, seat: pages.seat(),
+                data: invest.data, localeSource, predictionPage: { route: params, back, coreT: t },
+                onOpenInstrument: openInstrument,
+              }),
+          }));
+          openPrediction = (params) => pages.open({
+            kind: predictionKind, params, title: translateWith(localeSource, 'prediction.' + params.venue),
+          });
+        } catch (error) {
+          log.warn?.(`预测市场页注册失败：${String(error)}`);
+        }
+      }
+
       type HeatParams = { mode: 'world' | 'stocks' | 'boards'; industry?: string };
       const heatKind = 'market:heatmap';
       const openHeat = (mode: HeatParams['mode'], title: string, industry?: string): void => {
@@ -227,6 +247,7 @@ export function apply(ctx: ClientCtx): void {
             kind: heatKind,
             component: ({ params, back, t }: PageRenderProps<HeatParams>) =>
               createElement(LazyMarketSurface, {
+                sceneSelection: invest.sceneSelection, preferences: invest.preferences, seat: pages.seat(),
                 data: invest.data, localeSource, heatPage: { ...params, back, coreT: t },
                 onOpenInstrument: openInstrument, onHeat: openHeat,
               }),
@@ -246,11 +267,25 @@ export function apply(ctx: ClientCtx): void {
           icon: (size, selected) => marketIcon(size, selected),
           component: function MarketPage(navProps: InvestNavPageProps) {
             const Account = useSyncExternalStore(account.subscribe, account.getSnapshot, account.getSnapshot);
+            const [preferredMarkets, setPreferredMarkets] = useState<readonly string[]>([]);
+            // 与行情正文并行读取。缺少引导能力或读取失败时仍可直接浏览全球行情。
+            useEffect(() => {
+              const onboarding = invest.onboarding;
+              if (typeof onboarding?.readPreferredMarkets !== 'function') return;
+              let live = true;
+              void onboarding.readPreferredMarkets().then((markets) => {
+                if (live) setPreferredMarkets(markets);
+              }).catch(() => {});
+              return () => { live = false; };
+            }, []);
             ensureStyles();
             return createElement(LazyMarketSurface, {
-              data: invest.data,
+              data: invest.data, sceneSelection: invest.sceneSelection,
+              preferences: invest.preferences, seat: navProps.seat,
+              preferredMarkets,
               localeSource,
               symbolT: navProps.t,
+              ...(openPrediction && (navProps.seat !== 'main' || pagesCarryMainSeat) && { onPrediction: openPrediction }),
               ...(heatReady && (navProps.seat !== 'main' || pagesCarryMainSeat) && { onHeat: openHeat }),
               account: Account && createElement(Account, {
                 ...(navProps.locale === undefined ? {} : { locale: navProps.locale }),
@@ -258,10 +293,7 @@ export function apply(ctx: ClientCtx): void {
                 ...(navProps.workspace === undefined ? {} : { workspace: navProps.workspace }),
               }),
               onOpenInstrument: (target) => { openInstrument(target, navProps.seat); },
-              onRestartGuide: () => {
-                const raw = injected.get('invest') as { onboarding?: { request?: () => void } } | undefined;
-                raw?.onboarding?.request?.();
-              },
+              onRestartGuide: () => { invest.onboarding?.request?.(); },
             });
           },
         });
@@ -285,6 +317,7 @@ export function apply(ctx: ClientCtx): void {
       try {
         detailDisposers.push(registerMarketTemplates(detail.templates, localeSource, {
           data: invest.data,
+          openInstrument,
         }));
       } catch (error) {
         log.warn?.(`行情模板注册被拒：${error instanceof Error ? error.message : String(error)}`);

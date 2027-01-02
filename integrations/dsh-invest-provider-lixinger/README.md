@@ -10,7 +10,17 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-lixinger/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-把**理杏仁开放 API 的指数跟踪基金**注册成核心的 dataset：
+[理杏仁](https://www.lixinger.com/) 提供公司财报、估值和指数研究数据。本包接入 15 个数据集，可查询个股基本面、指数成分与跟踪基金，也可查看基金净值和分红。所有查询都需要账号 Token。
+
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-lixinger
+```
+
+登录理杏仁开放平台，在[我的 Token](https://www.lixinger.com/open/api/token) 复制个人 Token，粘贴到「投资设置 → 理杏仁」并保存。也可以配置 `LIXINGER_TOKEN`。
+
+## 数据集
 
 | dataset | 内容 | 参数 |
 |---|---|---|
@@ -30,7 +40,7 @@
 | `lixinger:fund-net-value` | 基金净值序列（最近 N 个交易日，默认 30、上限 250） | `ticker`、`days?` |
 | `lixinger:fund-dividend` | 基金分红历史（每份分红 + 除息日） | `ticker`、`years?` |
 
-界面上的三处落点（都在 `dsh-invest-market`）：
+常用界面入口包括以下几处。
 
 - 指数详情「相关 ETF」：点一行就打开 `eastmoney.sh.etf:<code>` / `eastmoney.sz.etf:<code>`；
 - 指数详情「估值」：中证官方文件失败时回退到这里 —— 官方只有当前值，这里补的是分位；
@@ -50,12 +60,7 @@
 `code === 1` 的成功约定）是**理杏仁的**知识。核心的判据是「某个上游的协议知识出现在
 别的包里就是缺陷」，所以它不留在 `dsh-invest-provider-eastmoney` 里 —— 那个包只该认识东财。
 
-## Token
-
-理杏仁的接口需要账号 Token（开放 API 按调用量计费）。两条来源，先到先得：
-
-1. **投资设置 → 理杏仁**（或插件页的行页）：写进 DSH 官方凭据域，引用名 `LIXINGER_TOKEN`；
-2. **启动环境** `LIXINGER_TOKEN`（项目 `.env` 或宿主进程环境）。
+## Token 的保存与读取
 
 界面上只显示「已配置 / 掩码」，值不会回显、不进日志、不进 URL（接口要求 `POST` body）。
 留空保存表示「不改」——打开卡片什么都不动就保存，不会清掉已有 Token。
@@ -89,17 +94,21 @@
 
 | 情况 | 折成 | 界面 |
 |---|---|---|
+| 未配置 Token 或 HTTP 401 | `unconfigured` | 检查当前工作区的 Token |
 | 429 | `rate-limited` | 「限速，稍后重试」 |
 | `code !== 1`（Token 无效/额度用尽） | `upstream-error` | 上游给的 `message`（只提字段名，不回显 Token） |
-| 非 2xx | `upstream-error` | HTTP 状态码 |
-| 空 `data` | **合法空表** `{ index, rows: [] }` | 「暂无」 |
+| 其他非 2xx | `upstream-error` | HTTP 状态码 |
+| 空数组 | 列表返回空表，估值可仅返回标识，资料查无记录时为 `not-covered` | 「暂无」或回退 |
+| 缺少数组或全为无效行 | `upstream-error` | 检查响应格式 |
 | 不是 6 位代码 | `bad-args` | 参数错误，不是上游故障 |
 | 认不出的财报类型 / 上游没有这只股票 | `not-covered` | 「不覆盖」，让上层回退或如实说没有 |
 
 ## 缓存与轮询
 
-四份都是日频/季度频数据，不是行情：`minIntervalMs = 1h`、`cacheTtlMs = 6h`。
-不参与 5s 的行情轮询。
+`lixinger:index-profile` 的轮询下限和缓存均为 24 小时。其余 14 项的轮询下限为 1 小时，缓存为 6 小时。
+场景选源与数据读取按同一工作区检查 Token。个股估值和财报先查询公司资料确定报表口径，
+再请求指标，一次读取最多两次出站。其他数据集只请求一次。这些接口均不翻页，
+取消后停止后续请求，HTTP 429 不在包内重试。实际计费与剩余额度以账户为准。
 
 ## 已知限制
 

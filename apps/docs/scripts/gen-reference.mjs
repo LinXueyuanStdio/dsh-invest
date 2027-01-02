@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /*
- * 从源码生成 content/ 根下的五张表。
+ * 从源码生成 content/ 根下的参考页。
  *
  * 数据源都是**注册面本身**：venue manifest 工厂、VenueManifest 接口、
- * InvestAction 对象字面量、生成的路由清单、Config schema。
+ * 动作注册表、生成的路由清单、Config schema。
  * 输出必须只取决于这些文件的内容：不写时间戳、不写 commit。
  */
 
+import { collectActions } from "../../../packages/dsh-invest/scripts/collect-actions.mjs";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { registerHooks } from "node:module";
@@ -86,7 +87,7 @@ function writePage(file, frontmatter, body) {
 }
 
 // ---------------------------------------------------------------------------
-// --collect-manifests：在启用了类型转换的子进程里导入 provider 的 manifest 工厂
+// --collect-manifests：在启用了类型转换的子进程里导入 manifest 工厂与动态注册的动作。
 // ---------------------------------------------------------------------------
 
 if (process.argv.includes("--collect-manifests")) {
@@ -97,6 +98,7 @@ if (process.argv.includes("--collect-manifests")) {
 async function collectManifests() {
   const identity = pathToFileURL(path.join(CORE_SRC, "identity.ts")).href;
   const integrationsUrl = pathToFileURL(INTEGRATIONS + path.sep).href;
+  const coreUrl = pathToFileURL(CORE_SRC + path.sep).href;
   registerHooks({
     resolve(specifier, context, nextResolve) {
       if (specifier === "dsh-invest/identity") {
@@ -104,10 +106,14 @@ async function collectManifests() {
       }
       // Windows 暂存区副本的 node_modules 是 junction。pnpm 的相对链接要从
       // 真实包目录解析，只有包依赖走这里，源码相对导入仍然读取暂存区副本。
-      if (process.platform === "win32" && context.parentURL?.startsWith(integrationsUrl)
+      if (process.platform === "win32" && context.parentURL
         && /^[@a-z]/u.test(specifier) && !specifier.includes(":")) {
-        const provider = context.parentURL.slice(integrationsUrl.length).split("/")[0];
-        const modules = path.join(INTEGRATIONS, provider, "node_modules");
+        const directory = context.parentURL.startsWith(coreUrl) ? CORE
+          : context.parentURL.startsWith(integrationsUrl)
+            ? path.join(INTEGRATIONS, context.parentURL.slice(integrationsUrl.length).split("/")[0])
+            : undefined;
+        if (!directory) return nextResolve(specifier, context);
+        const modules = path.join(directory, "node_modules");
         if (fs.existsSync(modules) && fs.lstatSync(modules).isSymbolicLink()) {
           const base = path.dirname(fs.realpathSync.native(modules));
           return nextResolve(specifier, { ...context, parentURL: pathToFileURL(path.join(base, "package.json")).href });
@@ -206,10 +212,10 @@ async function collectManifests() {
     process.exit(1);
   }
   rows.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  process.stdout.write(JSON.stringify(rows));
+  process.stdout.write(JSON.stringify({ venues: rows }));
 }
 
-function collectVenueRows() {
+function collectDeclarations() {
   const result = spawnSync(
     process.execPath,
     ["--experimental-transform-types", "--no-warnings", fileURLToPath(import.meta.url), "--collect-manifests"],
@@ -220,9 +226,9 @@ function collectVenueRows() {
     fail("manifest 收集", `子进程退出码 ${String(result.status)}`);
   }
   try {
-    const rows = JSON.parse(result.stdout);
-    if (!Array.isArray(rows) || rows.length === 0) fail("manifest 收集", "没有收集到任何 venue");
-    return rows;
+    const declarations = JSON.parse(result.stdout);
+    if (!declarations.venues.length) fail("manifest 收集", "没有收集到任何 venue");
+    return declarations;
   } catch (error) {
     fail("manifest 收集", `输出不是 JSON：${error instanceof Error ? error.message : String(error)}`);
   }
@@ -303,112 +309,6 @@ function parseVenueManifestFields() {
     "packages/dsh-invest/src/shared/invest/manifest.ts",
     "VenueManifest",
   );
-}
-
-// ---------------------------------------------------------------------------
-// 动作
-// ---------------------------------------------------------------------------
-
-// 不跨过下一个动作读取 class 或 idempotency。部分参数 schema 比 1200 字符长。
-function actionHeader(text, match) {
-  const start = match.index + match[0].length;
-  const rest = text.slice(start);
-  const end = rest.search(/\brun\s*(?:\(|:(?!\s*\{))|[{,]\s*name:\s*['`]/u);
-  return rest.slice(0, end < 0 ? undefined : end);
-}
-
-function parseActions() {
-  const files = [
-    ...walkFiles(CORE_SRC, (name) => /\.(?:ts|tsx)$/u.test(name)),
-    ...fs.readdirSync(INTEGRATIONS).flatMap((directory) => {
-      const src = path.join(INTEGRATIONS, directory, "src");
-      return fs.existsSync(src) ? walkFiles(src, (name) => /\.(?:ts|tsx)$/u.test(name)) : [];
-    }),
-  ].sort();
-
-  const unionValues = new Map();
-  for (const file of files) {
-    const text = fs.readFileSync(file, "utf8");
-    const union = /\((\w+):\s*((?:'[^']+'\s*\|\s*)*'[^']+')\s*\)/gu;
-    for (const match of text.matchAll(union)) {
-      unionValues.set(match[1], [...match[2].matchAll(/'([^']+)'/gu)].map((one) => one[1]));
-    }
-  }
-
-  const found = new Map();
-  const errors = [];
-  const add = (row, source) => {
-    const known = found.get(row.name);
-    if (known !== undefined) {
-      if (known.side !== row.side || known.title !== row.title) {
-        errors.push(`${source}: 动作 ${row.name} 与 ${known.source} 的声明冲突（side 或 title 不同）`);
-      }
-      return;
-    }
-    found.set(row.name, { ...row, source });
-  };
-
-  for (const file of files) {
-    const text = fs.readFileSync(file, "utf8");
-    const relative = path.relative(ROOT, file);
-
-    // 只收完整字面量。字符串拼接的前缀不是可调用动作名。
-    const plain = /(?:^|[{,]\s*)name:\s*'([a-zA-Z][\w.]*)'(?=\s*[,}])/gmu;
-    for (const match of text.matchAll(plain)) {
-      const window = actionHeader(text, match);
-      const side = /side:\s*'(host|client)'/u.exec(window);
-      if (side === null) continue;
-      const title = /title:\s*(?:'([^']*)'|`([^`]*)`)/u.exec(window);
-      if (title === null) {
-        errors.push(`${relative}: 动作 ${match[1]} 找不到 title`);
-        continue;
-      }
-      const kind = /class:\s*'([^']+)'/u.exec(window)?.[1]
-        ?? (side[1] === "client" ? "render" : "headless");
-      const idempotency = /idempotency:\s*'([^']+)'/u.exec(window)?.[1] ?? "—";
-      add({
-        name: match[1],
-        side: side[1],
-        kind,
-        idempotency,
-        title: title[1] ?? title[2] ?? "",
-      }, relative);
-    }
-
-    const template = /(?:^|[{,]\s*)name:\s*`([^`]+)`/gmu;
-    for (const match of text.matchAll(template)) {
-      const window = actionHeader(text, match);
-      const side = /side:\s*'(host|client)'/u.exec(window);
-      if (side === null) continue;
-      const variable = /\$\{(\w+)\}/u.exec(match[1])?.[1];
-      if (variable === undefined) {
-        errors.push(`${relative}: 模板动作 ${match[1]} 里没有可解析的变量`);
-        continue;
-      }
-      const values = unionValues.get(variable);
-      if (values === undefined) {
-        errors.push(`${relative}: 模板动作 ${match[1]} 的变量 ${variable} 没有找到字面量联合`);
-        continue;
-      }
-      const titleTemplate = /title:\s*`([^`]+)`/u.exec(window)?.[1] ?? match[1];
-      const kind = /class:\s*'([^']+)'/u.exec(window)?.[1]
-        ?? (side[1] === "client" ? "render" : "headless");
-      const idempotency = /idempotency:\s*'([^']+)'/u.exec(window)?.[1] ?? "—";
-      for (const value of values) {
-        const name = match[1].replace(`\${${variable}}`, value);
-        const title = titleTemplate.replace(`\${${variable}}`, value);
-        add({ name, side: side[1], kind, idempotency, title }, relative);
-      }
-    }
-  }
-
-  if (errors.length > 0) {
-    for (const message of errors) console.error(`gen-reference: ${message}`);
-    process.exit(1);
-  }
-  const rows = [...found.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  if (rows.length === 0) fail("动作注册表", "没有解析出任何 InvestAction");
-  return rows;
 }
 
 // ---------------------------------------------------------------------------
@@ -588,7 +488,7 @@ function parseConfigFields() {
 // 输出
 // ---------------------------------------------------------------------------
 
-const venues = collectVenueRows();
+const { venues } = collectDeclarations();
 // 目录还要展示 packages/*/* 下的内部包，按工作区的完整 glob 展开。
 const patterns = await readWorkspacePatterns(ROOT);
 const packages = new Map();
@@ -599,7 +499,8 @@ for (const file of fs.globSync(patterns.map((pattern) => `${pattern}/package.jso
   packages.set(manifest.name, { directory, name: manifest.name, private: !!manifest.private, manifest });
 }
 const manifestFields = parseVenueManifestFields();
-const actions = parseActions();
+const actions = (await collectActions()).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+actions.sort((a, b) => Number(b.side === "tool") - Number(a.side === "tool"));
 const routes = parseRoutes();
 const configFields = parseConfigFields();
 
@@ -639,6 +540,8 @@ function packageTitle(pkg) {
   const title = fs.existsSync(path.join(ROOT, locale)) && JSON.parse(read(locale)).meta?.title;
   return cell(title || ({
     "dsh-invest-cli": "命令行",
+    "dsh-invest-mcp": "MCP 服务",
+    "dsh-invest-host-client": "宿主动作客户端",
     "dsh-invest-docs": "文档站",
     "dsh-invest-shared": "表格解析",
     "dsh-invest-broker": "券商接入",
@@ -719,31 +622,86 @@ const manifestBody = [
 ].join("\n");
 writePage("provider-manifest-fields.mdx", "title: VenueManifest 字段\ndescription: 查阅 VenueManifest 的必填项和可选字段，核对来源标识、市场键、默认标的、资产类别和能力声明，了解仓库契约测试的额外要求。", manifestBody);
 
-function actionSection({ name }) {
+function actionSection({ name, side }) {
+  if (side === "tool") return "工具元操作";
   switch (name.split(".")[0]) {
-    case "account": case "allocation": case "portfolio": case "reconcile": case "risk": return "账户、组合与风控";
-    case "catalog": case "detail": case "quote": case "research": case "finnhub": return "目录、行情与研究";
-    case "chart": case "backtest": return "图表与回测";
+    case "account": return "账户管理";
+    case "data": case "research": return "目录、行情与研究";
+    case "chart": case "backtest": case "indicator": return "图表、指标与回测";
+    case "detail": return "标的详情";
     case "download": return "数据下载";
-    case "executor": case "live": case "strategy": return "策略与执行会话";
+    case "executor": return "执行会话";
+    case "strategy": return "策略";
+    case "watchlist": return "自选与选股";
+    case "canvas": return "投资画布";
+    case "world": case "chain": case "home": return "首页、世界与产业链";
+    case "schedule": return "提醒与自动化";
+    case "token_plan": return "Token Plan";
     default: return "设置与服务";
   }
 }
 
+function actionAnchor(name) {
+  return "action-" + name.replaceAll(".", "-");
+}
+
+function jsonBlock(value, language = "json") {
+  return ["```" + language, JSON.stringify(value, null, 2), "```", ""];
+}
+
+function renderAction(action) {
+  const { name, title, args, returns, examples, links, errors, side, idempotency } = action;
+  const summary = title.split(/[（(；;。]/u)[0].trim().replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+  const attributes = [side, action.class, idempotency, action.timeoutMs && action.timeoutMs + " ms"].filter(Boolean);
+  return [
+    `<AccordionItem id="${actionAnchor(name)}" title="${name} · ${summary}">`, "",
+    attributes.map(inline).join(" · "), "",
+    ...(action.autoOpen ? ["目标页面 " + inline(action.autoOpen), ""] : []),
+    ...(action.displayAt ? ["结果展示页 " + inline(action.displayAt), ""] : []),
+    ...(summary === title ? [] : [cell(title), ""]),
+    "**调用示例**", "",
+    ...examples.flatMap((example) => jsonBlock({ name, args: example })),
+    "**参数 schema（`args`）**", "", ...jsonBlock(args, "text"),
+    "**成功返回 schema（`returns`）**", "", ...jsonBlock(returns, "text"),
+    ...(errors?.length ? ["可能的错误码包括 " + errors.map(inline).join("、") + "。", ""] : []),
+    ...(links?.length ? ["相关动作 " + links.map((link) => `[${inline(link)}](#${actionAnchor(link)})`).join("、"), ""] : []),
+    "</AccordionItem>", "",
+  ];
+}
+
+const actionGroups = Map.groupBy(actions, actionSection);
 const actionBody = [
-  "下表列出从核心和数据源插件源码中可静态识别的动作。要查当前安装的插件、动态动作和参数，读取 `GET /dsh-invest/action-catalog`。不带 `sessionId` 时只列宿主动作，指定会话后可查看该会话已连接的客户端动作。",
+  `本页收录仓库内置的 ${actions.length - actionGroups.get("工具元操作").length} 个动作和 ${actionGroups.get("工具元操作").length} 个元操作。展开条目即可复制完整调用，查看参数与成功返回的 JSON Schema。首次使用请看 [invest_action 调用指南](./invest-action)。`,
   "",
-  "- `host` 在宿主执行，`client` 需要对应页面在线。`display` 表示结果适合在界面查看。",
-  "- `pure` 可重复读取，`mutable` 会改变状态。写入超时先核对结果，尤其不要重复提交订单。`—` 表示静态分析未能确定。",
+  '<Callout type="warning" title="写入前核对工作区、账户和执行模式">',
+  "  示例中的标识符和凭据均为占位值。不要把真实密钥贴进对话。标有 `mutable` 的操作可能修改数据、发起交易或扣费，请先取得用户确认。超时后先核对状态，不要重复提交。",
+  "</Callout>", "",
+  "## 查询当前环境", "",
+  "在对话中用 `list_actions` 查当前可用的动作，用 `view_action` 查单条定义。启用 `dsh-invest-executor-context` 后，也可以在执行会话的 **上下文 → 动作目录** 中查看参数和复制示例。",
   "",
-  ...sections(actions, actionSection,
-    "| 动作 | 执行侧 | 类别 | 幂等性 | 说明 |\n| --- | --- | --- | --- | --- |",
-    (row) => `| ${inline(row.name)} | ${row.side} | ${row.kind} | ${row.idempotency} | ${cell(row.title)} |`),
-  "## 核对执行结果",
+  "用 `GET /dsh-invest/action-catalog` 一次读取已注册的宿主动作。加上 `?sessionId=<DSH 对话 ID>` 后还会包含该对话已就绪的客户端动作。响应的 `actions` 数组不含工具元操作。",
   "",
+  "| 字段 | 内容 |",
+  "| --- | --- |",
+  "| `name`、`title`、`args` | 动作名、说明和参数 schema |",
+  "| `examples`、`example` | 示例参数列表，以及用第一组参数组成的完整调用 |",
+  "| `returns` | 成功结果的结构。按请求分区、数据源或执行模式返回的可选字段可能缺席 |",
+  "| `errors`、`links` | 可能的错误码和相关动作 |",
+  "",
+  "第三方插件可能省略示例和返回结构。只查看定义不会执行动作。",
+  "",
+  "- `host` 在宿主执行，`client` 在客户端执行，`tool` 由工具本身处理。",
+  "- `headless` 无需展示结果，`display` 提示可查看结果的页面，`render` 需要对应页面就绪。",
+  "- `pure` 表示动作声明可重试，`mutable` 表示操作可能改变状态。多个示例任选一个即可。",
+  "",
+  ...[...actionGroups].flatMap(([heading, items]) => [
+    `## ${heading}（${items.length}）`, "", "<Accordion>", "",
+    ...items.flatMap(renderAction), "</Accordion>", "",
+  ]),
+  "## 核对执行结果", "",
   imageBlock("20-actions", "在策略页找到对应的执行会话，再核对委托和成交。"),
 ].join("\n");
-writePage("actions.mdx", "title: 动作索引\ndescription: 按功能查找 invest_action 的动作名称、执行位置和幂等性，判断调用是否会改变状态，并通过宿主目录查询当前会话可用的动作与参数。", actionBody);
+writePage("actions.mdx", "title: 动作索引与 API 参考\ndescription: 按功能查询 invest_action 的每个动作、调用示例、参数和成功返回 schema，了解执行位置、状态变化与相关动作。", actionBody);
 
 function routeSection({ path }) {
   switch (path.split("/")[2]) {

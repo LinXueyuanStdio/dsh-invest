@@ -109,6 +109,15 @@ describe('catalog routes', () => {
     expect((await call('/catalog/search?venues=binance&market=BAD!')).status).toBe(400);
   });
 
+  it('分组成员的市场只用于定位当前标的，不限制其他场所', async () => {
+    const path = '/catalog/search?group=1&memberVenue=binance&memberTicker=BTCUSDT&memberMarket=spot';
+    expect((await call(path)).status).toBe(200);
+    expect(searchCalls.at(-1)?.member).toEqual({ venue: 'binance', ticker: 'BTCUSDT', market: 'spot' });
+    expect(searchCalls.at(-1)?.market).toBeUndefined();
+    expect((await call('/catalog/search?group=1&memberVenue=binance')).status).toBe(400);
+    expect((await call(path.replace('group=1', 'group=0'))).status).toBe(400);
+  });
+
   it('group=1 走跨源聚合搜索，返回带 groupKey 的行', async () => {
     const grouped: CatalogSearchQuery[] = [];
     const rows = [

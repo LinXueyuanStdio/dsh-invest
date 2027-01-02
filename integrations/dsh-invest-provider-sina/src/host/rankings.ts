@@ -7,29 +7,52 @@
 import { SINA_STOCK_VENUE } from '../shared/stock.ts';
 import { sinaAdjustCodeOf } from './datasets.ts';
 
-/**
- * `sina:a-share-movers` → 首页涨幅榜的行。
- * @param data - dataset 载荷。
- * @returns 没有 `code` 的行已丢弃。
- */
-export function aShareGainersOf(data: unknown): { rows: readonly Record<string, unknown>[] } {
-  const rows = (data as { rows?: unknown } | null | undefined)?.rows;
-  if (!Array.isArray(rows)) return { rows: [] };
-  const out: Array<Record<string, unknown>> = [];
-  for (const row of rows) {
-    if (typeof row !== 'object' || row === null || Array.isArray(row)) continue;
-    const record = row as Record<string, unknown>;
-    const code = typeof record['code'] === 'string' ? record['code'].trim() : '';
-    if (code === '') continue;
-    const prefixed = sinaAdjustCodeOf(code);
-    out.push({
+type Row = Record<string, unknown>;
+
+function text(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+/** 显式空榜可以映射。缺数组和整批坏行应交给场景判失败，不能伪装成空榜。 */
+function rowsOf(data: unknown, key: 'rows' | 'quotes', valid: (row: Row) => boolean): Row[] {
+  const raw = (data as Row | null)?.[key];
+  if (!Array.isArray(raw)) throw new Error(`新浪榜单缺少 ${key} 数组。`);
+  const rows = raw.filter((row): row is Row =>
+    typeof row === 'object' && row !== null && !Array.isArray(row) && valid(row));
+  if (raw.length && !rows.length) throw new Error(`新浪榜单 ${key} 没有可用行。`);
+  return rows;
+}
+
+function priced(row: Row): boolean {
+  return text(row['name']) && Number.isFinite(row['changePct'])
+    && typeof row['price'] === 'number' && Number.isFinite(row['price']) && row['price'] > 0;
+}
+
+function stockRowsOf(data: unknown, digits: number): Row[] {
+  return rowsOf(data, 'rows', row => priced(row) && text(row['code'])
+    && row['code'].length === digits && /^\d+$/.test(row['code']));
+}
+
+export function flowRowsOf(data: unknown): Row[] {
+  return rowsOf(data, 'rows', row => priced(row) && text(row['ticker'])
+    && Number.isFinite(row['netAmount']) && Number.isFinite(row['netPct']));
+}
+
+export function sectorRowsOf(data: unknown): Row[] {
+  return rowsOf(data, 'rows', row => text(row['code']) && text(row['name']) && Number.isFinite(row['changePct']));
+}
+
+/** `sina:a-share-movers` → 首页涨幅榜的行。 */
+export function aShareGainersOf(data: unknown): { rows: readonly Row[] } {
+  return { rows: stockRowsOf(data, 6).map(record => {
+    const prefixed = sinaAdjustCodeOf(String(record['code']));
+    return {
       ...record,
-      ticker: code,
+      ticker: record['code'],
       turnover: record['amount'],
       ...(prefixed === undefined ? {} : { target: { venue: SINA_STOCK_VENUE, ticker: prefixed } }),
-    });
-  }
-  return { rows: out };
+    };
+  }) };
 }
 
 /**
@@ -46,22 +69,8 @@ export function aShareMoversSceneOf(data: unknown): {
   netOutflow: Array<Record<string, unknown>>;
   unavailable: readonly string[];
 } {
-  const rows = (data as { rows?: unknown } | null | undefined)?.rows;
-  const gainers: Array<Record<string, unknown>> = [];
-  if (Array.isArray(rows)) {
-    for (const row of rows) {
-      if (typeof row !== 'object' || row === null || Array.isArray(row)) continue;
-      const record = row as Record<string, unknown>;
-      const code = typeof record['code'] === 'string' ? record['code'].trim() : '';
-      const name = typeof record['name'] === 'string' ? record['name'].trim() : '';
-      const price = record['price'];
-      const changePct = record['changePct'];
-      if (code === '' || name === ''
-        || typeof price !== 'number' || !Number.isFinite(price)
-        || typeof changePct !== 'number' || !Number.isFinite(changePct)) continue;
-      gainers.push({ ticker: code, name, price, changePct });
-    }
-  }
+  const gainers = stockRowsOf(data, 6).map(({ code, name, price, changePct }) =>
+    ({ ticker: code, name, price, changePct }));
   return {
     gainers,
     losers: [],
@@ -71,40 +80,34 @@ export function aShareMoversSceneOf(data: unknown): {
   };
 }
 
-/** 通用：把 `{rows}` 换成一个具名数组键。 */
-function sectionOf(data: unknown, key: string): Record<string, readonly Record<string, unknown>[]> {
-  const rows = (data as { rows?: unknown } | null | undefined)?.rows;
-  return { [key]: Array.isArray(rows) ? rows as Array<Record<string, unknown>> : [] };
-}
-
 /** 资金流行 → 首页跌幅榜的 `{losers}`。 */
-export function losersOf(data: unknown) { return sectionOf(data, 'losers'); }
+export function losersOf(data: unknown) { return { losers: flowRowsOf(data) }; }
 
 /** 资金流行 → 首页净流出榜的 `{netOutflow}`。 */
-export function netOutflowOf(data: unknown) { return sectionOf(data, 'netOutflow'); }
+export function netOutflowOf(data: unknown) { return { netOutflow: flowRowsOf(data) }; }
 
 /** 行业板块行 → 首页「行业热点」榜的 `{industry}`。 */
 export function sectorIndustryOf(data: unknown): { industry: readonly Record<string, unknown>[]; unavailable: readonly string[] } {
-  return { industry: sectionOf(data, 'industry')['industry']!, unavailable: [] };
+  return { industry: sectorRowsOf(data), unavailable: [] };
 }
 
 /** 概念板块行 → 首页「概念热点」榜的 `{concept}`。 */
 export function sectorConceptOf(data: unknown): { concept: readonly Record<string, unknown>[]; unavailable: readonly string[] } {
-  return { concept: sectionOf(data, 'concept')['concept']!, unavailable: [] };
+  return { concept: sectorRowsOf(data), unavailable: [] };
 }
 
 /** 港股涨跌榜行 → 首页 `{gainers}` / `{losers}`。 */
-export function hkGainersOf(data: unknown) { return sectionOf(data, 'gainers'); }
+export function hkGainersOf(data: unknown) { return { gainers: stockRowsOf(data, 5) }; }
 
 /** 港股跌幅榜行 → 首页 `{losers}`。 */
-export function hkLosersOf(data: unknown) { return sectionOf(data, 'losers'); }
+export function hkLosersOf(data: unknown) { return { losers: stockRowsOf(data, 5) }; }
 
 /** 四家交易所的主力连续合约 id。 */
 const FUTURES_IDS = {
   cffex: new Set(['if', 'ic', 'ih', 'im', 't', 'tf', 'ts', 'tl']),
-  shfe: new Set(['au', 'ag', 'cu', 'rb']),
-  czce: new Set(['ta', 'ma', 'sr', 'cf', 'fg', 'rm', 'oi', 'sa']),
-  ine: new Set(['sc', 'ru']),
+  shfe: new Set(['au', 'ag', 'cu', 'rb', 'ru', 'al', 'zn', 'pb', 'ni', 'sn', 'ss', 'hc', 'ao', 'bu', 'fu', 'sp', 'ad', 'br', 'op', 'cm']),
+  czce: new Set(['ta', 'ma', 'sr', 'cf', 'fg', 'rm', 'oi', 'sa', 'sh', 'pk', 'ap', 'ur', 'pf', 'pr', 'sm', 'sf', 'cj', 'cy', 'pl', 'px', 'rs', 'so']),
+  ine: new Set(['sc', 'nr', 'bc', 'lu', 'ec']),
 } as const;
 
 /**
@@ -117,16 +120,13 @@ function futuresRowsOf(
   data: unknown,
   ids: ReadonlySet<string>,
 ): { rows: readonly Record<string, unknown>[] } {
-  const quotes = (data as { quotes?: unknown } | null | undefined)?.quotes;
-  if (!Array.isArray(quotes)) return { rows: [] };
+  const quotes = rowsOf(data, 'quotes', quote => text(quote['id'])
+    && typeof quote['price'] === 'number' && Number.isFinite(quote['price']) && quote['price'] > 0);
   const rows: Array<Record<string, unknown>> = [];
-  for (const raw of quotes) {
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
-    const quote = raw as Record<string, unknown>;
-    const id = typeof quote['id'] === 'string' ? quote['id'].toLowerCase() : '';
+  for (const quote of quotes) {
+    const id = String(quote['id']).toLowerCase();
     if (!ids.has(id)) continue;
-    const price = typeof quote['price'] === 'number' && Number.isFinite(quote['price']) ? quote['price'] : undefined;
-    if (price === undefined || price <= 0) continue;
+    const price = quote['price'];
     const previous = typeof quote['previousClose'] === 'number' && Number.isFinite(quote['previousClose'])
       ? quote['previousClose']
       : undefined;

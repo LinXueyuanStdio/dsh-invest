@@ -337,8 +337,9 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     sections: snapshot.sections,
     market,
     setTab: (id) => { self.setTab(id); },
-    openSymbol: (target) => {
-      self.setTarget(target);
+    openSymbol: (target, symbols) => {
+      self.setTarget(target, symbols);
+      if (symbols) deps.onSelect?.(target);
     },
     refresh: () => { self.refresh(); },
     back: () => { self.back(); },
@@ -503,7 +504,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    setTarget(target, symbols) {
+    setTarget(target, symbols, options) {
       if (disposed) return;
       const next = normalizeTarget(target);
       const same = sameDetailTarget(next, snapshot.target);
@@ -514,6 +515,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
         });
         return;
       }
+      if (options?.resetTemplate) explicitTemplate = undefined;
       generation += 1;
       abortAll();
       unsubscribeAll();

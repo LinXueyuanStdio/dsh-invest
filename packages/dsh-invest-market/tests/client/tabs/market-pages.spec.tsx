@@ -76,16 +76,11 @@ describe('港股 / 美股页的估值', () => {
   it('有估值帧时画一对估值卡', async () => {
     mounted = mountPage(HkTab);
     await flush();
-    const section = mounted.query('section[data-section="valuation"]');
-    expect(section).not.toBeNull();
-    expect(section?.querySelectorAll('.dsh-invest-market-card')).toHaveLength(2);
-    expect(section?.textContent).toContain('10.20');
-    expect(section?.textContent).toContain('3.40%');
-    // 报价板与涨跌榜仍在。
+    expect(mounted.query('[data-module-slot="hk.hsi"]')?.textContent).toContain('10.20');
+    expect(mounted.query('[data-module-slot="hk.hstech"]')?.textContent).toContain('3.40%');
     expect(mounted.query('.dsh-invest-market-quote-item')).not.toBeNull();
-    const movers = mounted.query('section[data-section="hk-movers"]');
-    expect(movers?.querySelectorAll('.dsh-invest-market-card')).toHaveLength(2);
-    expect(movers?.textContent).toContain('盈富基金');
+    expect(mounted.query('[data-module-slot="hk.gainers"]')?.textContent).toContain('盈富基金');
+    expect(mounted.query('[data-module-slot="hk.losers"]')?.textContent).toContain('阿里巴巴');
   });
 
   it('没有估值帧（或没配 Token）时整段隐藏，报价页照常', async () => {
@@ -98,15 +93,15 @@ describe('港股 / 美股页的估值', () => {
   it('美股页同样挂估值（.INX / .IXIC 两条订阅）', async () => {
     mounted = mountPage(UsTab, { withValuation: true });
     await flush();
-    const section = mounted.query('section[data-section="valuation"]');
-    expect(section?.querySelectorAll('.dsh-invest-market-card')).toHaveLength(2);
+    expect(mounted.query('[data-module-slot="us.spx"] h3')?.textContent).toContain('S&P 500');
+    expect(mounted.query('[data-module-slot="us.ixic"] h3')?.textContent).toContain('Nasdaq');
   });
 
   it('涨跌榜的行打开东财港股/美股 K 线详情', async () => {
     const open = vi.fn();
     mounted = mountPage(HkTab, { onOpenInstrument: open });
     await flush();
-    const row = mounted.query('section[data-section="hk-movers"] .dsh-invest-market-row.is-clickable') as HTMLElement | null;
+    const row = mounted.query('section[data-section="hk-gainers"] .dsh-invest-market-row.is-clickable') as HTMLElement | null;
     expect(row).not.toBeNull();
     await flush(() => { row?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({

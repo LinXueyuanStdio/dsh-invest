@@ -35,8 +35,16 @@ export const MARKET_CATEGORY_IDS: readonly MarketCategoryId[] = [
   'all',
 ];
 
-/** 首次打开落在哪一页（与 tab 顺序一致）。 */
+/** 没有可匹配的市场偏好时展示全球。 */
 export const DEFAULT_CATEGORY_ID: MarketCategoryId = 'global';
+
+export function defaultCategoryOf(markets: readonly string[] = []): MarketCategoryId {
+  for (const market of markets) {
+    if (market === 'cn') return 'a-share';
+    if (market === 'hk' || market === 'us' || market === 'crypto' || market === 'prediction') return market;
+  }
+  return DEFAULT_CATEGORY_ID;
+}
 
 /** 分类注册表的纯数据部分。 */
 export const CATEGORY_META: readonly CategoryMeta[] = [
@@ -54,9 +62,10 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     coverage: 'full',
     datasets: [
       'market:auction-benchmark', 'market:limit-statistics', 'market:opened-limits',
+      'market:auction-dates', 'market:auction-opportunities',
       'market:limit-down', 'market:sector-directory', 'market:ipo-calendar',
       ...cardScenes('a-share'), 'market:skyrocket',
-      'market:abnormal-stocks', 'market:ladder', 'market:anomalies',
+      'market:abnormal-stocks', 'market:ladder',
       'market:hot-reason', 'market:hot-history', 'market:trading-days',
     ],
   },
@@ -101,6 +110,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
       'market:fund-portfolio', 'market:fund-nav', 'market:fund-nav-snapshot',
       'market:fund-volatility', 'market:fund-returns', 'market:fund-drawdowns',
       'market:fund-indicators', 'market:fund-allocation', 'market:fund-industries',
+      'market:fund-rsi', 'market:fund-drawdown-comparison', 'market:fund-diagnosis',
       'market:fund-holders', 'market:fund-top-holders', 'market:fund-financials',
       'market:fund-income', 'market:fund-balance', 'market:fund-dividends',
       'market:fund-news', 'market:fund-offerings', 'market:qdii-summary',
@@ -116,7 +126,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     summaryKey: 'category.futures.summary',
     coverage: 'partial',
     datasets: [
-      'market:futures', 'market:futures-basis', 'market:futures-main',
+      'market:futures', 'market:derivatives-daily', 'market:futures-basis', 'market:futures-main',
       'market:futures-varieties', 'market:futures-plates', 'market:futures-contracts',
       'market:futures-continuous', 'market:futures-secondary', 'market:futures-indices',
       'market:futures-contract', 'market:futures-daily', 'market:futures-intraday',

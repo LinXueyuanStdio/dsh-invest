@@ -35,8 +35,9 @@ https://www.swsresearch.com/swindex/pdf/SwClass2021/StockClassifyUse_stock.xls
   `dsh-invest-shared` 提供）在 host 半解析。
 - 表头四列：`股票代码` / `计入日期` / `行业代码` / `更新日期`。
 - `计入日期` 是 **Excel 序列号**（实测全是数字），解析时换算成 `YYYY-MM-DD`。
-- 站点对**没有 UA 的请求回 508**（本机 curl 默认 UA 实测如此）；本包固定带
-  `user-agent` 与 `referer`。
+- 本包固定带 `user-agent` 与 `referer`。仍可能收到 HTTP 508，按上游错误处理。
+  若连接时提示 `UNABLE_TO_VERIFY_LEAF_SIGNATURE`，请检查宿主的 TLS 信任链。
+  即使系统证书验证通过，也要核对官方附件的 HTTP 状态和文件格式。
 - 实测 2026-12-04 保存的版本：12942 行 / 5944 只股票 / 38 个一级行业。
 
 ## 为什么是 dataset

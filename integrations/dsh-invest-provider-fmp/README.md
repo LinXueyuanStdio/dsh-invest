@@ -10,9 +10,17 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-fmp/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-把 **Financial Modeling Prep(FMP)** 的美股与外汇行情注册进核心 `dsh-invest` 的微内核。
+[Financial Modeling Prep（FMP）](https://site.financialmodelingprep.com/) 提供金融市场行情、公司资料和财务数据。本包在图表中接入美股与外汇，在美股详情中提供简况和资讯，还可查询 ETF 持仓、指数成分及活跃榜。
 
-装上它,核心就多出四样东西:
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-fmp
+```
+
+[注册 FMP](https://site.financialmodelingprep.com/register) 后，从[开发者控制台](https://site.financialmodelingprep.com/developer/docs/dashboard)复制 API Key，粘贴到提供商设置并保存，或配置 `FMP_API_KEY`。所有上游查询都需要密钥，套餐决定可用接口。
+
+## 使用示例
 
 ```text
 图表:  FMP:AAPL          (设置页显示为「FMP 美股」)
@@ -33,24 +41,7 @@ K 线走同一套 `stable/historical-price-eod/full` 日线端点,周 / 月由�
 卸掉它,图表里就没有 `FMP`,`fmp:AAPL` 只会得到一条明确的失败说明,湖里
 也没有 `fmp/stock` 这一格 —— 不会留下一个永远空白的价。
 
-## 安装
-
-```bash
-pnpm add dsh-invest-provider-fmp
-```
-
-然后把下面的 patch 插进 profile(包内 `cordis.patch.yml` 就是它,`dsh.bundle.patch`
-已声明):
-
-```yaml
-- insert:
-    - id: dsh-invest-provider-fmp
-      name: dsh-invest-provider-fmp
-```
-
-本包只有 **host** 半:不带浏览器界面,不注册 tab,也不需要 React。
-
-## API Key(本包与其它 provider 的唯一差别)
+## 密钥读取顺序
 
 FMP 的每个端点都要 Key。manifest 声明了 `requiresApiKey: true`,所以宿主会按
 **工作区**把交易所连接凭据放进 `history.fetch` 的 `q.credentials`;这是第一优先级:
@@ -113,6 +104,19 @@ FMP_API_KEY=你的key dsh web
 > 免费订阅的配额是 **250 请求/天**。行情湖的驱动按 20 请求/分钟保守限速
 > (`BarSource.limits`),但真正决定额度的是「订阅了多少只票」—— 一次 200 只的
 > 全量回填会吃掉大半天配额。
+
+## 数据集与请求次数
+
+| 数据集 | 参数 | 一次读取的上游请求 | 轮询下限 / 缓存 |
+|---|---|---|---|
+| `fmp:index-constituents` | `index`，如 `^GSPC` | 1 次，返回指数成分 | 1 分钟 / 10 分钟 |
+| `fmp:etf-holdings` | `ticker`，如 `SPY` | 1 次，返回持仓 | 1 分钟 / 10 分钟 |
+| `fmp:movers` | `limit`，1 到 50 的整数 | 涨跌榜各 1 次，本地截断 | 15 分钟 / 15 分钟 |
+
+场景选源与读取按同一工作区解析 Key。缺 Key 或 HTTP 401 返回 `unconfigured`。
+涨跌榜只有一侧失败时保留另一侧，用 `unavailable` 标出缺项。合法空数组表示没有记录，
+非空数组中没有一行可解析则报 `upstream-error`。这三个接口均不翻页，遇到 HTTP 429 不自动重试。
+缓存和轮询间隔只能减少重复读取。账户的日配额由订阅决定，还要计入行情、目录和其他进程的调用。
 
 ## 标的写法
 

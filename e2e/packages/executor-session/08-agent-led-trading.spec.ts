@@ -17,7 +17,7 @@
  *
  * 「没配数据源 → 引导用户」这一支在这套 e2e 里**造不出来**：settings 在宿主进程里
  * 按工作区缓存（`host/settings/runtime.ts` 的 store），测试再写文件也读不到；
- * 而 `source.configure` 只能改已存在的源，不能新增。所以这里只要求 agent 把
+ * 而 `settings.configure_source` 只能改已存在的源，不能新增。所以这里只要求 agent 把
  * binance 启用（已启用时它是 no-op），不假装工作区是冷的。
  * 账户与策略不搬动：它们可能属于前面的故事，本用例用自己的 uuid 前缀认领自己那一份。
  */
@@ -119,7 +119,7 @@ async function turnError(page: Page): Promise<string | undefined> {
  */
 async function waitForPanel(page: Page): Promise<void> {
   /*
-   * 交易工作区有**自己的 tab**（US-9）。agent 的 `auto_open_path: "strategy"` 打开
+   * 交易工作区有**自己的 tab**（US-9）。agent 的 `autoOpenPath: "strategy"` 打开
    * 的是它，而不是把投资 tab 的路径切成 strategy —— 后者会让图表 tab 没有回程。
    */
   const panel = page.locator('.dsh-invest-trade-root').first();
@@ -304,7 +304,7 @@ test.describe('US-14 一句话开仓', () => {
       `2) 新建策略，name 用 ${strategyName}，slug 用 ${token}，交易逻辑写进 strategy.md：只做 BTC/USDT，突破时买入 0.001；风控规则用 full-access（不要逐单审批），riskRuleConfig.limits 设单笔上限 100、白名单 BTC/USDT；`,
       '3) 建一个 paper Executor Session 并启动；',
       '4) 用市价买入 0.001 BTC/USDT，参考价 60000；',
-      '5) 数据源用 binance（必要时 source.configure id=binance）。',
+      '5) 数据源用 binance，用 settings.list_sources 确认插件源已注册。',
     ].join('\n'));
 
     // R1：右侧栏真的被 agent 打开了，而且停在投资/交易工作区。

@@ -493,7 +493,7 @@ it('reads the view again when the host reports an executor display action', asyn
   const before = viewReads();
 
   // 别的页面的动作不该让这里白读一次。
-  await flush(() => { RecordingSocket.last?.deliver({ ch: 'evt', topic: 'display', action: 'chart.set_symbol' }); });
+  await flush(() => { RecordingSocket.last?.deliver({ ch: 'evt', topic: 'display', action: 'chart.set_instrument' }); });
   await flush(async () => { await Promise.resolve(); });
   expect(viewReads()).toBe(before);
 

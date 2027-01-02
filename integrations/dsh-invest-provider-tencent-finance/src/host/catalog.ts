@@ -73,6 +73,7 @@ export interface CatalogPage {
 /** 带 HTTP 状态码的错误;分类器靠它区分限速与坏响应。 */
 export interface StatusError extends Error {
   readonly status: number;
+  readonly code?: 'rate-limited';
 }
 
 /**
@@ -82,9 +83,11 @@ export interface StatusError extends Error {
  * @returns 带 `status` 的 Error。
  */
 export function httpStatusError(status: number, what: string): StatusError {
-  const error = new Error(`${what}返回 HTTP ${status}。`) as StatusError & { status: number };
-  error.status = status;
-  return error;
+  const reason = status === 429 ? '被限速' : '返回';
+  return Object.assign(new Error(`${what}${reason} HTTP ${status}。`), {
+    status,
+    ...(status === 429 ? { code: 'rate-limited' as const } : {}),
+  });
 }
 
 /**
@@ -297,6 +300,9 @@ async function fetchPage(
       }
       return parseCatalogPage(response.body, endpoint.defaultStockType);
     } catch (error) {
+      if (classifyTencentError(error) === 'rate-limited' || (error instanceof Error && error.name === 'AbortError')) {
+        throw error;
+      }
       failure = error;
     }
   }
@@ -346,7 +352,13 @@ async function fetchPaged(
         const index = next;
         next += 1;
         if (index >= offsets.length) return;
-        results[index] = await fetchPage(http, offsets[index]!, pageSize, base, endpoint);
+        try {
+          results[index] = await fetchPage(http, offsets[index]!, pageSize, base, endpoint);
+        } catch (error) {
+          // 目录已无法完整返回，让其余在途 worker 完成本页后停止取新页。
+          next = offsets.length;
+          throw error;
+        }
       }
     };
     await Promise.all(Array.from(
@@ -429,13 +441,13 @@ export function venueSymbolOf(instrument: TencentInstrument): VenueSymbol {
 /**
  * 把任意错误折成腾讯的分类。
  *
- * 只用于 `Venue` 的 SDK 面:`429` 是限速,其余都留给宿主的 upstream-error。
+ * 目录与 Venue 共用：HTTP 429 和宿主出站闸门都算限速。
  * @param error - 任意异常。
  * @returns 核心认识的错误码,或 undefined(按 upstream-error)。
  */
 export function classifyTencentError(error: unknown): 'rate-limited' | 'upstream-error' | undefined {
   const status = statusOf(error);
-  if (status === 429) return 'rate-limited';
+  if (status === 429 || recordOf(error)?.['code'] === 'rate-limited') return 'rate-limited';
   if (status !== undefined && status >= 500) return 'upstream-error';
   if (error instanceof Error && /超时|timeout|ECONN|ENOTFOUND|EAI_AGAIN|fetch failed/i.test(error.message)) {
     return 'upstream-error';

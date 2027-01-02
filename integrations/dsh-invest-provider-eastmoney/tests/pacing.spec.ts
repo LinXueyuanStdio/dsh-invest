@@ -8,6 +8,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EgressPort, HistoryQuery } from 'dsh-invest';
 import { FeedError } from '../src/host/errors.ts';
+import { eastmoneyDatasetProviders } from '../src/host/datasets.ts';
 import { eastmoneyIndexHistoryFacet } from '../src/host/index-history.ts';
 import { getJson } from '../src/host/http.ts';
 import {
@@ -73,6 +74,19 @@ describe('createPacer', () => {
     await pacer.acquire(KLINE);
     await pacer.acquire(CLIST);
     expect(clock.waited()).toBe(0);
+  });
+
+  it('push2 编号镜像和主站共用速率、窗口和拒绝后的退避', async () => {
+    const clock = clockwork();
+    const pacer = createPacer({ ...PACING_LIMITS, burst: 1, perSecond: 1, jitterMs: 0, minuteLimit: 2 }, clock.deps);
+    const mirror = CLIST.replace('push2.', '84.push2.');
+    await pacer.acquire(CLIST);
+    await pacer.acquire(mirror);
+    expect(clock.waited()).toBe(1000);
+    await expect(pacer.acquire(CLIST)).rejects.toMatchObject({ code: 'rate-limited' });
+    pacer.fail(mirror, 429);
+    expect(pacer.cooling(CLIST)).toBe(PACING_LIMITS.baseCooldownMs);
+    expect(pacer.cooling(KLINE)).toBe(0);
   });
 
   it('60 秒滑动窗口比稳态更硬：超出窗口上限的枪要等最早那一枪滑出去', async () => {
@@ -173,6 +187,202 @@ describe('createPacer', () => {
 describe('pacedFetchJson', () => {
   beforeEach(() => {
     configurePacing({ ...FAST, baseCooldownMs: 60_000, maxCooldownMs: 600_000 });
+  });
+
+  it.each(['hot-stocks', 'board-members', 'breadth'])('%s 连接中断时保留传输错误，目录与其它行情不再逐台重拨', async (id) => {
+    const fetchJson = vi.fn(async () => { throw new Error('上游连接失败(fetch failed:UND_ERR_SOCKET)，已重试 1 次。'); });
+    const providers = eastmoneyDatasetProviders();
+    const read = (key: string) => providers.find((p) => p.id === `eastmoney:${key}`)!.read({
+      params: key === 'board-members' ? { board: 'BK0475' } : {},
+      port: { fetchJson }, signal: new AbortController().signal,
+    });
+    await expect(read(id)).rejects.toMatchObject({ code: 'upstream-error', transport: true });
+    await expect(read('index-quotes')).rejects.toMatchObject({ code: 'rate-limited' });
+    await expect(pacedFetch(fetchJson)(CLIST.replace('push2.', '82.push2.'))).rejects.toMatchObject({ code: 'rate-limited' });
+    expect(fetchJson).toHaveBeenCalledTimes(1);
+  });
+
+  it('单台 503 冷却留在原主机，未拒绝访问的镜像仍能正常回退', async () => {
+    const urls: string[] = [];
+    const fetchJson = async (url: string) => {
+      urls.push(url);
+      return { status: urls.length === 1 ? 503 : 200, body: { rc: 0, data: { diff: [] } } };
+    };
+    const provider = eastmoneyDatasetProviders().find((p) => p.id === 'eastmoney:hot-stocks')!;
+    await expect(provider.read({ params: {}, port: { fetchJson }, signal: new AbortController().signal }))
+      .resolves.toEqual({ rows: [] });
+    expect(urls).toHaveLength(2);
+    expect(pacing().cooling(urls[0]!)).toBeGreaterThan(0);
+    expect(pacing().cooling(urls[1]!)).toBe(0);
+  });
+
+  it('原站 503 之后镜像明确返回 429，保留 HTTP 限流分类并停止整组', async () => {
+    const fetchJson = vi.fn()
+      .mockResolvedValueOnce({ status: 503, body: null })
+      .mockResolvedValue({ status: 429, body: null });
+    const provider = eastmoneyDatasetProviders().find((p) => p.id === 'eastmoney:hot-stocks')!;
+    await expect(provider.read({ params: {}, port: { fetchJson }, signal: new AbortController().signal }))
+      .rejects.toMatchObject({ code: 'rate-limited', status: 429 });
+    await expect(pacedFetchJson({ fetchJson }, CLIST.replace('push2.', '1.push2.')))
+      .rejects.toMatchObject({ code: 'rate-limited' });
+    expect(fetchJson).toHaveBeenCalledTimes(2);
+  });
+
+  it('宿主出站闸的限流错误不触发目录镜像回退，保留重试时间', async () => {
+    const limited = Object.assign(new Error('host cooling'), { code: 'rate-limited', retryAfterMs: 13_000 });
+    const fetchJson = vi.fn(async () => { throw limited; });
+    const provider = eastmoneyDatasetProviders().find((p) => p.id === 'eastmoney:hot-stocks')!;
+    await expect(provider.read({ params: {}, port: { fetchJson }, signal: new AbortController().signal }))
+      .rejects.toBe(limited);
+    expect(fetchJson).toHaveBeenCalledTimes(1);
+  });
+
+  it('目录耗尽突发后，大盘四项摘要共享原速率，连续刷新仍给已排队的榜单机会', async () => {
+    vi.useFakeTimers();
+    try {
+      configurePacing({ jitterMs: 0 });
+      const sent: string[] = [];
+      const port = (id: string) => ({ fetchJson: async () => {
+        sent.push(id);
+        return { status: 200, body: { rc: 0, data: { diff: [] } } };
+      } });
+      const catalog = pacedFetch((_url: string) => port('catalog').fetchJson());
+      await Promise.all([catalog(CLIST), catalog(CLIST), catalog(CLIST)]);
+      const providers = eastmoneyDatasetProviders();
+      const run = (id: string) => providers.find((p) => p.id === `eastmoney:${id}`)!
+        .read({ params: {}, port: port(id), signal: new AbortController().signal });
+      const rankings = Promise.allSettled(['us-movers', 'hk-movers', 'a-share-heat'].map(run));
+      await vi.advanceTimersByTimeAsync(167);
+      const ids = ['index-quotes', 'breadth', 'distribution', 'size-style'];
+      const snapshots = Promise.allSettled([...ids, 'index-quotes'].map(run));
+      await vi.advanceTimersByTimeAsync(4_832);
+      expect(sent).toEqual(['catalog', 'catalog', 'catalog', ...ids.slice(0, 3)]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(sent.slice(3)).toEqual(ids);
+      await vi.advanceTimersByTimeAsync(2_500);
+      expect(sent.slice(7)).toEqual(['us-movers', 'index-quotes']);
+      await vi.advanceTimersByTimeAsync(1_000);
+      await Promise.all([rankings, snapshots]);
+      expect(sent).toHaveLength(9);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('同主机共享并发和队长，取消队首让出位置，其他主机不被阻塞', async () => {
+    configurePacing({ ...FAST, maxConcurrent: 1, maxQueue: 1 });
+    let finish!: () => void;
+    const held = new Promise<void>((resolve) => { finish = resolve; });
+    const fetchJson = vi.fn(async () => {
+      await held;
+      return { status: 200, body: { data: { diff: [] } } };
+    });
+    const providers = eastmoneyDatasetProviders();
+    const run = (id: string, signal = new AbortController().signal) =>
+      providers.find((p) => p.id === id)!.read({ params: {}, port: { fetchJson }, signal });
+    const first = run('eastmoney:hot-stocks');
+    await vi.waitFor(() => expect(fetchJson).toHaveBeenCalledTimes(1));
+    const controller = new AbortController();
+    const second = run('eastmoney:hot-sectors', controller.signal);
+    try {
+      await expect(run('eastmoney:capital-flow')).rejects.toMatchObject({ code: 'rate-limited' });
+      await expect(run('eastmoney:breadth')).rejects.toMatchObject({ code: 'rate-limited' });
+      await expect(pacedFetchJson({ fetchJson }, CLIST.replace('push2.', '84.push2.')))
+        .rejects.toMatchObject({ code: 'rate-limited' });
+      controller.abort();
+      await expect(second).rejects.toMatchObject({ name: 'AbortError' });
+      expect(fetchJson).toHaveBeenCalledTimes(1);
+      await expect(pacedFetchJson({ fetchJson: async () => ({ status: 200, body: {} }) }, KLINE))
+        .resolves.toMatchObject({ status: 200 });
+    } finally {
+      finish();
+      await Promise.allSettled([first, second]);
+    }
+    await expect(run('eastmoney:capital-flow')).resolves.toMatchObject({ rows: [] });
+    expect(fetchJson).toHaveBeenCalledTimes(2);
+  });
+
+  it('翻页读在第一页后取消，后续页不消耗出站配额', async () => {
+    const controller = new AbortController();
+    const fetchJson = vi.fn(async () => {
+      controller.abort();
+      return { status: 200, body: { success: true, result: { pages: 3, data: [] } } };
+    });
+    const provider = eastmoneyDatasetProviders().find((p) => p.id === 'eastmoney:lpr')!;
+    const read = provider.read({ port: { fetchJson }, params: {}, signal: controller.signal });
+    await expect(read).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetchJson).toHaveBeenCalledTimes(1);
+  });
+
+  it('五分钟窗口在并发请求间共享，窗口结束才放行下一次', async () => {
+    vi.useFakeTimers();
+    try {
+      configurePacing({ ...FAST, fiveMinuteLimit: 2, maxWaitMs: 301_000 });
+      const fetchJson = vi.fn(async () => ({ status: 200, body: {} }));
+      const pending = Promise.all([1, 2, 3].map((id) => pacedFetchJson({ fetchJson }, CLIST + '&id=' + id)));
+      await vi.advanceTimersByTimeAsync(299_999);
+      expect(fetchJson).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(fetchJson).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('等待令牌时取消不再出站，等待并发位超时也不补发', async () => {
+    vi.useFakeTimers();
+    let finish!: () => void;
+    const blocked = new Promise<void>((resolve) => { finish = resolve; });
+    try {
+      configurePacing({ ...FAST, burst: 1, perSecond: 2, maxWaitMs: 1000, maxConcurrent: 2 });
+      const fetchJson = vi.fn(async () => {
+        await blocked;
+        return { status: 200, body: {} };
+      });
+      const first = pacedFetchJson({ fetchJson }, CLIST);
+      const controller = new AbortController();
+      const aborted = pacedFetchJson({ fetchJson, signal: controller.signal }, CLIST);
+      await vi.advanceTimersByTimeAsync(100);
+      controller.abort();
+      await expect(aborted).rejects.toMatchObject({ name: 'AbortError' });
+      const second = pacedFetchJson({ fetchJson }, CLIST);
+      await vi.advanceTimersByTimeAsync(400);
+      expect(fetchJson).toHaveBeenCalledTimes(2);
+      const timedOut = expect(pacedFetchJson({ fetchJson }, CLIST)).rejects.toMatchObject({ code: 'rate-limited' });
+      await vi.advanceTimersByTimeAsync(1001);
+      await timedOut;
+      finish();
+      await Promise.all([first, second]);
+      expect(fetchJson).toHaveBeenCalledTimes(2);
+    } finally {
+      finish();
+      vi.useRealTimers();
+    }
+  });
+
+  it('同批晚到的成功不解除 429 冷却，冷却后能恢复', async () => {
+    vi.useFakeTimers();
+    try {
+      configurePacing({ ...FAST, baseCooldownMs: 1000 });
+      let finish!: () => void;
+      const slow = new Promise<void>((resolve) => { finish = resolve; });
+      const ok = vi.fn(async () => {
+        await slow;
+        return { status: 200, body: {} };
+      });
+      const earlier = pacedFetchJson({ fetchJson: ok }, CLIST);
+      await pacedFetchJson({ fetchJson: async () => ({ status: 429, body: null }) }, CLIST);
+      finish();
+      await earlier;
+      await expect(pacedFetchJson({ fetchJson: ok }, CLIST)).rejects.toMatchObject({ code: 'rate-limited' });
+      expect(ok).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1001);
+      await pacedFetchJson({ fetchJson: ok }, CLIST);
+      expect(ok).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('把掐线的对端关进退避，冷却期内不再拨号', async () => {

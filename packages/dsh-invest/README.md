@@ -58,7 +58,7 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | 使用指标 | 图表的指标扩展接口 | `dsh-invest-indicator` 提供指标库，`dsh-invest-pine` 执行 Pine 脚本 |
 | 跟踪市场和自选 | 自选文件、报价服务、数据订阅 | `dsh-invest-home`、`dsh-invest-market`、`dsh-invest-watchlist` 提供对应页面 |
 | 验证与执行策略 | 策略文档、回测、模拟执行器、执行会话和风控 | 实盘需要支持交易的券商或交易所插件，`dsh-invest-asset` 提供资产页 |
-| 接入 DSH 对话 | `invest_action` 工具以及 `quote.read`、`catalog.*` 等动作 | 需要定时执行任务时添加 `dsh-invest-schedule` |
+| 接入 DSH 对话 | `invest_action` 工具以及 `data.read_quotes`、`data.list_catalogs` 等动作 | 需要定时执行任务时添加 `dsh-invest-schedule` |
 
 宿主端注册 `/dsh-invest/*` 路由，浏览器端提供工作台和窗口管理。插件通过 `ctx.invest` 注册数据源、交易执行器和界面组件。宿主端负责选择数据源，界面订阅所需数据。详见[插件源码](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/packages/dsh-invest/src)与[命令行工具](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/apps/dsh-invest-cli)。
 
@@ -155,11 +155,16 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | 工作区 | `<workspace>/.dsh/invest/watchlist.json` |
 | 全局 | `$DSH_HOME/invest/watchlist.json` |
 
-- `schemaVersion: 2`；v1 会被迁移，`>2` 返回 `not-implemented` 并且**不写入**。
-- `items[]` 是 **membership**（`id/instrumentId/groupId/order/addedAt`，可选
-  `pinned/note/tags`）；同一只票可以在多个分组，同一 `(groupId, instrumentId)` 唯一。
+- 当前格式为 `schemaVersion: 3`。首次读取有效的 v2 主文件时，核心在同目录将原文件逐字节
+  备份到 **`watchlist.json.v2.bak`**，再原子替换主文件。迁移保留 `revision` 和时间戳。
+  后续保存只轮换 `.bak`。已有迁移备份内容不同时，先将旧备份另存并移走，再重试。
+- 每条 `items[]` 记录包含 `id/venue/ticker/groupId/order/addedAt`，可选
+  `market/name/pinned/note/tags` 等。同组内 `(venue, market, ticker)` 唯一。
+  迁移优先使用条目已有的来源、代码和市场，从 `instrumentId` 补齐缺失字段，
+  并把 `labels` 中的名称存入条目的 `name`。无法确定标的、校验或备份失败时保留原文件。
+- v1 返回 `invalid`，高于 v3 的版本返回 `not-implemented`，均不改写主文件。
 - 只存用户意图：**任何价格/涨跌/成交字段都不允许出现**（解析时 `invalid`）。
-- 写入 `tmp → fsync → rename`，替换前原子备份 `.bak`，提交前重读文件做 revision CAS。
+- 日常保存采用 `tmp → fsync → rename`，替换前原子备份 `.bak`，提交前重读文件做 revision CAS。
 - 主文件损坏/不可读时**不覆盖、不建默认文档**：读回 `.bak`（界面据此提示），
   本次进程内拒绝提交，直到用户修好/删除文件后重试。
 - 安全上限：`items` 50,000、`groups` 1,000、文件 8 MB —— 远大于 1,000，不是分页上限。
@@ -399,7 +404,7 @@ lake ⊆ history、execution/adapter 闭集、图标 sanitize、caps 纯数据�
 | class | 例子 | 没有页面时 |
 |---|---|---|
 | `render` | `chart.screenshot` | 失败（`client-unavailable`）：结果只存在于渲染里，后台无法复现 |
-| `display` | `chart.set_symbol` / `set_timeframe` / `apply_script` | 照常执行并落盘；前端只是展示面，用户打开图表页就能看到 |
+| `display` | `chart.set_instrument` / `set_timeframe` / `apply_script` | 照常执行并落盘；前端只是展示面，用户打开图表页就能看到 |
 | `headless` | 账户/策略/Executor Session/交易/设置、`chart.get_state` / `list` / `run_script` | 照常执行，没有前端展示面 |
 
 于是**后台会话不需要切到前台**：除截图外，`invest_action` 的调用都不要求面板开着，

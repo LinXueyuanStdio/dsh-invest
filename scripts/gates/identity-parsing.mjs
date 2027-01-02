@@ -50,6 +50,7 @@ const PARSER_CALL = /\b(?:parseInstrumentRef|parseInstrument)\s*\(/;
 
 /** 允许的规范解析器调用：file + 归一化后的行文本 + 理由。每次新增都必须写理由。 */
 export const PARSER_ALLOW = [
+  { file: 'packages/dsh-invest/src/host/watchlist/shape.ts', text: "const ref = parseInstrumentRef(instrumentId) ?? (typeof quoteId === 'string' ? parseInstrumentRef(quoteId) : undefined);", reason: '自选 v2 文件迁移到结构化标的' },
   { file: 'packages/dsh-invest/src/shared/invest/vela-symbol.ts', text: 'const parts = parseInstrumentRef(symbol, declared);', reason: 'Vela 只回传字符串' },
   { file: 'packages/dsh-invest/src/shared/invest/vela-symbol.ts', text: 'return (parseInstrumentRef(symbol, declared)?.ticker ?? symbol).trim();', reason: 'Vela 只回传字符串' },
   { file: 'packages/dsh-invest/src/shared/invest/vela-symbol.ts', text: 'const parts = parseInstrumentRef(text);', reason: 'Vela 只回传字符串' },

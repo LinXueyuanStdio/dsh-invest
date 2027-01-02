@@ -87,6 +87,10 @@ export function parseSearch(root: unknown, keyword: string): AnnouncementSearchP
   const body = recordOf(root);
   if (body === undefined) throw new CninfoError('upstream-error', '巨潮检索返回的不是对象。');
   const list = body['announcements'];
+  const total = numberOf(body['totalAnnouncement']);
+  if ((list === null || (Array.isArray(list) && list.length === 0)) && total !== undefined && total > 0) {
+    throw new CninfoError('upstream-error', '巨潮检索有命中但首页为空。');
+  }
   if (list === null) return { keyword, rows: [] };
   if (!Array.isArray(list)) throw new CninfoError('upstream-error', '巨潮检索缺少 announcements 数组。');
   const rows: AnnouncementHit[] = [];
@@ -101,18 +105,23 @@ export function parseSearch(root: unknown, keyword: string): AnnouncementSearchP
     const publishedAt = numberOf(row['announcementTime']);
     if (id === undefined || ticker === undefined || name === undefined
       || title === undefined || publishedAt === undefined || seen.has(id)) continue;
+    const cleanTitle = plainTitle(title);
+    const date = new Date(publishedAt);
+    if (!cleanTitle || !Number.isFinite(date.getTime())) continue;
     seen.add(id);
     const adjunct = textOf(row['adjunctUrl']);
     rows.push({
       id,
       ticker,
       name,
-      title: plainTitle(title),
-      publishedAt: SHANGHAI_DAY.format(new Date(publishedAt)),
+      title: cleanTitle,
+      publishedAt: SHANGHAI_DAY.format(date),
       ...(adjunct === undefined ? {} : { url: pdfUrl(adjunct) }),
     });
   }
-  const total = numberOf(body['totalAnnouncement']);
+  if (list.length > 0 && rows.length === 0) {
+    throw new CninfoError('upstream-error', '巨潮检索结果中没有可解析的公告。');
+  }
   return { keyword, ...(total === undefined ? {} : { total }), rows };
 }
 
@@ -182,9 +191,11 @@ export function cninfoDatasets(): readonly DatasetProvider[] {
         throw new CninfoError('bad-args', `keyword 最多 ${KEYWORD_MAX} 个字。`);
       }
       const rawLimit = ctx.params['limit'];
-      const limit = typeof rawLimit === 'number' && Number.isFinite(rawLimit)
-        ? Math.min(SEARCH_LIMIT_MAX, Math.max(SEARCH_LIMIT_MIN, Math.round(rawLimit)))
-        : SEARCH_LIMIT_DEFAULT;
+      if (rawLimit !== undefined && (typeof rawLimit !== 'number' || !Number.isFinite(rawLimit))) {
+        throw new CninfoError('bad-args', 'limit 必须为数字。');
+      }
+      const limit = rawLimit === undefined ? SEARCH_LIMIT_DEFAULT
+        : Math.min(SEARCH_LIMIT_MAX, Math.max(SEARCH_LIMIT_MIN, Math.round(rawLimit)));
       return search(ctx.port, keyword, limit);
     },
   };

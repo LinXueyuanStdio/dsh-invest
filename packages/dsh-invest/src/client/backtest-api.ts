@@ -2,7 +2,7 @@
  * 图表页回测的 HTTP 客户端：跑一次、读一次的结果明细。
  *
  * 与 `charts-api` 分开：那几条是图库与文档的读写，这两条只服务回测，并且运行请求
- * 要 60 秒超时（取一段行情再跑脚本，比起普通读写慢得多）。
+ * 需要独立超时（取一段行情再跑脚本，比起普通读写慢得多）。
  *
  * @module dsh-invest/client/backtest-api
  */
@@ -81,6 +81,7 @@ export interface ChartBacktestDetail {
 
 /** 运行入参。 */
 export interface RunChartBacktestInput {
+  readonly fillMode?: 'bars' | 'trades';
   readonly margin?: MarginConfig;
   readonly slug: string;
   readonly study: string;
@@ -108,7 +109,7 @@ export interface BacktestClient {
 /** 依赖面。 */
 export interface BacktestApiOptions {
   readonly fetchImpl?: WireFetch;
-  /** 运行请求的时限；缺省 60 秒。 */
+  /** 运行请求的时限；逐笔全仓默认 8 分钟，其他请求默认 60 秒。 */
   readonly timeoutMs?: number;
   readonly isReadonly?: () => boolean;
 }
@@ -242,11 +243,12 @@ export function createBacktestApi(options: BacktestApiOptions = {}): BacktestCli
             ...(input.to === undefined ? {} : { to: input.to }),
             ...(input.stage === undefined ? {} : { stage: input.stage }),
             ...(input.source === undefined ? {} : { source: input.source }),
+            ...(input.fillMode ? { fillMode: input.fillMode } : {}),
             ...(input.margin ? { margin: input.margin } : {}),
             ...(input.inputs === undefined ? {} : { inputs: input.inputs }),
           }),
         },
-        timeoutMs,
+        input.margin && options.timeoutMs === undefined ? 480_000 : timeoutMs,
       );
       return {
         name: typeof body['name'] === 'string' ? body['name'] : '',

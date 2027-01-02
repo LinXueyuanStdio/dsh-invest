@@ -16,7 +16,7 @@ import { main, type IO } from '../src/main.ts';
 
 const ACTIONS: readonly InvestActionInfo[] = [
   {
-    name: 'account.list',
+    name: 'executor.list_accounts',
     side: 'host',
     title: '列出账户',
     args: { type: 'object', properties: {} },
@@ -126,7 +126,7 @@ const fetchImpl: typeof fetch = async (url, init) => {
 
   if (init?.method === 'POST' && route.startsWith('/actions/')) {
     const name = decodeURIComponent(route.slice('/actions/'.length));
-    if (name === 'source.list') return json({ ok: true, result: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] });
+    if (name === 'settings.list_sources') return json({ ok: true, result: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] });
     if (name === 'executor.list') return json({ ok: true, result: [{ id: 'paper' }] });
     return json({ ok: false, code: 'action-unknown', message: `没有 ${name}`, retryable: false });
   }
@@ -171,8 +171,8 @@ it('list：按组输出「组标题 + 一行一个动作」', async () => {
 
   expect(err).toEqual([]);
   expect(out.join('')).toBe(
-    'account\n' +
-      '  list  列出账户\n' +
+    'executor\n' +
+      '  list_accounts  列出账户\n' +
       'session\n' +
       '  start  启动 Executor Session\n' +
       '  unknown.resolve  解析未知订单\n' +
@@ -198,7 +198,7 @@ it('list --group 不认识的组 → 用法错误 2，并列出可用的组', as
 
   expect(out).toEqual([]);
   expect(err.join('')).toContain('nope');
-  expect(err.join('')).toContain('account');
+  expect(err.join('')).toContain('executor');
 });
 
 it('list --json：原始 manifest；--group 时 actions 被筛过、宿主字段原样保留', async () => {
@@ -399,7 +399,7 @@ it('doctor 打印 mode/origin/workspace/lake/actions/plugins/session/token 八�
   expect(text).toMatch(new RegExp(`^origin\\s+http://127\\.0\\.0\\.1:43120 \\(pid ${process.pid}, 0\\.2\\.0/test, apiVersion 1\\)$`, 'm'));
   expect(text).toContain(`workspace  ${workspace}`);
   expect(text).toContain('lake       /tmp/lake (readOnly: true, writerPid: 4321)');
-  expect(text).toContain('5 host (4 groups: account 1、session 2、trade 1、canvas 1)');
+  expect(text).toContain('5 host (4 groups: executor 1、session 2、trade 1、canvas 1)');
   expect(text).toContain('plugins    source 3、executor 1');
   expect(text).toContain('session    session-1');
   expect(text).toContain('token      端点记录');
@@ -472,7 +472,7 @@ it('list --json 也受 --fields 约束（与文本模式同一套投影）', asy
   out.length = 0;
   expect(await main(['list', '--fields', 'apiVersion'], io)).toBe(0);
   expect(out.join('')).toContain('apiVersion: 1');
-  expect(out.join('')).not.toContain('account');
+  expect(out.join('')).not.toContain('executor');
 });
 
 it('内置命令撞上动作名时，错误指向 dsh-invest call <name>', async () => {
@@ -555,7 +555,7 @@ it('doctor 读分页总数，保留零值，JSON 不回显令牌和 health 的�
   const { io, out } = capture({
     fetchImpl: async (url, init) => {
       if (init?.method !== 'POST') return fetchImpl(url, init);
-      const result = String(url).endsWith('source.list')
+      const result = String(url).endsWith('settings.list_sources')
         ? { sources: [{ id: 'a' }], total: 128 }
         : { executors: [], total: 0 };
       return json({ ok: true, result });
@@ -583,7 +583,7 @@ it('doctor --json 区分不可用和空清单，读不到 health 时仍返回诊
   const { io, out } = capture({
     fetchImpl: async (url, init) => {
       if (String(url).endsWith('/health')) return new Response('', { status: 503 });
-      if (String(url).endsWith('/source.list')) return json({ ok: true, result: { sources: [] } });
+      if (String(url).endsWith('/settings.list_sources')) return json({ ok: true, result: { sources: [] } });
       if (String(url).endsWith('/executor.list')) return json({ ok: true, result: [] });
       return fetchImpl(url, init);
     },

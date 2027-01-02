@@ -25,7 +25,7 @@ export const heatScene: SceneDeclaration = {
   minIntervalMs: 60_000,
   budgetMs: 12_000,
   validate(data) {
-    if (!isRecord(data) || !Array.isArray(data['rows'])
+    if (!isRecord(data) || !Array.isArray(data['rows']) || data['rows'].length === 0
       || !(data['total'] === null || isNumber(data['total']))) return 'Invalid heatmap';
     return data['rows'].every((r: unknown) => isRecord(r) && isText(r['ticker']) && isText(r['name'])
       && typeof r['industry'] === 'string' && isNumber(r['amount']) && r['amount'] > 0

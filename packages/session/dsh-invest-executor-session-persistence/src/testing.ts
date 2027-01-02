@@ -126,7 +126,10 @@ export function describeExecutorSessionPersistenceContract(
 
     test('reads a bounded range and a checkpoint round-trips', async () => {
       const writer = await persistence.create(sampleHeader('exs_range'));
-      await writer.append([ev(1), ev(2), ev(3), ev(4)]);
+      await writer.append([ev(1), { ...ev(2), type: 'title/title', data: { title: 'Run' } }, ev(3), ev(4)]);
+      expect((await persistence.read('exs_range', { fromSeq: 2, types: ['session/started'], limit: 1 }))
+        .map(event => event.seq)).toEqual([3]);
+      expect(await persistence.read('exs_range', { types: [] })).toEqual([]);
       expect((await persistence.read('exs_range', { fromSeq: 2, toSeq: 3 })).map((event) => event.seq)).toEqual([2, 3]);
       expect((await persistence.read('exs_range', { limit: 2 })).map((event) => event.seq)).toEqual([1, 2]);
       expect(await persistence.readCheckpoint('exs_range')).toBeUndefined();

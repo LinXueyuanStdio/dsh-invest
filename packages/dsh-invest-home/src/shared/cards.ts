@@ -208,12 +208,14 @@ export type HomeCardData =
      * 上次看到的」;第一帧推送到达后两个字段一起消失。
      */
     readonly cached?: true;
+    /** 缓存或过期时可刷新原订阅，等待期间保留当前内容。 */
+    readonly retry?: () => void;
     /** 实际供数的 dataset id(场景选择层写入)。 */
     readonly source?: string;
     /** 发生了现场回退(场景选择层写入)。 */
     readonly degraded?: true;
   }
-  | { readonly status: 'empty' }
+  | { readonly status: 'empty'; readonly source?: string }
   | { readonly status: 'error'; readonly code: string; readonly message: string; readonly retry: () => void };
 
 /**

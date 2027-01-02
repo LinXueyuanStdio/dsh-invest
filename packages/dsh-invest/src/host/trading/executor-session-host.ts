@@ -21,6 +21,7 @@ import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import { randomUUID } from 'node:crypto';
 import { describeError } from '../../shared/errors.ts';
 import { canonicalTimeframe } from '../../shared/market/time.ts';
+import { createSessionFigures, type SessionFigures } from './executor-session-summaries.ts';
 import { createMessageAction } from './executor-messages.ts';
 import { createSessionCompose } from './executor-session-compose.ts';
 import { pineBindingOf } from './script-binding.ts';
@@ -189,7 +190,7 @@ export interface ExecutorSessionHostOptions {
 }
 
 /** `list()` 的一行；摘要来自 persistence.list，state 从日志折叠。 */
-export interface ExecutorSessionListEntry {
+export interface ExecutorSessionListEntry extends SessionFigures {
   readonly sessionId: string;
   readonly createdAt: number;
   readonly lastSeq: number;
@@ -283,7 +284,7 @@ export interface ExecutorSessionHost {
   /** 读整份 日志（只读，不占写者）；会话不存在时把 not-found 原样抛给调用方。 */
   read(executorSessionId: string): Promise<readonly ExecutorEvent[]>;
   /** 列表页投影：最新的在前；读不出来的会话跳过并 warn，不拖垮整张列表。 */
-  list(): Promise<readonly ExecutorSessionListEntry[]>;
+  list(query?: { figures?: boolean }): Promise<readonly ExecutorSessionListEntry[]>;
   /**
    * 启动恢复：只接管日志里仍是 running 的会话；stopped/failed/created 记 skipped。
    * 锁被占（duplicate）也记 skipped，其它错误记 failed（会话侧已写 session/failed）。
@@ -716,8 +717,8 @@ export function createExecutorSessionHost(
     }
   }
 
-  /** `list()` 的唯一实现。 */
-  async function listEntries(): Promise<readonly ExecutorSessionListEntry[]> {
+  const figuresOf = createSessionFigures(options.persistence);
+  async function listEntries(query?: { figures?: boolean }): Promise<readonly ExecutorSessionListEntry[]> {
     const summaries = await options.persistence.list();
     const entries: ExecutorSessionListEntry[] = [];
     for (const summary of summaries) {
@@ -733,6 +734,10 @@ export function createExecutorSessionHost(
           createdAt: header.createdAt,
           lastSeq: summary.lastSeq,
           state: summary.state,
+          ...(query?.figures && header.strategy ? await figuresOf(header, summary.lastSeq).catch(error => {
+            warn('读取执行会话指标失败：' + describeError(error));
+            return {};
+          }) : {}),
         });
       } catch (error) {
         // 一条坏日志不该让整张列表消失：跳过它，把原因交给调用方注入的 warn。

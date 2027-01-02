@@ -69,23 +69,25 @@ function definitions(): InvestAction[] {
       },
     },
     {
-      name: 'detail.chart.set_symbol',
+      name: 'detail.chart.set_instrument',
       side: 'client',
       class: 'render',
       title: '切换详情页的标的;详情页/自选跟随选中',
       args: {
         type: 'object',
-        required: ['venue', 'ticker'],
+        required: ['instrument'],
         properties: {
-          venue: { type: 'string', description: '场所 id,例如 binance / tencent' },
-          ticker: { type: 'string', description: '源侧 ticker,例如 BTCUSDT / 000002' },
-          market: { type: 'string', description: '规范市场键,例如 spot / linear-usdt / stock' },
+          instrument: { type: 'object', required: ['venue', 'ticker'], properties: {
+            venue: { type: 'string', description: '场所 id,例如 binance / tencent' },
+            ticker: { type: 'string', description: '源侧 ticker,例如 BTCUSDT / 000002' },
+            market: { type: 'string', description: '规范市场键,例如 spot / linear-usdt / stock' },
+          } },
         },
       },
       idempotency: 'mutable',
       timeoutMs: 20_000,
       async run(args) {
-        const record = typeof args === 'object' && args !== null ? args as Record<string, unknown> : {};
+        const record = (args as { instrument?: Record<string, unknown> })?.instrument ?? {};
         const venue = typeof record['venue'] === 'string' ? record['venue'].trim() : '';
         const ticker = typeof record['ticker'] === 'string' ? record['ticker'].trim() : '';
         const market = typeof record['market'] === 'string' ? record['market'].trim() : '';

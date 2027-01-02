@@ -10,3 +10,17 @@ export async function chooseSetting(page: Page, trigger: Locator, name: string |
     await item.click({ timeout: 3_000 });
   }).toPass({ timeout: 30_000 });
 }
+
+/**
+ * 选完设置等宿主的写入真的落地，再做下一步（例如刷新）。
+ *
+ * 界面是乐观回显；点完立即刷新会中止仍在传输中的 `POST /api/settings/mutate`，
+ * 刷新后回到旧值。等到这个响应成功，才证明偏好已经写进宿主。
+ */
+export async function chooseSettingSaved(page: Page, trigger: Locator, name: string | RegExp): Promise<void> {
+  const saved = page.waitForResponse((response) => (
+    response.request().method() === 'POST' && response.url().endsWith('/api/settings/mutate')
+  ));
+  await chooseSetting(page, trigger, name);
+  expect((await saved).ok()).toBe(true);
+}

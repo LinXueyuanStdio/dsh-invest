@@ -10,8 +10,17 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createInvestDataApi } from '../../src/client/data-api.ts';
 import { createDatasetStore } from '../../src/client/dataset-store.ts';
-import type { DatasetCachePersistence, DatasetCacheRecord } from '../../src/client/dataset-cache-persistence.ts';
+import {
+  DATASET_CACHE_MAX_AGE_MS,
+  DATASET_CACHE_MAX_ENTRIES,
+  DATASET_CACHE_MAX_ENTRY_BYTES,
+  DATASET_CACHE_MAX_TOTAL_BYTES,
+  datasetCacheEvictions,
+  type DatasetCachePersistence,
+  type DatasetCacheRecord,
+} from '../../src/client/dataset-cache-persistence.ts';
 import type { DatasetStreamHandle, StreamStatus } from '../../src/client/stream-types.ts';
 import type { DatasetEvent } from '../../src/shared/invest/dataset.ts';
 import type { DataError } from '../../src/shared/market/result.ts';
@@ -106,6 +115,7 @@ function eventOf(asOf: number): DatasetEvent {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe('dataset store', () => {
@@ -146,6 +156,35 @@ describe('dataset store', () => {
     expect(stream.calls[0]!.params).toEqual({});
 
     for (const off of offs) off();
+    store.dispose();
+  });
+
+  it('切回同一场景时补发缺凭据状态，新帧、其他错误或重连后不再补发', () => {
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream, persistence: null });
+    const missing: DataError = { code: 'unconfigured', message: 'key', retryable: false };
+    const subscribe = (error = vi.fn()) => store.subscribeScene('calendar:fund', {}, () => {}, error);
+    const off = subscribe();
+    stream.emitError(0, missing);
+    off();
+    const onError = vi.fn();
+    subscribe(onError);
+    expect(onError).toHaveBeenCalledWith(missing);
+    expect(stream.subscribeDataset).toHaveBeenCalledTimes(1);
+    stream.emit(0, { data: { rows: [] }, asOf: 2 });
+    const next = vi.fn();
+    subscribe(next);
+    expect(next).not.toHaveBeenCalled();
+    stream.emitError(0, missing);
+    stream.emitError(0, { code: 'upstream-error', message: 'down', retryable: true });
+    const later = vi.fn();
+    subscribe(later);
+    expect(later).not.toHaveBeenCalled();
+    stream.emitError(0, missing);
+    store.reconnect();
+    const fresh = vi.fn();
+    subscribe(fresh);
+    expect(fresh).not.toHaveBeenCalled();
     store.dispose();
   });
 
@@ -429,6 +468,204 @@ class MemoryRecords implements DatasetCachePersistence {
 }
 
 describe('dataset 缓存持久层', () => {
+  it('IndexedDB 打开被拒时 ready 仍完成，场景继续收帧、peek 和刷新', async () => {
+    const open = vi.fn(() => { throw new DOMException('denied', 'SecurityError'); });
+    vi.stubGlobal('indexedDB', { open });
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream });
+    const api = createInvestDataApi({ store });
+    await api.ready?.();
+    expect(open).toHaveBeenCalledOnce();
+    const onData = vi.fn();
+    api.scene.subscribe('x:y', {}, onData);
+    stream.emit(0, { data: [1], asOf: 11 });
+    expect(onData).toHaveBeenCalledOnce();
+    expect(api.scene.peek('x:y')).toEqual({ data: [1], asOf: 11 });
+    api.scene.refresh('x:y');
+    expect(stream.handles[0]!.refresh).toHaveBeenCalledOnce();
+    store.dispose();
+  });
+
+  it('IndexedDB 被阻塞后退回内存，迟到的数据库句柄不再阻止其他页面升级', async () => {
+    const close = vi.fn();
+    const request = { result: { close } } as unknown as IDBOpenDBRequest;
+    vi.stubGlobal('indexedDB', { open: () => request });
+    const store = createDatasetStore({ stream: fakeStream() });
+    request.onblocked?.call(request, new Event('blocked') as IDBVersionChangeEvent);
+    await store.ready();
+    request.onsuccess?.call(request, new Event('success'));
+    expect(close).toHaveBeenCalledOnce();
+    store.dispose();
+  });
+
+  it('慢加载只补缺失的身份，换源升版后的实时帧和持久镜像均不被旧值覆盖', async () => {
+    vi.useFakeTimers();
+    const persistence = new MemoryRecords();
+    const seedStream = fakeStream();
+    const seed = createDatasetStore({ stream: seedStream, persistence });
+    for (const page of [1, 2]) {
+      seed.subscribeScene('x:y', { page, limit: 1 }, () => {});
+      seedStream.emit(page - 1, { data: [page], source: 's:old', version: 1, asOf: 10 });
+    }
+    seed.dispose();
+    const old = await persistence.load();
+    let release!: () => void;
+    persistence.load = () => new Promise(resolve => { release = () => resolve(old); });
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream, persistence });
+    const api = createInvestDataApi({ store });
+    const args = { limit: 1, page: 1 };
+    expect(api.scene.peek('x:y', args)).toBeUndefined();
+    api.scene.subscribe('x:y', args, () => {});
+    const fresh = { data: { price: 3 }, source: 's:new', version: 2, asOf: 20 };
+    stream.emit(0, fresh);
+    expect(api.scene.peek('x:y', args)).toEqual(fresh);
+    await vi.advanceTimersByTimeAsync(500);
+    release();
+    await api.ready?.();
+    expect(api.scene.peek('x:y', args)).toEqual(fresh);
+    expect(api.scene.peek('x:y', { ...args, page: 2 })).toEqual({
+      data: [2], stale: true, asOf: 10, source: 's:old', version: 1,
+    });
+    expect(store.peek('x:y', args)).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(api.scene.peek('x:y', args)).toEqual({ ...fresh, stale: true });
+    store.dispose();
+  });
+
+  it('重连后旧句柄排队中的数据和错误不覆盖新来源、不重复通知', () => {
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream, persistence: null });
+    const onData = vi.fn();
+    const onError = vi.fn();
+    store.subscribeScene('x:y', {}, onData, onError);
+    store.reconnect();
+    const fresh = { data: [2], asOf: 20, version: 2, source: 's:new' };
+    stream.emit(1, fresh);
+    stream.calls[0]!.onData({ data: [1], asOf: 10, version: 1, source: 's:old' });
+    stream.calls[0]!.onError?.({ code: 'upstream-error', message: 'old', retryable: true });
+    expect(store.peekScene('x:y', {})).toEqual(fresh);
+    expect(onData).toHaveBeenCalledOnce();
+    expect(onError).not.toHaveBeenCalled();
+    store.dispose();
+  });
+
+  it('缓存转换器失败只放弃本次快照，保留实时帧和后续写入', () => {
+    const persistence = new MemoryRecords();
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream, persistence });
+    const onData = vi.fn();
+    store.setSnapshotTransform?.('x:y', () => { throw new Error('broken transform'); });
+    store.subscribeScene('x:y', {}, onData);
+    stream.emit(0, eventOf(1));
+    expect(onData).toHaveBeenCalledWith(eventOf(1));
+    expect(store.peekScene('x:y', {})).toEqual(eventOf(1));
+    store.setSnapshotTransform?.('x:y', undefined);
+    stream.emit(0, eventOf(2));
+    store.dispose();
+    expect([...persistence.rows.values()].map(row => row.asOf)).toEqual([2]);
+  });
+
+  it('宿主回放旧帧不重置七天年龄，损坏的参数身份不借用其他订阅', async () => {
+    const persistence = new MemoryRecords();
+    const stream = fakeStream();
+    const now = () => DATASET_CACHE_MAX_AGE_MS + 10;
+    const store = createDatasetStore({ stream, persistence, now });
+    store.subscribeScene('x:y', {}, () => {});
+    stream.emit(0, { data: [1], asOf: 1, stale: true });
+    store.dispose();
+    const key = 'scene\u0000x:y\u0000{"page":1}';
+    persistence.rows.set(key, {
+      key, via: 'scene', dataset: 'x:y', params: { page: 2 }, data: [2], asOf: now(), bytes: 128, savedAt: now(),
+    });
+    const next = createDatasetStore({ stream: fakeStream(), persistence, now });
+    await next.ready();
+    expect(next.peekScene('x:y', {})).toBeUndefined();
+    expect(next.peekScene('x:y', { page: 1 })).toBeUndefined();
+    next.dispose();
+  });
+
+  it('回读超大或负数字节的元数据时丢弃坏行，保留合法快照', () => {
+    expect(datasetCacheEvictions([
+      { key: 'huge', savedAt: 100, bytes: DATASET_CACHE_MAX_ENTRY_BYTES + 1 },
+      { key: 'bad', savedAt: 99, bytes: -1 },
+      { key: 'ok', savedAt: 98, bytes: DATASET_CACHE_MAX_ENTRY_BYTES },
+    ], 101)).toEqual(['huge', 'bad']);
+  });
+
+  it('6 MiB 载荷带参数与身份可跨页面回放，写回批次也不超过整库预算', async () => {
+    const persistence = new MemoryRecords();
+    const stream = fakeStream();
+    let now = 1_000;
+    const first = createDatasetStore({ stream, persistence, now: () => now });
+    await first.ready();
+    const data = '股'.repeat(2 * 1024 * 1024 - 1) + 'x';
+    const params = (i: number) => ({ i, tag: '中'.repeat(650) });
+    for (let i = 0; i < 6; i += 1) {
+      first.subscribeScene('demo:table', params(i), () => {});
+      stream.emit(i, { data, source: 'demo:api', version: 3, degraded: true, asOf: ++now });
+    }
+    first.dispose();
+    const bytes = [...persistence.rows.values()].reduce((sum, row) => sum + row.bytes, 0);
+    expect(bytes).toBeLessThanOrEqual(DATASET_CACHE_MAX_TOTAL_BYTES);
+    expect(persistence.rows.size).toBe(5);
+    const second = createDatasetStore({ stream: fakeStream(), persistence, now: () => now });
+    await second.ready();
+    expect(second.peekScene('demo:table', params(0))).toBeUndefined();
+    const frame = second.peekScene('demo:table', params(5));
+    expect(frame?.data === data).toBe(true);
+    expect(frame).toMatchObject({ stale: true, source: 'demo:api', degraded: true, asOf: now, version: 3 });
+    second.dispose();
+  });
+
+  it('首次打开的全市场场景在退订超过 30 秒后仍可回放，实时帧到达后更新', async () => {
+    vi.useFakeTimers();
+    const persistence = new MemoryRecords();
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream, persistence });
+    await store.ready();
+    const id = 'market:a-share-heat';
+    const off = store.subscribeScene(id, {}, () => {});
+    const rows = Array.from({ length: 5400 }, (_, i) => ({
+      ticker: String(600000 + i), name: '测试股份', price: 23.45, changePct: 1.23, amount: 123456789, industry: '半导体',
+    }));
+    stream.emit(0, { data: { rows, total: rows.length }, asOf: 100, source: 'x:heat', version: 1 });
+    off();
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(persistence.rows.size).toBe(1);
+    expect(store.peekScene(id, {})).toMatchObject({ stale: true, asOf: 100, source: 'x:heat', version: 1, data: { total: 5400 } });
+    expect(store.peekScene(id, { date: '2026-01-01' })).toBeUndefined();
+    store.subscribeScene(id, {}, () => {});
+    stream.emit(1, { data: { rows: rows.slice(0, 1), total: 1 }, asOf: 200 });
+    expect(store.peekScene(id, {})).toMatchObject({ asOf: 200, data: { total: 1 } });
+    store.dispose();
+  });
+
+  it('本次页面新增的快照也按条数、年龄和 UTF-8 字节上限淘汰', async () => {
+    vi.useFakeTimers();
+    const persistence = new MemoryRecords();
+    const stream = fakeStream();
+    let now = 1_000;
+    const store = createDatasetStore({ stream, persistence, now: () => now });
+    await store.ready();
+    const off = store.subscribeScene('x:rows', {}, () => {});
+    for (let i = 0; i <= DATASET_CACHE_MAX_ENTRIES; i++) {
+      now += 1;
+      store.subscribeScene('x:rows', { i }, () => {})();
+      stream.emit(i + 1, eventOf(now));
+    }
+    stream.emit(0, { data: '股'.repeat(Math.ceil(DATASET_CACHE_MAX_ENTRY_BYTES / 3)), asOf: now });
+    off();
+    await vi.advanceTimersByTimeAsync(1_000);
+    now += 35_000;
+    expect(store.peekScene('x:rows', {})).toBeUndefined();
+    expect(store.peekScene('x:rows', { i: 0 })).toBeUndefined();
+    expect(store.peekScene('x:rows', { i: 1 })?.stale).toBe(true);
+    now += DATASET_CACHE_MAX_AGE_MS;
+    expect(store.peekScene('x:rows', { i: 1 })).toBeUndefined();
+    store.dispose();
+  });
+
   it('页面重建后 ready 完成即可 peek 到最近一条数据', async () => {
     const persistence = new MemoryRecords();
     const firstStream = fakeStream();
@@ -448,6 +685,7 @@ describe('dataset 缓存持久层', () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const record: DatasetCacheRecord = {
+      bytes: 128,
       key: 'dataset\u0000x:y\u0000{}',
       via: 'dataset',
       dataset: 'x:y',
@@ -462,7 +700,7 @@ describe('dataset 缓存持久层', () => {
       remove: async () => {},
       clear: async () => {},
     };
-    const store = createDatasetStore({ stream: fakeStream(), persistence });
+    const store = createDatasetStore({ stream: fakeStream(), persistence, now: () => 1_000 });
     expect(store.peek('x:y', {})).toBeUndefined();
     release();
     await store.ready();

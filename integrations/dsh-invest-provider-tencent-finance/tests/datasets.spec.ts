@@ -5,7 +5,8 @@
  * @module tests/datasets
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetKlineHostsForTests } from '../src/host/kline-hosts.ts';
 import type { DatasetProvider, EgressPort } from 'dsh-invest';
 import {
   DatasetError,
@@ -39,6 +40,24 @@ import {
   type OverseasSnapshotPayload,
 } from '../src/shared/datasets.ts';
 import { TICKS_DATASET } from '../src/shared/ticks-dataset.ts';
+
+afterEach(() => {
+  resetKlineHostsForTests();
+  vi.useRealTimers();
+});
+
+it.each(['tencent:etf-shares', TICKS_DATASET])('%s 首次 429 即返回限流，不重试', async id => {
+  const dataset = tencentDatasets().find(one => one.id === id)!;
+  let requests = 0;
+  const port = { fetchJson: async () => {
+    requests += 1;
+    return { status: 429, body: null };
+  } };
+  const params = id === TICKS_DATASET ? { symbol: 'sh600519' } : {};
+  await expect(dataset.read({ params, port, signal: new AbortController().signal }))
+    .rejects.toMatchObject({ code: 'rate-limited' });
+  expect(requests).toBe(1);
+});
 
 /** 批量报价目标：ticker 按第一个冒号切（夹具里的 id 都是 `venue:ticker`）。 */
 function q(ids: readonly string[]): { instrumentId: string; venue: string; ticker: string }[] {
@@ -107,6 +126,23 @@ function providerOf(id: string, options?: { now?: () => number }): DatasetProvid
   if (found === undefined) throw new Error(`没有 dataset ${id}`);
   return found;
 }
+
+it.each([
+  { id: 'tencent:global', params: { limit: 1 } },
+  { id: 'tencent:trends', params: { limit: 1 } },
+  { id: INDEX_QUOTES_DATASET, params: { ticker: '600519' } },
+  { id: SIZE_STYLE_DATASET, params: { ticker: '600519' } },
+  { id: TURNOVER_DATASET, params: { limit: '30' } },
+  { id: 'tencent:intraday', params: { ticker: 'AAPL' } },
+  { id: 'tencent:etf-history', params: { symbol: 'sh600519' } },
+  { id: 'tencent:etf-closes', params: { tickers: Array(11).fill('510300') } },
+  { id: 'tencent:index-closes', params: { tickers: [] } },
+  { id: TICKS_DATASET, params: { symbol: 'sh600519', limit: 0 } },
+])('$id 非法参数不出站', async ({ id, params }) => {
+  const fake = fakePort();
+  await expect(read(providerOf(id), params, fake.port)).rejects.toMatchObject({ code: 'bad-args' });
+  expect(fake.urls).toHaveLength(0);
+});
 
 describe('parseQuoteFields', () => {
   it('取最新价/昨收/开高低/涨跌/成交额/行情时间', () => {
@@ -187,6 +223,16 @@ describe('tencent:index-quotes', () => {
 });
 
 describe('tencent:quotes', () => {
+  it('批量报价保留上下限价，缺值不推算', async () => {
+    const { port } = fakePort(() => ({ body: quoteLine('sh600519', {
+      3: '109', 4: '100', 5: '102', 30: '20261230101030', 31: '9', 32: '9', 33: '109', 34: '100',
+      35: '109/300/32700', 47: '110', 48: '90',
+    }) + '\n' + QUOTE_TEXT }));
+    const data = await read(providerOf(QUOTES_DATASET), { symbols: 'sh600519,sz399001' }, port) as { quotes: unknown[] };
+    expect(data.quotes[0]).toMatchObject({ price: 109, limitUp: 110, limitDown: 90 });
+    expect(data.quotes[1]).not.toHaveProperty('limitUp');
+  });
+
   it('一页代码一次请求，价格/涨跌/成交额原样落到 symbol 上', async () => {
     const { port, urls } = fakePort(() => ({ body: QUOTE_TEXT }));
     const provider = providerOf(QUOTES_DATASET);
@@ -321,12 +367,28 @@ describe('tencent:turnover', () => {
   });
 
   it('429 折 rate-limited，不换主机重试', async () => {
+    vi.useFakeTimers();
     const { port, urls } = fakePort(() => ({ status: 429, body: {} }));
     await expect(read(providerOf(TURNOVER_DATASET), {}, port))
       .rejects.toMatchObject({ code: 'rate-limited' });
     // 每个市场一次请求；429 不触发主备回退（换一台也还是被限速）。
     expect(urls).toHaveLength(2);
     expect(urls.every((url) => url.startsWith('https://ifzq.gtimg.cn/'))).toBe(true);
+    const intraday = () => read(providerOf('tencent:intraday'), { ticker: '600519' }, port);
+    await expect(intraday()).rejects.toMatchObject({ code: 'rate-limited' });
+    expect(urls).toHaveLength(2);
+    vi.advanceTimersByTime(30_000);
+    await expect(intraday()).rejects.toMatchObject({ code: 'rate-limited' });
+    expect(urls).toHaveLength(3);
+  });
+
+  it('宿主出站额度耗尽不触发主备切换', async () => {
+    const fetchJson = vi.fn(async () => {
+      throw Object.assign(new Error('cooldown'), { code: 'rate-limited' });
+    });
+    await expect(read(providerOf('tencent:intraday'), { ticker: '600519' }, { fetchJson }))
+      .rejects.toMatchObject({ code: 'rate-limited' });
+    expect(fetchJson).toHaveBeenCalledTimes(1);
   });
 
   it('结构缺失/没有 day 序列是 upstream-error；空 day 是空载荷', async () => {
@@ -451,6 +513,15 @@ describe('港美快照', () => {
     expect(payload.quotes[0]).toMatchObject({ id: 'hsi', price: 22694.77, changePct: 2.11 });
     expect(payload.unavailable).toHaveLength(14);
     expect(payload.unavailable).toContain('00700');
+  });
+
+  it('美股快照保留有效苹果报价，其余标记缺失', async () => {
+    const { port } = fakePort(() => ({ body: overseasLine('usAAPL', {
+      3: '11', 4: '10', 5: '10', 30: '2026/11/27 16:00:00', 31: '1', 32: '10', 33: '12', 34: '9',
+    }) }));
+    const payload = await read(providerOf(US_SNAPSHOT_DATASET), {}, port) as OverseasSnapshotPayload;
+    expect(payload.quotes).toMatchObject([{ id: 'aapl', price: 11, changePct: 10 }]);
+    expect(payload.unavailable).toHaveLength(14);
   });
 
   it('美股快照：一行都解析不出 → upstream-error', async () => {
@@ -704,6 +775,13 @@ it('ETF 份额按万份返回，行情日期与前一日净值独立，拒绝把
   });
 });
 
+it.each(['sz159915', 'sh000001', 'sh000300', 'hkHSTECH'])('历史日线 %s 区分空表和全坏行', async symbol => {
+  const daily = (day: unknown[]) => fakePort(() => ({ body: { code: 0, data: { [symbol]: { day } } } })).port;
+  const provider = providerOf('tencent:etf-history');
+  await expect(read(provider, { symbol }, daily([]))).resolves.toMatchObject({ rows: [] });
+  await expect(read(provider, { symbol }, daily([['2026-01-01']]))).rejects.toMatchObject({ code: 'upstream-error' });
+});
+
 it('ETF 历史按上一交易日归属，过滤低换手和无成交，指数取收盘价', async () => {
   const day = [
     ['2026-12-18', 0, 3150, 0, 0, '60000', 0, 3],
@@ -756,9 +834,18 @@ it('指数分时保留同日昨收，不拼接跨日快照，不伪造均价', a
       m1: [['202612070931', 100, 101, 101, 100, 50]] } } } };
   });
   expect(await read(providerOf('tencent:trends'), {}, port)).toEqual({
-    series: [{ id: 'sse', venue: 'tencent', previousClose: 100, points: [{ time: '09:31', price: 101 }] }],
+    series: [{ id: 'sse', date: '2026-12-07', venue: 'tencent', previousClose: 100, points: [{ time: '09:31', price: 101, open: 100, high: 101, low: 100 }] }],
     unavailable: ['szse', 'chinext', 'star50'],
   });
+});
+
+it('多标的日线全部失败时保留限流信号，不能被第一个响应的空表掩盖', async () => {
+  const { port, urls } = fakePort(url => url.includes('sh510300')
+    ? { body: { code: 0, data: { sh510300: { qfqday: [] } } } }
+    : { body: {}, status: 429 });
+  await expect(read(providerOf('tencent:etf-closes'), { tickers: ['510300', '159915'] }, port))
+    .rejects.toMatchObject({ code: 'rate-limited' });
+  expect(urls).toHaveLength(2);
 });
 
 it('阶段收益只读匹配的日线，ETF 请求前复权，缺失的标的不顶替', async () => {

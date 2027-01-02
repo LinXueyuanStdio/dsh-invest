@@ -61,6 +61,7 @@ import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID } from './constants.ts';
 import type { FrameScheduler } from './frame-batch.ts';
 import { ALL_DICT_EN, ALL_DICT_ZH } from './i18n.ts';
 import { INVEST_FEATURES, createInvestWorkbenchService } from './invest/service.ts';
+import { createScenesApi } from './scenes-api.ts';
 import { createInvestHistoryApi } from './history/api.ts';
 import { createPages, type InvestPagesApi } from './invest/pages.ts';
 import {
@@ -85,6 +86,9 @@ import { ONBOARDING_PAGE } from '../shared/pages.ts';
 import { applyViewRequest } from './view-request.ts';
 
 export { AnimatePresence, LayoutGroup, MotionConfig, motion, useReducedMotion } from './pages/motion.ts';
+import { SURFACE_PAGE, SurfacePage } from './pages/page-or-modal.tsx';
+export { PageOrModal } from './pages/page-or-modal.tsx';
+export { useSceneCardMenu, SceneSourceSetup, type SceneCardContext, type SceneCardFrame } from './components/scene-card.tsx';
 export { PageHeader } from './pages/page-header.tsx';
 export type { PageHeaderProps } from './pages/page-header.tsx';
 export { getRequestWorkspace, withSessionHeader } from './session.ts';
@@ -95,6 +99,7 @@ import { globalScope } from './invest/scope.ts';
 import { WindowLayer } from './invest/window-layer.tsx';
 import { createLocaleSource, type LocaleSource } from './locale-source.ts';
 import { installPluginPage } from './plugin-page.tsx';
+import { createSessionPanel } from './invest/session-panel.ts';
 import { installPathReveal, revealInstalledPath } from './path-reveal.ts';
 import { setRequestLocale } from './session.ts';
 import { installSessionDirectory } from './session-directory.ts';
@@ -194,13 +199,6 @@ const SESSION_BINDING_SLOT = 'conversation.session.header.utilities';
 /** chip 在 utility 行里的 id 与位置：排在所有内建入口（会话面板 -10）左边。 */
 const SESSION_BINDING_ID = 'dsh-invest.session-binding';
 const SESSION_BINDING_ORDER = -20;
-
-/**
- * 会话面板里的自定义分区。
- *
- * 宿主 `ui-session-panel` 声明 `conversation.session.panel.section` 列表席；
- * 老宿主没有这个席位时 `slots.inject` 只是等不到回调，不影响其余界面。
- */
 
 /**
  * 左侧栏全局面板的两个席位。
@@ -310,6 +308,7 @@ export function apply(ctx: ClientCtx): void {
    * 选择冻死 —— 用户可能在设置页里随时改。
    */
   const settings = createInvestSettings();
+  const sessionPanel = createSessionPanel(ctx, settings, (message) => { log.warn(message); });
   /*
    * 涨跌配色要**在壳挂载前**就写到根元素:壳里的图表、下单面板与详情页都在
    * 首帧读这两个变量。订阅本身只处理后续改动;偏好第一次到达(status → ready)
@@ -388,6 +387,7 @@ export function apply(ctx: ClientCtx): void {
   }
 
   installPluginPage(ctx, {
+    sessionPanel,
     localeSource,
     settings,
     update,
@@ -569,6 +569,7 @@ export function apply(ctx: ClientCtx): void {
     warn: (message) => { log.warn(message); },
   });
   const invest = createInvestWorkbenchService({
+    sessionPanel,
     warn: (message) => { log.warn(`${message}`); },
     instrumentDetail,
     data,
@@ -583,6 +584,7 @@ export function apply(ctx: ClientCtx): void {
     watchlistDocument: createInvestWatchlistDocumentApi({ port: () => muxWatchlistPort() }),
     alerts: createInvestAlertsApi({ port: () => muxAlertsPort() }),
     history: createInvestHistoryApi(),
+    sceneSelection: createScenesApi(),
     pages,
     update,
     session: {
@@ -604,6 +606,7 @@ export function apply(ctx: ClientCtx): void {
     transient: true,
     component: SymbolSearchSurfacePage,
   }), 'dsh-invest: symbol search page');
+  ctx.effect(() => pages.register({ kind: SURFACE_PAGE, component: SurfacePage }), 'dsh-invest: surface page');
   /* 图表内的通用对话框复用同一套页面壳；宽屏仍挂弹窗，窄屏压整页。 */
   ctx.effect(() => pages.register({
     kind: CHART_DIALOG_PAGE_KIND,
@@ -881,7 +884,7 @@ export function apply(ctx: ClientCtx): void {
   ctx.effect(() => {
     const disposeChart = invest.nav.register({
       id: 'chart',
-      order: 10,
+      order: 22,
       /*
        * 图表页不保活：隐藏的 Vela 不会自己停,实时尾巴与重画都还在跑。之前给它
        * 开了保活,结果在自选页上主线程被图表页的帧处理抢走 —— 切走就卸载。
@@ -1082,7 +1085,7 @@ export function apply(ctx: ClientCtx): void {
     ctx.effect(() => settings.attach(forms.get(NAMESPACE)), 'dsh-invest: settings scope');
     ctx.effect(() => forms.whileServed([NAMESPACE], () => slots.inject('plugins.bundle.config', () => slots.register(
       { name: 'plugins.bundle.config', key: NAMESPACE, locale: NAMESPACE },
-      makeSettingsCard(settings, localeSource, { update }),
+      makeSettingsCard(settings, localeSource, { update, sessionPanel }),
     ))), 'dsh-invest: settings card');
   });
 
@@ -1382,6 +1385,7 @@ export {
   type UpDownColors,
 } from './color-scheme.ts';
 export { QuoteHoverChart } from './components/quote-hover-chart.tsx';
+export { QuoteTrendBackdrop } from './components/quote-hover-plot.tsx';
 export type {
   QuoteHoverChartLabels,
   QuoteHoverChartProps,

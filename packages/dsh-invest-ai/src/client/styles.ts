@@ -75,6 +75,22 @@ export const AI_CSS = `
   container-type: inline-size;
 }
 
+.dsh-invest-ai-account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.dsh-invest-ai-account-actions .dsh-invest-ai-button {
+  flex: 1 1 auto;
+  font-weight: 500;
+}
+
+.dsh-invest-ai-account-actions .dsh-invest-ai-button:focus-visible {
+  outline-offset: -3px;
+}
+
 .dsh-invest-ai-dialog-submit {
   width: 100%;
   min-height: 36px;

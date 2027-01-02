@@ -73,8 +73,9 @@ function setInput(input: HTMLInputElement, value: string): void {
 async function accountOf(status: AiStatus, options: { statusError?: string } = {}) {
   const store = new TokenPlanStore(fakeApi(status, options));
   await store.refresh();
-  const account = createTokenPlanAccount({ store, localeSource: createLocaleSource() });
-  return { store, account };
+  const openPlan = vi.fn(() => true);
+  const account = createTokenPlanAccount({ store, localeSource: createLocaleSource(), openPlan });
+  return { store, account, openPlan };
 }
 
 describe('首页账号协议', () => {
@@ -111,6 +112,27 @@ describe('首页账号协议', () => {
   it('读失败且未登录:归成 unavailable 并给原因', async () => {
     const { store, account } = await accountOf(anonymous(), { statusError: 'network' });
     expect(account.getSnapshot()).toMatchObject({ status: 'unavailable' });
+    store.dispose();
+  });
+
+  it('已登录时优先打开站点地址，详情页暂不可用时保留弹窗供重试', async () => {
+    const status = loggedIn();
+    const { store, account, openPlan } = await accountOf({
+      ...status, endpoints: { ...status.endpoints, siteUrl: 'https://plan.example.com' },
+    });
+    const onClose = vi.fn();
+    const view = mount(createElement(account.SignedInActions!, { onClose, disabled: false }));
+    const link = view.query('a');
+    expect(link?.getAttribute('href')).toBe('https://plan.example.com');
+    expect(link?.getAttribute('rel')).toContain('noreferrer');
+    const button = view.query('button') as HTMLButtonElement;
+    openPlan.mockReturnValueOnce(false);
+    await flush(() => button.click());
+    expect(view.query('[role="alert"]')).not.toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    await flush(() => button.click());
+    expect(onClose).toHaveBeenCalledTimes(1);
+    view.unmount();
     store.dispose();
   });
 

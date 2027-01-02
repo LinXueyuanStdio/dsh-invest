@@ -23,7 +23,7 @@ describe('invest skill', () => {
     // 宿主的 SkillDefinition 要求 source 是非空字符串；缺了它，目录能列出、点开就报错。
     expect(calls[0]?.['source']).toBe('runtime');
     const content = String(calls[0]?.['content']);
-    expect(content).toContain('auto_open_path');
+    expect(content).toContain('autoOpenPath');
     expect(content).toContain('account.create');
     expect(content).toContain('strategy.create');
     expect(content).toContain('executor.create');
@@ -34,7 +34,7 @@ describe('invest skill', () => {
     // 缺配置时用宿主的结构化提问，而不是把问题堆给用户。
     expect(content).toContain('ask_user_question');
     // 白名单为空 = 一单都下不了：这是建账户时最容易漏、且最晚才暴露的一条。
-    expect(content).toContain('symbolAllowlist');
+    expect(content).toContain('instrumentAllowlist');
     // 「跑成了但没过门」与「调用没跑成」是两种结果，正文必须教模型分开读。
     expect(content).toContain('未完成');
     expect(typeof dispose).toBe('function');
@@ -63,7 +63,7 @@ describe('invest skill', () => {
     expect(SKILL_CONTENT).toContain('## 7c. 复刻已有持仓');
     expect(SKILL_CONTENT).toContain('"name": "executor.seed_positions"');
     expect(SKILL_CONTENT).toContain('initialCash');
-    expect(SKILL_CONTENT).toContain('portfolio.status');
+    expect(SKILL_CONTENT).toContain('strategy.status');
     expect(SKILL_CONTENT).toContain('不是总资产');
   });
 
@@ -121,7 +121,7 @@ describe('onboarding skill', () => {
       'ask_user_question',
       '"name": "profile.set"',
       '"name": "watchlist.add"',
-      '"name": "chart.set_symbol"',
+      '"name": "chart.set_instrument"',
       'dsh-invest-trading',
       '不要下单',
       '一次只问一件事',

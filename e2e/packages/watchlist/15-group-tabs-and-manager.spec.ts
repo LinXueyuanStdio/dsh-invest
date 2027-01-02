@@ -5,7 +5,7 @@
  * 描述/动态标签/浏览天数，以及分享菜单和长图分享浮层。
  */
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { openChart } from '../../support/trading.ts';
 import {
   dataRowCount,
@@ -14,6 +14,9 @@ import {
   seedWatchlist,
   surface,
 } from '../../support/watchlist.ts';
+
+const left = (node: Locator) => node.evaluate((el) => el.getBoundingClientRect().left);
+const right = (node: Locator) => node.evaluate((el) => el.getBoundingClientRect().right);
 
 function today(): string {
   const date = new Date();
@@ -59,6 +62,7 @@ test.describe('US-15 自选分组 tablist 与管理页', () => {
     await panel.getByTestId('group-manage').click();
     const manager = page.getByTestId('group-manager');
     await expect(manager).toBeVisible();
+    await expect(page.getByRole('dialog').filter({ has: manager })).toHaveCSS('opacity', '1');
     await expect(manager).toContainText('核心持仓');
     await expect(manager).toContainText(/动态|Dynamic/);
     await expect(manager).toContainText(/天浏览|days viewed/);
@@ -80,13 +84,66 @@ test.describe('US-15 自选分组 tablist 与管理页', () => {
     await page.getByRole('menuitem', { name: /分享图片|Share image/ }).click();
     const image = page.getByTestId('group-share-image');
     await expect(image).toBeVisible();
+    await expect(page.getByRole('dialog').filter({ has: image })).toHaveCSS('opacity', '1');
     await expect(image.locator('canvas')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us15-share-image.png'), fullPage: true });
 
-    await page.getByTestId('group-share-close').click();
+    await page.keyboard.press('Escape');
     await expect(image).toHaveCount(0);
+    await expect(manager).toBeVisible();
     await page.getByTestId('group-manager-close').click();
     await expect(manager).toHaveCount(0);
+  });
+
+  test('表格设置内直接管理分组，分享返回后仍能编辑，独立弹窗同步显示', async ({ page }, testInfo) => {
+    const panel = surface(page);
+    await panel.getByTestId('table-settings-button').click();
+    await page.getByTestId('settings-tab-watchlists').click();
+    const pane = page.getByTestId('settings-pane-watchlists');
+    const manager = pane.getByTestId('group-manager');
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    await expect(manager).toContainText(/动态|Dynamic/);
+    await expect(manager).toContainText(/天浏览|days viewed/);
+    await expect(manager.getByTestId('group-manager-close')).toHaveCount(0);
+    await expect(pane.getByTestId('settings-open-group')).toBeVisible();
+    await expect(pane.getByTestId('settings-create-group')).toBeVisible();
+    const row = manager.getByTestId('group-manager-row-g-core');
+    await row.getByRole('button', { name: /绿|Green/ }).click();
+    await expect(row.getByRole('button', { name: /绿|Green/ })).toHaveAttribute('aria-pressed', 'true');
+    await row.getByTestId('group-share-g-core').click();
+    await page.getByRole('menuitem', { name: /分享图片|Share image/ }).click();
+    await expect(page.getByTestId('group-share-image').locator('canvas')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('group-share-image')).toHaveCount(0);
+    await row.getByRole('button', { name: /描述|Description/ }).click();
+    await row.getByRole('textbox').fill('长期跟踪');
+    await row.getByRole('button', { name: /保存|Save/ }).click();
+    await expect(row).toContainText('长期跟踪');
+    await page.getByTestId('table-settings').screenshot({ path: testInfo.outputPath('group-settings.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByTestId('settings-tab-watchlists')).toBeInViewport({ ratio: 0.95 });
+    await expect.poll(() => pane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath('group-settings-mobile.png') });
+    await pane.getByTestId('settings-close').click();
+    await panel.getByTestId('group-manage').click();
+    const standalone = page.getByTestId('group-manager-row-g-core');
+    await expect(standalone).toContainText('长期跟踪');
+    await expect(standalone.getByRole('button', { name: /绿|Green/ })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('group-manager-close').click();
+  });
+
+  test('加号跟随最后一组，齿轮打开偏好设置', async ({ page }) => {
+    const row = surface(page).getByTestId('group-tabs');
+    const tabs = row.getByRole('tablist');
+    const create = row.getByTestId('group-create');
+    const preferences = row.getByTestId('watchlist-preferences');
+    expect(await left(create) - await right(tabs.getByRole('tab').last())).toBeLessThan(6);
+    expect(await left(preferences) - await right(create)).toBeGreaterThan(20);
+    await preferences.click();
+    const dialog = page.locator('.dsh-invest-dialog');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
   });
 
   test('创建分组 Menu 在 tablist 末尾展开', async ({ page }, testInfo) => {
@@ -130,4 +187,46 @@ test.describe('US-15 自选分组 tablist 与管理页', () => {
     await page.screenshot({ path: testInfo.outputPath('us15-narrow-columns.png'), fullPage: true });
   });
 
+});
+
+test.describe('US-15 触屏分组栏', () => {
+  test.use({ hasTouch: true, colorScheme: 'dark', viewport: { width: 390, height: 844 } });
+
+  test('横向滚动时加号固定在偏好设置左侧，分组管理可纵向滚动', async ({ page }, testInfo) => {
+    await openChart(page);
+    await seedWatchlist(page, {
+      groups: Array.from({ length: 12 }, (_, order) => ({
+        id: `g-${order}`, name: `消费电子与半导体设备材料观察分组 ${order}`, order, parentId: null,
+      })),
+      items: [],
+    });
+    await openWatchlist(page);
+    const row = surface(page).getByTestId('group-tabs');
+    const tabs = row.getByRole('tablist');
+    const create = row.getByTestId('group-create');
+    const preferences = row.getByTestId('watchlist-preferences');
+    await expect(row.getByTestId('group-tab-g-11')).toHaveCount(1);
+    for (const button of [row.getByTestId('group-manage'), create, preferences]) {
+      const box = await button.boundingBox();
+      expect(box?.width).toBeGreaterThanOrEqual(40);
+      expect(box?.height).toBeGreaterThanOrEqual(40);
+    }
+    const x = await left(create);
+    const settingsX = await left(preferences);
+    const gap = settingsX - await right(create);
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThanOrEqual(12);
+    await tabs.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+    expect(await tabs.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+    expect(await left(create)).toBe(x);
+    expect(await left(preferences)).toBe(settingsX);
+    expect(await right(tabs.getByRole('tab').last())).toBeLessThanOrEqual(x);
+    await page.screenshot({ path: testInfo.outputPath('us15-overflow.png'), animations: 'disabled' });
+    await row.getByTestId('group-manage').click();
+    const manager = page.getByTestId('group-manager');
+    await expect(page.getByRole('dialog').filter({ has: manager })).toHaveCSS('opacity', '1');
+    const list = manager.locator('.dsh-invest-watchlist-manager-list');
+    expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight > el.clientHeight)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('us15-narrow-manager.png') });
+  });
 });

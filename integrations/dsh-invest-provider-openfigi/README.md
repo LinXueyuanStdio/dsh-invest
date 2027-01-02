@@ -99,10 +99,13 @@ dataset:  openfigi:map   （TICKER / ISIN / CUSIP / SEDOL / FIGI → FIGI + 交�
 
 ## 限流与轮询
 
-- 免 Key 配额 **25 次/分**（按 IP）。一次 read 只发一个查询，不做批量扇出。
+一次查询只提交一个映射任务，不翻页。`limit` 在本地截取匹配结果。
+参数不合法时不会发请求。一次返回多个任务的结果时无法确认归属，按 `upstream-error` 处理。
+
+- [免 Key 配额](https://www.openfigi.com/api/documentation)按 IP **25 次/分**。同一插件实例的所有工作区与查询共享 60 秒滑窗，在途最多 4 个，满额直接返回 `rate-limited`，不排队。共用出口的多个进程需在出口合计限速。
 - `minIntervalMs` 与 `cacheTtlMs` 都是 **1 小时**：映射表几乎不变，一小时一读足够，
   也保证同一个标识被多个页面同时要时不会把配额打满（核心按参数合并读取）。
-- 上游 429 折成 `rate-limited`，不会在包内自动重试。
+- 上游 429 折成 `rate-limited`，本实例冷却 60 秒，包内不自动重试。
 
 ## 已知坑（都是实测）
 

@@ -34,7 +34,7 @@ export function createProviderConfig(
       label: { zh: 'FMP API Key', en: 'FMP API Key' },
       kind: 'secret',
       required: true,
-      env: refOf(),
+      get env() { return refOf(); },
     },
   ];
   const backend: ProviderConfigBackend = {

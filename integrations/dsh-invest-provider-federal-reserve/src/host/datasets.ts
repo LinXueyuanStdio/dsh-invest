@@ -329,17 +329,23 @@ export function parseH15(body: unknown, maturity: H15Maturity, limit: number): M
   if (column === undefined || column >= header.length) return undefined;
 
   const points: SeriesPoint[] = [];
+  let missing = false;
   for (let index = 6; index < rows.length; index += 1) {
     const fields = parseCsvLine(rows[index] ?? '');
     const date = fields[0]?.trim() ?? '';
     if (!isIsoDay(date)) continue;
-    const raw = fields[column]?.trim() ?? '';
+    const raw = fields[column]?.trim();
+    if (raw === undefined) continue;
     // 非交易日是 ND（也可能是空串）：跳过，绝不当 0。
-    if (raw === '' || raw.toUpperCase() === 'ND') continue;
+    if (raw === '' || raw.toUpperCase() === 'ND') {
+      missing = true;
+      continue;
+    }
     const value = Number(raw);
     if (!Number.isFinite(value)) continue;
     points.push({ date, value });
   }
+  if (rows.length > 6 && !missing && points.length === 0) return undefined;
   points.sort((left, right) => (left.date < right.date ? -1 : left.date > right.date ? 1 : 0));
   return h15Reading(maturity, points.slice(-limit));
 }
@@ -403,6 +409,7 @@ async function request(
   what: string,
 ): Promise<{ readonly status: number; readonly body: unknown }> {
   let response: { readonly status: number; readonly body: unknown };
+  ctx.signal.throwIfAborted();
   try {
     response = await fetch(url, { headers: { 'user-agent': USER_AGENT } });
   } catch (error) {
@@ -468,6 +475,12 @@ export function fedDatasets(options: { readonly fetch?: EgressPort['fetchJson'] 
       const payload = parseH15(body, params.maturity, params.limit);
       if (payload === undefined) {
         throw new DatasetError('upstream-error', 'H.15 的 CSV 形状不认识（表头或描述行变了），接口可能已改。');
+      }
+      // 默认 10Y 和全球页共用一次宽表读取；只附最近两次观测，不扩大历史查询结果。
+      if (params.maturity === '10y' && !ctx.params.from && !ctx.params.to && !ctx.params.limit) {
+        const curve = Object.fromEntries(H15_MATURITIES.map(tenor =>
+          [tenor, parseH15(body, tenor, 2)?.readings[0]?.points ?? []]));
+        return { ...payload, curve };
       }
       return payload;
     },

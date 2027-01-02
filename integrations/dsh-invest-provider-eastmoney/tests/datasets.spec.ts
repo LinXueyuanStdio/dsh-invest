@@ -11,6 +11,7 @@ import { fundHistory, fundSummary, latestFundNav, limitRows, limitStatistics } f
  */
 
 import { describe, expect, it, vi } from 'vitest';
+import { popularityItemsOf } from '../src/host/rankings.ts';
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import {
   distributionOf,
@@ -268,9 +269,11 @@ describe('eastmoney:hot-stocks', () => {
     const { port, urls } = fakePort(() => ({ body: { rc: 0, data: { diff: [] } } }));
     await read(providerOf(HOT_STOCKS_DATASET), { limit: 0 }, port);
     await read(providerOf(HOT_STOCKS_DATASET), { limit: 500 }, port);
-    await read(providerOf(HOT_STOCKS_DATASET), { limit: 'x' }, port);
+    await read(providerOf(HOT_STOCKS_DATASET), {}, port);
+    await read(providerOf(HOT_STOCKS_DATASET), { limit: '2' }, port);
+    await expect(read(providerOf(HOT_STOCKS_DATASET), { limit: 'x' }, port)).rejects.toMatchObject({ code: 'bad-args' });
     const sizes = urls.map((one) => new URL(one).searchParams.get('pz'));
-    expect(sizes).toEqual(['1', '100', '20']);
+    expect(sizes).toEqual(['1', '100', '20', '2']);
   });
 });
 
@@ -305,6 +308,7 @@ describe('eastmoney:limit-up', () => {
           changePct: 10,
           streak: 3,
           time: '09:25:00',
+          lastSeal: '14:59:59',
           reason: '酿酒行业',
           industry: '酿酒行业',
         },
@@ -337,7 +341,30 @@ describe('eastmoney:limit-up', () => {
     expect(payload.rows[0]?.time).toBe('14:59:59');
   });
 
-  it('集合竞价前默认取上一工作日', async () => {
+  it.each([
+    ['2027-01-01T15:00:00+08:00', '2026-12-31'],
+    ['2027-01-03T15:00:00+08:00', '2026-12-31'],
+    ['2027-01-04T09:24:59+08:00', '2026-12-31'],
+    ['2027-01-04T09:25:00+08:00', '2027-01-04'],
+    ['2026-10-07T12:00:00+08:00', '2026-09-30'],
+  ])('涨停池与四池在 %s 默认返回交易日 %s', async (stamp, expected) => {
+    const { port, urls } = fakePort(() => ({ body: { rc: 0, data: { tc: 0, pool: [] } } }));
+    for (const id of [LIMIT_UP_DATASET, LIMIT_POOLS_DATASET]) {
+      const result = await read(providerOf(id, { now: () => Date.parse(stamp) }), {}, port);
+      expect(result).toMatchObject({ date: expected });
+    }
+    expect(urls).toHaveLength(5);
+    for (const url of urls) expect(new URL(url).searchParams.get('date')).toBe(expected.replaceAll('-', ''));
+  });
+
+  it('四池显式查询保留原日期', async () => {
+    const { port, urls } = fakePort(() => ({ body: { rc: 0, data: { tc: 0, pool: [] } } }));
+    const result = await read(providerOf(LIMIT_POOLS_DATASET), { date: '2027-01-01' }, port);
+    expect(result).toMatchObject({ date: '2027-01-01' });
+    for (const url of urls) expect(new URL(url).searchParams.get('date')).toBe('20270101');
+  });
+
+  it('集合竞价前默认取上一交易日', async () => {
     // 2026-11-17T16:30:00Z = 北京时间 11-18 00:30。
     const now = Date.parse('2026-11-17T16:30:00Z');
     const { port, urls } = fakePort(() => ({ body: { rc: 0, data: { tc: 0, pool: [] } } }));
@@ -364,6 +391,19 @@ describe('eastmoney:limit-up', () => {
 });
 
 describe('失败语义', () => {
+  it('榜单和数据中心缺少行容器时只认可明确的空结果', async () => {
+    for (const body of [{ data: {} }, { rc: 1, data: null }, { data: { diff: [false] } }]) {
+      const { port } = fakePort(() => ({ body }));
+      await expect(read(providerOf(HOT_STOCKS_DATASET), {}, port)).rejects.toMatchObject({ code: 'upstream-error' });
+    }
+    for (const result of [{}, { count: 1, data: null }, { data: [1] }]) {
+      const { port } = fakePort(() => ({ body: { success: true, result } }));
+      await expect(read(providerOf(IPO_DATASET), {}, port)).rejects.toMatchObject({ code: 'upstream-error' });
+    }
+    const zero = fakePort(() => ({ body: { data: { total: 0 } } }));
+    await expect(read(providerOf(HOT_STOCKS_DATASET), {}, zero.port)).resolves.toEqual({ rows: [] });
+  });
+
   it('HTTP 429 折成 rate-limited（且 classifyError 认得），不换主机重试', async () => {
     const { port, urls } = fakePort(() => ({ status: 429, body: null }));
     const provider = providerOf(HOT_STOCKS_DATASET);
@@ -490,7 +530,7 @@ function hotspotsBody(url: string): { body: unknown } {
       data: {
         diff: fs === 'm:90+t:2'
           ? [{ f2: 1234.5, f3: 2.4, f12: 'BK0475', f14: '银行' }]
-          : [{ f3: 3.1, f12: 'BK0816', f14: '人工智能' }],
+          : [{ f3: 3.1, f12: 'BK0816', f14: '人工智能', f128: '示例', f136: 9.8 }],
       },
     },
   };
@@ -641,7 +681,7 @@ describe('eastmoney:hotspots', () => {
     const payload = await read(providerOf(HOTSPOTS_DATASET), { limit: 5 }, port);
     expect(payload).toEqual({
       industry: [{ code: 'BK0475', name: '银行', changePct: 2.4, price: 1234.5 }],
-      concept: [{ code: 'BK0816', name: '人工智能', changePct: 3.1 }],
+      concept: [{ code: 'BK0816', name: '人工智能', changePct: 3.1, leader: '示例', leaderPct: 9.8 }],
       unavailable: [],
     });
     expect(urls.map((one) => new URL(one).searchParams.get('fs')).sort())
@@ -716,7 +756,7 @@ describe('eastmoney:capital-flow', () => {
     const { port, urls } = fakePort(() => ({ body: { rc: 0, data: { diff: [] } } }));
     await read(providerOf(CAPITAL_FLOW_DATASET), { limit: 0 }, port);
     await read(providerOf(CAPITAL_FLOW_DATASET), { limit: 500 }, port);
-    await read(providerOf(CAPITAL_FLOW_DATASET), { limit: 'x' }, port);
+    await read(providerOf(CAPITAL_FLOW_DATASET), {}, port);
     expect(urls.map((one) => new URL(one).searchParams.get('pz'))).toEqual(['1', '100', '20']);
   });
 
@@ -1182,7 +1222,7 @@ describe('eastmoney:calendar', () => {
     const { port } = fakePort(() => ({ body: { code: 20000, data: { items: calendarItems(120) } } }));
     const provider = providerOf(CALENDAR_DATASET, { now: () => CALENDAR_NOW });
     const lengths: number[] = [];
-    for (const limit of [0, 500, 'x']) {
+    for (const limit of [0, 500, undefined]) {
       const payload = await read(provider, { limit }, port) as { rows: unknown[] };
       lengths.push(payload.rows.length);
     }
@@ -1424,7 +1464,7 @@ describe('eastmoney:ma', () => {
     const { port, urls } = fakePort(() => ({ body: { result: { data: maRows(120), count: 120 } } }));
     const provider = providerOf(MA_DATASET);
     const lengths: number[] = [];
-    for (const limit of [0, 500, 'x']) {
+    for (const limit of [0, 500, undefined]) {
       const payload = await read(provider, { limit }, port) as { rows: unknown[] };
       lengths.push(payload.rows.length);
     }
@@ -1497,9 +1537,9 @@ describe('eastmoney:ma', () => {
 });
 
 describe('eastmoney:headlines / flash', () => {
-  it('解 var ajaxResult，映射 id/title/time/summary/url，并按 limit 截断', async () => {
+  it.each([[HEADLINES_DATASET, 101], [FLASH_DATASET, 102]] as const)('%s 解 var ajaxResult，映射新闻并按 limit 截断', async (id, column) => {
     const { port, urls } = fakePort(() => ({ body: NEWS_TEXT }));
-    const payload = await read(providerOf(HEADLINES_DATASET), { limit: 1 }, port);
+    const payload = await read(providerOf(id), { limit: 1 }, port);
     expect(payload).toEqual({
       items: [{
         id: '1',
@@ -1509,7 +1549,7 @@ describe('eastmoney:headlines / flash', () => {
         url: 'https://finance.eastmoney.com/a/1.html',
       }],
     });
-    expect(new URL(urls[0]!).pathname).toBe('/kuaixun/v1/getlist_101_ajaxResult_1_1_.html');
+    expect(new URL(urls[0]!).pathname).toBe(`/kuaixun/v1/getlist_${column}_ajaxResult_1_1_.html`);
   });
 
   it('快讯走 column=102；空 LivesList 是空表，缺 LivesList 是结构错误', async () => {
@@ -1551,20 +1591,20 @@ describe('eastmoney:trends', () => {
     expect(payload).toEqual({
       series: [
         { id: 'sse', previousClose: 3584.58, points: [
-          { time: '2026-11-18 09:30', price: 3596.55, averagePrice: 3596.49 },
-          { time: '2026-11-18 09:31', price: 3582.44, averagePrice: 3587.468 },
+          { time: '2026-11-18 09:30', price: 3596.55, open: 3596.55, high: 3596.55, low: 3596.55, averagePrice: 3596.49 },
+          { time: '2026-11-18 09:31', price: 3582.44, open: 3592.41, high: 3592.41, low: 3582.24, averagePrice: 3587.468 },
         ] },
         { id: 'szse', previousClose: 3584.58, points: [
-          { time: '2026-11-18 09:30', price: 3596.55, averagePrice: 3596.49 },
-          { time: '2026-11-18 09:31', price: 3582.44, averagePrice: 3587.468 },
+          { time: '2026-11-18 09:30', price: 3596.55, open: 3596.55, high: 3596.55, low: 3596.55, averagePrice: 3596.49 },
+          { time: '2026-11-18 09:31', price: 3582.44, open: 3592.41, high: 3592.41, low: 3582.24, averagePrice: 3587.468 },
         ] },
         { id: 'chinext', previousClose: 3584.58, points: [
-          { time: '2026-11-18 09:30', price: 3596.55, averagePrice: 3596.49 },
-          { time: '2026-11-18 09:31', price: 3582.44, averagePrice: 3587.468 },
+          { time: '2026-11-18 09:30', price: 3596.55, open: 3596.55, high: 3596.55, low: 3596.55, averagePrice: 3596.49 },
+          { time: '2026-11-18 09:31', price: 3582.44, open: 3592.41, high: 3592.41, low: 3582.24, averagePrice: 3587.468 },
         ] },
         { id: 'star50', previousClose: 3584.58, points: [
-          { time: '2026-11-18 09:30', price: 3596.55, averagePrice: 3596.49 },
-          { time: '2026-11-18 09:31', price: 3582.44, averagePrice: 3587.468 },
+          { time: '2026-11-18 09:30', price: 3596.55, open: 3596.55, high: 3596.55, low: 3596.55, averagePrice: 3596.49 },
+          { time: '2026-11-18 09:31', price: 3582.44, open: 3592.41, high: 3592.41, low: 3582.24, averagePrice: 3587.468 },
         ] },
       ],
       unavailable: [],
@@ -1962,6 +2002,11 @@ function ownershipPort(failReport?: string): EgressPort {
 }
 
 describe('个股资金与股东', () => {
+  it('五段都明确没有记录时仍返回空表', async () => {
+    const { port } = fakePort(() => ({ body: { success: false, code: 9201, result: null } }));
+    const data = await read(providerOf(STOCK_OWNERSHIP_DATASET), { venue: 'sh', ticker: '600519' }, port);
+    expect(data).toMatchObject({ sections: { holders: { status: 'empty', rows: [] } } });
+  });
   it('五段并行，各自归一化', async () => {
     const payload = await read(
       providerOf(STOCK_OWNERSHIP_DATASET),
@@ -2416,6 +2461,13 @@ describe('eastmoney:monitor', () => {
     expect(all.count).toBe(4);
   });
 
+  it('上游名单全部过期时默认返回空榜，all 仍能查到历史', async () => {
+    const { port } = fakePort(() => ({ body: MONITOR_ROWS }));
+    const provider = providerOf(MONITOR_DATASET, { now: () => Date.parse('2026-12-05T00:00:00+08:00') });
+    await expect(read(provider, {}, port)).resolves.toEqual({ count: 0, rows: [] });
+    await expect(read(provider, { all: 'true' }, port)).resolves.toMatchObject({ count: MONITOR_ROWS.length });
+  });
+
   it('一行都解析不出时是 upstream-error（不是「今天没有监控」）', async () => {
     const { port } = fakePort(() => ({ body: [{ FOO: 'bar' }] }));
     await expect(read(providerOf(MONITOR_DATASET), {}, port))
@@ -2550,21 +2602,28 @@ describe('eastmoney:hot-rank', () => {
     };
     expect(payload.count).toBe(2);
     expect(payload.enriched).toBe(true);
-    expect(payload.rows[0]).toMatchObject({ ticker: '002242', name: '九阳股份', rank: 1, rankChange: 2, price: 12.3 });
+    expect(payload.rows[0]).toMatchObject({ ticker: '002242', market: 'sz', name: '九阳股份', rank: 1, rankChange: 2, price: 12.3 });
     expect(urls.some((url) => url.includes('getAllCurrentList'))).toBe(true);
   });
 
-  it('补全失败只降级成「没有名称」，排名照给', async () => {
-    const { port } = fakePort((url) => {
+  it('补全失败时首页人气榜仍保留沪深京交易所和名次', async () => {
+    const { port, urls } = fakePort((url) => {
       if (url.includes('ulist.np')) return { status: 500, body: {} };
-      return { body: HOT_RANK_BODY };
+      return { body: { code: 0, data: [
+        { sc: 'SH601360', rk: 1, hisRc: 0 },
+        { sc: 'SZ000938', rk: 2, hisRc: 1 },
+        { sc: 'bj920001', rk: 3 },
+        { sc: '601360', rk: 4 },
+      ] } };
     });
-    const payload = await read(providerOf(HOT_RANK_DATASET), {}, port) as {
-      enriched: boolean; rows: Array<{ ticker: string; name?: string }>;
-    };
-    expect(payload.enriched).toBe(false);
-    expect(payload.rows).toHaveLength(2);
-    expect(payload.rows[0]?.name).toBeUndefined();
+    const payload = await read(providerOf(HOT_RANK_DATASET), {}, port);
+    expect(payload).toMatchObject({ enriched: false, count: 3 });
+    expect(popularityItemsOf(payload).items).toEqual([
+      { ticker: '601360', market: 'sh', rank: 1, rankChange: 0 },
+      { ticker: '000938', market: 'sz', rank: 2, rankChange: 1 },
+      { ticker: '920001', market: 'bj', rank: 3 },
+    ]);
+    expect(urls.some(url => url.includes('secids=1.601360,0.000938,0.920001'))).toBe(true);
   });
 
   it('data 不是行集合 / 返回错误码都抛', async () => {

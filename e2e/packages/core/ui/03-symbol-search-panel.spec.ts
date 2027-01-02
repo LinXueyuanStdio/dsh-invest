@@ -62,9 +62,22 @@ test('首页搜索行的价格与迷你走势', async ({ page }, testInfo) => {
   }, { timeout: 60_000 }).toBeGreaterThan(0);
 
   // 走势：至少一行拿到了 SVG data URI 背景（没有分时的行是 none）。
-  await expect.poll(async () => dialog.locator('.dsh-invest-watchlist-add-spark').evaluateAll((nodes) =>
+  const sparkNodes = dialog.locator('.dsh-invest-watchlist-add-spark');
+  await expect(sparkNodes.first()).toBeVisible({ timeout: 30_000 });
+  const rendered = await expect.poll(async () => sparkNodes.evaluateAll((nodes) =>
     nodes.filter((node) => (getComputedStyle(node).backgroundImage ?? '').includes('data:image/svg+xml')).length,
-  ), { timeout: 60_000 }).toBeGreaterThan(0);
+  ), { timeout: 60_000 }).toBeGreaterThan(0).then(() => true, () => false);
+  if (!rendered) {
+    /*
+     * A 股刚开盘时 5 分钟分时只有 1 根还没走完的 bar，quoteSparkUri 按设计在点数
+     * <2 时返回空：这不是没画，而是没有可画的线。点数够却仍没有 SVG 才是缺陷。
+     */
+    const points = await sparkNodes.evaluateAll((nodes) =>
+      nodes.map((node) => Number(node.getAttribute('data-spark-points') ?? '0')));
+    const max = points.length === 0 ? 0 : Math.max(...points);
+    if (max >= 2) throw new Error(`已有 ${max} 个走势点，但没有画出 SVG 迷你走势`);
+    testInfo.annotations.push({ type: 'upstream-restriction', description: `A 股刚开盘，搜索行的分时最多只有 ${max} 个走势点` });
+  }
 
   const rowShot = await dialog.screenshot();
   await writeFile(testInfo.outputPath('symbol-search-row.png'), rowShot);

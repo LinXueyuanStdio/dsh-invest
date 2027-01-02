@@ -10,11 +10,12 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-shfe/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-把**上海期货交易所（上期所）的日行情与会员持仓排名**注册进核心 `dsh-invest` 的数据面。
+把**上海期货交易所（上期所）的日行情、会员持仓排名与库存周报**注册进核心 `dsh-invest` 的数据面。
 
-装上它，宿主多出三个可订阅的 dataset：
+宿主可订阅以下四个数据集。
 
 ```text
+dataset:  shfe:weekly-stock     最近一期金属库存与仓单周报（无参数）
 dataset:  shfe:futures-daily    某交易日的全部期货合约（开高低收 / 结算 / 成交 / 持仓）
 dataset:  shfe:option-daily     商品期权行情（含 Delta；product 必填）
 dataset:  shfe:position-rank    会员成交量 / 持买单 / 持卖单前 20 名
@@ -24,15 +25,17 @@ dataset:  shfe:position-rank    会员成交量 / 持买单 / 持卖单前 20 �
 
 ## 它接什么
 
-上期所官网**按日发布的 JSON 文件**（不是 API，也不是网页抓取）：
+上期所按日发布行情与排名文件，按周发布库存汇总表。
 
 | 数据 | 地址 |
 |---|---|
+| 库存周报 | `https://www.shfe.com.cn/data/tradedata/future/stockdata/weeklystock_{yyyymmdd}/ZH/all.html` |
 | 期货日行情 | `https://www.shfe.com.cn/data/tradedata/future/dailydata/kx{yyyymmdd}.dat` |
 | 期权日行情 | `https://www.shfe.com.cn/data/tradedata/option/dailydata/kx{yyyymmdd}.dat` |
 | 会员持仓排名 | `https://www.shfe.com.cn/data/tradedata/future/dailydata/pm{yyyymmdd}.dat` |
 
-- 后缀是 `.dat`，内容是 UTF-8 JSON；数组在 `o_curinstrument`（行情）或 `o_cursor`（排名）里。
+- 库存周报按上海日期向前找最近 13 天内公布的一期，跳过周末，节前可提前发布。校验报表日期、单位、合计与增减关系。铜、铝、锌取库存小计（吨），黄金、白银取仓单（千克）。每小时刷新。
+- 日行情与排名文件后缀是 `.dat`，内容是 UTF-8 JSON；数组在 `o_curinstrument`（行情）或 `o_cursor`（排名）里。
 - `report_date` 是交易日真源：文件里的日期与请求的 `date` 不符即报错，不猜。
 - **文件里混着上期能源（INE）的品种**：`bc` / `ec` / `lu` / `nr` / `sc`。本包按品种白名单剔除，
   另一半归 `provider-ine` —— 不剔除就是两家重复计数。
@@ -86,7 +89,7 @@ dataset:  shfe:position-rank    会员成交量 / 持买单 / 持卖单前 20 �
 ## 限流与许可
 
 - 每个 dataset 的轮询下限与读缓存都是 **6 小时**（日频数据一天只更新一次）。
-- 一次冷读最多 1 个文件（期货 / 期权 / 排名各一个）。没有批量回填。
+- 每个接口指定日期只读一个文件。缺省依次检查当天和之前 14 天，找到有数据的日期即停，最多请求 15 个文件。
 - 交易所只有通用版权声明；本包按需读取、界面标注来源、不转载原始文件。
 
 ## 与图表的关系

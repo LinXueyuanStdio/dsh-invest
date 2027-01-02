@@ -1,5 +1,5 @@
 /**
- * 宿主半入口：把 Finnhub 的美股数据注册进核心的微内核。
+ * 宿主半入口：把 Finnhub 的数据注册进核心的微内核。
  *
  * 三块各自注册，一块坏了不该拖垮另外两块：
  *  · `ctx.invest.provideVenues` —— 目录 / K 线 / 报价 / 详情；
@@ -13,8 +13,7 @@
 
 import type { InvestHostCtx } from 'dsh-invest';
 import { readPlan, type ConfigInput } from './config.ts';
-import type { FinnhubAuthOptions } from './host/auth.ts';
-import { resolveKey } from './host/auth.ts';
+import { resolveKey, type FinnhubAuthOptions } from './host/auth.ts';
 import { finnhubDatasets } from './host/datasets/index.ts';
 import { finnhubEtfHoldingsOf } from './host/scene-adapt.ts';
 import { finnhubDownloadAction } from './host/actions.ts';
@@ -81,7 +80,7 @@ export function apply(ctx: InvestHostCtx, config?: ConfigInput): void {
 
   ctx.effect(() => {
     if (typeof ctx.invest.provideDatasets !== 'function') {
-      log.warn('invest 没有 provideDatasets：Finnhub 的四个 dataset 未注册（行情与详情不受影响）。');
+      log.warn('invest 没有 provideDatasets：Finnhub 的 dataset 未注册（行情与详情不受影响）。');
       return undefined;
     }
     return ctx.invest.provideDatasets(
@@ -96,7 +95,9 @@ export function apply(ctx: InvestHostCtx, config?: ConfigInput): void {
         sceneVersion: 1,
         source: 'finnhub:etf-holdings',
         plugin: PLUGIN_NAME,
-        available: async () => (await resolveKey(auth)) !== undefined,
+        // 旧核心无参调用时不知道工作区，保留候选，由读取入口核实。
+        available: async (context?: { readonly workspace?: string }) => context === undefined
+          || (await resolveKey({ ...auth, workspaceRoot: context.workspace })) !== undefined,
         supports: ({ params }) => {
           if (typeof params !== 'object' || params === null) return false;
           const record = params as { readonly market?: unknown; readonly ticker?: unknown };
@@ -123,7 +124,7 @@ export function apply(ctx: InvestHostCtx, config?: ConfigInput): void {
     if (registry === undefined) return undefined;
     return ctx.effect(
       () => registry.register(finnhubDownloadAction({
-        auth,
+        auth, gate,
         ...(ctx.invest.fetchBytes === undefined ? {} : { fetchBytes: ctx.invest.fetchBytes }),
       })),
       'finnhub:actions',

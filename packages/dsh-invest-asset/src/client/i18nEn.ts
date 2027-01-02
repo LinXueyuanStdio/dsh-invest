@@ -22,6 +22,7 @@ export const DICT_EN = {
   'asset.neverUpdated': 'Not read yet',
   'asset.subscriptionUnavailable': 'Asset subscription is unavailable.',
   'asset.timeout': 'The host did not respond; try again.',
+  'asset.quotes.partial': 'Some prices are unavailable. Those positions use ledger marks.',
   'asset.quotes.stopped': 'Live prices stopped; positions show ledger marks.',
   'asset.notify.refreshed': 'Assets refreshed.',
   'asset.connectAccount': 'Connect trading account',
@@ -43,11 +44,8 @@ export const DICT_EN = {
   'asset.empty.switchedToAccount': 'No strategies yet. Showing accounts.',
 
   'asset.hero.equity': 'Total equity',
-  'asset.hero.gross': 'Gross exposure',
   'asset.hero.cash': 'Cash {value}',
-  'asset.hero.net': 'Net exposure {value}',
   'asset.hero.accounts': '{n} accounts',
-  'asset.hero.strategies': '{n} strategies combined',
 
   'asset.composition.long': 'Long {pct}',
   'asset.composition.short': 'Short {pct}',
@@ -62,6 +60,7 @@ export const DICT_EN = {
   'asset.stat.concentration': 'Largest position',
 
   'asset.book.label': 'Portfolios',
+  'asset.book.sessions': 'Strategy / Session',
   'asset.book.asOf': 'As of {time}',
   'asset.book.col.equity': 'Equity',
 

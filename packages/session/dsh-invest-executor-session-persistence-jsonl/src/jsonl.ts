@@ -33,6 +33,7 @@ function rangeOf(events: readonly ExecutorEvent[], options: ExecutorSessionReadO
   const selected: ExecutorEvent[] = [];
   for (const event of events) {
     if (event.seq < from || event.seq > to) continue;
+    if (options.types && !options.types.includes(event.type)) continue;
     selected.push(structuredClone(event));
     if (selected.length >= limit) break;
   }

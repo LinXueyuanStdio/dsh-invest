@@ -1,5 +1,5 @@
 /**
- * 从策略派生「创建执行会话」的默认事实：标的清单与风控策略。
+ * 从策略派生「创建执行会话」的默认事实：标的清单、风控与对账策略。
  *
  * 客户端建会话时通常已经把这两项一起发上来（`policies.risk` 带 limits、
  * accounts 带 instruments）；这个模块只负责**缺省值**：agent 通过
@@ -18,8 +18,8 @@ import { paperRiskLimitsOf, type OrderInstrumentRef, type RiskLimits, type Strat
 
 /** 派生输入。 */
 export interface StrategySessionDefaultsInput {
-  /** 策略（只读创建所需的两个字段）；缺省表示不是策略会话。 */
-  readonly strategy: Pick<Strategy, 'riskRuleId' | 'riskRuleConfig'> | undefined;
+  /** 策略（只读创建所需的字段）；缺省表示不是策略会话。 */
+  readonly strategy: Pick<Strategy, 'riskRuleId' | 'riskRuleConfig' | 'reconcilePolicyId' | 'reconcilePolicyConfig'> | undefined;
   /** 调用方显式给的标的清单；`undefined` 才回落到策略 allowlist。 */
   readonly accountInstruments: readonly SessionInstrument[] | undefined;
   /**
@@ -27,6 +27,8 @@ export interface StrategySessionDefaultsInput {
    * 缺省表示不过滤（调用方没有账户上下文）。
    */
   readonly accountVenue?: string;
+  /** 执行器声明的规范市场键；同场馆的不同合约不能只看 kind。 */
+  readonly accountMarket?: string;
   /** 调用方显式给的风险规则 id；优先级最高。 */
   readonly riskMode: string | undefined;
   /** 调用方显式给的 policies；其中的 risk 用来补/覆盖默认值。 */
@@ -51,16 +53,19 @@ function plainRecord(value: unknown): Record<string, unknown> | undefined {
  * 策略白名单 → 账户的标的。
  * @param allowlist - 结构化白名单。
  * @param venue - 账户的 venue；空串或缺省时取全部。
+ * @param market - 执行器的规范市场键。
  * @returns header 里的结构化标的。
  */
 function sessionInstrumentsOf(
   allowlist: readonly OrderInstrumentRef[] | undefined,
   venue: string | undefined,
+  market: string | undefined,
 ): readonly SessionInstrument[] {
   if (allowlist === undefined) return [];
   const wanted = venue?.trim().toLowerCase() ?? '';
   return allowlist
-    .filter((instrument) => wanted === '' || instrument.venue.toLowerCase() === wanted)
+    .filter((instrument) => (wanted === '' || instrument.venue.toLowerCase() === wanted)
+      && (!market || !instrument.market || market === instrument.market))
     .map((instrument) => ({
       venue: instrument.venue,
       ticker: instrument.ticker,
@@ -83,7 +88,7 @@ export function strategySessionDefaults(input: StrategySessionDefaultsInput): St
   const providedLimits = providedValue?.['limits'];
   const riskLimits = providedLimits === undefined ? limits : providedLimits;
   return {
-    instruments: input.accountInstruments ?? sessionInstrumentsOf(limits?.symbolAllowlist, input.accountVenue),
+    instruments: input.accountInstruments ?? sessionInstrumentsOf(limits?.symbolAllowlist, input.accountVenue, input.accountMarket),
     risk: {
       version: provided?.version ?? 1,
       value: {
@@ -95,6 +100,19 @@ export function strategySessionDefaults(input: StrategySessionDefaultsInput): St
   };
 }
 
+/** 在会话创建时冻结策略选择。显式对账策略整份优先，避免混入另一条规则的配置。 */
+export function strategySessionPolicies(
+  input: Omit<StrategySessionDefaultsInput, 'accountInstruments' | 'accountVenue'>,
+): Readonly<Record<string, SessionPolicy>> {
+  const { providedPolicies, strategy } = input;
+  const { risk } = strategySessionDefaults({ ...input, accountInstruments: undefined });
+  const id = strategy?.reconcilePolicyId;
+  return {
+    ...(id && { reconcile: { version: 1, value: { ...strategy.reconcilePolicyConfig, id } } }),
+    ...providedPolicies,
+    risk,
+  };
+}
 
 /** 推导 paper 默认上限的输入。 */
 export interface PaperSessionDefaultsInput {

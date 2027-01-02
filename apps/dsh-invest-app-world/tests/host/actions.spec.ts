@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ActionRegistry, InvestAction } from 'dsh-invest';
 import { apply, name } from '../../src/index.ts';
 import { registerWorldActions } from '../../src/host/actions.ts';
-import { WORLD_ACTION_COMPARE, WORLD_ACTION_FOCUS, WORLD_PAGE_KIND } from '../../src/shared/world.ts';
+import { WORLD_ACTION_FOCUS, WORLD_PAGE_KIND } from '../../src/shared/world.ts';
 
 function fakeRegistry(): { registry: ActionRegistry; actions: Map<string, InvestAction>; descriptions: Map<string, string>; releases: Array<() => void> } {
   const actions = new Map<string, InvestAction>();
@@ -24,11 +24,11 @@ function fakeRegistry(): { registry: ActionRegistry; actions: Map<string, Invest
   return { registry, actions, descriptions, releases };
 }
 
-describe('world.focus / world.compare', () => {
-  it('注册两条 host display 动作，并带分组提示', () => {
+describe('world.focus', () => {
+  it('注册 host display 动作，并带分组提示', () => {
     const { registry, actions, descriptions, releases } = fakeRegistry();
     const dispose = registerWorldActions(registry);
-    expect([...actions.keys()].sort()).toEqual([WORLD_ACTION_COMPARE, WORLD_ACTION_FOCUS]);
+    expect([...actions.keys()].sort()).toEqual([WORLD_ACTION_FOCUS]);
     for (const action of actions.values()) {
       expect(action.side).toBe('host');
       expect(action.class).toBe('display');
@@ -37,7 +37,7 @@ describe('world.focus / world.compare', () => {
     expect(descriptions.get('world')).toContain('world.focus');
     dispose();
     expect(actions.size).toBe(0);
-    expect(releases).toHaveLength(2);
+    expect(releases).toHaveLength(1);
     expect(descriptions.size).toBe(0);
   });
 
@@ -47,7 +47,7 @@ describe('world.focus / world.compare', () => {
     const action = actions.get(WORLD_ACTION_FOCUS)!;
     const result = await action.run({
       country: 'China',
-      indicator: 'ny.gdp.pcap.cd',
+      indicatorCode: 'ny.gdp.pcap.cd',
       lens: 'growth',
       mode: 'change',
       year: '2022',
@@ -56,7 +56,7 @@ describe('world.focus / world.compare', () => {
     expect(result).toEqual({
       focus: {
         country: 'China',
-        indicator: 'ny.gdp.pcap.cd',
+        indicatorCode: 'ny.gdp.pcap.cd',
         lens: 'growth',
         mode: 'change',
         year: '2022',
@@ -65,33 +65,30 @@ describe('world.focus / world.compare', () => {
     });
     expect(action.reveal?.(result)).toEqual({
       kind: WORLD_PAGE_KIND,
-      params: (result as { focus: unknown }).focus,
+      params: { country: 'China', lens: 'growth', indicator: 'ny.gdp.pcap.cd', mode: 'change', year: '2022', compare: ['USA', 'IND'] },
       title: '世界',
     });
     await expect(action.run({ year: 'latest' })).resolves.toEqual({ focus: { year: null } });
     await expect(action.run({ year: '24' })).rejects.toMatchObject({ code: 'bad-args' });
     await expect(action.run({ lens: 'wrong' })).rejects.toMatchObject({ code: 'bad-args' });
-    await expect(action.run({ indicator: 'A;B' })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(action.run({ indicatorCode: 'A;B' })).rejects.toMatchObject({ code: 'bad-args' });
     await expect(action.run({ compare: ['a', 'b', 'c', 'd'] })).rejects.toMatchObject({ code: 'bad-args' });
     dispose();
   });
 
-  it('world.compare 需要 2–3 个国家，并把第一个国家放在当前聚焦', async () => {
+  it('world.focus 可同时聚焦国家和展示比较列表', async () => {
     const { registry, actions } = fakeRegistry();
     const dispose = registerWorldActions(registry);
-    const action = actions.get(WORLD_ACTION_COMPARE)!;
-    const result = await action.run({ countries: ['CHN', 'USA'], indicator: 'SP.POP.TOTL', mode: 'level' });
+    const action = actions.get(WORLD_ACTION_FOCUS)!;
+    const result = await action.run({ country: 'CHN', compare: ['CHN', 'USA'], indicatorCode: 'SP.POP.TOTL', mode: 'level' });
     expect(result).toEqual({
       focus: {
         country: 'CHN',
-        indicator: 'SP.POP.TOTL',
+        indicatorCode: 'SP.POP.TOTL',
         mode: 'level',
         compare: ['CHN', 'USA'],
       },
     });
-    await expect(action.run({ countries: ['CHN'] })).rejects.toMatchObject({ code: 'bad-args' });
-    await expect(action.run({ countries: ['CHN', 'USA', 'IND', 'BRA'] })).rejects.toMatchObject({ code: 'bad-args' });
-    await expect(action.run({})).rejects.toMatchObject({ code: 'bad-args' });
     dispose();
   });
 });
@@ -146,7 +143,7 @@ describe('host apply', () => {
         return { dispose() { cleanup?.(); } };
       },
     });
-    expect(actions.size).toBe(2);
+    expect([...actions.keys()]).toEqual([WORLD_ACTION_FOCUS]);
     cleanup?.();
     expect(actions.size).toBe(0);
   });

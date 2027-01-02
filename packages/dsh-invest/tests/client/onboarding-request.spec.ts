@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createInvestWorkbenchService } from '../../src/client/invest/service.ts';
 import { createOnboardingRequest } from '../../src/client/onboarding-request.ts';
 import { createSlotRegistry } from '../../src/client/instrument/registry.ts';
@@ -14,6 +14,24 @@ function service(onboarding?: ReturnType<typeof createOnboardingRequest>) {
 }
 
 describe('引导请求面', () => {
+  it('常用市场优先用画像，未建画像时沿用问卷的勾选顺序', async () => {
+    const answers = { markets: ['cn', 'us'], goal: 'watch' };
+    const profile = { version: 1, updatedAt: '2026-12-01', markets: ['hk', 'cn'] };
+    const read = vi.fn()
+      .mockResolvedValueOnce(Response.json({ answers }))
+      .mockResolvedValueOnce(Response.json({ answers, profile }))
+      .mockResolvedValueOnce(Response.json({ status: 'dismissed' }));
+    vi.stubGlobal('fetch', read);
+    try {
+      const { onboarding } = service();
+      expect(await onboarding.readPreferredMarkets()).toEqual(['cn', 'us']);
+      expect(await onboarding.readPreferredMarkets()).toEqual(['hk', 'cn']);
+      expect(await onboarding.readPreferredMarkets()).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('request() 每次都通知；快照引用稳定', () => {
     const store = createOnboardingRequest();
     const seen: unknown[] = [];

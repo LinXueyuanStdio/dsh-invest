@@ -108,7 +108,7 @@ export interface InstrumentDetailCreateOptions {
   /** 第一次解析模板且没有持久化 tab 时的首选 tab（dock 用 news）。 */
   readonly initialTab?: string;
   readonly visible?: boolean;
-  /** 是否启用模态键盘层（全局浮层为 true；嵌入分栏为 false）。 */
+  /** 全局详情由宿主 Modal 或页面栈承载，返回按钮作为弹窗初始焦点。 */
   readonly modal?: boolean;
   readonly chrome?: Partial<InstrumentDetailChrome>;
   readonly onBack?: () => void;
@@ -121,6 +121,8 @@ export interface InstrumentDetailCreateOptions {
   readonly downColor?: string;
   /** 嵌入页把「容器在不在视口」交给 observePanelVisibility 用。 */
   readonly visibilityRoot?: () => HTMLElement | null;
+  /** 打开方在该详情实例标题栏右侧提供的补充操作。 */
+  readonly headerAccessory?: ReactNode;
   /** dock 变体：tab 条 portal 到这个宿主（Vela panel header）。 */
   readonly headerSlot?: HTMLElement;
 }
@@ -186,7 +188,8 @@ export interface InstrumentDetailController {
   readonly id: string;
   getSnapshot(): InstrumentDetailSnapshot;
   subscribe(listener: () => void): () => void;
-  setTarget(target: InstrumentDetailTarget, symbols?: readonly InstrumentDetailTarget[]): void;
+  /** 从全市场搜索切换时，按新标的重新选择模板。 */
+  setTarget(target: InstrumentDetailTarget, symbols?: readonly InstrumentDetailTarget[], options?: { resetTemplate: boolean }): void;
   /** 主表已经拿到的价格；ticker 到了就让位。 */
   setQuoteHint(hint: QuoteHint | undefined): void;
   /** 未知 tab 返回 false，不改变状态。 */
@@ -298,8 +301,8 @@ export interface DetailContext {
   /** dock 变体可把 tab 条 portal 到这个宿主。 */
   readonly headerSlot?: HTMLElement;
   setTab(id: string): void;
-  /** 换标的：只收结构化目标。 */
-  openSymbol(target: InstrumentDetailTarget): void;
+  /** 从翻页序列中选中标的时一并更新序列，并通知持有选中行的宿主。 */
+  openSymbol(target: InstrumentDetailTarget, symbols?: readonly InstrumentDetailTarget[]): void;
   refresh(): void;
   back(): void;
   search(): void;
@@ -344,6 +347,7 @@ export interface DetailTabFilter extends DetailContributionBase {
 
 /** header 的可复用部件；替换者可以只组合自己需要的。 */
 export interface DetailHeaderParts {
+  readonly accessory?: ReactNode;
   back(): ReactNode;
   identity(): ReactNode;
   /** header 里那一行紧凑价格；不是滚动区里的大报价块。 */
@@ -362,7 +366,12 @@ export interface DetailHeaderContribution extends DetailContributionBase {
 /** 整块图表（chain）。返回 null/undefined 弃权，false 否决。 */
 export interface DetailChartContribution extends DetailContributionBase {
   readonly priority?: number;
-  render(ctx: DetailContext): ReactNode | null;
+  render(ctx: DetailContext, options?: DetailChartDisplay): ReactNode | null;
+}
+
+/** 只有收盘价的序列默认使用线图，避免显示不具有日内价格信息的蜡烛。 */
+export interface DetailChartDisplay {
+  readonly closeOnly?: boolean;
 }
 
 /** 画在 canvas 之上的叠加层（list）。 */
@@ -431,7 +440,7 @@ export interface InstrumentDetailTemplateSlots {
   header(): ReactNode;
   headerActions(): ReactNode;
   facts(): ReactNode;
-  chart(): ReactNode;
+  chart(options?: DetailChartDisplay): ReactNode;
   chartOverlay(): ReactNode;
   chartToolbar(): ReactNode;
   /**

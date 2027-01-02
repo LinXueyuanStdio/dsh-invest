@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { dshHome } from './endpoint.ts';
+import { dshHome } from 'dsh-invest-host-client';
 
 /**
  * 湖写锁哨兵：认不出宿主时，也**不许**起第二个。

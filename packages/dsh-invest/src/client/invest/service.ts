@@ -19,8 +19,10 @@
 import { describeError } from '../../shared/errors.ts';
 import { createRegistry, type Registry } from '../../shared/registry.ts';
 import type { ProviderConfigPanelRegistry } from '../../shared/provider-config.ts';
+import type { SceneSelectionApi } from '../scenes-api.ts';
 import type { InvestHistoryApi } from '../history/api.ts';
 import { reportToHost } from '../diagnostics.ts';
+import { colorSchemeService } from '../color-scheme.ts';
 import { chartProviderRegistry } from '../chart/provider-registry.ts';
 import { chartContributionRegistry } from '../chart/contributions/registry.ts';
 import type { InvestDataApi } from '../data-api.ts';
@@ -56,7 +58,7 @@ import type { InvestQuotesApi } from '../quotes-api.ts';
  * ⚠️ 它**只用于诊断**。子插件探测能力一律用 `features`,不许比较版本号 ——
  * 版本号比较在"只增不减"的能力面上下场是错的(见 06 §4)。
  */
-export const INVEST_SERVICE_VERSION = '0.1.0';
+export const INVEST_SERVICE_VERSION = '1.0.0';
 
 /**
  * 单调不减的能力清单。
@@ -141,6 +143,9 @@ export const INVEST_FEATURES = [
   'onboarding',
   /** `ctx.invest.preferences.open()`：从任意页面打开偏好对话框。 */
   'preferences',
+  'sceneSelection',
+  'colorScheme',
+  'sessionPanel',
   /** `ctx.invest.data`：WS 推送的控制数据订阅面（**没有 `read`**）。 */
   'datasets',
   /** `ctx.invest.data.scene`：同一份推送面上的场景订阅面。 */
@@ -166,6 +171,7 @@ interface ScopeState {
 
 /** 构造参数。 */
 export interface InvestWorkbenchOptions {
+  readonly sessionPanel?: InvestWorkbenchServiceLike['sessionPanel'];
   /** 诊断出口。 */
   readonly warn: (message: string) => void;
   /** 覆盖服务面版本(测试用)。 */
@@ -202,6 +208,7 @@ export interface InvestWorkbenchOptions {
   /** 解析失败（目录里找不到）：调用方据此提示「未覆盖」。 */
   /** 行情历史面；不传时 `ctx.invest.history` 缺席（子插件保留自己的载荷缓存）。 */
   readonly history?: InvestHistoryApi;
+  readonly sceneSelection?: SceneSelectionApi;
   /** 偏好对话框请求面；不传时自建一份（对话框宿主总有一条可用的入口）。 */
   readonly preferences?: InvestPreferencesApi;
   /** 页面请求身份；由客户端入口注入。 */
@@ -435,6 +442,8 @@ export function createInvestWorkbenchService(
 
   return {
     version: options.version ?? INVEST_SERVICE_VERSION,
+    colorScheme: colorSchemeService,
+    ...(options.sessionPanel === undefined ? {} : { sessionPanel: options.sessionPanel }),
     ...(options.session === undefined ? {} : { session: options.session }),
     features: INVEST_FEATURES,
     data: options.data,
@@ -449,6 +458,7 @@ export function createInvestWorkbenchService(
     nav,
     onboarding,
     preferences,
+    ...(options.sceneSelection && { sceneSelection: options.sceneSelection }),
     report: (event, fields) => { reportToHost(event, fields ?? {}); },
     instrumentDetail: options.instrumentDetail,
     providerConfigPanels,

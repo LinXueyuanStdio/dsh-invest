@@ -9,8 +9,9 @@
 
 import type { HistoryFacet, HistoryQuery } from 'dsh-invest';
 import { TIMEFRAMES, type YahooMarket } from '../shared/descriptor.ts';
-import { YahooError, barsOf, classifyYahooError, readYahoo } from './parse.ts';
+import { YahooError, barsOf, classifyYahooError, QUOTE_HEADERS, readYahoo } from './parse.ts';
 import { yahooSymbolOf } from './symbol.ts';
+import { TASI, tasiDays } from './tasi.ts';
 import { chartUrl, retentionMsOf } from './url.ts';
 
 const MINUTE = 60_000;
@@ -95,8 +96,15 @@ export function chartHistory(
         extended: !calendar && q.session === 'extended',
         from: calendar ? from - DAY : from,
         to: calendar ? Math.min(nowMs, to + DAY) : to,
-      }));
-      const bars = barsOf(body, timeframe);
+      }), QUOTE_HEADERS);
+      let bars = barsOf(body, timeframe);
+      if (symbol === TASI && timeframe === '1d' && bars.length < 2 && to >= nowMs - 730 * DAY) {
+        const days = await tasiDays(port, options.base);
+        // 原生日线的单点优先于同日聚合值。
+        const daily = new Map(days.map(bar => [bar.eventTime, bar]));
+        for (const bar of bars) daily.set(bar.eventTime, bar);
+        bars = [...daily.values()].sort((a, b) => a.eventTime - b.eventTime);
+      }
       const inside = bars.filter((bar) => bar.eventTime >= from && bar.eventTime <= to);
       return { bars: inside.slice(-limit) };
     },

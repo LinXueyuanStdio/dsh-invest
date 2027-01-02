@@ -9,6 +9,7 @@
  * @module dsh-invest-provider-binance/host/binance-paper-shared
  */
 
+import { initialMargin, perpRisk, type PerpPosition } from 'dsh-invest-executor-paper';
 import type { OrderIntent, PaperInstrument } from 'dsh-invest';
 import type { SymbolFilters } from './binance-rest.ts';
 import type { PaperOrderBook } from './binance-paper-orders.ts';
@@ -19,35 +20,26 @@ export interface PaperMargin {
   readonly availableCash: number;
 }
 
-/** 仓位与挂单都按开仓成本计占用，反向合约按面值折算为结算币。 */
-export function paperInitialMargin(qty: number, price: number, leverage: number, contractSize?: number): number {
-  return Math.abs(qty) * (contractSize === undefined ? price : contractSize / price) / leverage;
-}
-
-/**
- * 与两个模拟执行器的 applyFill 共用开仓成本口径，反向合约按张数 × 面值 / 价格折币。
- * 权益含未实现盈亏。持仓和未成交开仓单各扣一次；只减仓的挂单不新增保证金占用。
- */
-export function paperMarginOf(
-  book: Pick<PaperOrderBook, 'orders'> & {
-    readonly positions: Record<string, { qty: number; avgPrice: number; leverage: number }>;
-    readonly contractSize?: number;
-  },
-  equity: number,
+/** 可用资金扣掉其他挂单。撮合这一单时只释放本次成交的份额。 */
+export function binanceRisk(
+  book: Pick<PaperOrderBook, 'orders'> & { cash: number; positions: Record<string, PerpPosition>; contractSize?: number },
   accountLeverage: number | undefined,
   leverageCap: (symbol: string) => number,
-): PaperMargin {
-  let margin = 0;
-  let frozenCash = 0;
-  for (const position of Object.values(book.positions)) {
-    if (position.qty !== 0) margin += paperInitialMargin(position.qty, position.avgPrice, position.leverage, book.contractSize);
-  }
+  mark: (symbol: string) => number | undefined,
+  filling?: { id: string; qty: number },
+) {
+  const terms = { inverse: book.contractSize !== undefined, size: book.contractSize ?? 1 };
+  let frozen = 0;
   for (const order of Object.values(book.orders)) {
-    if (order.status !== 'open' || order.reduceOnly || order.filledQty >= order.qty) continue;
-    const leverage = Math.min(leverageCap(order.symbol), Math.max(1, order.leverage ?? accountLeverage ?? 1));
-    frozenCash += paperInitialMargin(order.qty - order.filledQty, order.price, leverage, book.contractSize);
+    if (order.status !== 'open' || order.reduceOnly) continue;
+    const remaining = order.qty - order.filledQty - (order.clientOrderId === filling?.id ? filling.qty : 0);
+    if (remaining <= 0) continue;
+    const leverage = Math.min(leverageCap(order.symbol), Math.max(1, order.leverage ?? book.positions[order.symbol]?.leverage ?? accountLeverage ?? 1));
+    frozen += initialMargin(remaining, order.price, leverage, terms);
   }
-  return { margin, frozenCash, availableCash: Math.max(0, equity - margin - frozenCash) };
+  return perpRisk(book.cash, book.positions, (symbol, position) => ({
+    ...terms, mark: mark(symbol) ?? position.avgPrice,
+  }), frozen);
 }
 
 /** 内部 `BTCUSDT` → 界面/台账的 `BTC/USDT`；与线上快照同一写法。 */

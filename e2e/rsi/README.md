@@ -29,9 +29,11 @@ Token Plan → agent 用它的模型在实盘赚钱 → 收益再买回 Token Pl
 
 - 这条故事把账户风控档从 live 默认的 `human-approval` 调到 `full-access`
   （与账户编辑同一条 PATCH 路由），好让 agent 自主下单；逐单审批本身由
-  `executor-session/03-human-approval` 覆盖。
+  [人工审批故事](../packages/executor-session/03-human-approval.spec.ts) 覆盖。
 - 它假设隔离工作区里没有别的 live 账户（套件在 CI 里单独跑；本地跑请只指这个目录）。
 - 不需要真实凭据、公网或交易所 Key。
+- 保留默认本地替身。不要为这条故事启用 `DSH_E2E_REAL_CCXT` 或覆盖 `DSH_E2E_TOKEN_PLAN_BASE_URL`。
+- `executor.submit` 可能让面板回到默认页。等会话状态更新后重新打开执行页核对持仓，等发送按钮恢复再发下一条。重试可能沿用同一会话，平仓量按当前实际持仓计算，写死首笔数量可能留下残仓。
 
 ## 跑
 

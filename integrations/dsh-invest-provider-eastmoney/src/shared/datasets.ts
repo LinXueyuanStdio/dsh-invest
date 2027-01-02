@@ -125,6 +125,7 @@ export interface LimitUpRow {
   readonly streak?: number;
   /** 首次封板时间 `HH:MM:SS`（上游 `fbt`，缺失时用 `lbt`）；上游给不出时不出现。 */
   readonly time?: string;
+  readonly lastSeal?: string;
   /** 涨停原因（上游 `hybk`，东财把行业板块名当原因）；上游缺这个字段时不出现。 */
   readonly reason?: string;
   /** 所属行业（同样来自 `hybk`）；上游缺这个字段时不出现。 */
@@ -351,6 +352,8 @@ export interface MoversPayload {
 
 /** 一个板块热点。 */
 export interface HotspotRow {
+  readonly leader?: string;
+  readonly leaderPct?: number;
   /** 板块代码（`BK0475`）。 */
   readonly code: string;
   readonly name: string;
@@ -495,6 +498,10 @@ export interface IndexTrendPoint {
   /** 上游的 `YYYY-MM-DD HH:MM`。 */
   readonly time: string;
   readonly price: number;
+  /** 当前分钟的开、高、低。历史缓存仅保留点位与均价。 */
+  readonly open?: number;
+  readonly high?: number;
+  readonly low?: number;
   /** 均价（上游 `f58`；不是用成交量额自己算的）。 */
   readonly averagePrice: number;
 }
@@ -916,6 +923,7 @@ export const HOT_RANK_DATASET = 'eastmoney:hot-rank';
 /** 人气榜的一行。 */
 export interface HotRankRow {
   readonly ticker: string;
+  readonly market: 'sh' | 'sz' | 'bj';
   /** 名称与行情来自二次补全；补不上时不出现（排名仍然是真实的）。 */
   readonly name?: string;
   readonly price?: number;

@@ -16,8 +16,11 @@
 import { withDailyLake } from 'dsh-invest-history-lake';
 import { ashareExchangeOf, cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
+import { isSinaBoard } from './datasets.ts';
+import { boardQuoteFacet } from '../host/board-quote.ts';
 import { sinaFuturesCatalogFacet } from '../host/futures-catalog.ts';
 import { sinaFuturesHistoryFacet } from '../host/futures-history.ts';
+import { dollarHistory, isDollarIndex } from '../host/dollar-history.ts';
 import { createSinaStream } from '../host/stream.ts';
 import { createSinaQuoteFacet } from '../host/datasets.ts';
 import { sinaFuturesAccepts } from './futures.ts';
@@ -129,6 +132,21 @@ export function sinaManifests(): readonly VenueManifest[] {
       stream: createSinaStockStream({ venue: SINA_INDEX_VENUE }),
     },
   }, {
+    id: 'sina.board',
+    display: { zh: '新浪板块', en: 'Sina boards' },
+    description: { zh: '新浪行业与概念板块均价和涨跌幅', en: 'Average prices and changes for Sina industries and themes' },
+    assetClass: 'index',
+    marketType: 'stock',
+    order: 38,
+    defaultInstrument: { ticker: 'new_dzxx', market: 'stock', region: 'cn' },
+    markets: [{
+      family: 'stock',
+      display: { zh: '行业与概念', en: 'Industries and themes' },
+      symbols: { matches: isSinaBoard },
+      clock: SINA_STOCK_CLOCK,
+    }],
+    facets: { quote: boardQuoteFacet() },
+  }, {
     id: SINA_FUTURES_VENUE,
     display: { zh: '新浪期货', en: 'Sina futures' },
     description: {
@@ -150,6 +168,25 @@ export function sinaManifests(): readonly VenueManifest[] {
       history: sinaFuturesHistoryFacet(),
       stream: createSinaStream(),
       quote: createSinaQuoteFacet(),
+    },
+  }, {
+    id: 'sina.index.world',
+    display: { zh: '新浪全球指数', en: 'Sina world indices' },
+    description: { zh: '美元指数日线及合成周月线', en: 'US Dollar Index daily, weekly and monthly candles' },
+    assetClass: 'index',
+    marketType: 'stock',
+    order: 41,
+    defaultInstrument: { ticker: 'DINIW', market: 'stock', region: 'global' },
+    markets: [{
+      family: 'stock', display: { zh: '美元指数', en: 'US Dollar Index' },
+      symbols: { matches: isDollarIndex },
+    }],
+    facets: {
+      history: dollarHistory(),
+      catalog: {
+        caps: { names: true, static: true },
+        async list() { return [{ ticker: 'DINIW', description: '美元指数', type: 'index' }]; },
+      },
     },
   }];
 }

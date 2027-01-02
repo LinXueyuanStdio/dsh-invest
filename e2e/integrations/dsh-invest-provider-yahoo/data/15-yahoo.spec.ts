@@ -6,7 +6,7 @@
  * `/dsh-invest/router/history`，证明「装进宿主之后真的取到 >1 根」——
  * 各市场和周期独立报告，单个请求受限不会遮住后面的断言。
  */
-import { checkUnavailable } from '../../../support/upstream.ts';
+import { expectUnavailable } from '../../../support/upstream.ts';
 import { expect, test } from '@playwright/test';
 
 /*
@@ -45,7 +45,10 @@ test.describe('provider / yahoo', () => {
         return { status: response.status, code: body.code, message: body.message, count: Array.isArray(bars) ? bars.length : 0 };
       }, one);
       // 上游按 IP 限流：共享出口被限时这不是产品缺陷，跳过并说明原因。
-      if (result.status !== 200) checkUnavailable(`Yahoo ${one.label}`, result.status, result);
+    if (result.status !== 200) {
+      expectUnavailable(`Yahoo ${one.label}`, result.status, result);
+      return;
+    }
       expect(result.status, `${one.label} 的 HTTP 状态`).toBe(200);
       expect(result.count, `${one.label} 的 K 线根数`).toBeGreaterThan(1);
     });

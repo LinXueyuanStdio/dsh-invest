@@ -145,6 +145,9 @@ export function OrderBook({ t = LOCAL_TRANSLATE, levels, priceUnit, quantityUnit
     : undefined;
   // 价格用统一的小数位与千分位；整数深度也补一位小数，避免盘口像一串序号。
   const priceDigits = Math.max(1, decimals);
+  const currentText = current === undefined ? '—' : current.toLocaleString(numberLocale(t), {
+    minimumFractionDigits: priceDigits, maximumFractionDigits: Math.max(priceDigits, 8),
+  });
   const formatNumber = (value: string): string => {
     const parsed = numeric(value);
     return parsed === undefined
@@ -162,7 +165,10 @@ export function OrderBook({ t = LOCAL_TRANSLATE, levels, priceUnit, quantityUnit
       <div className="dsh-invest-ticket-ob-mid" data-ob-mid>
         <span className="dsh-invest-ticket-ob-current" data-tone={change > 0 ? 'up' : change < 0 ? 'down' : 'flat'}>
           <small>{last === undefined ? t('executor.ticket.referencePrice') : t('executor.ticket.ticker.last')}</small>
-          <TickedText className="dsh-invest-ticket-ob-mid-price" value={current === undefined ? '—' : current.toLocaleString(numberLocale(t), { minimumFractionDigits: priceDigits, maximumFractionDigits: Math.max(priceDigits, 8) })} />
+          <OrderBookPrice t={t} value={currentText} price={last === undefined ? '' : decimalText(last)}
+            {...(onPickPrice && { onPickPrice })}>
+            <TickedText className="dsh-invest-ticket-ob-mid-price" value={currentText} />
+          </OrderBookPrice>
         </span>
         <TickedText className="dsh-invest-ticket-ob-mid-spread" value={spread === undefined ? t('executor.book.spreadNone') : spreadPct === undefined ? t('executor.book.spread', { spread: formatNumber(spread) }) : t('executor.book.spreadPct', { spread: formatNumber(spread), pct: spreadPct })} />
       </div>

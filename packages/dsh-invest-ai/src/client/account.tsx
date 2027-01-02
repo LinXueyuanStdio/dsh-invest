@@ -7,7 +7,8 @@
  * @module dsh-invest-ai/client/account
  */
 
-import { useSyncExternalStore, type ComponentType, type ReactElement } from 'react';
+import { useState, useSyncExternalStore, type ComponentType, type ReactElement } from 'react';
+import { ExternalLink } from 'lucide-react';
 import type {
   InvestHomeAccountProps,
   InvestHomeAccountProtocol,
@@ -22,6 +23,7 @@ import type { TokenPlanSnapshot, TokenPlanStore } from './store.ts';
 export interface TokenPlanAccountDeps {
   readonly store: TokenPlanStore;
   readonly localeSource: LocaleSource;
+  readonly openPlan: () => boolean;
 }
 
 /** store 快照 → 首页认识的登录态。 */
@@ -78,6 +80,37 @@ export function createTokenPlanAccount(deps: TokenPlanAccountDeps): InvestHomeAc
     getSnapshot: () => snapshotOf(deps.store.getSnapshot(), boundTranslate(deps.localeSource.getSnapshot())),
     subscribe: deps.store.subscribe,
     AuthPanel: makeAuthPanel(deps),
+    SignedInActions({ onClose, disabled }) {
+      const face = useSyncExternalStore(deps.localeSource.subscribe, deps.localeSource.getSnapshot);
+      const { value } = useSyncExternalStore(deps.store.subscribe, deps.store.getSnapshot);
+      const [failed, setFailed] = useState(false);
+      const t = boundTranslate(face);
+      const site = value.endpoints.siteUrl || value.endpoints.baseUrl;
+      const open = (): void => {
+        try {
+          if (deps.openPlan()) onClose();
+          else setFailed(true);
+        } catch {
+          setFailed(true);
+        }
+      };
+      return (
+        <div className="dsh-invest-ai-dialog-body">
+          <div className="dsh-invest-ai-account-actions">
+            <button type="button" className="dsh-invest-ai-button primary" disabled={disabled} onClick={open}>
+              {t('account.viewPlan')}
+            </button>
+            {site !== '' && (
+              <a className="dsh-invest-ai-button" href={site} target="_blank" rel="noopener noreferrer">
+                {t('account.website')}
+                <ExternalLink size={14} aria-hidden="true" />
+              </a>
+            )}
+          </div>
+          {failed && <p className="dsh-invest-ai-error" role="alert">{t('page.unavailable')}</p>}
+        </div>
+      );
+    },
     signOut: async () => {
       await deps.store.logout();
     },

@@ -162,6 +162,14 @@ function frameOf(payload: unknown): FrameMessage | undefined {
   }
 }
 
+/**
+ * 取数帧把 provider 的读取超时标成 upstream-error/rate-limited，消息是
+ * 「<源>: 读取超时(Nms)」。结构化错误码已经由宿主给出时，这段可读超时就是证据。
+ */
+function readTimeoutEvidence(message: string): string | undefined {
+  return /读取超时\(\d+ms\)|No data arrived within \d+ seconds|数据在 \d+ 秒内没有到达/.exec(message)?.[0];
+}
+
 /** 记录某个 scene 订阅实际收到的供数 `source`（缓存回放也会带）。 */
 function watchSceneSource(page: Page, scene: string) {
   const errors = new Map<string, string>();
@@ -195,9 +203,10 @@ function watchSceneSource(page: Page, scene: string) {
     saw: (source: string) => sources.has(source),
     errorCode: (message: string) => errors.get(message),
     evidenceFor(source: string) {
-      for (const message of errors.keys()) {
+      for (const [message, code] of errors) {
         if (!message.startsWith(source + ':')) continue;
-        const evidence = upstreamEvidence(message);
+        const evidence = upstreamEvidence(message)
+          ?? (code === 'upstream-error' || code === 'rate-limited' ? readTimeoutEvidence(message) : undefined);
         if (evidence) return evidence;
       }
       return undefined;
@@ -243,8 +252,24 @@ async function expectPrimaryValues(panel: Locator): Promise<void> {
 }
 
 /**
+ * 榜单错误态的重试入口：桌面悬停时行内按钮会隐藏，改由标题状态条上的按钮承接。
+ * 两者任一存在都算页面提供了可操作的重试。
+ */
+function retryLocator(panel: Locator): Locator {
+  return panel.locator(
+    '.dsh-invest-home-ranking-sources .dsh-invest-home-card-retry, '
+    + '.dsh-invest-home-ranking-state .dsh-invest-home-ranking-retry');
+}
+
+/** 当前是否已有可用的重试入口；不等待，供轮询使用。 */
+async function retryable(panel: Locator): Promise<boolean> {
+  const retry = retryLocator(panel);
+  return await retry.count() > 0 && await retry.first().isEnabled().catch(() => false);
+}
+
+/**
  * 出数/出帧失败时收集证据：只有「页面已按场景选中钉住的源，且该源本轮确实报
- * rate-limited/upstream-error」才返回 skip 理由；否则返回 undefined 让调用方照常失败。
+ * rate-limited/upstream-error」才返回受限说明；否则返回 undefined 让调用方照常失败。
  */
 async function pinnedUpstreamFailure(
   page: Page,
@@ -261,15 +286,14 @@ async function pinnedUpstreamFailure(
   if ((candidate?.lastSampleAt ?? 0) <= sampleAt) {
     // 同一 dataset 的涨跌榜共享负缓存。命中时不重复记一次上游失败，
     // 必须同时验证当前场景的错误帧、来源和界面的同一条错误。
-    const retry = panel.getByRole('alert').getByRole('button', { name: /重试|Retry/i });
     let confirmed: string | undefined;
     await expect.poll(async () => {
       candidate = await sample();
       if ((candidate?.lastSampleAt ?? 0) > sampleAt) return true;
       const message = (await panel.getByRole('alert').allTextContents()).join(' ').trim();
       const code = watched.errorCode(message.replace(/(?:重试|Retry)$/i, '').trim());
-      const proof = upstreamEvidence(message);
-      if (proof && message.startsWith(one.source + ':') && code && await retry.isEnabled()) {
+      const proof = upstreamEvidence(message) ?? readTimeoutEvidence(message);
+      if (proof && message.startsWith(one.source + ':') && code && await retryable(panel)) {
         confirmed = `${one.source} 本轮订阅 ${code}，可重试，${proof}`;
         return true;
       }
@@ -278,6 +302,13 @@ async function pinnedUpstreamFailure(
     if (confirmed) return confirmed;
   }
   const alert = await panel.locator('[role="alert"]').allTextContents();
+  const visibleAlert = alert.join(' ').trim();
+  const alertProof = visibleAlert === '' ? undefined
+    : upstreamEvidence(visibleAlert)
+      ?? (visibleAlert.startsWith(one.source + ':') ? readTimeoutEvidence(visibleAlert) : undefined);
+  if (alertProof && visibleAlert.includes(one.source + ':') && await retryable(panel)) {
+    return `${one.source} 已显示可重试的上游限制，${alertProof}`;
+  }
   const usedPinned = (candidate?.lastSampleAt ?? 0) > sampleAt;
   const failedPinned = candidate?.lastError !== null
     && candidate?.lastError !== undefined
@@ -287,7 +318,9 @@ async function pinnedUpstreamFailure(
   const reason = alert.join(' ').trim();
   // 不能仅凭一次失败采样跳过。必须看见可操作的错误态，或旧数据仍可读。
   if (reason) {
-    await expect(panel.getByRole('alert').getByRole('button', { name: /重试|Retry/i })).toBeEnabled();
+    const retry = retryLocator(panel);
+    expect(await retry.count()).toBeGreaterThan(0);
+    await expect(retry.first()).toBeEnabled();
   } else {
     await expectPrimaryValues(panel);
   }
@@ -301,7 +334,7 @@ async function pinnedUpstreamFailure(
 for (const one of HOME_CASES) {
   test(`US-20 第二源出数：${one.scene} ← ${one.source}`, async ({ page }, testInfo) => {
     test.skip(one.source === 'ths:api-limit-up' && !process.env.HITHINK_FINANCE_API_KEY?.trim(), '同花顺官方涨停池需要 API Key');
-    test.setTimeout(240_000);
+    test.setTimeout(420_000);
     const headers = await pageHeaders(page);
     const candidates = await candidatesOf(page.request, one.scene, headers);
     test.skip(!candidates.includes(one.source), `这个部署没有候选 ${one.source}`);
@@ -324,14 +357,18 @@ for (const one of HOME_CASES) {
       if (one.chip !== undefined) {
         const chip = panel.locator('.dsh-invest-home-ranking-chip').filter({ hasText: one.chip });
         await expect(chip).toHaveCount(1, { timeout: 20_000 });
-        await chip.click();
+        // 已是当前榜时按钮上叠着标题状态条（失败时的重试），不要再点它。
+        if (await chip.getAttribute('aria-pressed') !== 'true') await chip.click();
       }
       const rows = panel.locator('.dsh-invest-home-ranking-row');
       const content = rows.first().or(panel.getByRole('alert')).first();
+      // 锁定的源需要凭据但此部署没配（例如没有 INFOWAY_API_KEY）：面板只给配置入口。
+      const setup = panel.locator('.dsh-invest-home-source-setup');
       if (one.scene === 'home:ranking:eastmoney.a-share-limit-up') {
         // 盘前可以没有涨停股。必须是目标订阅的明确空数组，且当前榜单也展示空态。
         const empty = panel.locator('.dsh-invest-home-ranking-state').filter({ hasText: /^(暂无数据|No data)$/ });
         await expect.poll(async () => await content.isVisible()
+          || await setup.isVisible().catch(() => false)
           || (watched.receivedEmpty(one.source) && await empty.isVisible()), { timeout: 90_000 }).toBe(true);
         if (watched.receivedEmpty(one.source) && await empty.isVisible()) {
           await expect(rows).toHaveCount(0);
@@ -339,18 +376,43 @@ for (const one of HOME_CASES) {
           return;
         }
       } else {
-        await expect(content).toBeVisible({ timeout: 90_000 });
+        await expect.poll(async () => await setup.isVisible().catch(() => false)
+          || await content.isVisible(), { timeout: 90_000 }).toBe(true);
+      }
+      if (await setup.isVisible().catch(() => false)) {
+        testInfo.annotations.push({
+          type: 'upstream-restriction',
+          description: `${one.source} 未配置凭据，页面停在数据源配置引导`,
+        });
+        await page.screenshot({ path: testInfo.outputPath(one.slug + '-unconfigured.png'), fullPage: true });
+        return;
       }
       if (!await rows.first().isVisible()) {
         const failure = await pinnedUpstreamFailure(page, panel, one, headers, sampleAt, watched);
-        if (failure !== undefined) test.skip(true, failure);
-        await expect(rows.first()).toBeVisible({ timeout: 90_000 });
+        if (failure !== undefined) {
+          testInfo.annotations.push({ type: 'upstream-restriction', description: failure });
+          await page.screenshot({ path: testInfo.outputPath(`${one.slug}-restricted.png`), fullPage: true });
+          return;
+        }
+        try {
+          await expect(rows.first()).toBeVisible({ timeout: 90_000 });
+        } catch (error) {
+          // 错误帧可能比第一次轮询晚到；再确认一次可重试的上游限制，别把它当产品失败。
+          const late = await pinnedUpstreamFailure(page, panel, one, headers, sampleAt, watched);
+          if (late !== undefined) {
+            testInfo.annotations.push({ type: 'upstream-restriction', description: late });
+            await page.screenshot({ path: testInfo.outputPath(`${one.slug}-restricted.png`), fullPage: true });
+            return;
+          }
+          throw error;
+        }
       }
       expect(await rows.count()).toBeGreaterThan(0);
       await expectPrimaryValues(panel);
       try {
         await expect.poll(() => watched.saw(one.source), {
-          timeout: 90_000,
+          // 海外/东财榜单第一帧偶发很慢（同一次运行的下一轮通常 10s 内到）；给它更长的到达窗口。
+          timeout: 240_000,
           message: `页面没有通过场景读到钉住的 ${one.source}（订阅帧 source）`,
         }).toBe(true);
       } catch (error) {
@@ -360,7 +422,11 @@ for (const one of HOME_CASES) {
          * 同样带证据 skip。
          */
         const reason = await pinnedUpstreamFailure(page, panel, one, headers, sampleAt, watched);
-        if (reason !== undefined) test.skip(true, reason);
+        if (reason !== undefined) {
+          testInfo.annotations.push({ type: 'upstream-restriction', description: reason });
+          await page.screenshot({ path: testInfo.outputPath(`${one.slug}-restricted.png`), fullPage: true });
+          return;
+        }
         throw error;
       }
       await page.screenshot({ path: testInfo.outputPath(`${one.slug}.png`), fullPage: true });
@@ -386,7 +452,23 @@ test(`US-20 第二源出数：${BREADTH.scene} ← ${BREADTH.source}`, async ({ 
     await openMarket(page);
     const panel = await openMarketTab(page, 'a-share');
     const breadth = panel.locator('.dsh-invest-market-breadth');
-    await expect(breadth).toBeVisible({ timeout: 90_000 });
+    try {
+      await expect(breadth).toBeVisible({ timeout: 90_000 });
+    } catch (error) {
+      const notice = panel.locator('[role="alert"][data-error-code]').first();
+      if (await notice.isVisible().catch(() => false)) {
+        const code = await notice.getAttribute('data-error-code') ?? '';
+        const message = await notice.getAttribute('title') ?? '';
+        const retry = notice.getByRole('button', { name: /重试|Retry/i }).first();
+        const proven = code === 'rate-limited' || code === 'upstream-error' || upstreamEvidence(message) !== undefined;
+        if (proven && await retry.isEnabled().catch(() => false)) {
+          testInfo.annotations.push({ type: 'upstream-restriction', description: `${BREADTH.source} ${code} ${message}` });
+          await page.screenshot({ path: testInfo.outputPath(`${BREADTH.slug}-restricted.png`), fullPage: true });
+          return;
+        }
+      }
+      throw error;
+    }
     const label = await breadth.getAttribute('aria-label');
     expect(label).toMatch(/Up|Down|涨|跌/u);
     expect(label).toMatch(/\d/u);

@@ -8,8 +8,11 @@
  * @module dsh-invest-provider-ths/host/datasets
  */
 
-import type { DatasetProvider, EgressPort } from 'dsh-invest';
+import { isDay, onlyKeys } from './params.ts';
+import { publicRequests, throttled } from './window.ts';
+import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import { thsLockupProvider } from './lockup.ts';
+import holidays from '../shared/holidays.json' with { type: 'json' };
 import {
   DATASET_LIMIT_MAX,
   DATASET_LIMIT_MIN,
@@ -92,6 +95,7 @@ export interface HotListParams {
  * @throws DatasetError `bad-args`。
  */
 export function paramsOf(params: Readonly<Record<string, unknown>>): HotListParams {
+  onlyKeys(params, ['period', 'limit']);
   const rawLimit = params['limit'];
   const limit = rawLimit === undefined
     ? 50
@@ -158,7 +162,7 @@ export function parseHotList(body: unknown, limit: number): HotListRow[] | undef
     });
     if (rows.length >= limit) break;
   }
-  return rows;
+  return rows.length === 0 && list.length > 0 ? undefined : rows;
 }
 
 /**
@@ -179,7 +183,7 @@ export function parseNorthbound(body: unknown): NorthboundPayload | undefined {
 
   const labels: string[] = [];
   for (const label of time) {
-    if (typeof label !== 'string' || !/^\d{2}:\d{2}$/.test(label)) return undefined;
+    if (typeof label !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(label)) return undefined;
     labels.push(label);
   }
 
@@ -260,31 +264,41 @@ export function parseHotReason(text: string): HotReasonRow[] | undefined {
       ...(market === undefined ? {} : { market }),
     });
   }
-  return rows;
+  return rows.length === 0 && data.length > 0 ? undefined : rows;
 }
 
 export function shanghaiToday(now: number = Date.now()): string {
   return new Date(now + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
-// 涨停池周末按当天请求会得到成功的空列表。只调整默认日，不改显式历史查询。
+const closedDays = new Set(holidays);
+const auctionEndMs = (9 * 60 + 25) * 60_000;
+
+// 北京时间集合竞价结束后才切到当日。只调整默认日，不改显式历史查询。
 export function defaultLimitUpDay(now = Date.now()): string {
+  return tradingDayOnOrBefore(now - auctionEndMs);
+}
+
+export function tradingDayOnOrBefore(now: number): string {
   const date = new Date(shanghaiToday(now));
-  const weekday = date.getUTCDay();
-  if (weekday === 6 || weekday === 0) date.setUTCDate(date.getUTCDate() - (weekday === 6 ? 1 : 2));
-  return date.toISOString().slice(0, 10);
+  for (;;) {
+    const day = date.toISOString().slice(0, 10);
+    if (date.getUTCDay() !== 0 && date.getUTCDay() !== 6 && !closedDays.has(day)) return day;
+    date.setUTCDate(date.getUTCDate() - 1);
+  }
 }
 
 /** `YYYY-MM-DD` → `YYYYMMDD`；写法不对返回 undefined。 */
 function compactDay(value: unknown): string | undefined {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+  if (!isDay(value)) return undefined;
   return value.replaceAll('-', '');
 }
 
 /** `YYYYMMDD`（上游 `data.date`）→ `YYYY-MM-DD`。 */
 function dayOf(value: unknown): string | undefined {
   if (typeof value !== 'string' || !/^\d{8}$/.test(value)) return undefined;
-  return `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`;
+  const day = `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`;
+  return isDay(day) ? day : undefined;
 }
 
 /**
@@ -388,6 +402,7 @@ export function parseLimitUp(body: unknown, limit: number): LimitUpPayload | und
     if (items.length >= limit) break;
   }
 
+  if (items.length === 0 && info.length > 0) return undefined;
   const tradeStatus = recordOf(data['trade_status'])?.['name'];
   return {
     date: day,
@@ -405,32 +420,19 @@ export function hotListUrl(period: 'hour' | 'day'): string {
   return `${HOT_LIST_URL}?stock_type=a&type=${period}&list_type=normal`;
 }
 
-/**
- * 造 dataset 面。
- *
- * 只有一个 dataset；`minIntervalMs` 显式声明与核心地板一致（不声明也会被抬到
- * 同一值，声明出来是为了让 `/datasets` 的投影可读）。
- * @param options - 出站可注入（测试）。
- * @returns dataset 列表。
- */
 export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson']; readonly now?: () => number } = {}): readonly DatasetProvider[] {
-  /**
-   * 出站 + 状态码检查。
-   *
-   * 两个 dataset 共用一条：失败信息里的名字由调用方补，出站端口只在这里出现一次 ——
-   * 否则「有注入走注入、没注入走 ctx」这句话会被抄两遍，抄第二遍时总会漏一处。
-   */
+  const request = publicRequests(options.now ?? (() => Date.now()), options.fetch);
   const fetchBody = async (
-    ctx: { readonly port: EgressPort },
+    ctx: DatasetReadContext,
     url: string,
     what: string,
   ): Promise<unknown> => {
-    let response: { readonly status: number; readonly body: unknown };
+    let response;
     try {
-      response = options.fetch === undefined
-        ? await ctx.port.fetchJson(url, { headers: { 'user-agent': USER_AGENT } })
-        : await options.fetch(url, { headers: { 'user-agent': USER_AGENT } });
+      response = await request(ctx, url, { headers: { 'user-agent': USER_AGENT } });
     } catch (error) {
+      if (throttled(error)) throw new DatasetError('rate-limited', `${what}被限速。`);
+      ctx.signal?.throwIfAborted();
       throw new DatasetError('upstream-error', `${what}请求失败：${error instanceof Error ? error.message : String(error)}`);
     }
     if (response.status < 200 || response.status >= 300) {
@@ -466,6 +468,7 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'];
     description: { zh: '沪股通与深股通分钟序列，单位未核实，深股通数据可能不完整', en: 'Northbound minute series with unverified units and potentially partial Shenzhen coverage' },
     minIntervalMs: DATASET_MIN_INTERVAL_MS,
     async read(ctx) {
+      onlyKeys(ctx.params, []);
       const body = await fetchBody(ctx, NORTHBOUND_URL, '同花顺北向资金');
       const payload = parseNorthbound(body);
       if (payload === undefined) {
@@ -486,6 +489,7 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'];
       limit: { type: 'integer', minimum: DATASET_LIMIT_MIN, maximum: DATASET_LIMIT_MAX, description: '行数，缺省 100' },
     },
     async read(ctx) {
+      onlyKeys(ctx.params, ['date', 'limit']);
       const rawLimit = ctx.params['limit'];
       const limit = rawLimit === undefined
         ? 100
@@ -496,7 +500,7 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'];
       if (limit === undefined) {
         throw new DatasetError('bad-args', `limit 必须是 ${DATASET_LIMIT_MIN}–${DATASET_LIMIT_MAX} 的整数。`);
       }
-      const day = ctx.params['date'] === undefined ? defaultLimitUpDay(Date.now() - (9 * 60 + 25) * 60_000) : ctx.params['date'];
+      const day = ctx.params['date'] === undefined ? defaultLimitUpDay() : ctx.params['date'];
       const compact = compactDay(day);
       if (compact === undefined) throw new DatasetError('bad-args', 'date 必须是 YYYY-MM-DD。');
       const url = `${LIMIT_UP_URL}?page=1&limit=${limit}&field=${LIMIT_UP_FIELDS}`
@@ -523,6 +527,7 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'];
       limit: { type: 'integer', minimum: DATASET_LIMIT_MIN, maximum: DATASET_LIMIT_MAX, description: `行数，缺省 ${DATASET_LIMIT_MAX}（上游一天约 125 只，取前 N）` },
     },
     async read(ctx) {
+      onlyKeys(ctx.params, ['date', 'limit']);
       const rawLimit = ctx.params['limit'];
       const limit = rawLimit === undefined
         ? HOT_REASON_MAX_ROWS
@@ -534,7 +539,7 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'];
         throw new DatasetError('bad-args', `limit 必须是 ${DATASET_LIMIT_MIN}–${DATASET_LIMIT_MAX} 的整数。`);
       }
       const day = ctx.params['date'] === undefined ? shanghaiToday() : ctx.params['date'];
-      if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(day)) {
+      if (!isDay(day)) {
         throw new DatasetError('bad-args', 'date 必须是 YYYY-MM-DD。');
       }
 
@@ -542,14 +547,11 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'];
       let response: { readonly status: number; readonly body: unknown; readonly bytes?: Uint8Array };
       try {
         const init = { binary: true as const, headers: { 'user-agent': USER_AGENT } };
-        response = options.fetch === undefined
-          ? await ctx.port.fetchJson(url, init)
-          : await options.fetch(url, init);
+        response = await request(ctx, url, init);
       } catch (error) {
+        if (throttled(error)) throw new DatasetError('rate-limited', '同花顺强势股被限速。');
+        ctx.signal?.throwIfAborted();
         throw new DatasetError('upstream-error', `同花顺强势股请求失败：${error instanceof Error ? error.message : String(error)}`);
-      }
-      if (response.status === 429) {
-        throw new DatasetError('rate-limited', '同花顺强势股被限速（HTTP 429）。');
       }
       if (response.status < 200 || response.status >= 300) {
         throw new DatasetError('upstream-error', `同花顺强势股返回 HTTP ${response.status}。`);
@@ -566,5 +568,5 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'];
     },
   };
 
-  return [hotList, northbound, limitUp, hotReason, thsLockupProvider(options)];
+  return [hotList, northbound, limitUp, hotReason, thsLockupProvider(options, request)];
 }

@@ -4,6 +4,9 @@
  * @module dsh-invest-provider-eastmoney/host/rankings
  */
 
+import { FeedError } from './errors.ts';
+import { recordOf } from './parse.ts';
+
 /** 首页人气榜的载荷（场景声明只要求 `items` 是数组）。 */
 export interface PopularityItemsPayload {
   readonly items: readonly Readonly<Record<string, unknown>>[];
@@ -12,17 +15,20 @@ export interface PopularityItemsPayload {
 /**
  * `eastmoney:hot-rank` → 首页人气榜的 `items`。
  * @param data - dataset 载荷。
- * @returns 去掉没有 `ticker` 的行后的 `{ items }`。
+ * @returns 保留有效代码和名次的 `{ items }`。原始空榜允许返回空数组。
  */
 export function popularityItemsOf(data: unknown): PopularityItemsPayload {
-  const rows = (data as { rows?: unknown } | null | undefined)?.rows;
-  if (!Array.isArray(rows)) return { items: [] };
+  const payload = recordOf(data);
+  const rows = payload?.rows;
+  if (!Array.isArray(rows)) throw new FeedError('upstream-error', '东财人气榜缺少 rows 数组。');
   const items: Array<Readonly<Record<string, unknown>>> = [];
-  for (const row of rows) {
-    if (typeof row !== 'object' || row === null || Array.isArray(row)) continue;
-    const ticker = (row as Record<string, unknown>)['ticker'];
-    if (typeof ticker !== 'string' || ticker.trim() === '') continue;
-    items.push(row as Record<string, unknown>);
+  for (const raw of rows) {
+    const row = recordOf(raw);
+    if (!row || typeof row.ticker !== 'string' || !/^\d{6}$/.test(row.ticker) || !Number.isFinite(row.rank)) continue;
+    items.push(row);
+  }
+  if (!items.length && (rows.length || (payload?.count !== undefined && payload.count !== 0))) {
+    throw new FeedError('upstream-error', '东财人气榜没有可用的排名。');
   }
   return { items };
 }

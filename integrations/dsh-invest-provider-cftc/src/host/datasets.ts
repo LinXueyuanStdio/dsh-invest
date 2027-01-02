@@ -168,7 +168,10 @@ function numberOf(value: unknown): number | undefined {
 /** `2026-11-17T00:00:00.000` → `2026-11-17`。 */
 function dayOf(value: unknown): string | undefined {
   const text = textOf(value);
-  return text !== undefined && /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : undefined;
+  if (text === undefined || !/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(text)) return undefined;
+  const day = text.slice(0, 10);
+  const parsed = Date.parse(day);
+  return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === day ? day : undefined;
 }
 
 /** 规范化后的参数。 */
@@ -209,8 +212,7 @@ export function paramsOf(params: Readonly<Record<string, unknown>>): CotParams {
     if (typeof rawDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
       throw new DatasetError('bad-args', 'date 必须是 YYYY-MM-DD（报告日，周二）。');
     }
-    const parsed = Date.parse(`${rawDate}T00:00:00Z`);
-    if (Number.isNaN(parsed) || new Date(parsed).toISOString().slice(0, 10) !== rawDate) {
+    if (dayOf(rawDate) === undefined) {
       throw new DatasetError('bad-args', `date 不是合法日期：${rawDate}。`);
     }
   }
@@ -331,7 +333,8 @@ export function parseCot(body: unknown, report: CotReport, limit: number): CotPa
     });
     if (markets.length >= limit) break;
   }
-  return { report, date: latest, markets };
+  // 非空报表缺少该口径的所有持仓列时，不能把旧持仓覆盖成空表。
+  return markets.length === 0 ? undefined : { report, date: latest, markets };
 }
 
 /**

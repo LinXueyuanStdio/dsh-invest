@@ -10,7 +10,15 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-jpx/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-东京证券交易所（JPX）的上市名录与日线。名录来自交易所自己发布的「上場銘柄一覧」，免 Key；日线来自 JPX 的 J-Quants 服务，需要 API Key。
+[日本交易所集团（JPX）](https://www.jpx.co.jp/) 发布东京证券交易所上市名录，并通过 [J-Quants](https://jpx-jquants.com/en) 向个人投资者提供历史行情。本包搜索日股无需密钥，查看日线需要 J-Quants API Key。
+
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-jpx
+```
+
+注册 J-Quants 并选择数据方案，登录[控制台](https://jpx-jquants.com/dashboard/quickstart)，在 **API Keys** 页面签发密钥。在「投资 → 设置 → 提供商配置」中选择东京证交所并保存密钥，或在启动宿主前设置环境变量 `JQUANTS_API_KEY`。可在图表中打开 `jpx:7203` 查看日线。详见 [V2 接入指南](https://jpx-jquants.com/en/spec/quickstart)。
 
 ## 提供什么
 
@@ -21,12 +29,9 @@
 
 标的写法：`jpx:7203`、`7203`、`7203.T`、`jp7203` 都认；代码按四位补零。
 
-## 日线要 Key
+## 日线权限
 
-J-Quants 是 JPX 自己的数据服务，免费档就能用，但：
-
-- 需要注册并把 API Key 配在启动环境的 `JQUANTS_API_KEY` 里；
-- 免费档 **数据延迟 12 周**、每分钟 5 次请求；要看近期行情得用付费档。
+免费档的历史数据延迟 12 周，每分钟最多请求 5 次。查询近期行情前请核对订阅范围。
 
 没有 Key 时目录照常可用，画图会明确报「缺少 JQUANTS_API_KEY」。
 

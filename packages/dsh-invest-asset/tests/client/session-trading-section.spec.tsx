@@ -17,7 +17,8 @@ import { disposeSessionQuotesCache } from '../../src/client/components/session-q
 import { markedPositionOf, positionPnlAt } from '../../src/client/components/session-trading-marks.ts';
 import type { SessionsSelectorLike } from 'dsh-invest/client/service';
 import { disposeExecutorSessionLivePools } from 'dsh-invest/client';
-import { flush, mount } from './helpers/kit.ts';
+import { accountPerformanceOf, accountPerformanceOfAccount } from '../../src/client/components/session-account-performance.ts';
+import { flush, mount, settle } from './helpers/kit.ts';
 
 function row(
   executorSessionId: string,
@@ -1268,5 +1269,125 @@ describe('SessionTradingSection', () => {
     );
     expect(mounted.query('[data-testid="session-trading-panel"]')).toBeNull();
     mounted.unmount();
+  });
+});
+
+describe('会话资产估值', () => {
+  function paper(equity: string | null) {
+    return viewOf({
+      equity: equity ?? '', pnl: '0',
+      accounts: [{ accountId: 'a', mode: 'paper', currency: 'CNY', equity, initialCash: 1000, realizedPnl: '0' }] as unknown as ExecutorSessionView['accounts'],
+    });
+  }
+
+  test('模拟盘按初始资金计算，手续费计入亏损', () => {
+    const view = paper('995');
+    const expected = { equity: 995, pnl: -5, totalReturn: -0.5 };
+    expect(accountPerformanceOf(view, undefined, new Map())).toEqual(expected);
+    expect(accountPerformanceOfAccount(view, undefined, new Map(), 'a')).toEqual(expected);
+  });
+
+  test('权益未知时不推算收益，明确的零权益仍显示全部亏损', () => {
+    const view = paper(null);
+    expect(accountPerformanceOf(view, undefined, new Map())).toBeUndefined();
+    expect(accountPerformanceOfAccount(view, undefined, new Map(), 'a')).toBeUndefined();
+    expect(accountPerformanceOf(paper('0'), undefined, new Map())?.totalReturn).toBe(-100);
+  });
+
+  test('反向持仓的收益率按结算币成本计算，小额浮盈保留精度', async () => {
+    const position = positionOf('BTC/USD:BTC', {
+      instrument: { venue: 'binance', ticker: 'BTC/USD:BTC', market: 'inverse-btc' },
+      qty: '1', avg: '50000', mark: '62500', notional: '100', unrealizedPnl: '0.0004',
+    });
+    const view = viewOf({ positionList: [position] });
+    const live = { ...view, portfolio: { ...view.portfolio, currency: 'BTC' } };
+    const panel = mount(<SessionTradingSection sessionId="inverse" localeSource={createLocaleSource()}
+      listSessions={async () => []} readSessionView={reader(viewOf(), live)} />);
+    try {
+      await settle();
+      const text = panel.query('[data-testid="session-trading-position"]')?.textContent;
+      expect(text).toContain('+20.00% +0.0004 BTC');
+    } finally { panel.unmount(); }
+  });
+
+  test('混币账户缺持仓明细时保留场所浮盈，持仓行用所属账户的币种', async () => {
+    const v = viewOf({
+      accounts: [
+        { accountId: 'other', currency: 'CNY', mode: 'live', equity: '1050', unrealizedPnl: '50' },
+        { accountId: 'paper:account', currency: 'USDT', mode: 'paper', equity: '3000', initialCash: 500 },
+      ] as unknown as ExecutorSessionView['accounts'],
+      positionList: [positionOf()],
+    });
+    const mixed = { ...v, portfolio: { ...v.portfolio, currency: 'mixed', equity: '', unrealizedPnl: '' } };
+    const panel = mount(<SessionTradingSection sessionId="mixed-agent" localeSource={createLocaleSource()}
+      listSessions={async () => []} readSessionView={reader(viewOf(), mixed)} />);
+    try {
+      await settle();
+      expect(panel.query('[data-testid="session-trading-metrics"]')?.textContent).toContain('+50.00 CNY');
+      expect(panel.query('[data-testid="session-trading-position"]')?.textContent).toContain('+2,500.00 USDT');
+    } finally { panel.unmount(); }
+  });
+
+  test('历史补线比新报价晚返回时不能回滚价格和浮盈', async () => {
+    const initial = { ...quoteOf('BTC/USDT', 45_000, 1), spark: undefined };
+    const quotes = liveQuotesOf([initial]);
+    let finish!: (points: { time: number; value: number }[]) => void;
+    const pending = new Promise<{ time: number; value: number }[]>((resolve) => { finish = resolve; });
+    const history = { readLine: vi.fn(() => pending), writeLine: async () => undefined };
+    const panel = mount(<SessionTradingSection sessionId="delayed" localeSource={createLocaleSource()}
+      listSessions={async () => []} readSessionView={reader(viewOf(), viewOf({ positionList: [positionOf()] }))}
+      quotes={quotes.api} history={history} />);
+    try {
+      await settle();
+      expect(history.readLine).toHaveBeenCalled();
+      await flush(() => quotes.publish([quoteOf('BTC/USDT', 48_000, 2)]));
+      await flush(() => finish([{ time: 1, value: 44_000 }, { time: 2, value: 45_000 }]));
+      const text = panel.query('[data-testid="session-trading-position"]')?.textContent;
+      expect(text).toContain('48,000.00');
+      expect(text).toContain('+4,000.00 USDT');
+    } finally { panel.unmount(); }
+  });
+
+  test('低价标的在持仓行和悬浮卡保留小数位', async () => {
+    const position = positionOf('X', { mark: '0.00001234', avg: '0.00001', qty: '1000000', unrealizedPnl: '2.34' });
+    const panel = mount(<>
+      <SessionTradingSection sessionId="micro" localeSource={createLocaleSource()}
+        listSessions={async () => []} readSessionView={reader(viewOf(), viewOf({ positionList: [position] }))} />
+      <PositionHoverContent position={position} quote={undefined} marks={undefined} name="X"
+        t={fallbackTranslate} target={position.instrument} currency="USDT" colorScheme="cn" locale="en" />
+    </>);
+    try {
+      await settle();
+      expect(panel.query('[data-testid="session-trading-position"]')?.textContent).toContain('0.00001234');
+      expect(panel.query('[data-testid="session-trading-position-hover-price"]')?.textContent).toContain('0.00001234');
+    } finally { panel.unmount(); }
+  });
+
+  test('权益分页和持仓标记带面板身份，切换工作区不能复用旧请求', async () => {
+    const requests: { workspace: string | null; session: string | null; limit: string | null }[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname.endsWith('/es_scoped/equity')) {
+        const headers = new Headers(init?.headers);
+        requests.push({ workspace: headers.get('x-dsh-invest-workspace'), session: headers.get('x-dsh-invest-session'),
+          limit: url.searchParams.get('limit') });
+      }
+      const first = url.searchParams.get('limit') === '240' && !url.searchParams.has('before');
+      return new Response(JSON.stringify(first ? { points: [{ at: 5000, equity: 100 }], hasOlder: true } : {}));
+    });
+    const read = reader({ ...viewOf({ positionList: [positionOf()] }), executorSessionId: 'es_scoped' });
+    const list = async () => [row('es_scoped', ['agent-1'])];
+    const page = (cwd: string) => <SessionTradingSection sessionId="agent-1" localeSource={createLocaleSource()}
+      useSessions={(select) => select({ byId: { 'agent-1': { cwd } } })} listSessions={list} readSessionView={read} />;
+    const panel = mount(page('/one'));
+    try {
+      await settle();
+      panel.rerender(page('/two'));
+      await settle();
+      for (const workspace of ['/one', '/two']) {
+        const scoped = requests.filter((request) => request.workspace === workspace && request.session === 'agent-1');
+        expect(scoped.map((request) => request.limit).sort()).toEqual(['1', '240', '240']);
+      }
+    } finally { panel.unmount(); }
   });
 });

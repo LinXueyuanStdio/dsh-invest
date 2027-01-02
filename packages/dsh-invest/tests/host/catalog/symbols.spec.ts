@@ -50,6 +50,19 @@ async function put(store: CatalogStore, venue: string, rows: Input[]) {
 }
 
 describe('SQLite 跨源分组搜索', () => {
+  it('按当前场所找同组成员，跨代码分页，不串同名异地标的', async () => {
+    const { store } = fixture();
+    await put(store, 'first', [{ ticker: '00700' }, { ticker: '00981' }]);
+    await put(store, 'second', [{ ticker: 'hk00700' }]);
+    await put(store, 'us', [{ ticker: '00700' }]);
+    const member = { venue: 'second', market: 'stock', ticker: 'hk00700' };
+    expect(store.searchSymbols({ q: '', member, limit: 1 })).toMatchObject({
+      total: 2, rows: [{ venue: 'first', ticker: '00700', groupKey: 'hk:700' }],
+    });
+    expect(store.searchSymbols({ q: '', member, offset: 1 }).rows).toMatchObject([member]);
+    expect(store.searchSymbols({ q: '', member: { ...member, market: 'spot' } }).total).toBe(0);
+  });
+
   it('最大值按字段跨源聚合，先按来源顺序列组员，按成员行跨页', async () => {
     const { store } = fixture();
     await put(store, 'first', [{ ticker: '00700', name: '腾讯控股' }, { ticker: '00981', marketCap: 50, turnover: 9 }]);

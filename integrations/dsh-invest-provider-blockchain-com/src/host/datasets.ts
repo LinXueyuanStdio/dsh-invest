@@ -303,6 +303,9 @@ export function chainDatasets(
     minIntervalMs: STATS_INTERVAL_MS,
     cacheTtlMs: STATS_INTERVAL_MS,
     async read(ctx) {
+      if (Object.keys(ctx.params).length > 0) {
+        throw new DatasetError('bad-args', 'Blockchain.com 统计快照不接受参数。');
+      }
       const egress = fetchOf(ctx);
       // 两条请求并发：内存池那一条永远不会 reject，所以统计失败时它的结果只是被丢掉。
       const [response, mempoolSize] = await Promise.all([
@@ -371,12 +374,10 @@ export function chainDatasets(
       }
       const payload = parseChart(response.body, params.chart, params.limit);
       if (payload === undefined) {
-        /*
-         * 形状不认识也折 `not-covered`：`chart` 与 `timespan` 都是枚举，走到这里说明
-         * 上游不再按这个形状服务这条序列 —— 与 404 是同一件事，重试没有用。
-         * 代价是上游偶发的坏响应会被当成「不支持」，好在它不会让界面无限重试。
-         */
-        throw new DatasetError('not-covered', `Blockchain.com ${params.chart} 的响应形状不认识，接口可能已变。`);
+        if (recordOf(response.body)?.['status'] === 'not-found') {
+          throw new DatasetError('not-covered', `Blockchain.com 没有 ${params.chart} 的图表。`);
+        }
+        throw new DatasetError('upstream-error', `Blockchain.com ${params.chart} 的响应形状不认识，接口可能已变。`);
       }
       return payload;
     },

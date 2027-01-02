@@ -53,30 +53,38 @@ function actionOf(actions: ReturnType<typeof createAiActions>, name: string) {
 }
 
 describe('Token Plan 动作', () => {
+  it('验证登录、状态、套餐与退出', async () => {
+    const actions = createAiActions(account());
+    const run = (name: string, args = {}) => actionOf(actions, 'token_plan.' + name).run(args);
+    await run('login_2fa', { flowToken: 'fixture', code: '123456' });
+    await run('status');
+    await run('plans');
+    expect(await run('logout')).toMatchObject({ loggedIn: false });
+  });
   it('动作名都有域前缀,且登录/模型/余额/充值齐全', () => {
     const actions = createAiActions(account());
     const names = actions.map((one) => one.name);
-    expect(names.every((name) => name.startsWith('me.token_plan.'))).toBe(true);
+    expect(names.every((name) => name.startsWith('token_plan.'))).toBe(true);
     expect(names).toEqual(expect.arrayContaining([
-      'me.token_plan.login',
-      'me.token_plan.register',
-      'me.token_plan.models',
-      'me.token_plan.balance',
-      'me.token_plan.open_recharge',
-      'me.token_plan.recharge_balance',
+      'token_plan.login',
+      'token_plan.open_registration',
+      'token_plan.models',
+      'token_plan.status',
+      'token_plan.open_recharge',
+      'token_plan.purchase_with_balance',
     ]));
   });
 
   it('登录把用户名密码传给账户面', async () => {
     const fake = account();
     const actions = createAiActions(fake);
-    await actionOf(actions, 'me.token_plan.login').run({ username: 'lin', password: 'secret' });
+    await actionOf(actions, 'token_plan.login').run({ username: 'lin', password: 'secret' });
     expect(fake.login).toHaveBeenCalledWith('lin', 'secret');
   });
 
   it('注册动作只打开网页注册页,不调用账号注册', async () => {
     const fake = account();
-    const result = await actionOf(createAiActions(fake), 'me.token_plan.register').run({});
+    const result = await actionOf(createAiActions(fake), 'token_plan.open_registration').run({});
     expect(result).toEqual({ url: 'https://ai.dsh-invest.com/sign-up', opened: true });
     expect(fake.openRegister).toHaveBeenCalledTimes(1);
     expect(fake.register).not.toHaveBeenCalled();
@@ -86,26 +94,31 @@ describe('Token Plan 动作', () => {
     const fake = account({
       login: vi.fn(async () => ({ ok: true as const, twoFactor: { flowToken: 'flow', methods: ['2fa'] } })),
     });
-    const result = await actionOf(createAiActions(fake), 'me.token_plan.login').run({ username: 'lin', password: 'secret' }) as { twoFactor?: boolean; flowToken?: string };
+    const result = await actionOf(createAiActions(fake), 'token_plan.login').run({ username: 'lin', password: 'secret' }) as { twoFactor?: boolean; flowToken?: string };
     expect(result.twoFactor).toBe(true);
     expect(result.flowToken).toBe('flow');
   });
 
   it('缺参数抛 bad-args;上游失败抛 data-unavailable', async () => {
     const actions = createAiActions(account());
-    await expect(actionOf(actions, 'me.token_plan.login').run({ username: 'lin' })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(actionOf(actions, 'token_plan.login').run({ username: 'lin' })).rejects.toMatchObject({ code: 'bad-args' });
     const failing = account({ login: vi.fn(async () => ({ ok: false as const, code: 'invalid-credentials' })) });
-    await expect(actionOf(createAiActions(failing), 'me.token_plan.login').run({ username: 'lin', password: 'bad' }))
+    await expect(actionOf(createAiActions(failing), 'token_plan.login').run({ username: 'lin', password: 'bad' }))
       .rejects.toMatchObject({ code: 'data-unavailable' });
   });
 
   it('模型/余额/充值入口返回可序列化结果', async () => {
     const fake = account();
     const actions = createAiActions(fake);
-    expect(await actionOf(actions, 'me.token_plan.models').run({})).toEqual({ models: ['a-model'], count: 1 });
-    expect(await actionOf(actions, 'me.token_plan.balance').run({})).toMatchObject({ loggedIn: true });
-    expect(await actionOf(actions, 'me.token_plan.open_recharge').run({})).toMatchObject({ opened: true });
-    expect(await actionOf(actions, 'me.token_plan.recharge_balance').run({ planId: 2 })).toMatchObject({ planId: 2 });
+    expect(await actionOf(actions, 'token_plan.models').run({})).toEqual({ models: ['a-model'], count: 1 });
+    const status = actionOf(actions, 'token_plan.status');
+    expect(await status.run({})).toMatchObject({ loggedIn: true });
+    expect(fake.status).toHaveBeenLastCalledWith({ refresh: false });
+    expect(await status.run({ refresh: true })).toMatchObject({ loggedIn: true });
+    expect(fake.status).toHaveBeenLastCalledWith({ refresh: true });
+    await expect(status.run({ refresh: 'true' })).rejects.toMatchObject({ code: 'bad-args' });
+    expect(await actionOf(actions, 'token_plan.open_recharge').run({})).toMatchObject({ opened: true });
+    expect(await actionOf(actions, 'token_plan.purchase_with_balance').run({ planId: 2 })).toMatchObject({ planId: 2 });
     expect(fake.rechargeBalance).toHaveBeenCalledWith(2);
   });
 });

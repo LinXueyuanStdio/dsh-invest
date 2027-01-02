@@ -14,6 +14,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { compareVersions } from './channels.mjs';
 import { planRelease } from './plan.mjs';
+import { unchangedApps } from './independent-apps.mjs';
 import { capture, isEntry } from './process.mjs';
 import { readWorkspace } from './workspace.mjs';
 
@@ -237,7 +238,7 @@ async function main() {
   }
   const channel = values.channel ?? 'latest';
   const members = await readWorkspace(root);
-  const plan = planRelease(members, { channel });
+  const plan = planRelease(members, { channel, unchanged: unchangedApps(root, members, { channel }) });
   if (plan.failures.length > 0) {
     throw new Error(`发布计划不成立,生成不了包清单:\n${plan.failures.map((one) => `  ✗ ${one}`).join('\n')}`);
   }

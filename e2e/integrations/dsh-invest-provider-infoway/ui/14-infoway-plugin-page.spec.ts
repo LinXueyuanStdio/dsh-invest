@@ -51,7 +51,7 @@ test('Infoway 的插件详情页展示接入说明、外链与设置', async ({ 
   const interval = page.locator('#dsh-invest-infoway-requestIntervalMs');
   await expect(apiKey).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('#dsh-invest-infoway-apiKeyEnv')).toHaveValue('INFOWAY_API_KEY');
-  await expect(interval).toHaveValue('120');
+  await expect(interval).toHaveValue('1100');
   await expect(page.locator('#dsh-invest-infoway-catalogTtlMinutes')).toHaveValue('360');
   const keyState = process.env.INFOWAY_API_KEY?.trim() ? /^(Configured|已配置)$/ : /^(Not configured|未配置)$/;
   await expect(page.getByText(keyState).first()).toBeVisible({ timeout: 10_000 });
@@ -61,7 +61,7 @@ test('Infoway 的插件详情页展示接入说明、外链与设置', async ({ 
   // 保存 → 刷新 → 重开:值真的写进了 profile 的 config(不是只改在内存里)。
   // 登录门会在加载后过一拍才挂上来；它盖住表单时输入框是 inert，先再过一遍宿主门。
   await passModalGates(page);
-  await interval.fill('1100');
+  await interval.fill('900');
   const save = page.getByRole('button', { name: /^(Save|保存)$/ }).first();
   await expect(save).toBeEnabled({ timeout: 10_000 });
   /*
@@ -80,8 +80,8 @@ test('Infoway 的插件详情页展示接入说明、外链与设置', async ({ 
   if (result.error?.code === 'settings/conflict') {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await openInfoway(page);
-    await expect(interval).toHaveValue('120');
-    await interval.fill('1100');
+    await expect(interval).toHaveValue('1100');
+    await interval.fill('900');
     result = await submit();
   }
   expect(result.ok).toBe(true);
@@ -91,6 +91,6 @@ test('Infoway 的插件详情页展示接入说明、外链与设置', async ({ 
   await page.waitForTimeout(2_000);
   await passModalGates(page);
   await openInfoway(page);
-  await expect(interval).toHaveValue('1100', { timeout: 20_000 });
+  await expect(interval).toHaveValue('900', { timeout: 20_000 });
   await page.screenshot({ path: testInfo.outputPath('infoway-plugin-settings-saved.png'), fullPage: true });
 });

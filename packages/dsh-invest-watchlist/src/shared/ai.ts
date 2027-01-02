@@ -316,7 +316,10 @@ export function aiDefinitionHash(metric: WatchlistAiMetric): string {
 }
 
 /** 一次刷新预计的模型调用数(用于批量刷新确认)。 */
-export function aiCallEstimate(column: WatchlistAiColumn, rowCount: number): number {
+export function aiCallEstimate(
+  column: { readonly metrics: readonly Pick<WatchlistAiMetric, 'mode'>[] },
+  rowCount: number,
+): number {
   const rows = Math.min(Math.max(0, rowCount), AI_LIMITS.rows);
   let calls = 0;
   for (const metric of column.metrics) calls += metric.mode === 'group' ? 1 : rows;

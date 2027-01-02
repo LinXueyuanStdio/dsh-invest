@@ -1,5 +1,5 @@
 /**
- * 插件入口：注册一份 venue、十个 dataset 与一张配置卡片；任一块缺席都不该抛。
+ * 插件入口：注册 venue、dataset 与配置卡片；任一块缺席都不该抛。
  *
  * @module tests/index
  */
@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DatasetProvider, ProviderConfigBackend, VenueManifest } from 'dsh-invest';
 import { apply, inject, name } from '../src/index.ts';
+import { portOf } from './helpers.ts';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -38,7 +39,7 @@ function fakeCtx(options: {
     scene: string;
     source: string;
     adapt?: (data: unknown) => unknown;
-    available?: () => boolean | Promise<boolean>;
+    available?: (ctx?: { workspace?: string }) => boolean | Promise<boolean>;
     supports?: (query: { params: unknown }) => boolean | Promise<boolean>;
   }> = [];
   const invest = {
@@ -48,7 +49,7 @@ function fakeCtx(options: {
             scene: string;
             source: string;
             adapt?: (data: unknown) => unknown;
-            available?: () => boolean | Promise<boolean>;
+            available?: (ctx?: { workspace?: string }) => boolean | Promise<boolean>;
             supports?: (query: { params: unknown }) => boolean | Promise<boolean>;
           }) => {
             bindings.push(binding);
@@ -107,12 +108,33 @@ function fakeCtx(options: {
 }
 
 describe('apply', () => {
+  it('跨工作区的交易日历取消后不再出队，其他 dataset 共享首条请求的冷却', async () => {
+    const { ctx, datasets } = fakeCtx({ token: 'test' });
+    apply(ctx as never);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const port = portOf(async () => { await held; return { status: 429, body: null }; });
+    const calendar = datasets.find(d => d.id === 'tushare:trade-calendar')!;
+    const controller = new AbortController();
+    const options = { params: {}, port, signal: controller.signal };
+    const all = Promise.allSettled(Array.from({ length: 26 }, (_, n) =>
+      calendar.read({ ...options, workspace: 'ws' + n })));
+    await vi.waitFor(() => expect(port.calls).toHaveLength(1));
+    controller.abort();
+    release();
+    await all;
+    const heat = datasets.find(d => d.id === 'tushare:a-share-heat')!;
+    await expect(heat.read({ ...options, signal: new AbortController().signal }))
+      .rejects.toMatchObject({ code: 'rate-limited' });
+    expect(port.calls).toHaveLength(1);
+  });
+
   it('插件名是包名，静态 inject 只有 invest', () => {
     expect(name).toBe('dsh-invest-provider-tushare');
     expect(inject).toEqual(['invest']);
   });
 
-  it('注册一份 venue、二十一个 dataset 与一张配置卡片', () => {
+  it('注册三份 venue、23 个 dataset 与一张配置卡片', () => {
     const { ctx, venues, datasets, backends } = fakeCtx();
     apply(ctx as never);
 
@@ -196,6 +218,8 @@ describe('场景自荐', () => {
     vi.stubEnv('TUSHARE_TOKEN', '');
     const missing = fakeCtx({ sceneBinding: true });
     apply(missing.ctx as never);
+    expect(missing.bindings).toHaveLength(15);
+    expect(new Set(missing.bindings.map(b => b.source)).size).toBe(12);
     const board = missing.bindings.find(one => one.scene === 'market:sector-flow');
     expect(board?.source).toBe('tushare:board-flow');
     expect(await board!.available!()).toBe(false);
@@ -263,4 +287,35 @@ describe('场景自荐', () => {
     expect(await lhb!.available!()).toBe(false);
     expect(typeof lhb!.adapt).toBe('function');
   });
+});
+
+it('每条场景绑定按当前工作区检查凭据，不沿用其他工作区的可用性', async () => {
+  vi.stubEnv('TUSHARE_TOKEN', '');
+  try {
+    const { ctx, bindings } = fakeCtx({ sceneBinding: true });
+    Object.assign(ctx.invest, {
+      credentials: { resolve: (_: string, root?: string) => root === '/configured' ? { value: 'fixture' } : undefined },
+    });
+    apply(ctx as never);
+    expect(bindings.length).toBeGreaterThan(0);
+    for (const binding of bindings) {
+      expect(await binding.available!({ workspace: '/configured' })).toBe(true);
+      expect(await binding.available!({ workspace: '/empty' })).toBe(false);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it('龙虎榜与涨停池适配器只接受显式空表，畸形数据留给选源回退', () => {
+  const { ctx, bindings } = fakeCtx({ sceneBinding: true });
+  apply(ctx as never);
+  const boards = bindings.filter(b => b.source === 'tushare:top-list' || b.source === 'tushare:limit-list');
+  expect(boards).toHaveLength(3);
+  for (const { adapt } of boards) {
+    expect(adapt!({ rows: [] })).toEqual({ rows: [] });
+    for (const data of [null, { unrelated: true }, { rows: 'x' }, { rows: [null] }, { rows: [{}] }]) {
+      expect(() => adapt!(data)).toThrow(expect.objectContaining({ code: 'upstream-error' }));
+    }
+  }
 });

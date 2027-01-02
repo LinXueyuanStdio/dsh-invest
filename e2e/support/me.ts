@@ -8,7 +8,7 @@
  */
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import { openChart } from './trading.ts';
+import { ensureRailNav, openChart } from './trading.ts';
 import { dismissStartupGates } from './gates.ts';
 
 export { appUrl } from './env.ts';
@@ -27,6 +27,8 @@ export async function openMe(page: Page): Promise<Locator> {
   await openChart(page);
   // 首启/登录门可能比图表晚挂上来，遮罩会吃掉「我的」这一次点击。
   await dismissStartupGates(page);
+  // 宽档竖栏自动收起后按钮在屏外；先滑出来再点。
+  await ensureRailNav(page);
   const nav = page.locator('.dsh-invest-nav-item[data-nav-id="me"]');
   await expect(nav).toBeVisible({ timeout: 20_000 });
   await nav.click();

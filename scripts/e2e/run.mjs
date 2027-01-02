@@ -25,9 +25,12 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveDshBin } from '../../packages/dsh-invest/scripts/dsh-bin.mjs';
 import { defaultWorkspace, launchCommand, packPlugin, run, startDsh, stopChild, workspacePatch } from './dsh-process.mjs';
+import { loadLocalEnv } from './local-env.mjs';
+import { cacheMode, SUITES } from './suites.mjs';
 import { attachMarketCache } from './market-cache.mjs';
 import { packVersionedWorkbench } from './versioned-packages.mjs';
 import { redactToken } from './redact.mjs';
+import { configureE2eProxy } from './system-proxy.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -35,62 +38,56 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ARTIFACT_KEEP_RUNS = 3;
 const ARTIFACT_BUSY_WINDOW_MS = 10 * 60_000;
 
-/** 读仓库根的 `.env`（已 gitignore）：只把键值放进本次 e2e 的环境，不打印值。 */
-async function loadLocalEnv() {
-  // 需要验证「没有 Token」的分支时，显式关掉 .env 注入，让启动环境决定。
-  if (process.env.DSH_E2E_DISABLE_DOTENV === '1') return [];
-  const envFile = join(ROOT, '.env');
-  let rawEnv;
-  try {
-    rawEnv = await readFile(envFile, 'utf8');
-  } catch {
-    return [];
-  }
-  const loadedKeys = [];
-  for (const rawLine of rawEnv.split(/\r?\n/u)) {
-    const line = rawLine.trim();
-    if (line === '' || line.startsWith('#')) continue;
-    const assignment = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/u.exec(line);
-    if (assignment === null) continue;
-    const key = assignment[1];
-    // e2e 自己的控制变量留给命令行；进程必需变量也不让 .env 误覆盖。
-    if (key.startsWith('DSH_E2E_')) continue;
-    if ([
-      'PATH', 'HOME', 'SHELL', 'USER', 'LOGNAME', 'NODE_OPTIONS', 'LD_PRELOAD',
-      // Windows 上 DSH 用 USERPROFILE 找 home，SystemRoot/COMSPEC 是系统必需项。
-      'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'COMSPEC', 'PATHEXT',
-    ].includes(key)) continue;
-    let value = assignment[2].trim();
-    if ((value.startsWith('"') && value.endsWith('"'))
-      || (value.startsWith("'") && value.endsWith("'"))) {
-      value = value.slice(1, -1);
-    }
-    if (value === '') continue;
-    // 工作区 `.env` 的优先级高于启动环境；空值不覆盖已有值。
-    process.env[key] = value;
-    loadedKeys.push(key);
-  }
-  return loadedKeys;
+// 本地按组运行时也按套件隔离，尤其不能让安装方式不同的故事共用一个 profile。
+const suitePaths = (process.env.DSH_E2E_PATH ?? '').split(',')
+  .map(entry => entry.trim().replaceAll('\\', '/').replace(/^\.\//u, '').replace(/\/+$/u, '')).filter(Boolean);
+// 无筛选时与 e2e:all 共用全量入口。此处已经由上层决定是否构建。
+if (!suitePaths.length && !['GREP', 'PROJECTS', 'INSTALL', 'MARKET_LIVE', 'MARKET_OFFLINE']
+  .some(key => process.env['DSH_E2E_' + key])) {
+  await runAsync(process.execPath, [join(ROOT, 'scripts/e2e/all.mjs'), '--no-build'], { cwd: ROOT });
+  process.exit(0);
 }
-
-// 独立运行安装故事时也要走干净 profile，避免误用普通套件的插件清单。
-const installPath = (process.env.DSH_E2E_PATH ?? '').replaceAll('\\', '/');
-if (!process.env.DSH_E2E_INSTALL && /^e2e\/install(?:\/[^,]*)?$/u.test(installPath)) {
-  process.env.DSH_E2E_INSTALL = 'core';
+const isGroup = path => SUITES.some(s => s.path.startsWith(path + '/'));
+if (suitePaths.some(isGroup) ||
+    (suitePaths.length > 1 && suitePaths.some(path => path.startsWith('e2e/install/')))) {
+  for (const path of suitePaths) {
+    const suites = isGroup(path)
+      ? SUITES.map(s => s.path).filter(entry => entry.startsWith(path + '/'))
+      : [path];
+    for (const suite of suites) {
+      await runAsync(process.execPath, [fileURLToPath(import.meta.url)], {
+        env: { ...process.env, DSH_E2E_PATH: suite },
+      });
+    }
+  }
+  process.exit(0);
+}
+const selected = suite => suitePaths.some(path => path === suite || path.startsWith(suite + '/'));
+for (const suite of SUITES.filter(s => selected(s.path))) {
+  if (suite.env?.DSH_E2E_INSTALL) process.env.DSH_E2E_INSTALL = suite.env.DSH_E2E_INSTALL;
+  if (suite.env?.DSH_E2E_SCRIPTED_MODEL && !process.env.DSH_E2E_SCRIPTED_MODEL) {
+    process.env.DSH_E2E_SCRIPTED_MODEL = suite.env.DSH_E2E_SCRIPTED_MODEL;
+  }
 }
 const marketLive = process.env.DSH_E2E_MARKET_LIVE === '1';
-if (marketLive) {
+const marketOffline = ['1', '429'].includes(process.env.DSH_E2E_MARKET_OFFLINE);
+const marketIsolated = marketLive || marketOffline;
+if (marketIsolated) {
+  if (marketLive && marketOffline) throw new Error('行情离线与公网联调不能同时启用。');
   if (process.env.DSH_E2E_INSTALL && process.env.DSH_E2E_INSTALL !== 'local') {
     throw new Error('行情逐源联调只使用本地插件。');
   }
-  process.env.DSH_E2E_PATH = 'e2e/packages/market/12-live-supply.spec.ts';
+  process.env.DSH_E2E_PATH = marketOffline
+    ? 'e2e/packages/market/13-offline-supply.spec.ts'
+    : ['e2e/packages/market/17-global-details.spec.ts', 'e2e/packages/market/18-global-insights.spec.ts'].includes(process.env.DSH_E2E_PATH)
+      ? process.env.DSH_E2E_PATH : 'e2e/packages/market/12-live-supply.spec.ts';
   process.env.DSH_E2E_PROJECTS = 'main';
 }
 const coreOnly = process.env.DSH_E2E_INSTALL === 'core';
-if (coreOnly && !process.env.DSH_E2E_PATH) process.env.DSH_E2E_PATH = 'e2e/install';
-const loadedEnvKeys = coreOnly ? [] : await loadLocalEnv();
+if (coreOnly && !process.env.DSH_E2E_PATH) process.env.DSH_E2E_PATH = 'e2e/install/core';
+const loadedEnvKeys = coreOnly || marketOffline ? [] : await loadLocalEnv(ROOT);
 // 独立估值套件从没有凭据的干净宿主启动，不影响真实源套件。
-if (process.env.DSH_E2E_PATH === 'e2e/packages/valuation') {
+if (selected('e2e/packages/valuation')) {
   delete process.env.TUSHARE_TOKEN;
   delete process.env.LIXINGER_TOKEN;
 }
@@ -411,21 +408,27 @@ async function startPluginMocks() {
 
 /** 主流程。 */
 async function main() {
+  const proxy = configureE2eProxy({ offline: marketOffline });
   const dshVersion = requireDsh();
   console.info(`[e2e] dsh: ${dshBin} (${dshVersion})`);
-  const prunedRuns = await pruneArtifactRuns();
+  const prunedRuns = marketOffline || process.env.DSH_E2E_REPORT_DIR ? 0 : await pruneArtifactRuns();
   if (prunedRuns > 0) console.info(`[e2e] 已清理 ${prunedRuns} 个旧产物目录（保留最近 ${ARTIFACT_KEEP_RUNS} 次）`);
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-invest-e2e-home-'));
   const installMode = process.env.DSH_E2E_INSTALL || 'local';
   // 行情缓存跨次复用：只接 `invest/cache` 与 `invest/lake`，其余数据仍在临时 HOME。
-  const releaseMarketCache = coreOnly || marketLive ? undefined : await attachMarketCache(dshHome, { root: ROOT, log: (line) => console.info(line) });
+  const mode = coreOnly || marketIsolated ? 'cold' : cacheMode(suitePaths);
+  const releaseMarketCache = await attachMarketCache(dshHome, {
+    root: ROOT, mode, log: (line) => console.info(line),
+  });
+  process.env.DSH_E2E_CACHE_MODE = releaseMarketCache.mode;
+  console.info(`[e2e] 缓存策略 ${mode}，本次 ${releaseMarketCache.mode}`);
   /*
    * 脚本化模型：给「需要 agent」的故事一条不依赖真实凭据的路径。
    * 只替换模型那一层（`DEEPSEEK_BASE_URL` 指到本地），会话、agent loop、
    * invest_action 与订单门都是真的。与真实凭据互斥 —— 有它就不复制凭据。
    */
   let scriptedModel;
-  if (process.env.DSH_E2E_SCRIPTED_MODEL === '1') {
+  if (!marketOffline && process.env.DSH_E2E_SCRIPTED_MODEL === '1') {
     const { startScriptedModel } = await import('../../e2e/fixtures/scripted-model.mjs');
     scriptedModel = await startScriptedModel({ log: (line) => { console.info(line); } });
     process.env.DEEPSEEK_BASE_URL = scriptedModel.url;
@@ -436,7 +439,7 @@ async function main() {
    * 真实模型 e2e 需要宿主的模型凭据。默认**不**复制，保证干净机器/CI 的隔离；
    * 只有显式 `DSH_E2E_REUSE_CREDENTIALS=1` 才把本机凭据放进临时 HOME，退出即删。
    */
-  if (process.env.DSH_E2E_REUSE_CREDENTIALS === '1' && scriptedModel === undefined) {
+  if (!marketOffline && process.env.DSH_E2E_REUSE_CREDENTIALS === '1' && scriptedModel === undefined) {
     try {
       await copyFile(join(homedir(), '.dsh', '.credentials.yaml'), join(dshHome, '.credentials.yaml'));
       console.info('[e2e] 已把本机模型凭据复制到临时 HOME（仅本次运行）');
@@ -457,28 +460,26 @@ async function main() {
   let futuMock;
   let exitCode = 1;
   try {
-    if (!coreOnly && !marketLive) mocks = await startPluginMocks();
+    if (!coreOnly && !marketIsolated) mocks = await startPluginMocks();
     await mkdir(join(workspace, '.dsh', 'invest'), { recursive: true });
     if (!coreOnly) await writeFile(
       join(workspace, '.dsh', 'invest', 'settings.json'),
       `${JSON.stringify({
-        ...(process.env.HTTP_PROXY ?? process.env.http_proxy) === undefined
-          ? {}
-          : { proxy: { enabled: true, url: process.env.HTTP_PROXY ?? process.env.http_proxy } },
-        builtins: marketLive ? [] : [
+        ...(proxy.url ? { proxy: { enabled: true, url: proxy.url } } : {}),
+        builtins: marketIsolated ? [] : [
           {
             id: 'binance',
             label: 'Binance',
             baseUrl: 'https://data-api.binance.vision',
             enabled: true,
-            proxy: { mode: 'none', url: '' },
+            proxy: { mode: 'global', url: '' },
           },
           {
             id: 'hyperliquid',
             label: 'Hyperliquid',
             baseUrl: 'https://api.hyperliquid.xyz',
             enabled: true,
-            proxy: { mode: 'none', url: '' },
+            proxy: { mode: 'global', url: '' },
           },
         ],
       }, null, 2)}\n`,
@@ -542,24 +543,17 @@ async function main() {
      * 带进来。单独跑其它套件时仍按下面的细粒度清单装，免得工作台把没凭据的源也拉进来。
      */
     const docsRun = (process.env.DSH_E2E_PATH ?? '').split(',').some((entry) => entry.trim().includes('e2e/docs'));
-    /*
-     * providers 套件跑的是 `e2e/integrations` 整个目录，它自己的故事就含 tdx 与
-     * kalshi。下面按 provider 目录判断的两个条件只对单跑某个 provider 成立，
-     * 整套 providers 时一个都不匹配 —— 于是 tdx 的湖故事没有 venue、kalshi 的
-     * 交易所下拉没有选项。整套 providers 时这两家都必须装。
-     */
-    const providersSuite = (process.env.DSH_E2E_PATH ?? '')
-      .split(',')
-      .some((entry) => entry.trim().replace(/\\/gu, '/').replace(/\/+$/u, '') === 'e2e/integrations');
     const bundles = [];
-    if (marketLive) {
+    if (marketOffline) {
+      bundles.push(CORE_DIR, HOME_DIR, MARKET_DIR, EASTMONEY_DIR);
+    } else if (marketLive) {
       // 冷启动核对行情页的完整候选集，避免普通套件的替身、跨次缓存和无关交易插件。
       const providers = [
-        'baostock', 'binance', 'cboe', 'chinabond', 'cnindex', 'coingecko', 'coinglass',
-        'eastmoney', 'federal-reserve', 'fmp', 'fortytwo', 'infoway', 'kalshi', 'lixinger',
+        'baostock', 'binance', 'bis', 'cboe', 'cftc', 'finnhub', 'shfe', 'worldbank', 'chinabond', 'chinamoney', 'ecb', 'cnindex', 'coingecko', 'coinglass',
+        'eastmoney', 'federal-reserve', 'fmp', 'fortytwo', 'hkex', 'infoway', 'kalshi', 'lixinger',
         'polymarket', 'sina', 'sse', 'szse', 'tencent-finance', 'ths', 'tushare', 'yahoo',
       ];
-      bundles.push(CORE_DIR, HOME_DIR, MARKET_DIR,
+      bundles.push(CORE_DIR, HOME_DIR, MARKET_DIR, CALENDAR_DIR,
         ...providers.map(id => join(ROOT, 'integrations', 'dsh-invest-provider-' + id)));
     } else if (coreOnly) {
       // 只装发布文件，避免从仓库目录解析到开发依赖或其它工作区包。
@@ -576,7 +570,7 @@ async function main() {
       // 故事里的 tencent:600519 只会得到一行失败。
       bundles.push(CORE_DIR, PINE_DIR, INDICATOR_DIR, TENCENT_DIR);
       bundles.push(join(ROOT, 'packages', 'dsh-invest-executor-context'));
-      if ((process.env.DSH_E2E_PATH ?? '').includes('app-industry-chain')) {
+      if (selected('e2e/apps/dsh-invest-app-industry-chain')) {
         bundles.push(
           ...['jpx', 'twse', 'krx', 'nse'].map((id) => join(ROOT, 'integrations', 'dsh-invest-provider-' + id)),
           join(ROOT, 'integrations', 'dsh-invest-provider-gfex'),
@@ -586,21 +580,26 @@ async function main() {
       }
       // 「世界」页只在跑它自己的套件时安装它依赖的 dataset provider；
       // 其它套件不额外拉 World Bank 的长读，避免拖慢无关故事。
-      if ((process.env.DSH_E2E_PATH ?? '').includes('app-world')) {
+      if (selected('e2e/apps/dsh-invest-app-world')) {
         bundles.push(WORLDBANK_DIR, NATURAL_EARTH_DIR, join(ROOT, 'integrations', 'dsh-invest-provider-chinamoney'), WORLD_APP_DIR);
       }
       // TDX 会作为 A 股日线的候选源参与换源；只在跑它自己的故事时装，别改变其它套件的选源。
-      const wantsTdx = providersSuite
-        || (process.env.DSH_E2E_PATH ?? '').includes('provider-tdx')
+      const wantsTdx = (process.env.DSH_E2E_PATH ?? '').includes('provider-tdx')
         || process.env.DSH_E2E_TDX === '1';
       if (wantsTdx) bundles.push(TDX_DIR);
       // 行情页的预测分类需要三个平台独立供数。
       const marketSuite = (process.env.DSH_E2E_PATH ?? '').includes('packages/market');
-      if (marketSuite || providersSuite || (process.env.DSH_E2E_PATH ?? '').includes('provider-kalshi')) bundles.push(KALSHI_DIR);
+      if (marketSuite || (process.env.DSH_E2E_PATH ?? '').includes('provider-kalshi')) bundles.push(KALSHI_DIR);
       if (marketSuite) bundles.push(
+        ...['cffex', 'shfe', 'ine', 'czce', 'gfex'].map(id => join(ROOT, 'integrations', 'dsh-invest-provider-' + id)),
         join(ROOT, 'integrations', 'dsh-invest-provider-fortytwo'),
+        join(ROOT, 'integrations', 'dsh-invest-provider-cboe'),
         join(ROOT, 'integrations', 'dsh-invest-provider-chinabond'),
+        join(ROOT, 'integrations', 'dsh-invest-provider-federal-reserve'),
+        join(ROOT, 'integrations', 'dsh-invest-provider-ecb'),
+        ...(selected('e2e/apps/dsh-invest-app-world') ? [] : [join(ROOT, 'integrations', 'dsh-invest-provider-chinamoney')]),
       );
+      if (selected('e2e/packages/market')) bundles.push(join(ROOT, 'integrations', 'dsh-invest-provider-hkex'));
       // Binance 是图表故事里的 BINANCE / 交易账户；CCXT 默认用 mock 模块（104 所本地
       // 可点，真实公网烟测用 DSH_E2E_REAL_CCXT=1）；Polymarket 走公开 REST，不要 Key。
       bundles.push(BINANCE_DIR, CCXT_DIR, POLYMARKET_DIR, FMP_DIR);
@@ -611,7 +610,7 @@ async function main() {
         ((process.env.LONGBRIDGE_OAUTH_TOKEN ?? '') !== '' && (process.env.LONGBRIDGE_CLIENT_ID ?? '') !== '')
         || (process.env.LONGBRIDGE_ACCESS_TOKEN ?? '') !== '';
       // 清单测试只核对执行器注册，无需连接账户。
-      if (hasLongbridge || installPath.includes('packages/executor-session')) bundles.push(LONGBRIDGE_DIR);
+      if (hasLongbridge || suitePaths.some(path => path.includes('packages/executor-session'))) bundles.push(LONGBRIDGE_DIR);
       bundles.push(
         // Key 只经启动环境传给宿主，不写进 profile/设置文件。
         TUSHARE_DIR, INFOWAY_DIR,
@@ -643,7 +642,7 @@ async function main() {
     }
     // 覆盖 workspace-controller 的默认 Documents 位置；patch 替换整行 config。
     const patchRows = [workspacePatch(documentsDir)];
-    if (!coreOnly && !marketLive) patchRows.push(
+    if (!coreOnly && !marketIsolated) patchRows.push(
       ...(process.env.DSH_E2E_VIBEN_BASE_URL === undefined || process.env.DSH_E2E_VIBEN_BASE_URL === ''
         ? []
         : [`- id: dsh-invest-provider-viben\n  config:\n    baseUrl: ${JSON.stringify(process.env.DSH_E2E_VIBEN_BASE_URL)}\n    openBrowser: false`]),
@@ -655,8 +654,8 @@ async function main() {
       'utf8',
     );
 
-    if (!coreOnly && !marketLive) {
-      if (process.env.FUTU_E2E !== '1' && (providersSuite || !process.env.DSH_E2E_PATH || process.env.DSH_E2E_PATH.includes('provider-futu'))) {
+    if (!coreOnly && !marketIsolated) {
+      if (process.env.FUTU_E2E !== '1' && (!process.env.DSH_E2E_PATH || process.env.DSH_E2E_PATH.includes('provider-futu'))) {
         const { startMockFutu } = await import('../../e2e/fixtures/mock-futu.mjs');
         futuMock = await startMockFutu();
         process.env.FUTU_OPEND_URL = futuMock.url;
@@ -681,20 +680,14 @@ async function main() {
       // 价格预警故事用确定性假行情源（schedule 包内，生产不注册）。
       process.env.DSH_E2E_PRICE_ALERT = '1';
     }
-    // 只在对应套件的隔离宿主加载公开行情夹具。票据与撮合通过同一条真实的宿主订阅链取盘口。
-    const suites = installPath.split(',').map(path => path.trim());
-    const preloads = [];
-    if (suites.some(path => /^e2e\/packages\/chart(?:\/?$|\/23-pine-backtest-cases)/.test(path))) {
-      preloads.push('fixtures/install-pine-futures.mjs');
-    }
-    if (suites.some(path => /^e2e\/journey(?:\/?$|\/13-workbench-states)/.test(path))) {
-      preloads.push('backtest/public-feed.mjs?journey');
-    }
-    const imports = preloads.map(path => '--import=' + new URL('../../e2e/' + path, import.meta.url).href);
-    dshProcess = startDsh({
-      dshHome, workspace, pnpmDir, root: ROOT,
-      ...(imports.length ? { env: { ...process.env, NODE_OPTIONS: [process.env.NODE_OPTIONS, ...imports].filter(Boolean).join(' ') } } : {}),
-    });
+    // 仅隔离宿主预加载离线夹具；安装工具、Playwright 与普通套件不受影响。
+    const hostEnv = marketOffline ? {
+      ...Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+        /^(?:PATH|PATHEXT|SystemRoot|ComSpec|TEMP|TMP|TMPDIR|LOCALAPPDATA|APPDATA|DSH_BIN|LANG|TZ)$/iu.test(name))),
+      NODE_OPTIONS: '--import=' + new URL('../../e2e/fixtures/offline-market.mjs', import.meta.url).href,
+      DSH_E2E_MARKET_OFFLINE: process.env.DSH_E2E_MARKET_OFFLINE,
+    } : { ...process.env, ...proxy.env };
+    dshProcess = startDsh({ dshHome, workspace, pnpmDir, root: ROOT, env: hostEnv });
     const appUrl = await dshProcess.url;
     console.log(`\n[e2e] DSH: ${redactToken(appUrl)}`);
     console.log(`[e2e] workspace: ${workspace}`);
@@ -703,7 +696,7 @@ async function main() {
     // 只会让退出码与信号更难拿；`playwright.config.ts` 也从仓库根解析，行为一致。
     const playwrightCli = createRequire(join(ROOT, 'package.json')).resolve('@playwright/test/cli');
     const playwrightArgs = [playwrightCli, 'test', '--config', join(ROOT, 'playwright.config.ts')];
-    if (marketLive) playwrightArgs.push('--retries=0', '--trace=off', '--reporter=list');
+    if (marketIsolated) playwrightArgs.push('--retries=0', '--trace=off');
     // 只跑某个目录（CI 的 watchlist workflow 用），不传则跑 e2e/ 下全部故事。
     if (process.env.DSH_E2E_PATH !== undefined && process.env.DSH_E2E_PATH !== '') {
       playwrightArgs.push(...process.env.DSH_E2E_PATH.split(',').map((entry) => entry.trim()).filter(Boolean));
@@ -720,6 +713,7 @@ async function main() {
       cwd: ROOT,
       env: {
         ...process.env,
+        ...proxy.env,
         // 版本安装用例还会在运行中的 profile 里执行 pnpm add，必须与 DSH 使用相同的 store。
         ...(coreOnly || installMode === 'versioned' ? { PATH: env.PATH } : {}),
         ...(coreOnly ? { DSH_E2E_CORE_TARBALL: bundles[0] } : {}),

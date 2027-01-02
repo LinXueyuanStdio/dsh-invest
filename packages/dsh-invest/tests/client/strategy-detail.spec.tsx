@@ -2,7 +2,6 @@ import { describe, expect, test, vi } from 'vitest';
 import { StrategyDetail } from '../../src/client/components/strategy-detail.tsx';
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import type { StrategyView } from '../../src/client/trading-workspace.ts';
-import type { ExecutorSessionSummary } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
 import { choose } from './helpers/strategy-menu.ts';
 import { setUiWorkspace } from '../../src/client/navigation.ts';
@@ -38,12 +37,14 @@ const strategy = {
   id: 'main', slug: 'main', name: 'Main', strategy: entity, accounts, executorSessions: [executorSession], dataProviderIds: ['binance'],
 } as unknown as StrategyView;
 
-const summary = { executorSessionId: 'r1', pnl: 12, pnlPct: 0.24, orders: 3, trades: 2, fees: 0.1, durationMs: 723000 };
+const withMetrics = { ...strategy, executorSessions: [{
+  ...strategy.executorSessions[0]!, status: 'stopped' as const, stoppedAt: 723005,
+  metrics: { pnl: 12, pnlPct: 0.24, orders: 3, trades: 2 },
+}] };
 
 function detail(overrides: {
   strategy?: StrategyView;
   api?: TradingApi;
-  summaries?: Readonly<Record<string, ExecutorSessionSummary>>;
   onOpenExecutorSession?: (executorSessionId: string) => void;
   onOpenJsonlExecutorSession?: (executorSessionId: string, title?: string) => void;
   locale?: string;
@@ -58,15 +59,6 @@ function detail(overrides: {
       onRunStrategy={vi.fn()}
       onBack={vi.fn()}
       api={overrides.api}
-      summaries={overrides.summaries}
-      sessions={(overrides.strategy ?? strategy).executorSessions.map((session) => ({
-        executorSessionId: session.id, createdAt: session.createdAt, lastSeq: 0,
-        title: session.name, status: session.status, strategyId: 'main',
-        ...(session.execution.kind === 'testnet' ? {} : { mode: session.execution.kind }),
-        riskRuleId: session.riskRuleId,
-        ...(session.sessionId === '' ? {} : { sessionIds: [session.sessionId] }),
-        ...(session.startedAt === undefined ? {} : { startedAt: session.startedAt }),
-      }))}
       locale={overrides.locale}
       onRefresh={overrides.onRefresh}
     />,
@@ -123,7 +115,7 @@ describe('StrategyDetail / Runs 表', () => {
   });
 
   test('summary 的 PnL/订单/成交/时长落在对应格子', () => {
-    const view = detail({ summaries: { r1: summary } });
+    const view = detail({ strategy: withMetrics });
     const row = view.query('.dsh-invest-strategy-table > tbody > tr') as HTMLTableRowElement;
     const cell = (col: string): string => row.querySelector(`td[data-col="${col}"]`)?.textContent ?? '';
     expect(cell('pnl')).toContain('+$12.00');
@@ -281,7 +273,7 @@ describe('StrategyDetail / About', () => {
       strategy: { ...strategy, accounts: [], executorSessions: [] } as unknown as StrategyView,
     });
     expect(view.text()).toContain('trading.strategy.noAccounts');
-    expect(view.text()).toContain('trading.sessions.newEmpty');
+    expect(view.text()).toContain('trading.sessions.empty');
     expect(view.queryAll('.dsh-invest-strategy-table thead th')).toHaveLength(11);
     view.unmount();
   });
@@ -573,14 +565,14 @@ describe('StrategyDetail / 导出与菜单焦点', () => {
     const anchors: HTMLAnchorElement[] = [];
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function capture(this: HTMLAnchorElement) { anchors.push(this); });
     try {
-      const view = detail({ locale: 'en', summaries: { r1: summary } });
+      const view = detail({ locale: 'en', strategy: withMetrics });
       await flush(() => { (view.query('[data-testid="detail-export"]') as HTMLButtonElement).click(); });
       expect(anchors).toHaveLength(1);
       expect(anchors[0]!.download).toBe('executorSessions.csv');
       const csv = decodeURIComponent(anchors[0]!.href);
       // 内容就是屏幕上那一行:名字、状态与列值都来自真实投影。
       expect(csv).toContain('Executor Session 1');
-      expect(csv).toContain('trading.session.status.running');
+      expect(csv).toContain('trading.session.status.stopped');
       expect(csv).toContain('$12.00');
       view.unmount();
     } finally {

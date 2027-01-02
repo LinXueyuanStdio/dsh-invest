@@ -66,9 +66,9 @@ describe('HotSectorList', () => {
     }));
   });
 
-  it('没有打开动作时行不可点', () => {
+  it('宿主没有打开动作时只展示行情', () => {
     mounted = mountSectors();
-    expect(mounted.queryAll('.dsh-invest-market-row.is-clickable')).toHaveLength(0);
+    expect(mounted.query('.dsh-invest-market-row.is-clickable')).toBeNull();
   });
 
   it('空载荷给空态', () => {

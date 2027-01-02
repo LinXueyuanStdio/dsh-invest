@@ -20,6 +20,7 @@ export interface TickerTarget extends QuoteTarget {
 /** 一次 ticker 首帧收集的选项。 */
 export interface TickerReadOptions {
   readonly workspace?: string;
+  readonly signal?: AbortSignal;
   /**
    * 这个目标还允不允许 bars 兜底,缺省允许。
    *
@@ -108,6 +109,8 @@ export function createTickerAggregator(options: TickerAggregatorOptions): Ticker
   const timeoutMs = options.timeoutMs ?? 1_500;
   return {
     async read(targets, readOptions = {}) {
+      const { signal } = readOptions;
+      signal?.throwIfAborted();
       const rows: QuoteRow[] = [];
       const missing: QuoteTarget[] = [];
       const asOf = now();
@@ -124,20 +127,23 @@ export function createTickerAggregator(options: TickerAggregatorOptions): Ticker
           const market = target.market ?? options.marketOf?.(target.venue, target.ticker);
           // 兜底也吃结构化市场：消费方不必再从 ticker 形状反推。
           const barsTarget: TickerTarget = market === undefined ? target : { ...target, market };
-          const finish = (row: QuoteRow | undefined): void => {
-            if (settled) return;
+          const cancel = (): void => finish(undefined);
+          const release = (): void => {
             settled = true;
+            signal?.removeEventListener('abort', cancel);
             subscription?.stop();
             if (timer !== undefined) clearTimeout(timer);
+          };
+          const finish = (row: QuoteRow | undefined): void => {
+            if (settled) return;
+            release();
             if (row === undefined) missing.push(target);
             else rows.push(row);
             resolve();
           };
           const fallback = (): void => {
             if (settled) return;
-            settled = true;
-            subscription?.stop();
-            if (timer !== undefined) clearTimeout(timer);
+            release();
             if (options.bars === undefined || readOptions.barsFallback?.(target) === false) {
               missing.push(target);
               resolve();
@@ -148,6 +154,8 @@ export function createTickerAggregator(options: TickerAggregatorOptions): Ticker
               () => { missing.push(target); resolve(); },
             );
           };
+          if (signal?.aborted) return cancel();
+          signal?.addEventListener('abort', cancel, { once: true });
           timer = setTimeout(fallback, timeoutMs);
           const identity = market === undefined ? undefined : marketOfKey(market);
           const family = identity?.family ?? target.family;
@@ -159,6 +167,7 @@ export function createTickerAggregator(options: TickerAggregatorOptions): Ticker
           void options.hub.subscribe(
             target.venue,
             {
+              ...(readOptions.workspace === undefined ? {} : { workspace: readOptions.workspace }),
               series: {
                 venue: target.venue,
                 family,
@@ -172,7 +181,9 @@ export function createTickerAggregator(options: TickerAggregatorOptions): Ticker
               push(payload) {
                 if (settled) return true;
                 try {
-                  finish(rowOf(target, payload as StreamTicker, now()));
+                  const ticker = payload !== null && typeof payload === 'object' && 'payload' in payload
+                    ? payload.payload : payload;
+                  finish(rowOf(target, ticker as StreamTicker, now()));
                 } catch {
                   /* 坏帧等下一帧；超时再兜底。 */
                 }
@@ -192,6 +203,7 @@ export function createTickerAggregator(options: TickerAggregatorOptions): Ticker
       };
 
       await Promise.all(targets.map((target) => one(target)));
+      signal?.throwIfAborted();
       return { rows, asOf, ...(missing.length === 0 ? {} : { missing }) };
     },
   };

@@ -78,6 +78,13 @@ describe('trading api', () => {
     await expect(apiWith({ estimate: { feeBps: 'x', slippageBps: 5 } }).api.estimateBacktest?.({ sources: ['BINANCE'] })).rejects.toThrow('回测估算响应形状不符');
   });
 
+  it('目录和 K 线都按策略选中的市场读取', async () => {
+    const { api, calls } = apiWith({ rows: [], bars: [] });
+    await api.searchSymbols?.({ venues: ['binance'], market: 'linear-usdt' });
+    await api.readBars?.({ venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT', timeframe: '1h', limit: 5 });
+    expect(calls.map(({ url }) => new URL(url, 'http://localhost').searchParams.get('market'))).toEqual(['linear-usdt', 'linear-usdt']);
+  });
+
   it('reads bars from the data route and validates the response', async () => {
     const { api, calls } = apiWith({ bars: [{ time: 1, open: 1, high: 1, low: 1, close: 1 }] });
     await expect(api.readBars?.({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1h', limit: 5 })).resolves.toHaveLength(1);

@@ -14,6 +14,9 @@
  * @module dsh-invest/shared/mux/limits
  */
 
+import { DATASET_CACHE_ENTRY_BYTES } from '../invest/dataset.ts';
+import type { KindId } from './wire.ts';
+
 /** 信封版本。整条 socket 一个；与单条 dataset 的 `schemaVersion` 是两件事。 */
 export const MUX_PROTOCOL = 2;
 
@@ -26,7 +29,7 @@ export const MUX_MAX_MISSED_HEARTBEATS = 2;
 /** 一条连接上同时允许的逻辑订阅数。行情页 20 张卡、图表 16 格都远低于它。 */
 export const MUX_MAX_SUBSCRIPTIONS = 256;
 
-/** 单个下行帧的序列化上限。超了就只关这条订阅，不断连接。 */
+/** 入站帧上限，也是未另行声明的下行帧默认上限。 */
 export const MUX_MAX_FRAME_BYTES = 2 * 1024 * 1024;
 
 /** 控制帧的本地缓冲高水位：超过说明对端根本没在读。 */
@@ -54,6 +57,8 @@ export const MUX_MAX_ATTEMPTS = 5;
 export interface MuxLimits {
   readonly maxSubscriptions: number;
   readonly maxFrameBytes: number;
+  /** 仅覆盖对应 kind 的下行预算，不放宽 WebSocket 入站上限。 */
+  readonly maxFrameBytesByKind?: Readonly<Partial<Record<KindId, number>>>;
   readonly controlHighWaterBytes: number;
   readonly dataHighWaterBytes: number;
   readonly dataFramesPerTick: number;
@@ -64,6 +69,7 @@ export interface MuxLimits {
 export const DEFAULT_MUX_LIMITS: MuxLimits = {
   maxSubscriptions: MUX_MAX_SUBSCRIPTIONS,
   maxFrameBytes: MUX_MAX_FRAME_BYTES,
+  maxFrameBytesByKind: { dataset: DATASET_CACHE_ENTRY_BYTES },
   controlHighWaterBytes: MUX_CONTROL_HIGH_WATER_BYTES,
   dataHighWaterBytes: MUX_DATA_HIGH_WATER_BYTES,
   dataFramesPerTick: MUX_DATA_FRAMES_PER_TICK,

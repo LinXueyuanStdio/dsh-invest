@@ -10,9 +10,17 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-infoway/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-把 [Infoway](https://docs.infoway.io/en-docs/getting-started/quickstart) 的全球多市场行情接进 dsh-invest。
+[Infoway](https://infoway.io/) 提供股票、加密货币、外汇和贵金属行情。本包接入九个市场，可在图表中搜索标的、查看 K 线与盘口，交易仅支持本地模拟。
 
-一个 API Key 覆盖九个市场,每个市场是一个独立 venue(图表里选它、搜它的目录、看它的 K 线):
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-infoway
+```
+
+[注册 Infoway](https://infoway.io/en/create-account) 后，在控制台复制所需套餐对应的 API Key。打开「设置 → 插件 → Infoway」，粘贴密钥并保存，或配置 `INFOWAY_API_KEY`。根据[官方密钥说明](https://docs.infoway.io/en-docs/getting-started/get-your-api-key)，同一账号的不同套餐各有独立密钥。能读取哪些市场取决于当前密钥的权限。
+
+## 市场与代码
 
 | venue | 市场 | ticker 示例 | 上游业务段 | 周期 |
 |---|---|---|---|---|
@@ -66,9 +74,9 @@ paper」的切面不带 adapter。
 
 | 设置 | 默认 | 说明 |
 |---|---|---|
-| API Key | 未配置 | 密码框,写官方凭据域(与「投资 → 设置 → 数据源」同一后端);留空保存表示不改 |
+| API Key | 未配置 | 密码框,写官方凭据域(与「投资 → 设置 → 提供商配置」同一后端);留空保存表示不改 |
 | 凭据引用名 | `INFOWAY_API_KEY` | 值仍由凭据域 / `.env` / 启动环境持有 |
-| 请求间隔(毫秒) | `120` | 免费档设 `1100` 可完全避开 429;付费档保持 120 |
+| 请求间隔(毫秒) | `1100` | 默认按免费档设置，付费档可根据实际每秒额度调低，已有显式设置继续生效 |
 | 目录缓存(分钟) | `360` | `0` 表示每次打开都重新拉目录 |
 
 后三项同时也是 host 半的 `Config` schema(`cordis.patch.yml` 的 `config:` 可设同样三个字段)。
@@ -89,39 +97,23 @@ paper」的切面不带 adapter。
 2. 官方凭据域(`ctx.invest.credentials`,它自己会退到项目 `.env`、主目录 `.env` 与启动环境);
 3. 启动环境(`process.env.INFOWAY_API_KEY`)。
 
-下面两种写法都行,且**改完下一次请求就生效**(不用重启):
-
-```bash
-# 1) .env(仓库根或主目录)
-INFOWAY_API_KEY=你的key
-
-# 2) 导出环境变量
-export INFOWAY_API_KEY=你的key
-```
-
-```
-3) 「投资设置 → 数据源 → Infoway」里填 —— 写进 DSH 官方凭据域
-```
+通过设置页保存的新值在下一次请求时生效。更改进程环境变量后，请重启宿主。
 
 Key 只进请求头 `apiKey`:**不进 URL、不进日志、不进错误消息、不进界面**
 (设置页只显示「已配置」与掩码)。
 
-> ⚠️ 目录与详情的契约里没有 `q.credentials` 参数,所以它们只能走第 2/3 条来源。
-> 「只在某个工作区的连接记录里填了 Key」这种部署,目录与盘口会显示未配置 —— 这是宿主
-> 契约的限制,不是本包的选择。
+目录不读取交易所连接中的密钥。如果能查看 K 线和详情，但搜索目录提示未配置，请在提供商设置或启动环境中配置密钥。
 
 ## 请求频率与退避
 
 Infoway 的 HTTP 额度是**按 Key、所有接口共用一个每秒次数**(免费档 `apiNumPerSec: 1`)。
 
-本包的做法:
+- 九个 venue 与 `infoway:metals` 共用一个客户端。同一个 Key 的请求串行，最多排队 16 项，排队超过 5 秒返回 `rate-limited`。同一 Key 跨进程使用时需在进程间分配额度。
+- HTTP 或业务码 `429` 触发 1–5 秒退避，冷却期间新请求直接返回 `rate-limited`。在途行情请求最多重试 3 次，成功后按配置间隔继续。
+- 金银 dataset 为 `market:metals` 和 `home:ranking:sina.metals` 提供 XAUUSD 与 XAGUSD 两格。按最近两根日线计算涨跌，只给到一格时另一格标为不可用。两次请求共享 7.5 秒预算，限流不重试，取消后停止后续出站。
 
-- 九个 venue 共用**一个上游客户端、一条串行队列**;
-- 请求之间的基线间隔 120 ms(付费档几乎不受影响);
-- 撞到 `429` 时把间隔抬到至少 **1 秒**(最多 5 秒)并重试,最多 3 次;
-- 间隔抬高后不会自己降回来 —— 免费档本来就只有 1 次/秒,降回去只会继续 429。
-
-所以第一次打开一份新目录时可能看到一次约 1 秒的等待,之后目录走 6 小时缓存。
+场景选源和金银读取使用当前工作区的 Key。缺 Key、HTTP 401 或业务码 401 返回 `unconfigured`。
+两个产品都没有足够的日线时返回 `not-covered`。响应缺少行情数组或整页行格式无效时返回 `upstream-error`。
 
 ## 时间戳口径(实现里最容易错的一条)
 

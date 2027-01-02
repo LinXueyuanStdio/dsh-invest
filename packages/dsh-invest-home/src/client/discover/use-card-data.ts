@@ -3,7 +3,7 @@
  *
  * 六条纪律:
  *
- * 1. **只在真的需要时订阅。** 挂载后先等 300ms(一屏 10 张卡同时订阅会在连接建立
+ * 1. **只在真的需要时订阅。** 网格卡片挂载后先等 300ms(一屏 10 张卡同时订阅会在连接建立
  *    瞬间打一串请求);卡片可见(IntersectionObserver)且页面可见才订阅;离开视口、
  *    `active` 为假、scene 变了、组件卸载都退订 —— 滚过去的卡不能继续挂着订阅。
  *    滚动抖动由 store 的 1s 宽限吸收。占位卡没有 scene,一次都不订阅。
@@ -16,7 +16,7 @@
  * 5. **旧数据要自己说出来。** 订阅 `retrying`/`down` 之后画面保留,但同时标
  *    `stale`;没有任何状态帧时,`asOf` 超过 {@link staleAfterMs} 也由本地定时器
  *    翻成 `stale`。别把「断线前最后一帧」冒充成刚取到的行情(spec §8.7/§9.2)。
- * 6. **先吃快照,再等推送。** 页面重开时订阅要从 300ms 防抖之后才开始,而核心的
+ * 6. **先吃快照,再等推送。** 网格重开时订阅要从 300ms 防抖之后才开始,而核心的
  *    缓存里存着上次看到的那一份数据;`ready` 之后先把它画出来(标 `cached`/`stale`),
  *    第一帧到了就覆盖。缓存不是第二条读路径:取数仍然只有推送。
  *
@@ -25,9 +25,13 @@
  * @module dsh-invest-home/client/discover/use-card-data
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import type { HomeCardData, HomeCardResolved } from '../../shared/cards.ts';
+import { HOME_CARD_SCENES } from '../../shared/card-scenes.ts';
+import { NEWS_SCENES } from '../../shared/news.ts';
+
+const cacheValidators = new Map([...HOME_CARD_SCENES, ...NEWS_SCENES].map(scene => [scene.id, scene.validate]));
 
 /** 挂载防抖:首屏一屏内的卡不必在同一毫秒一起订阅。 */
 export const SUBSCRIBE_DEBOUNCE_MS = 300;
@@ -78,6 +82,8 @@ export interface UseCardDataOptions {
   readonly resolved?: HomeCardResolved;
   /** 发现 tab 是否活跃;为假时不订阅并释放已有订阅。 */
   readonly active: boolean;
+  /** 详情页可立即切源，必须在菜单可操作时接住宿主推来的新帧。 */
+  readonly immediate?: boolean;
   /** 观察这个元素是否在视口内;缺省视为在视野内(无 DOM 的探针)。 */
   readonly targetRef?: { readonly current: Element | null };
   /** 超时/上游不可用时消息的语言;缺省中文。 */
@@ -119,7 +125,7 @@ function canonicalParamsOf(params: unknown): string {
 /** 把一帧折成 ready/empty。 */
 function cardDataOf(frame: Frame | undefined): HomeCardData {
   if (frame === undefined || frame.data === null || frame.data === undefined) {
-    return { status: 'empty' };
+    return { status: 'empty', ...(frame?.source === undefined ? {} : { source: frame.source }) };
   }
   const asOf = typeof frame.asOf === 'number' && Number.isFinite(frame.asOf) ? frame.asOf : Date.now();
   return {
@@ -151,6 +157,8 @@ function seedOf(
   let event: unknown;
   try {
     event = data.scene.peek(scene.id, scene.params ?? {});
+    const validate = cacheValidators.get(scene.id);
+    if (validate && event && validate((event as Frame).data) !== true) return undefined;
   } catch {
     return undefined;
   }
@@ -210,7 +218,7 @@ function observeTarget(targetRef: UseCardDataOptions['targetRef']): boolean {
  * @returns 五态数据视图。
  */
 export function useCardData(options: UseCardDataOptions): HomeCardData {
-  const { data, active, targetRef, locale, minIntervalMs } = options;
+  const { data, active, targetRef, locale, minIntervalMs, immediate } = options;
   const target = options.resolved?.via === 'scene' ? options.resolved : undefined;
   const key = target === undefined ? '' : canonicalSceneKey(target);
   const staleAfter = staleAfterMs(minIntervalMs);
@@ -230,33 +238,11 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
    * 用 effect 会先提交一帧旧状态,详情打开的第一帧就可能是「正在读取」。store 里
    * 已有这一帧时直接渲染 ready/empty,没有才回 loading。
    */
-  const [renderedKey, setRenderedKey] = useState(key);
-  if (renderedKey !== key) {
-    setRenderedKey(key);
+  const [rendered, setRendered] = useState({ key, data });
+  if (rendered.key !== key || rendered.data !== data) {
+    setRendered({ key, data });
     setState(seedCard() ?? (target === undefined ? { status: 'static' } : { status: 'loading' }));
   }
-
-  /*
-   * 先吃缓存里的上一份数据，再等推送。页面账本从 IndexedDB 读旧数据是异步的；
-   * `ready` 完成后 `peek` 才有种子。已经在画的实时帧优先，绝不用更旧的快照覆盖它。
-   */
-  useEffect(() => {
-    if (target === undefined) return undefined;
-    let cancelled = false;
-    const apply = (): void => {
-      if (cancelled) return;
-      const current = stateRef.current;
-      if (current.status === 'ready' || current.status === 'empty') return;
-      const seed = seedCard();
-      if (seed === undefined) return;
-      stateRef.current = seed;
-      setState(seed);
-    };
-    // 旧宿主没有持久层：直接按「已就绪」画当前能拿到的种子。
-    if (typeof data.ready === 'function') void data.ready().then(apply, apply);
-    else apply();
-    return () => { cancelled = true; };
-  }, [data, key]);
 
   // 每个 commit 同步一次 ref。放在所有其它 effect 之前:订阅 effect 与 retry 在
   // 同一次 commit 里读到的都是刚提交的值,而不是尚未生效的下一次渲染。
@@ -267,25 +253,60 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
     stateRef.current = state;
   });
 
+  /*
+   * 先吃缓存里的上一份数据，再等推送。页面账本从 IndexedDB 读旧数据是异步的；
+   * `ready` 完成后 `peek` 才有种子。已经在画的实时帧优先，绝不用更旧的快照覆盖它。
+   */
+  useEffect(() => {
+    if (target === undefined || !active) return undefined;
+    let cancelled = false;
+    const apply = (): void => {
+      if (cancelled) return;
+      const current = stateRef.current;
+      if (current.status === 'ready' || current.status === 'empty'
+        || (current.status === 'error' && current.code === 'unconfigured')) return;
+      const seed = seedCard();
+      if (seed === undefined) return;
+      const next = current.status === 'error' && seed.status === 'ready' ? { ...seed, stale: true as const } : seed;
+      stateRef.current = next;
+      setState(next);
+    };
+    // 旧宿主没有持久层：直接按「已就绪」画当前能拿到的种子。
+    try {
+      if (typeof data.ready === 'function') void data.ready().then(apply, apply);
+      else apply();
+    } catch { /* 无持久层时仍可订阅。 */ }
+    return () => { cancelled = true; };
+  }, [data, key, active]);
+
   const [visible, setVisible] = useState<boolean>(() => !observeTarget(targetRef));
   const [docVisible, setDocVisible] = useState<boolean>(readDocumentVisibility);
 
   /** 当前订阅 effect 里重新武装超时的方法;retry 用它给下一帧再等 10s。 */
   const armRef = useRef<(() => void) | undefined>(undefined);
+  const [attempt, setAttempt] = useState(0);
+  const subscribed = useRef(false);
 
   const retry = useCallback((): void => {
     const current = dataTargetRef.current;
     if (current === undefined) return;
-    const loading: HomeCardData = { status: 'loading' };
-    // 先更新 ref:同一 tick 内紧跟的 onStatus('down') 不该把刚点下的重试又判成错误。
-    stateRef.current = loading;
-    setState(loading);
+    // 刷新缓存或过期帧时继续展示已有内容。
+    if (stateRef.current.status !== 'ready') {
+      const loading: HomeCardData = { status: 'loading' };
+      // 先更新 ref:同一 tick 内紧跟的 onStatus('down') 不该把刚点下的重试又判成错误。
+      stateRef.current = loading;
+      setState(loading);
+    }
+    if (!subscribed.current) {
+      setAttempt(n => n + 1);
+      return;
+    }
     armRef.current?.();
     try {
       const api = dataRef.current;
       api.scene.refresh(current.id, current.params ?? {});
     } catch {
-      // 旧 store / 替代实现没有 refresh:保持 loading,用户还能等下一帧。
+      setAttempt(n => n + 1);
     }
   }, []);
 
@@ -359,6 +380,7 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
     }
 
     let off: (() => void) | undefined;
+    let closed = false;
     let debounce: ReturnType<typeof setTimeout> | undefined;
     let watchdog: ReturnType<typeof setTimeout> | undefined;
 
@@ -369,6 +391,7 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
       }
     };
     const fail = (code: string, message: string): void => {
+      if (closed) return;
       clearWatchdog();
       const current = stateRef.current;
       /*
@@ -376,7 +399,8 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
        * 「断线前最后一帧」比「整张卡变成错误」对用户更有用,也和 `onStatus('down')`
        * 对已有数据的处理保持一致。
        */
-      if (current.status === 'ready') {
+      // 缺凭据时必须让出缓存画面，保留订阅等待保存后的新帧。
+      if (current.status === 'ready' && code !== 'unconfigured') {
         if (current.stale !== true) {
           const next: HomeCardData = { ...current, stale: true };
           stateRef.current = next;
@@ -392,7 +416,9 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
       clearWatchdog();
       // 从激活那一刻起算,300ms 防抖也算在 10s 里 —— 否则「打开 10 秒还没有帧」的
       // 判定会被防抖悄悄变成 10.3s。
-      watchdog = setTimeout(() => { fail('no-frame', messageFor('no-frame', localeRef.current)); }, FRAME_TIMEOUT_MS);
+      watchdog = setTimeout(() => {
+        if (stateRef.current.status === 'loading') fail('no-frame', messageFor('no-frame', localeRef.current));
+      }, FRAME_TIMEOUT_MS);
     };
     armRef.current = arm;
     /*
@@ -401,12 +427,15 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
      */
     if (stateRef.current.status !== 'ready' && stateRef.current.status !== 'empty') arm();
 
-    debounce = setTimeout(() => {
+    const subscribe = (): void => {
       try {
         off = data.scene.subscribe(
           current.id,
           current.params ?? {},
           (frame: Frame) => {
+            if (closed) return;
+            const previous = stateRef.current;
+            if (frame.stale && previous.status === 'ready' && frame.asOf < previous.asOf) return;
             clearWatchdog();
             const next = cardDataOf(frame);
             stateRef.current = next;
@@ -417,6 +446,7 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
             fail(detail.code, detail.message);
           },
           (status: DatasetStatus) => {
+            if (closed) return;
             // 只有「还没拿到任何帧」时才把 down 说成错误;已有数据时保留画面。
             const current = stateRef.current;
             if (status === 'down' && current.status === 'loading') {
@@ -435,19 +465,26 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
             }
           },
         );
+        subscribed.current = true;
       } catch (error) {
         const detail = asErrorDetail(error);
         fail('subscribe-failed', detail.message);
       }
-    }, SUBSCRIBE_DEBOUNCE_MS);
+    };
+    if (immediate) subscribe();
+    else debounce = setTimeout(subscribe, SUBSCRIBE_DEBOUNCE_MS);
 
     return () => {
+      closed = true;
+      subscribed.current = false;
       armRef.current = undefined;
       if (debounce !== undefined) clearTimeout(debounce);
       clearWatchdog();
       off?.();
     };
-  }, [data, key, active, visible, docVisible, retry]);
+  }, [data, key, active, visible, docVisible, retry, attempt, immediate]);
 
-  return state;
+  return useMemo(() => state.status === 'ready' && (state.cached || state.stale)
+    ? { ...state, retry }
+    : state, [state, retry]);
 }

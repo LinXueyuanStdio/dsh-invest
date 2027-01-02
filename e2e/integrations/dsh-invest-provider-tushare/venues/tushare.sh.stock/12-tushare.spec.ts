@@ -16,7 +16,7 @@
  * 表示「这个 Token 确实能取数」。否则一条没权限的 Token 会让整个 providers 套件变红,
  * 而那不是代码的问题。
  */
-import { checkUnavailable } from '../../../../support/upstream.ts';
+import { expectUnavailable } from '../../../../support/upstream.ts';
 import { expect, test } from '@playwright/test';
 import { runProviderStory, type ProviderStory } from '../../../../support/provider-story.ts';
 
@@ -65,9 +65,14 @@ test.describe('provider / tushare 分钟线', () => {
       return { status: response.status, code: body.code, message: body.message, count: Array.isArray(bars) ? bars.length : 0 };
     });
     if (result.status === 404 && result.code === 'not-covered' && /没有.*权限|权限不足/.test(result.message ?? '')) {
-      test.skip(true, 'TuShare 明确返回分钟线权限不足');
+      // 权限不足是上游账户状态；产品给出明确的「未覆盖」说明，故事验证到这条说明即可。
+      expect(result.message).toMatch(/没有.*权限|权限不足/);
+      return;
     }
-    if (result.status !== 200) checkUnavailable('TuShare 分钟线', result.status, result);
+    if (result.status !== 200) {
+      expectUnavailable('TuShare 分钟线', result.status, result);
+      return;
+    }
     expect(result.status).toBe(200);
     expect(result.count).toBeGreaterThan(1);
   });

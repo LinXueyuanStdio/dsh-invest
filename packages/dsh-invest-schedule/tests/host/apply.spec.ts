@@ -107,8 +107,8 @@ describe('host apply', () => {
       subscribe: () => () => {},
     });
     expect(host.actions).toEqual(expect.arrayContaining([
-      'me.schedule.event-alert.list', 'me.schedule.event-alert.create', 'me.schedule.event-alert.update',
-      'me.schedule.event-alert.pause', 'me.schedule.event-alert.resume', 'me.schedule.event-alert.run', 'me.schedule.event-alert.lastResult',
+      'schedule.event_alert.list', 'schedule.event_alert.create', 'schedule.event_alert.update',
+      'schedule.event_alert.pause', 'schedule.event_alert.resume', 'schedule.event_alert.run', 'schedule.event_alert.read_history',
     ]));
 
     for (const dispose of host.effects.splice(0).reverse()) dispose();

@@ -182,7 +182,7 @@ export function CryptoTab(props: MarketTabProps): ReactNode {
         retry={retryActionOf(t, state)?.onClick}
       >
         {state.status === 'ready' && state.source === 'binance:top-tickers' && <small>{t('crypto.binanceRanking')}</small>}
-        <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={5} />}>
+        <SectionBody state={state} related={[stats]} t={t} closed={false} skeleton={<SkeletonRows rows={5} />}>
           {(value) => (
             <CoinRows benchmark={stats.status === 'ready' ? stats.value.marketCapChangePct24h : undefined} ranking={module} rows={listOf(value.rows)} t={t} locale={locale} {...(open === undefined ? {} : { onOpenInstrument: open })} />
           )}
@@ -207,7 +207,7 @@ export function CryptoTab(props: MarketTabProps): ReactNode {
           </Section>
         </ModuleTile>
       </ModuleGrid>
-      <RankingLanes prefs={prefs} t={t} lanes={[
+      <RankingLanes prefs={prefs} t={t} localeSource={localeSource} lanes={[
         board('crypto.market-cap', t('crypto.byMarketCap'), 'coin-cap', cap),
         board('crypto.volume', t('crypto.byVolume'), 'coin-volume', volume),
         board('crypto.gainers', t('crypto.gainers'), 'coin-gainers', gainers),

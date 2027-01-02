@@ -1,5 +1,7 @@
 # 08 · 打包、装进 DSH 与验证
 
+- [ ] **P0** 涉及 dataset、scene 或业务消费页面时，附上[强制验收 D1–D9](06-dataset-and-config.md)的逐项结果和证据。
+
 适用：每个包，交付前。这里回答「用户装得上吗、我怎么证明」。
 
 背景与模板见 `<skill_dir>/references/04-package.md` 与
@@ -12,13 +14,12 @@
 - [ ] **P0** `exports["."] = "./lib/index.js"`；有浏览器半时同时有 `"./client"` 与
   `dsh.client.platform = "web"`。
 - [ ] **P0** `dsh.bundle.patch = "./cordis.patch.yml"`。
-- [ ] **P0** `files` 含 `lib/index.js`、`cordis.patch.yml`、`locale/*.json`、
+- [ ] **P0** `files` 含 `lib/index.js`、`cordis.patch.yml`、`locale/*.json`、`icon.svg`、
   README/CHANGELOG/LICENSE/THIRD-PARTY-NOTICES；不含 `*.map`/`src`/`tests`/`scripts`。
 - [ ] **P0** 默认**没有运行期 `dependencies`**（真有上游 SDK / `xlsx` 才写，并改
   `verify-pack` 的断言，见 `<skill_dir>/references/04-package.md` §2/§6）；核心只在
   `peerDependencies` 里用 semver 范围。
-- [ ] **P0** **有 `scripts/verify-pack.mjs`，并且 `check:all` 里有一环 `verify:pack`**。
-  没有它等于放弃「用户装到的内容对不对」这道闸。
+- [ ] **P0** 按目标包脚本验证实际发布内容。模板用 `verify:pack`，已有包核对 `verify` 覆盖面，缺包内容检查时另跑打包预览。
 - [ ] **P1** `engines.node` 与核心一致；`publishConfig`、`repository`、`keywords` 按现有包
   复制。
 - [ ] **P1** `locale/{zh,en}.json` 有插件页标题/说明；缺了会回退包名。
@@ -50,16 +51,20 @@
 
 ## 4 · 测试层
 
-- [ ] **P0** `tests/conformance.spec.ts`：`describeVenue` 的一致性检查全绿（按模板填写的
+- [ ] **P0** 涉及 venue 时，`tests/conformance.spec.ts`：`describeVenue` 的一致性检查全绿（按模板填写的
   循环）。
 - [ ] **P0** `tests/index.spec.ts`：apply 注册/撤销；假 ctx 不抛。
-- [ ] **P0** 切面测试：列序、时区（日线 UTC / 分钟 DST）、空页、分页 tail、limit 夹紧、
+- [ ] **P0** 涉及对应切面时测试：列序、时区（日线 UTC / 分钟 DST）、空页、分页 tail、limit 夹紧、
   错误分类、目录分页与去重；有 `quote` 时再测「未覆盖的目标进 `missing`，不抛整批」。
 - [ ] **P1** 湖（如有）：空页、未收盘不入湖、日历、限速以驱动为准。
 - [ ] **P1** 客户端半（如有）：`entrySeated` 去重、`visible === false` 停轮询。
-- [ ] **P0** 所有网络用 stub `fetchJson`；测试不联网、不读真实凭据。
+- [ ] **P0** 替换实际出站端口（HTTP、TCP 等），测试不联网、不读真实凭据。
+- [ ] **P0** 每个新增行为有正常、合法空值与异常用例。修复缺陷先复现，再断言修复后的返回值、状态和调用次数。
+  记录定向命令、通过数、失败或跳过原因。模板只含注册撤销和 venue 一致性，业务夹具按[测试说明](../08-testing.md)补齐。
 
 ## 5 · 真实页面层
+
+前三项适用于 K 线接入。dataset 页面按 [D5–D9](06-dataset-and-config.md) 验证。
 
 - [ ] **P0** 装进 profile 后，打开投资面板：目录非空 → 在选择器里点中 → 真的发出
   `/router/history`（或 `/data/:venue/bars`）→ HTTP 200。
@@ -75,16 +80,15 @@
 ## 6 · 命令
 
 ```bash
-# 1) 一致性套件（不用接宿主）
-pnpm exec vitest run tests/conformance.spec.ts
+# 1) 只跑本次涉及的测试文件。改动 venue 时包含 tests/conformance.spec.ts
+pnpm exec vitest run <相关测试文件>
 
-# 2) 包内「完成」的判据
-pnpm run check:all
-#   = build → typecheck → node --check lib/index.js → verify:pack → vitest
-#   有客户端半的包在 node --check 之后多一环 verify
+# 2) 在目标包内检查构建和类型
+pnpm run build
+pnpm run typecheck
 
-# 3) 迭代时只跑自己那部分（不要跑全量 test）
-pnpm exec vitest run tests/facets.spec.ts
+# 3) 打包交付时再验证包内容
+pnpm run verify:pack   # 模板。已有包按实际脚本运行，必要时另跑 pnpm pack --dry-run --json
 
 # 4) 装进 profile 后重启 DSH（host 改动必须重启；浏览器半刷新页面即可）
 dsh plugin --profile web add .
@@ -95,8 +99,8 @@ dsh plugin --profile web add .
 
 ## 7 · 文档与发布
 
-- [ ] **P1** `README.md` 写清：源、覆盖市场、周期、复权、凭据（如需，含「哪些面收不到
-  工作区凭据」）、限速、已知限制。
+- [ ] **P0** 按[交付材料](../04-package.md#交付材料)核对包根 `icon.svg`、顶层 `icon` 与实际包内容，检查小尺寸、深浅背景和插件页显示。
+- [ ] **P0** 按 README 完成安装、配置和首次读取，核对实际来源、参数、凭据作用域、额度、限制与故障处理。
 - [ ] **P1** `CHANGELOG.md` 写「用户能感知的行为」而不是文件清单。
 - [ ] **P1** `THIRD-PARTY-NOTICES.md` 列上游数据来源/许可/ToS；公开端点写清「借用」。
 - [ ] **P1** 许可证与包一致（provider 默认 MIT）。

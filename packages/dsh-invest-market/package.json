@@ -2,7 +2,7 @@
   "name": "dsh-invest-market",
   "description": "DSH 插件:行情页(全球资产、A 股指数、涨跌家数、成交额、分时、排行、板块热点) | DSH plugin: a market page (global assets, A-share indices, breadth, turnover, intraday, movers and sectors).",
   "icon": "icon.svg",
-  "version": "0.6.15",
+  "version": "0.6.17",
   "type": "module",
   "license": "MIT",
   "main": "lib/index.js",
@@ -84,11 +84,13 @@
     "build:types": "node scripts/build-types.mjs"
   },
   "peerDependencies": {
-    "dsh-invest": "workspace:^",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.2-rc.1",
+    "dsh-invest": "workspace:^0.22.0 || ^1.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-client-ui-primitives": "0.2.2-rc.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
@@ -103,5 +105,10 @@
   },
   "dependencies": {
     "lucide-react": "^1.94.0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-client-ui-primitives": {
+      "optional": true
+    }
   }
 }

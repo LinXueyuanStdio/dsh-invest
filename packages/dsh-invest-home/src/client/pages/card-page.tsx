@@ -9,12 +9,13 @@
  * @module dsh-invest-home/client/pages/card-page
  */
 
-import { createElement, useMemo, type ComponentType, type ReactNode } from 'react';
+import { useMemo, type ComponentType, type ReactNode } from 'react';
 import type { InvestDataApi, PageRenderProps } from 'dsh-invest/client/service';
 import { HOME_CARD_DETAILS_SLOT } from '../constants.ts';
 import { readComponents, useSlotEntries } from '../slots.ts';
 import type { SlotsLike } from '../types.ts';
 import { useCardData } from '../discover/use-card-data.ts';
+import { useCardSources } from '../discover/scene-sources.tsx';
 import { StatusChip } from '../discover/status-chip.tsx';
 import { useHomeLayout } from '../discover/use-layout.ts';
 import type { HomeCardDetailProps } from '../discover/detail-props.ts';
@@ -57,45 +58,53 @@ export function createHomeCardPage(deps: HomeCardPageDeps): (props: PageRenderPr
       [detailEntries],
     );
     const Detail = details.get(params.cardId);
+    const language = locale === undefined ? {} : { locale };
     const data = useCardData({
       data: deps.data,
       active: true,
+      immediate: true,
       ...(card?.resolved === undefined ? {} : { resolved: card.resolved }),
       ...(card?.minIntervalMs === undefined ? {} : { minIntervalMs: card.minIntervalMs }),
-      ...(locale === undefined ? {} : { locale }),
+      ...language,
     });
+
+    const title = card?.name[locale === 'en' ? 'en' : 'zh'] ?? params.cardId;
+    const { events, menu, badge, setup } = useCardSources(card?.resolved, data, locale, title);
 
     if (card === undefined) {
       // 兼容只带 cardId 的旧调用方:布局还在路上时说「正在读取」,不假装没有这张卡。
       const text = layout.status === 'loading' ? '正在读取详情…' : '暂无详情';
-      return createElement('p', { className: 'dsh-invest-home-page-empty' }, text);
+      return <p className="dsh-invest-home-page-empty">{text}</p>;
     }
     if (Detail === undefined) {
-      return createElement('p', { className: 'dsh-invest-home-page-empty' }, '暂无详情');
+      return <p className="dsh-invest-home-page-empty">暂无详情</p>;
     }
 
-    return createElement('div', { className: 'dsh-invest-home-detail', 'data-card-id': params.cardId },
-      createElement(PageHeader, {
-        title: card.name[locale === 'en' ? 'en' : 'zh'],
-        back,
-        t,
-        actions: createElement(StatusChip, {
-          data,
-          ...(locale === undefined ? {} : { locale }),
-        }),
-        ...(sharedId === undefined ? {} : { layoutId: sharedId }),
-      }),
-      createElement('div', { className: 'dsh-invest-home-detail-body' }, createElement(Detail, {
-        card,
-        data,
-        close: back,
-        openInstrument: (target: HomeOpenTarget, template?: string, name?: string): void => {
-          void deps.openInstrument(target, template, name);
-        },
-        openPage: (pageId: string): void => { void deps.openPage(pageId); },
-        ...(locale === undefined ? {} : { locale }),
-        ...(sessionId === undefined ? {} : { sessionId }),
-        ...(workspace === undefined ? {} : { workspace }),
-      })));
+    return (
+      <div className="dsh-invest-home-detail" data-card-id={params.cardId}>
+        <div className="dsh-invest-home-detail-head" {...(card.resolved && events)}>
+          <PageHeader
+            title={title}
+            back={back}
+            t={t}
+            actions={<>{!setup && <StatusChip data={data} {...language} />}{badge}</>}
+            {...(sharedId === undefined ? {} : { layoutId: sharedId })}
+          />
+          {menu}
+        </div>
+        <div className="dsh-invest-home-detail-body">
+          {setup ?? <Detail
+            card={card}
+            data={data}
+            close={back}
+            openInstrument={(target, template, name) => { void deps.openInstrument(target, template, name); }}
+            openPage={(pageId) => { void deps.openPage(pageId); }}
+            {...language}
+            {...(sessionId === undefined ? {} : { sessionId })}
+            {...(workspace === undefined ? {} : { workspace })}
+          />}
+        </div>
+      </div>
+    );
   };
 }

@@ -4,7 +4,8 @@
  * 只有同一请求可以沿用旧帧。不同国家、指标、年份的失败绝不能折成旧请求的成功。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { InvestDataApi } from 'dsh-invest/client/service';
+import type { DatasetEvent, InvestDataApi } from 'dsh-invest/client/service';
+import { usableFrame } from './frame.ts';
 
 export const FIRST_FRAME_TIMEOUT_MS = 12_000;
 
@@ -19,6 +20,8 @@ export interface DatasetView<T> {
   readonly value?: T;
   readonly identity: string;
   readonly source?: string;
+  readonly version?: number;
+  readonly degraded?: boolean;
   readonly asOf?: number;
   readonly stale: boolean;
   readonly cached: boolean;
@@ -26,23 +29,7 @@ export interface DatasetView<T> {
   readonly retry: () => void;
 }
 
-interface State<T> {
-  status: DatasetView<T>['status'];
-  value?: T;
-  identity: string;
-  source?: string;
-  asOf?: number;
-  stale: boolean;
-  cached: boolean;
-  error?: DatasetErrorView;
-}
-
-interface FrameLike {
-  readonly data: unknown;
-  readonly source?: string;
-  readonly asOf?: number;
-  readonly stale?: true;
-}
+type State<T> = Omit<DatasetView<T>, 'retry'>;
 
 function stableParams(params: unknown): string {
   if (params === undefined || params === null) return '{}';
@@ -74,10 +61,10 @@ function failureOf(error: unknown): DatasetErrorView {
   return { code: 'unknown', message: String(error) };
 }
 
-function frameState<T>(identity: string, frame: FrameLike, cached: boolean): State<T> {
-  if (frame.data == null) return { status: 'empty', identity, stale: false, cached };
+function frameState<T>(identity: string, frame: DatasetEvent, cached: boolean): State<T> {
   return {
-    status: 'ready', identity, value: frame.data as T, asOf: frame.asOf ?? Date.now(),
+    status: 'ready', identity, value: frame.data as T, asOf: frame.asOf,
+    version: frame.version, degraded: frame.degraded,
     source: frame.source, stale: frame.stale === true, cached,
   };
 }
@@ -122,21 +109,22 @@ export function useDataset<T>(
     if (enabled && active) {
       try {
         const frame = scene.peek(id, paramsRef.current);
-        if (frame) return frameState<T>(identity, frame, true);
+        if (frame && usableFrame(id, paramsRef.current, frame)) return frameState<T>(identity, frame, true);
       } catch { /* 缓存不可用时以订阅为准 */ }
     }
     return { status: 'loading', identity, stale: false, cached: false };
   }, [data, scene, id, identity, enabled, active]);
-  const [state, setState] = useState(seed);
-  const current = state.identity === identity ? state : seed;
+  const [state, setState] = useState({ data, scene, view: seed });
+  const current = state.data === data && state.scene === scene && state.view.identity === identity ? state.view : seed;
   const currentRef = useRef(current);
   currentRef.current = current;
 
   useEffect(() => {
     if (!enabled || !active) {
       // 停订期间不能保证时效。保留同一请求的最后一帧供离线浏览，等宿主确认后再恢复。
-      setState(previous => previous.identity === identity && previous.value !== undefined
-        ? { ...previous, stale: true, cached: true } : seed);
+      const previous = currentRef.current;
+      setState({ data, scene, view: previous.value !== undefined
+        ? { ...previous, stale: true, cached: true } : seed });
       return;
     }
     const args = paramsRef.current;
@@ -151,7 +139,7 @@ export function useDataset<T>(
       if (closed) return;
       clearTimeout(timer);
       latest = next;
-      setState(next);
+      setState({ data, scene, view: next });
     };
     const fail = (error: unknown) => {
       update(latest.value !== undefined
@@ -167,21 +155,13 @@ export function useDataset<T>(
         code: 'timeout', message: `scene 在 ${Math.round(timeoutMs / 1000)} 秒内没有发出第一帧`,
       }), timeoutMs);
     }
-    if (latest.value === undefined && data.ready) {
-      void data.ready().then(() => {
-        if (closed || received) return;
-        const event = scene.peek(id, args);
-        if (!event) return;
-        const restored = frameState<T>(identity, event, true);
-        if (latest.status === 'error') {
-          if (restored.value !== undefined) update({ ...restored, stale: true, error: latest.error });
-        } else {
-          update(restored);
-        }
-      }).catch(() => { /* 缓存恢复失败不影响订阅 */ });
-    }
     try {
       off = scene.subscribe(id, args, frame => {
+        if (closed || (frame.stale && latest.asOf !== undefined && frame.asOf < latest.asOf)) return;
+        if (!usableFrame(id, args, frame)) {
+          fail({ code: 'malformed', message: 'Invalid scene frame' });
+          return;
+        }
         received = true;
         update(frameState<T>(identity, frame, false));
       }, fail, status => {
@@ -192,6 +172,18 @@ export function useDataset<T>(
       if (refresh) scene.refresh(id, args);
     } catch (error) {
       fail(error);
+    }
+    // 预热和正式订阅共用句柄，渲染后到订阅前的帧不会再次推送。
+    const restore = () => {
+      if (closed || received || latest.value !== undefined) return;
+      const frame = scene.peek(id, args);
+      if (!frame || !usableFrame(id, args, frame)) return;
+      const restored = frameState<T>(identity, frame, true);
+      update(latest.status === 'error' ? { ...restored, stale: true, error: latest.error } : restored);
+    };
+    try { restore(); } catch { /* 仍可等待持久化恢复 */ }
+    if (!received && latest.value === undefined) {
+      try { void data.ready?.().then(restore).catch(() => {}); } catch { /* 订阅保持有效 */ }
     }
     return () => {
       closed = true;

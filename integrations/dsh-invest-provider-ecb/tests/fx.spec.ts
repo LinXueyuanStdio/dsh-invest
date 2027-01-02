@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EgressPort, HistoryQuery } from 'dsh-invest';
 import { ecbFxCatalogFacet } from '../src/host/fx-catalog.ts';
-import { aggregateRateBars, ecbFxHistoryFacet } from '../src/host/fx-history.ts';
+import { usdCnyRates, aggregateRateBars, ecbFxHistoryFacet } from '../src/host/fx-history.ts';
 import { ecbFxAccepts, ECB_FX_PAIRS } from '../src/shared/fx.ts';
 import { ecbManifests } from '../src/shared/manifest.ts';
 
@@ -149,4 +149,11 @@ describe('周/月聚合', () => {
     expect(monthly[0]?.eventTime).toBe(Date.parse('2026-11-01T00:00:00Z'));
     expect(monthly[0]).toMatchObject({ open: 1, high: 3, low: 1, close: 3 });
   });
+});
+
+it('美元兑人民币仅取共同日期的参考汇率', async () => {
+  const { port, urls } = fakePort({ USD: USD_CSV, CNY: CSV_HEADER + '\nEXR.D.CNY.EUR.SP00.A,2026-11-20,8.4' });
+  const line = await usdCnyRates.read({ port, params: {}, signal: new AbortController().signal } as Parameters<typeof usdCnyRates.read>[0]);
+  expect(line).toEqual({ symbol: 'USDCNY', points: [{ date: '2026-11-20', close: expect.closeTo(7) }] });
+  expect(urls).toHaveLength(2);
 });

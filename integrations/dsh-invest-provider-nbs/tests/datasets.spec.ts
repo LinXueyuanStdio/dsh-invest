@@ -163,3 +163,31 @@ describe('fetchPage', () => {
     await expect(fetchPage(port, NBS_RELEASES_URL, '列表')).rejects.toMatchObject({ code: 'upstream-error' });
   });
 });
+
+it.each(nbsDatasets().map((item) => item.id))('%s 取消后不再请求下一个文件', async (id) => {
+  const controller = new AbortController();
+  const provider = nbsDatasets().find((item) => item.id === id)!;
+  let calls = 0;
+  const port = {
+    async fetchJson() {
+      calls++;
+      controller.abort();
+      return { status: 200, body: '<html>empty</html>' };
+    },
+  } as EgressPort;
+  const signal = controller.signal;
+  await expect(provider.read({ params: {}, port, signal })).rejects.toMatchObject({ name: 'AbortError' });
+  expect(calls).toBe(1);
+});
+
+it.each(nbsDatasets().map((item) => item.id))('%s 收到无关对象应终止查找', async (id) => {
+  const ds = nbsDatasets().find((item) => item.id === id)!;
+  let calls = 0;
+  const port = { async fetchJson() {
+    calls++;
+    return { status: 200, body: { error: true } };
+  } } as EgressPort;
+  await expect(ds.read({ params: {}, port, signal: new AbortController().signal }))
+    .rejects.toMatchObject({ code: 'upstream-error' });
+  expect(calls).toBe(1);
+});

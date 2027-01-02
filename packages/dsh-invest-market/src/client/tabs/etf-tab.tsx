@@ -96,19 +96,21 @@ export function EtfTab(props: MarketTabProps): ReactNode {
 
   return (
     <div className="dsh-invest-market-page">
-      <ModuleGrid columns={5}>
+      <ModuleGrid columns={5} localeSource={localeSource}>
         <ModuleTile prefs={prefs} id="etf.flow" full>
           <EtfDashboard page={props} amount={amount} />
         </ModuleTile>
         {lanes.length === 0 ? null : (
           <ModuleTile id="etf.rankings" scenes={[SCENE_ETF_RANKING]} full
-            order={Math.min(...lanes.map((lane) => prefs.order('etf.' + lane.id)))}>
+            prefs={prefs} members={lanes.map(lane => `etf.${lane.id}` as const)}>
             <Section kind="etf" title={t('section.etf')}>
               {prefs.enabled('etf.amount') && amount.status === 'ready' && (
                 <PeriodReturns page={props} kind="etf" t={t} instruments={listOf(amount.value.rows)
                   .slice(0, 10).map(row => ({ ticker: row.code, name: row.name }))} />
               )}
               <EtfBoard
+                prefs={prefs}
+                localeSource={localeSource}
                 lanes={lanes}
                 locale={locale}
                 t={t}

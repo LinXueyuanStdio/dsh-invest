@@ -711,12 +711,12 @@ describe('display 动作的刷新通知', () => {
     const seen: string[] = [];
     const off = shell.onDisplayApplied((action) => seen.push(action));
 
-    await flush(() => { lastSocket().deliver({ ch: 'evt', topic: 'display', action: 'chart.set_symbol' }); });
-    expect(seen).toEqual(['chart.set_symbol']);
+    await flush(() => { lastSocket().deliver({ ch: 'evt', topic: 'display', action: 'chart.set_instrument' }); });
+    expect(seen).toEqual(['chart.set_instrument']);
 
     off();
     await flush(() => { lastSocket().deliver({ ch: 'evt', topic: 'display', action: 'chart.apply_script' }); });
-    expect(seen).toEqual(['chart.set_symbol']);
+    expect(seen).toEqual(['chart.set_instrument']);
   });
 
   test('单个订阅者抛错不连累其它订阅者', async () => {

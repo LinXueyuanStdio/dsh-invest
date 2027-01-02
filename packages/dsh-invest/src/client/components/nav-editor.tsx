@@ -1,9 +1,8 @@
 /**
  * 自定义导航的弹层：列出全部页面卡片（图标 / 标题 / 说明 / 勾选 / 拖拽手柄）。
  *
- * 形态跟着导航组走：宽面板从**左侧**滑出，窄/矮面板从**底部**滑出。两份布局共用
- * 同一份 DOM，动画只由 `.dsh-invest-app[data-layout]` 选 `@keyframes` —— 不按宽度
- * 分支渲染，也不 remount，所以拖动中的列表不会因为窗口临界点被重置。
+ * 宽屏由宿主 Modal 承载，底栏布局优先使用页面栈。打开时选定容器，拖动中调整
+ * 窗口大小不会重置列表。
  *
  * 拖拽用手柄上的 pointer 事件（触摸与鼠标同一套），并用 `elementFromPoint` 找目标
  * 行；键盘用户可以在手柄上用 ArrowUp / ArrowDown 调整。纯排序函数
@@ -12,8 +11,8 @@
  * @module dsh-invest/client/components/nav-editor
  */
 
+import { PageOrModal } from '../pages/page-or-modal.tsx';
 import {
-  useEffect,
   useId,
   useRef,
   useState,
@@ -34,6 +33,7 @@ export interface NavEditorRow {
 
 /** 入参。 */
 export interface NavEditorProps {
+  readonly narrow?: boolean;
   /** 初始行（完整列表，含隐藏项，按当前顺序）。只在挂载时读取一次。 */
   readonly rows: readonly NavEditorRow[];
   readonly t: Translate;
@@ -99,6 +99,7 @@ function descriptionOf(entry: InvestNavEntry): string | undefined {
  * @returns 遮罩 + 侧/底弹层。
  */
 export function NavEditor({
+  narrow = false,
   rows: initialRows,
   t,
   saving,
@@ -115,33 +116,11 @@ export function NavEditor({
   const [dragging, setDragging] = useState<string | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
-  const titleRef = useRef<HTMLHeadingElement | null>(null);
   const titleId = useId();
   const hintId = useId();
 
   const visibleCount = rows.filter((row) => row.visible).length;
   const canSave = !saving && !unavailable && visibleCount > 0;
-
-  // 打开时把焦点送到标题：读屏会念出对话框名字，鼠标/触摸用户也不会先撞上滚动区。
-  useEffect(() => {
-    /*
-     * 弹层从屏幕外滑入；在动画第一帧聚焦标题会触发浏览器的「把焦点滚进视口」，
-     * 整页会在动画开始前跳一下。preventScroll 把滚动从聚焦里摘掉 —— 弹层自己
-     * 会滑进来，页面不该为它让位。
-     */
-    titleRef.current?.focus({ preventScroll: true });
-  }, []);
-
-  // Esc 关闭。遮罩点击也关闭；两处都只取消本次草稿，不写盘。
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      onCancel();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => { window.removeEventListener('keydown', onKey); };
-  }, [onCancel]);
 
   const toggle = (id: string): void => {
     setRows((current) => current.map((row) => (
@@ -208,19 +187,11 @@ export function NavEditor({
   };
 
   return (
-    /*
-     * 外层是「视口裁剪层」：sheet 从屏幕外滑入时，transform 会把它的盒子伸到
-     * app 外面；绝对定位元素仍会计入**祖先的 scrollable overflow**，滚动容器
-     * 会因此冒出一条滚动条（表现为弹层出现时整页横移几个像素）。这一层
-     * overflow:hidden 把溢出关在自己里面，祖先的滚动高度不变。
-     */
-    <div className="dsh-invest-nav-editor-layer">
-      <div className="dsh-invest-nav-editor-scrim" aria-hidden="true" onClick={onCancel} />
+    <PageOrModal narrow={narrow} title={t('nav.editor.title')} className="dsh-invest-nav-editor-modal" onClose={onCancel}>
       <div
         ref={sheetRef}
         className="dsh-invest-nav-editor-sheet"
-        role="dialog"
-        aria-modal="true"
+        role="region"
         aria-labelledby={titleId}
         aria-describedby={hintId}
         data-dragging={dragging === null ? 'false' : 'true'}
@@ -228,7 +199,7 @@ export function NavEditor({
         <header className="dsh-invest-nav-editor-head">
           <h2
             id={titleId}
-            ref={titleRef}
+            data-modal-autofocus
             className="dsh-invest-nav-editor-title"
             tabIndex={-1}
           >
@@ -319,6 +290,6 @@ export function NavEditor({
           </button>
         </footer>
       </div>
-    </div>
+    </PageOrModal>
   );
 }

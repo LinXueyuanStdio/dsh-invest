@@ -134,9 +134,9 @@ describe('host apply', () => {
 
     expect(host.routes.map((route) => route.path)).toContain('/dsh-invest-ai');
     const names = host.actions.map((action) => action.name);
-    expect(names).toContain('me.token_plan.login');
-    expect(names).toContain('me.token_plan.recharge_balance');
-    expect(host.hints.join('\n')).toContain('me.token_plan.*');
+    expect(names).toContain('token_plan.login');
+    expect(names).toContain('token_plan.purchase_with_balance');
+    expect(host.hints.join('\n')).toContain('token_plan.*');
     expect(host.adapters).toHaveLength(1);
     expect(host.adapters[0]?.providers).toEqual(['dsh-invest-ai']);
 

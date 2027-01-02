@@ -170,14 +170,16 @@ function itemOf(block: string, now: number): RssItem | undefined {
 export function parseRssFeed(xml: string, now: number): ParsedRss | undefined {
   const text = xml.trim();
   if (text === '') return undefined;
-  // 不是 RSS/Atom/RDF 的响应（JSON、纯文本、HTML 错误页）不是「空 feed」。
-  if (!/<(?:rss|feed|rdf:RDF)\b/i.test(text)) return undefined;
+  // 只解析 RSS 的 item，拒绝截断的频道和不支持的 Atom 响应。
+  if (!/<(?:rss|rdf:RDF)\b/i.test(text) || !/<\/(?:rss|rdf:RDF)\s*>/i.test(text)
+    || !/<channel\b/i.test(text) || !/<\/channel\s*>|<channel\b[^>]*\/>/i.test(text)) return undefined;
 
   const items: RssItem[] = [];
   for (const block of itemsOf(text)) {
     const item = itemOf(block, now);
     if (item !== undefined) items.push(item);
   }
+  if (items.length === 0 && /<item\b/i.test(text)) return undefined;
 
   return {
     items,

@@ -30,6 +30,14 @@ describe('stretchColumnsToWidth', () => {
   });
 });
 
+it('窄面板放得下用户勾选的标签列时保留它', () => {
+  const name = column('name', 152);
+  const source = column('dsh-invest-watchlist:source', 100);
+  const settle = column('dsh-invest-watchlist:settle', 96);
+  expect(fitColumnsToWidth([name, source, settle], 260)).toEqual([name, source]);
+  expect(fitColumnsToWidth([name, settle, source], 350)).toEqual([name, settle, source]);
+});
+
 it('按实际列宽保留走势，窄屏让出成交额，宽度足够后再显示', () => {
   const columns = [column('name', 152), column('price', 92), column('amount', 92), column('spark', 84)];
   expect(fitColumnsToWidth(columns, 390).map((one) => one.contribution.id)).toEqual(['name', 'price', 'spark']);

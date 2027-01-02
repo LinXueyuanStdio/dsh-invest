@@ -140,6 +140,7 @@ export const DICT_ZH = {
   'globe.updatePending': '正在换用 {name}…',
   'globe.empty': '这个指标没有可用于着色的国家数据',
   'globe.error': '指标横截面读取失败',
+  'globe.unconfigured': '尚未配置指标数据源',
   'globe.retry': '重试',
   'globe.stale': '显示上次读取的值',
   'globe.noData': '这个指标暂无数据',

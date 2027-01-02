@@ -21,6 +21,7 @@ import type {
 } from 'dsh-invest/client/service';
 import { createElement } from 'react';
 import type { Translate } from './i18n.ts';
+import { instrumentTagsOf, TAG_COLUMNS, type TagColumn } from './instrument-tags.ts';
 import { displayNameOf, quoteStatusKey, quoteStatusOf } from './query.ts';
 
 /** 列的允许宽度(与核心解析一致)。 */
@@ -39,15 +40,16 @@ const BUILT_IN_PREFIX = 'dsh-invest-watchlist:';
 /** 内建列的短名(视图/排序里仍用它,兼容旧文档)。 */
 export const BUILT_IN_KINDS = [
   'name',
+  'spark',
   'price',
   'amount',
   'pct',
-  'spark',
   'chg',
   'turnover',
   'vr',
   'status',
   'funding',
+  ...TAG_COLUMNS,
 ] as const;
 
 /**
@@ -76,6 +78,11 @@ export function isBuiltInColumnId(id: string): boolean {
   return !id.includes(':') || id.startsWith(BUILT_IN_PREFIX);
 }
 
+/** 名称列始终显示，顺序和宽度仍由视图控制。 */
+export function isNameColumn(id: string): boolean {
+  return id === 'name' || id === `${BUILT_IN_PREFIX}name`;
+}
+
 /**
  * 默认隐藏的内建列。
  *
@@ -86,7 +93,13 @@ export function isBuiltInColumnId(id: string): boolean {
  * 资金费率同理,而且更彻底:它只存在于永续合约,现货/股票/A 股每一行都会是 `—`。
  * 想看的市场在列菜单里打开它(显隐只由这份视图决定,不按宽度自动裁)。
  */
-const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set(['pct', 'chg', 'turnover', 'vr', 'funding']);
+const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set([
+  'pct', 'chg', 'turnover', 'vr', 'funding', 'exchange', 'board', 'settle', 'tradeType',
+]);
+
+export const TAG_WIDTHS: Record<TagColumn, number> = {
+  source: 100, exchange: 88, board: 76, settle: 96, tradeType: 96,
+};
 
 /**
  * 一列的默认显隐(没有 `view` 条目时)。注入列默认隐藏,由用户在列菜单里打开。
@@ -153,7 +166,7 @@ export { textOf as columnTitle };
  * `t` 是**取翻译函数的函数**:列在 `apply` 时注册一次,而语言可能在之后切换 ——
  * 所以 title 写成 thunk,每次读当前语言。
  * @param t - 取当前翻译函数。
- * @returns 10 个内建列。
+ * @returns 内建列。
  */
 export function builtInColumns(t: () => Translate): WatchlistColumnContribution[] {
   /** 内建列的 cell 只给非表格消费者(详情/测试)用;Grid 用 formatter。 */
@@ -184,21 +197,26 @@ export function builtInColumns(t: () => Translate): WatchlistColumnContribution[
       category: 'symbol',
       cell: ({ item, quote }) => displayNameOf(item, quote).name,
     },
+    cellText('spark', () => '', 84, 'right', ['spark'], 'trend'),
     // 价格列合并了涨幅:订阅必须同时请求 pct,否则价格格读不到涨跌幅。
     cellText('price', ({ quote }) => (quote === undefined ? '—' : quote.price.toFixed(2)), 92, 'right', ['price', 'pct'], undefined, 'column.quote'),
     cellText('amount', ({ quote }) => (quote?.amount === undefined ? '—' : String(quote.amount)), 92, 'right', ['amount']),
     cellText('pct', ({ quote }) => (quote === undefined ? '—' : `${quote.pct.toFixed(2)}%`), 72, 'right', ['pct']),
-    cellText('spark', () => '', 84, 'right', ['spark'], 'trend'),
     cellText('chg', ({ quote }) => (quote === undefined ? '—' : quote.chg.toFixed(2)), 80, 'right', ['chg']),
     cellText('turnover', ({ quote }) => (quote?.turnover === undefined ? '—' : `${quote.turnover.toFixed(2)}%`), 72, 'right', ['turnover']),
     cellText('vr', ({ quote }) => (quote?.vr === undefined ? '—' : quote.vr.toFixed(2)), 68, 'right', ['vr']),
     // 状态词由 `quoteStatusOf` 一个判据给出:这里只把状态翻成当前语言。
     cellText('status', ({ quote }) => t()(quoteStatusKey(quoteStatusOf(quote, Date.now()))), 56, 'left', undefined, 'status'),
     /*
-     * 资金费率排在最后:它是只在永续合约上存在的派生量,默认隐藏(见
+     * 资金费率是只在永续合约上存在的派生量,默认隐藏(见
      * HIDDEN_BY_DEFAULT)。宽度按 `-0.0100%` 这类最长文本留够。
      */
     cellText('funding', ({ quote }) => (quote?.funding === undefined ? '—' : `${quote.funding.toFixed(2)}%`), 84, 'right', ['funding']),
+    ...TAG_COLUMNS.map((key) => cellText(
+      key,
+      ({ item, quote }) => instrumentTagsOf(item, displayNameOf(item, quote), t())[key]?.label ?? '—',
+      TAG_WIDTHS[key], 'left', undefined, 'symbol',
+    )),
   ];
 }
 
@@ -296,7 +314,7 @@ export function resolveColumns(
       return {
         contribution,
         width: clampWidth(entry?.width ?? contribution.width),
-        visible: entry?.visible ?? visibleByDefault(contribution.id),
+        visible: isNameColumn(contribution.id) || (entry?.visible ?? visibleByDefault(contribution.id)),
         order: entry?.order ?? 1000 + index,
       };
     })
@@ -342,7 +360,7 @@ export function withColumnVisibility(
 ): WatchlistView {
   const next = columns.map((column) => ({
     ...column,
-    visible: column.contribution.id === id ? visible : column.visible,
+    visible: column.contribution.id === id ? isNameColumn(id) || visible : column.visible,
   }));
   return {
     sort: view?.sort ?? { key: 'order', dir: 'asc' },

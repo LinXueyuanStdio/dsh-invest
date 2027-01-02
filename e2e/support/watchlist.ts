@@ -13,7 +13,7 @@
  */
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import { openChart } from './trading.ts';
+import { ensureRailNav, openChart } from './trading.ts';
 
 export { appUrl } from './env.ts';
 export { dismissStartupGates as passStartupGates } from './gates.ts';
@@ -158,13 +158,11 @@ export async function clickRowAt(page: Page, panel: Locator, index: number): Pro
   const raw = await table.getAttribute('data-grid');
   if (raw === null) throw new Error('自选表没有 data-grid');
   const { rowHeight } = JSON.parse(raw) as GridLayout;
-  await page.mouse.click(box.x + 60, box.y + HEADER_HEIGHT + index * rowHeight + rowHeight / 2);
   /*
-   * 表格的键盘处理器挂在 Glide 的 canvas 上，而 Glide 是在下一帧的
-   * requestAnimationFrame 里才 focus 它。点完就按键（如 Delete）在慢机器上会
-   * 落到 body，删除确认框永远不出现 —— 等焦点真的到了再交给调用方。
+   * 点行可能同时打开标的详情：焦点会跟着详情里的图/按钮走，不能把它当成
+   * 「点击失败」。需要键盘操作的下游用例自己在点击后确认焦点。
    */
-  await expect(canvas).toBeFocused();
+  await page.mouse.click(box.x + 60, box.y + HEADER_HEIGHT + index * rowHeight + rowHeight / 2);
 }
 
 /** 点一行（按文本找行号后落到 canvas 上）。 */
@@ -271,9 +269,9 @@ export async function cellColors(page: Page, columnId: string, row: number): Pro
  * 从「点 tab 条上的自选股」变成了「点导航组」。
  */
 export async function openWatchlist(page: Page): Promise<Locator> {
-  // 必须在首次导航之前装:源表是页面启动时读的,晚了只能吃到失败缓存。
-  await stubSources(page);
   await openChart(page);
+  // 宽档竖栏自动收起后按钮仍在 DOM 里，但坐标在屏幕外；点击前先滑出来。
+  await ensureRailNav(page);
   // 宿主的弹窗遮罩会盖住导航（首跑向导/公告）；先关掉再点。
   const mask = page.locator('[role="presentation"] [aria-hidden="true"]').first();
   if (await mask.isVisible().catch(() => false)) {
@@ -350,62 +348,29 @@ export function quoteKeyOf(venue: string, ticker: string, market?: string): stri
   return `${venue.trim().toLowerCase()}\u0000${(market ?? '').trim().toLowerCase()}\u0000${ticker.trim()}`;
 }
 
-/** 已经装过 `/sources` 替身的页面。 */
-const stubbedSources = new WeakSet<Page>();
-
 /**
- * 给 `/sources` 兜一份最小数据源表。
- *
- * 宿主启动时一次投影全部 provider,任何一个抛错整条 `/sources` 就是 500;
- * 这条链只会让「添加标的」弹窗说“数据源读取失败”。手动入口只需要 binance /
- * tencent 的 venue 声明，兜底不改变被测行为。
- */
-export async function stubSources(page: Page): Promise<void> {
-  if (stubbedSources.has(page)) return;
-  stubbedSources.add(page);
-  await page.route('**/dsh-invest/sources*', async (route) => {
-    if (route.request().method() !== 'GET') {
-      await route.continue();
-      return;
-    }
-    // 真的源表能读到就原样放行；宿主启动期一个 provider 抛错时再兜底。
-    const response = await route.fetch();
-    if (response.ok()) {
-      await route.fulfill({ response });
-      return;
-    }
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        sources: [
-          { id: 'binance', label: { zh: '币安', en: 'Binance' }, order: 0, venue: { capabilities: { enumerate: true, stream: true, symbolInfo: true } } },
-          { id: 'tencent', label: { zh: '腾讯自选股', en: 'Tencent' }, order: 1, venue: { capabilities: { enumerate: true, stream: false, symbolInfo: true } } },
-          { id: 'eastmoney.sh.etf', label: { zh: '东财沪市 ETF', en: 'Eastmoney SH ETF' }, order: 2, venue: { capabilities: { enumerate: true, stream: false, symbolInfo: true } } },
-        ],
-      }),
-    });
-  });
-}
-
-/**
- * 通过「Add by symbol」手动输入加入一只票，并等到读屏表出现这一行。
+ * 在搜索框指定数据源添加一只票，并等到读屏表出现这一行。
  *
  * 只等「这一行在了」；价格由需要的调用方自己等（行情是公网，不该把加入动作
  * 变成网络依赖）。行按 `match` 找（默认按 ticker）；A 股行不一定带着 ticker
  * 文本，传 `/600519|贵州茅台/` 这类名字或代码都能命中。
  */
 export async function addSymbol(page: Page, symbol: string, match?: RegExp): Promise<void> {
-  await stubSources(page);
   const panel = surface(page);
   await panel.getByTestId('batch-add-button').click();
   const dialog = page.getByTestId('batch-dialog');
   await expect(dialog).toBeVisible();
-  // 手动输入行要等 /sources 到达才渲染；它就是目录不可用时的确定性入口。
-  const input = dialog.getByTestId('batch-manual-input');
+  const input = dialog.getByTestId('batch-input');
   await expect(input).toBeVisible({ timeout: 20_000 });
   const instrumentId = symbol.includes(':') ? symbol : `binance:${symbol}`;
-  await input.fill(instrumentId);
+  // 0.22 之前的手动添加有独立的 `venue:ticker` 输入框；镜像故事装的是已发布版本，
+  // 两种弹窗都要能填。新版本把这一行合并进了主搜索框。
+  const manualInput = dialog.getByTestId('batch-manual-input');
+  if (await manualInput.count() > 0) {
+    await manualInput.fill(instrumentId);
+  } else {
+    await input.fill(instrumentId);
+  }
   await dialog.getByTestId('batch-manual-add').click();
   const ticker = instrumentId.slice(instrumentId.indexOf(':') + 1);
   await expect(rowOf(page, match ?? ticker)).toContainText(match === undefined ? ticker : /./, { timeout: 20_000 });
@@ -465,6 +430,27 @@ export async function restorePreferences(page: Page, options: { languageOnly?: b
   } catch {
     // 恢复失败不应盖住断言错误本身。
   }
+}
+
+/**
+ * 把宿主界面切到中文。
+ *
+ * 干净 profile 的宿主界面是英文；`test.use({ locale: 'zh-CN' })` 只改浏览器
+ * locale，不会改宿主语言。断言中文文案的故事必须先显式切宿主语言，并在
+ * finally 里用 {@link restorePreferences} 切回英文，避免影响同一 profile 的后续用例。
+ */
+export async function useChinese(page: Page): Promise<void> {
+  await openSettings(page);
+  const dialog = page.getByRole('dialog');
+  // 对话框先挂载，语言按钮稍后才出现。先等它就绪，再判断是否需要切换。
+  await dialog.getByRole('button', { name: /中文|英语|English/ }).first().waitFor({ state: 'visible', timeout: 10_000 });
+  const english = dialog.getByRole('button', { name: /英语|English/ }).first();
+  if (await english.count() > 0) {
+    await english.click();
+    await page.getByText('中文', { exact: true }).first().click();
+  }
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
 /** 读当前自选文档（宿主已落盘的那一份）。 */

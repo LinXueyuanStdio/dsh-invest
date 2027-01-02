@@ -37,22 +37,21 @@ pnpm dev:web                                       # 重启 dsh web
 | 工作区 | `<workspace>/.dsh/invest/watchlist.json` |
 | 全局 | `$DSH_HOME/invest/watchlist.json` |
 
-- 形状 `{ schemaVersion: 2, revision, createdAt, updatedAt, groups[], items[], labels?, view? }`；
-  v1 会迁移，`>2` 返回 `not-implemented` 且**不写入**。
-- `items[]` 是 **membership**（`id / instrumentId / groupId / order / addedAt`，可选
-  `provider / market / pinned / note / tags`）。同一只票可以在多个组；同一
-  `(groupId, instrumentId)` 唯一。`provider` 是加入时的行情来源 id，`market` 是规范
-  市场键（`spot` / `linear-usdt` / …）：同一 venue 的现货与永续可能共用 ticker，读取
-  行情时用存下来的市场键，不再从 ticker 猜；旧文档没有这两个字段时按
-  `instrumentId` 的前缀兜底。
+- 文件结构为 `{ schemaVersion: 3, revision, createdAt, updatedAt, groups[], items[], view? }`。
+  核心首次读取有效的 v2 主文件时，先在同目录备份原文件为 **`watchlist.json.v2.bak`**，
+  再自动迁移到 v3。校验或备份失败时保留原文件。v1 和高于 v3 的版本均不自动迁移。
+- 每条 `items[]` 记录包含 `id / venue / ticker / groupId / order / addedAt`，可选
+  `market / name / pinned / note / tags` 等。同一标的可以加入多个组，组内
+  `(venue, market, ticker)` 唯一。市场键（如 `spot` 或 `linear-usdt`）区分代码相同的现货与永续。
 - 文档只存**用户意图**，不含任何价格/涨跌/成交字段；行情来自核心的 quote source。
-- 写入 `tmp → fsync → rename`，替换前原子备份 `.bak`，提交前重读文件做 revision CAS。
+- 日常保存采用 `tmp → fsync → rename`，替换前原子备份 `.bak`，提交前重读文件做 revision CAS。
 - 主文件损坏/不可读时**不覆盖、不建默认文档**：能读 `.bak` 就展示并提示；本次进程内
   拒绝提交，直到修好/删除文件后重试。
 - 安全上限：`items` 50,000、`groups` 1,000、文件 8 MB（远大于 1,000，不是分页上限）。
 
 ## 添加标的
 
+- 在搜索框输入代码或名称可勾选多个标的。输入 `tencent:600519` 这样的完整代码后，按回车或点「添加」即可直接加入当前分组，目录未收录时也可用。
 - 弹窗本体是核心的 `SymbolSearchPanel`（从本包搬到 `dsh-invest/client`）；自选只传目录端口、行情、图标、手动解析与多选提交。首页头部搜索复用同一份面板的单选 + `panel` 模式。
 - 市场 tab 由数据源打平生成（A 股 / 港股 / 美股 / ETF / 加密…），单行横滑；右侧是 venue 单选（含「全部市场」），选中只查该源。缺省图标按资产类别画（A 股 `A`、港股 `HK`、美股 `US`、ETF…）。
 - 预测市场按 event 聚合：一行一个事件，右侧列出该 event 的 multi outcome（结果名 + 价格）；勾选事件等于勾选全部 outcome。股票行主文案用名称，代码在副行。
@@ -66,7 +65,25 @@ pnpm dev:web                                       # 重启 dsh web
   合并查询 `/catalog/status`，行数变化或列表为空时重取第一页。已翻页的列表按标的去重追加，
   保留选择和翻页位置。目录暂时不可用时可在面板重试。
 
+## 标的标签
+
+「数据来源」默认单独显示。点击表格工具栏的「列」，可以隐藏来源，也可以分别勾选
+「交易所」「板块」「交收周期」「交易类型」。这些标签仍保留在「名称 / 代码」下方。
+例如，腾讯行情的贵州茅台在来源列显示 TENCENT，在代码旁显示 SH、主板和 T+1。
+
+## 管理自选分组
+
+「表格设置 → 自选分组」和分组栏的「管理自选分组」共用管理列表。每组显示标的数、今日涨跌、
+浏览统计和描述，可改颜色、编辑描述、手动排序或按浏览天数排序，也可分享为 Markdown 或图片。
+在表格设置中还可以新建分组、导入自选和指定下次首先打开的分组。
+
 ## 行情
+
+分组页签下方的行情卡片默认显示上证指数、深证成指、创业板指、科创 50、沪深 300 和中证 500。
+卡片底图按交易时段绘制分时走势，连续市场显示最近 24 小时，只有日线时显示近期收盘价。时钟图标表示报价已过期。
+横滑或使用鼠标滚轮浏览，点击卡片查看标的。在「表格设置 → 行情卡片」中可以勾选、排序、移除或恢复默认指数。
+「添加标的」预选指数，也可切换到其他类型并多选。取消全部勾选会隐藏整行。
+卡片配置随本机表格偏好保存，各分组共用，不改变自选名单。
 
 - 最新价是**最近一根 1 分钟**收盘价（不是日线收盘）；前收是**上一交易日**日线收盘价，
   所以涨跌幅是相对昨收的**当日涨跌**，不是 1 分钟变化，也不是 24 小时滑动窗口。
@@ -164,7 +181,7 @@ pnpm dev:web                                       # 重启 dsh web
 |---|---|
 | `watchlist.list` | 默认只给分组摘要与计数；条目用 `include:["items"]`（分页默认 100，最大 500），备注/标签与分组配置再逐层放大 |
 | `watchlist.add` | 加 membership（`baseRevision` 必填；同组重复被拒） |
-| `watchlist.remove` | 按 membership id 删；只给 `instrumentId` 时删它所有 membership |
+| `watchlist.remove` | 按 membership id 删，给出 `instrument` 时删除该标的在所有组中的记录 |
 | `watchlist.move` | 改 membership 的 groupId（不复制） |
 
 作用域由 host 从动作上下文的 `cwd`（即 `exec.agent.session.header.cwd`，绝对路径）

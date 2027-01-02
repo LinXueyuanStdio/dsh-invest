@@ -1,5 +1,7 @@
 # 02 · 提供数据
 
+**涉及 dataset 或 scene**，先读[全链路规范](dataset-chain.md)，交付前完成[强制验收 D1–D9](../10-checklists/06-dataset-and-config.md)。下表用于选面。
+
 核心里**没有数据源**。所有行情、榜单、资讯、账户数据都由插件取来，翻译成核心认识的
 形状。这一册回答四个问题：**能在哪些环节注册什么数据**、**它最终出现在哪个界面**、
 **为什么注册了却不出现**、**怎样才算接通**。
@@ -52,7 +54,7 @@ flowchart LR
 | stream | `facets.stream` | 8 个公开通道 + 4 个私有通道 | 图表实时 K 线、详情页盘口 tab、账户余额/委托/持仓/成交 |
 | lake | `facets.lake` | 回填驱动 | 没有独立界面：图表的回溯分页与盘后补数靠它 |
 | execution | `facets.execution` | `TradingExecutor` + `adapter` | 交易面板、执行会话 |
-| dataset | `provideDataset` | 任意可序列化 JSON | 首页发现页卡片 / 热榜卡片、插件自己的 tab、agent 的诊断读 |
+| dataset | `provideDataset` | 任意可序列化 JSON | 供业务 scene 绑定，另有诊断读 |
 | scene | `provideSceneBinding` | 应用声明的载荷（被 `validate` 判） | **行情页**的固定卡片（`market:*`）；首页动态卡片按宿主解析的 scene 订阅 |
 | providerConfig | `provideProviderConfig` | 字段声明 + `read`/`write` | 投资设置 → 数据源；插件页对应行 |
 | credentials | `credentialStore` / `credentials` | 密钥引用 → 值 | 不出现，但决定上面每一行能不能取到数 |
@@ -73,7 +75,7 @@ flowchart LR
 | 症状 | 原因 | 怎么办 |
 |---|---|---|
 | 插件页说「未注册」，数据却在跑 | manifest / dataset 漏了 `plugin` 归属 | 填包名（`/provider-status` 按它建表） |
-| 首页卡片位置永远「待安装数据源」 | 只注册了 dataset，没有 `investHomeCards.register` + 客户端组件（两半缺一） | 见 `<skill_dir>/references/03-provide-ui/home.md` §3 |
+| 首页卡片位置永远「待安装数据源」 | 检查 scene 绑定和 `investHomeCards.register` + 客户端组件（两半缺一） | 见 `<skill_dir>/references/03-provide-ui/home.md` §3 |
 | 行情页卡片不出现 | 没有 scene binding，或 `sceneVersion` 与声明的 `version` 不等 | `<skill_dir>/references/02-provide-data/scenes.md` |
 | 图表搜不到标的 | 没有 `catalog`，且 ticker 靠手敲 | 加 catalog，或把 `symbols.matches` 写准 |
 | 目录里有、点开 `not-covered` | catalog 给出的 ticker 不被 `symbols.matches` 接受 | 两处使用同一套 ticker 规则 |

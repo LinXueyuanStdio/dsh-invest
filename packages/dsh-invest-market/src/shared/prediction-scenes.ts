@@ -27,6 +27,7 @@ export interface PredictionMarket {
 }
 
 export interface PredictionPayload {
+  readonly nextCursor?: string;
   readonly rows: readonly PredictionMarket[];
 }
 
@@ -36,6 +37,8 @@ export function predictionScene(venue: PredictionVenue): string {
 
 function validate(data: unknown, venue: PredictionVenue): true | string {
   if (!isRecord(data) || !Array.isArray(data['rows'])) return 'Missing prediction markets';
+  const next = data['nextCursor'];
+  if (next !== undefined && (!isText(next) || next.length > 1024)) return 'Invalid prediction cursor';
   const ids = new Set<string>();
   for (const row of data['rows']) {
     if (!isRecord(row) || !isText(row['question']) || !isText(row['id']) || ids.has(row['id'])) {
@@ -69,3 +72,24 @@ export const PREDICTION_SCENES: readonly SceneDeclaration[] = PREDICTION_VENUES.
   minIntervalMs: 60_000,
   validate: (data) => validate(data, venue),
 }));
+
+export type TakerFlow = { count: 0 } | {
+  count: number; buy: number; sell: number; start: number; end: number;
+};
+
+export const TAKER_FLOW_SCENE: SceneDeclaration = {
+  id: 'market:polymarket-flow',
+  version: 1,
+  title: scenePath('prediction', { zh: 'Polymarket 主动成交', en: 'Polymarket taker flow' }),
+  budgetMs: 8_000,
+  minIntervalMs: 60_000,
+  validate(data) {
+    if (!isRecord(data)) return 'Missing taker flow';
+    const { count, buy, sell, start, end } = data;
+    if (count === 0) return Object.keys(data).length === 1 || 'Unexpected empty trade sample';
+    return (isNumber(count) && Number.isInteger(count) && count > 0 && count <= 500
+      && isNumber(buy) && buy >= 0 && isNumber(sell) && sell >= 0 && Number.isFinite(buy + sell)
+      && isNumber(start) && isNumber(end) && start > 0 && end >= start && end <= 8.64e15)
+      || 'Invalid taker flow';
+  },
+};

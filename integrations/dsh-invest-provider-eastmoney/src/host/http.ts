@@ -43,6 +43,7 @@ export async function getJson(
       headers: { 'user-agent': UA, referer },
     });
   } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw error;
     // 退避期的拒绝原样上抛：包成 upstream-error 会让界面绕过冷却一直重试。
     if (classifyPacing(error) !== undefined) throw error;
     throw new FeedError(

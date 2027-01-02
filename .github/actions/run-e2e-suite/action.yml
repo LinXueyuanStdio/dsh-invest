@@ -55,6 +55,14 @@ runs:
         restore-keys: |
           e2e-market-v2-${{ inputs.suite }}-${{ inputs.platform }}-
 
+    - name: 恢复最近的用例耗时
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: artifacts/e2e/history
+        key: e2e-history-${{ inputs.suite }}-${{ inputs.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          e2e-history-${{ inputs.suite }}-${{ inputs.platform }}-
+
     - name: 用户故事（${{ inputs.suite }}）
       shell: bash
       run: |
@@ -76,6 +84,13 @@ runs:
         DSH_E2E_GREP: ${{ inputs.grep }}
         DSH_E2E_KEEP: '1'
 
+    - name: 保留失败轮次与重试耗时
+      if: always() && hashFiles('artifacts/e2e/history/**/*.json') != ''
+      uses: actions/cache/save@v6.1.0
+      with:
+        path: artifacts/e2e/history
+        key: e2e-history-${{ inputs.suite }}-${{ inputs.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
+
     - name: 现场诊断（失败时）
       if: failure()
       shell: bash
@@ -91,6 +106,7 @@ runs:
         path: |
           artifacts/e2e/html
           artifacts/e2e/e2e.log
+          artifacts/e2e/summary.json
         if-no-files-found: warn
         retention-days: 7
 

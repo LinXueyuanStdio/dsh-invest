@@ -26,7 +26,7 @@ import { currentInvestService } from '../invest/current.ts';
 import { getShell } from '../shell.ts';
 import type { ProviderConfigApi, ProviderConfigList } from '../provider-config-api.ts';
 import { hasPluginBundleNavigation, openPluginBundle, subscribeNavigation } from '../navigation.ts';
-import { catalogEntryOf } from '../provider-catalog.ts';
+import { catalogEntryOf, PROVIDER_CATALOG, type ProviderCatalogEntry } from '../provider-catalog.ts';
 import { ProviderPicker } from './provider-picker.tsx';
 
 /** 一页显示几个已配置的 provider。 */
@@ -34,6 +34,7 @@ const PAGE_SIZE = 6;
 
 /** 入参。 */
 export interface ProviderSettingsProps {
+  readonly initialProviderId?: string | undefined;
   readonly t: Translate;
   /** 缺省取壳上的客户端（测试注入时显式给）。 */
   readonly api?: ProviderConfigApi;
@@ -133,8 +134,50 @@ function FieldInput({ field, value, placeholder, onChange, t, testId, configured
   );
 }
 
+function EnvironmentName({ name, t }: { readonly name: string; readonly t: Translate }): ReactElement {
+  return <span className="dsh-invest-provider-env">{t('providerPage.env')} <code>{name}</code></span>;
+}
+
+/** 弹窗按包展示公共入口，交易所或测试网专属链接仍跟着对应表单。 */
+export function ProviderCredentialGuide({ entry, t, view, embedded, showInstructions = !view?.configured }: {
+  readonly entry: ProviderCatalogEntry | undefined;
+  readonly t: Translate;
+  readonly view?: ProviderConfigView;
+  readonly embedded?: boolean;
+  readonly showInstructions?: boolean;
+}): ReactElement | null {
+  if (!entry?.credentialGuide) return null;
+  const guide = entry.credentialGuide;
+  const variant = view && guide.variants?.[view.id];
+  if (embedded && !variant) return null;
+  const link = variant ?? guide;
+  return (
+    <div className="dsh-invest-credential-guide">
+      {showInstructions && !entry.configurable && (
+        <p className="dsh-invest-provider-config-desc">{t('providerPage.accountGuideHint')}</p>
+      )}
+      {guide.instructions && showInstructions && !embedded && (
+        <p className="dsh-invest-provider-config-desc">{textOf(guide.instructions, t)}</p>
+      )}
+      <div className="dsh-invest-provider-links">
+        <a className="dsh-invest-provider-docs" href={link.url} target="_blank" rel="noopener noreferrer">
+          {link.action ? textOf(link.action, t) : t('providerPage.applyKey')} <ExternalLink size={13} aria-hidden="true" />
+        </a>
+        {!embedded && (
+          <a className="dsh-invest-provider-docs" href={guide.homepage} target="_blank" rel="noopener noreferrer">
+            {t('providerPage.homepage')} <ExternalLink size={13} aria-hidden="true" />
+          </a>
+        )}
+      </div>
+      {guide.envLabel && <span className="dsh-invest-provider-config-desc">{textOf(guide.envLabel, t)}</span>}
+      {guide.env?.map((name) => <EnvironmentName key={name} name={name} t={t} />)}
+    </div>
+  );
+}
+
 /** 一个 provider 的字段表单；选择器与已配置卡片共用。 */
-function ProviderForm({ view, t, draft, onField, onSave, busy, notice, custom, testIdPrefix }: {
+function ProviderForm({ view, t, draft, onField, onSave, busy, notice, custom, testIdPrefix, embedded }: {
+  readonly embedded?: boolean;
   readonly view: ProviderConfigView;
   readonly t: Translate;
   readonly draft: Record<string, DraftValue>;
@@ -145,17 +188,10 @@ function ProviderForm({ view, t, draft, onField, onSave, busy, notice, custom, t
   readonly custom?: ReactElement | null;
   readonly testIdPrefix: string;
 }): ReactElement {
-  const guide = view.plugin && catalogEntryOf(view.plugin)?.credentialGuide;
   return (
     <>
-      {guide && (
-        <div className="dsh-invest-credential-guide">
-          {!view.configured && <p className="dsh-invest-provider-config-desc">{textOf(guide.instructions, t)}</p>}
-          <a className="dsh-invest-provider-docs" href={guide.url} target="_blank" rel="noopener noreferrer">
-            {textOf(guide.action, t)} <ExternalLink size={13} aria-hidden="true" />
-          </a>
-        </div>
-      )}
+      {view.plugin && <ProviderCredentialGuide entry={catalogEntryOf(view.plugin)} t={t} view={view} embedded={!!embedded} />}
+      {custom && view.fields.map((field) => field.env && <EnvironmentName key={field.key} name={field.env} t={t} />)}
       {custom ?? (
         <div className="dsh-invest-connect-fields">
           {view.fields.map((field) => {
@@ -191,6 +227,7 @@ function ProviderForm({ view, t, draft, onField, onSave, busy, notice, custom, t
                     configured={configured}
                   />
                 </span>
+                {field.env && <EnvironmentName name={field.env} t={t} />}
                 {field.description === undefined
                   ? null
                   : <span className="dsh-invest-connect-hint">{textOf(field.description, t)}</span>}
@@ -322,6 +359,7 @@ export function ProviderConfigEditor({ view, api, t, testIdPrefix, panels, onSav
       : createElement('p', { className: 'dsh-invest-settings-note', role: 'status' }, t('providerPage.readonly')),
     createElement(ProviderForm, {
       view: current,
+      embedded: true,
       t,
       draft,
       onField: (key, value) => { setDraft((current) => ({ ...current, [key]: value })); },
@@ -338,13 +376,13 @@ export function ProviderConfigEditor({ view, api, t, testIdPrefix, panels, onSav
  * @param props - 见 {@link ProviderSettingsProps}。
  * @returns 设置页内容；没有 HTTP 面时明确说明。
  */
-export function ProviderSettings({ t, api, panels }: ProviderSettingsProps): ReactElement {
+export function ProviderSettings({ t, api, panels, initialProviderId }: ProviderSettingsProps): ReactElement {
   const client = api ?? getShell()?.providerConfigs;
   const panelList = panels ?? currentInvestService()?.providerConfigPanels.list() ?? [];
   const [data, setData] = useState<ProviderConfigList | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [reload, setReload] = useState(0);
-  const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
+  const [selectedId, setSelectedId] = useState<string | undefined>(initialProviderId);
   const [page, setPage] = useState(0);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [drafts, setDrafts] = useState<Drafts>({});
@@ -397,7 +435,7 @@ export function ProviderSettings({ t, api, panels }: ProviderSettingsProps): Rea
   }
 
   const sorted = sortViews(data.providers);
-  const selected = sorted.find((view) => view.id === selectedId) ?? sorted[0];
+  const selected = sorted.find((view) => view.id === selectedId) ?? (selectedId ? undefined : sorted[0]);
   const configured = sorted.filter((view) => view.configured);
   const pages = Math.max(1, Math.ceil(configured.length / PAGE_SIZE));
   const currentPage = Math.min(page, pages - 1);
@@ -527,6 +565,17 @@ export function ProviderSettings({ t, api, panels }: ProviderSettingsProps): Rea
           </>
         )}
       </form>
+
+      <details className="dsh-invest-account-guides">
+        <summary>{t('providerPage.accountGuides')}</summary>
+        <p className="dsh-invest-provider-config-desc">{t('providerPage.accountGuideHint')}</p>
+        {PROVIDER_CATALOG.filter((entry) => !entry.configurable && entry.credentialGuide).map((entry) => (
+          <div key={entry.package} className="dsh-invest-account-guide">
+            <strong>{textOf(entry.title, t)}</strong>
+            <ProviderCredentialGuide entry={entry} t={t} showInstructions={false} />
+          </div>
+        ))}
+      </details>
 
       <div className="dsh-invest-provider-config-list-head">
         <span>{t('prefs.providers.configuredTitle')}</span>

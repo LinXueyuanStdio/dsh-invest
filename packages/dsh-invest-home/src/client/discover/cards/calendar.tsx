@@ -6,7 +6,7 @@
  * （华尔街见闻的日历条目页）时是链接，点它直接跳原文。前瞻正文（`foresight`）卡片
  * 只画第一条真有前瞻的行（截两行），详情每行都画。
  * 详情是更大的事件表：日期/时间/事件/重要度/地区/前值/预期/实际，最多 20 行（与
- * dataset 的默认 `limit` 一致，不再声称「全部」）；底部标注数据来源（华尔街见闻）。
+ * dataset 的默认 `limit` 一致，不再声称「全部」）；底部标注实际日历来源。
  *
  * 载荷的解析规则只在 `eventsOf` 一处：缺日期/事件的行丢掉，`importance` 只认 1–4；
  * 缺失的可选字段不编造（详情用 `—` 占位，卡片直接不画）。
@@ -188,11 +188,13 @@ function CalendarLine(props: {
 }
 
 /** 数据来源标注：日历不是东财的数据，卡片与详情都要写清。 */
-function SourceNote(props: { readonly locale?: string }): ReactElement {
+function SourceNote(props: { readonly locale?: string; readonly source: string | undefined }): ReactElement | null {
   const t = translator(props.locale);
+  const forex = props.source === 'forex-factory:calendar';
+  if (props.source && !forex && props.source !== 'eastmoney:calendar') return null;
   return (
-    <p className="dsh-invest-home-cards-calendar-source" data-calendar-source="wallstreetcn">
-      {t('card.calendar.source')}
+    <p className="dsh-invest-home-cards-calendar-source" data-calendar-source={forex ? 'forex-factory' : 'wallstreetcn'}>
+      {t(forex ? 'card.calendar.source.forex' : 'card.calendar.source')}
     </p>
   );
 }
@@ -224,7 +226,7 @@ export function CalendarCard(props: HomeCardProps): ReactElement {
                   />
                 ))}
               </div>
-              <SourceNote locale={props.locale} />
+              <SourceNote locale={props.locale} source={props.data.status === 'ready' ? props.data.source : undefined} />
             </>
           );
         }}
@@ -263,7 +265,7 @@ export function CalendarDetail(props: HomeCardDetailProps): ReactElement {
                   />
                 ))}
               </div>
-              <SourceNote locale={props.locale} />
+              <SourceNote locale={props.locale} source={props.data.status === 'ready' ? props.data.source : undefined} />
             </>
           );
         }}

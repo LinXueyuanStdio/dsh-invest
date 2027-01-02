@@ -17,6 +17,14 @@ export const css: string = `
   line-height: 1.5;
   container: calendar / inline-size;
 }
+.dsh-invest-cal-sources {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  margin-block: 2px 6px;
+}
+.dsh-invest-cal-sources button[aria-haspopup=menu] { padding-inline: 0; margin-block: 0; }
 .dsh-invest-calendar button {
   box-sizing: border-box;
   border: 0;

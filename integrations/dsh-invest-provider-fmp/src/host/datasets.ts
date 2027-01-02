@@ -7,10 +7,10 @@
  * @module dsh-invest-provider-fmp/host/datasets
  */
 
-import type { DatasetProvider, EgressPort } from 'dsh-invest';
+import type { DatasetProvider, DatasetReadContext } from 'dsh-invest';
 import { API_BASE } from '../shared/descriptor.ts';
 import type { FmpAuth } from './auth.ts';
-import { FmpError, classifyFmpError, credentialMissingError, httpStatusError } from './errors.ts';
+import { FmpError, MissingFmpKey, classifyFmpError, credentialMissingError, httpStatusError } from './errors.ts';
 
 /** 指数成分 `/stable/sp500-constituent` 等。 */
 export const FMP_INDEX_CONSTITUENTS_DATASET = 'fmp:index-constituents';
@@ -45,37 +45,45 @@ function textOf(value: unknown): string | undefined {
 function numberOf(value: unknown): number | undefined {
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
   if (typeof value !== 'string') return undefined;
-  const parsed = Number(value.replace(/[%,]/g, '').trim());
+  const text = value.replace(/[%,]/g, '').trim();
+  if (!text) return undefined;
+  const parsed = Number(text);
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-/**
- * 按当前 Key 读一个 FMP 数组端点。
- *
- * 导出给同包的其它 dataset（活跃榜）共用：Key 只进 `apikey` 头，状态码统一折叠。
- */
-export async function readArray(
-  auth: FmpAuth,
-  port: EgressPort,
-  path: string,
-  what: string,
-): Promise<unknown[]> {
-  let apiKey: string;
+export function classifyDatasetError(error: unknown) {
+  if (error instanceof MissingFmpKey || (error instanceof FmpError && error.status === 401)) return 'unconfigured';
+  return classifyFmpError(error);
+}
+
+/** 一次读取只解析一次，两个榜单也使用同一工作区的同一份 Key。 */
+export async function datasetKey(auth: FmpAuth, ctx: DatasetReadContext): Promise<string> {
+  ctx.signal.throwIfAborted();
   try {
-    apiKey = await auth.resolve();
+    return await auth.resolve(ctx.workspace);
   } catch (error) {
     if (error instanceof FmpError) throw error;
     throw credentialMissingError('FMP_API_KEY');
   }
-  let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
+}
+
+/** Key 只进请求头。出站端口由核心绑定本次读取的取消信号。 */
+export async function readArray(
+  apiKey: string,
+  ctx: DatasetReadContext,
+  path: string,
+  what: string,
+): Promise<unknown[]> {
+  ctx.signal.throwIfAborted();
+  let response: Awaited<ReturnType<DatasetReadContext['port']['fetchJson']>>;
   try {
-    response = await port.fetchJson(`${API_BASE}${path}`, {
+    response = await ctx.port.fetchJson(`${API_BASE}${path}`, {
       headers: { apikey: apiKey, accept: 'application/json' },
     });
   } catch (error) {
     throw new FmpError(
       'upstream-error',
-      `${what}请求失败：${error instanceof Error ? error.message : String(error)}`,
+      `${what}请求失败：${(error instanceof Error ? error.message : String(error)).replaceAll(apiKey, '[REDACTED]')}`,
     );
   }
   if (response.status < 200 || response.status >= 300) {
@@ -99,6 +107,7 @@ function constituentRows(payload: readonly unknown[]): FmpConstituentRow[] {
     const weight = numberOf(row['weightPercentage']) ?? numberOf(row['weight']);
     out.push({ code, name, ...(weight === undefined ? {} : { weightPercent: weight }) });
   }
+  if (payload.length && !out.length) throw new FmpError('upstream-error', 'FMP 成分表没有有效行。');
   return out;
 }
 
@@ -110,7 +119,7 @@ export function fmpDatasets(options: { readonly auth: FmpAuth }): readonly Datas
     description: { zh: '标普500 / 纳指 / 道指成分（需 Key）', en: 'S&P 500 / Nasdaq / Dow constituents (key required)' },
     minIntervalMs: 60_000,
     cacheTtlMs: 600_000,
-    classifyError: classifyFmpError,
+    classifyError: classifyDatasetError,
     params: { index: { type: 'string', description: '^GSPC / ^IXIC / ^DJI' } },
     async read(ctx) {
       const raw = ctx.params['index'];
@@ -119,7 +128,7 @@ export function fmpDatasets(options: { readonly auth: FmpAuth }): readonly Datas
       if (path === undefined) {
         throw new FmpError('not-covered', `FMP 没有 ${index || '(空)'} 的成分端点。`);
       }
-      const rows = constituentRows(await readArray(options.auth, ctx.port, path, 'FMP 指数成分'));
+      const rows = constituentRows(await readArray(await datasetKey(options.auth, ctx), ctx, path, 'FMP 指数成分'));
       return { index, rows };
     },
   };
@@ -130,7 +139,7 @@ export function fmpDatasets(options: { readonly auth: FmpAuth }): readonly Datas
     description: { zh: '美股 ETF 持仓（需 Key）', en: 'US ETF holdings (key required)' },
     minIntervalMs: 60_000,
     cacheTtlMs: 600_000,
-    classifyError: classifyFmpError,
+    classifyError: classifyDatasetError,
     params: { ticker: { type: 'string', description: 'ETF ticker，如 SPY' } },
     async read(ctx) {
       const raw = ctx.params['ticker'];
@@ -139,8 +148,8 @@ export function fmpDatasets(options: { readonly auth: FmpAuth }): readonly Datas
         throw new FmpError('not-covered', `FMP 不认这个 ETF 代码：${ticker || '(空)'}`);
       }
       const rows = constituentRows(await readArray(
-        options.auth,
-        ctx.port,
+        await datasetKey(options.auth, ctx),
+        ctx,
         `/etf-holdings?symbol=${encodeURIComponent(ticker)}`,
         'FMP ETF 持仓',
       ));

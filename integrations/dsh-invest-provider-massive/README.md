@@ -10,7 +10,17 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-massive/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-Massive（原 Polygon）的六类市场行情与 58 个数据集。接口范围见[官方索引](https://massive.com/docs/llms.txt)。
+[Massive](https://massive.com/)（[原 Polygon.io](https://massive.com/blog/polygon-is-now-massive)）提供股票、指数、外汇、加密货币、期货和期权数据。本包接入这六类行情和 58 个数据集。
+
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-massive
+```
+
+登录 [API Keys 控制台](https://massive.com/dashboard/keys)，复制密钥并在提供商设置中保存，或配置 `MASSIVE_API_KEY`。使用多个市场前，请按[官方接口目录](https://massive.com/docs/llms.txt)核对账户订阅。`polygon` 插件单独读取 `POLYGON_API_KEY`。
+
+## 市场与标的
 
 | venue | 示例代码 | 历史、批量报价和行情湖以外的能力 |
 |---|---|---|
@@ -23,10 +33,9 @@ Massive（原 Polygon）的六类市场行情与 58 个数据集。接口范围�
 
 期货和期权使用 `stock` 市场槽，合约身份包含在 ticker 中。美股执行仅支持模拟盘。
 
-## 配置
+## 请求与推送设置
 
-在设置页、工作区 `.env` 或启动环境配置 `MASSIVE_API_KEY`。REST 用 Bearer 请求头，
-WebSocket 在握手后的认证帧里发送 Key。Key 不放进 URL。
+密钥可来自工作区 `.env` 或启动环境。REST 使用 Bearer 请求头，WebSocket 在握手后的认证帧里发送密钥。密钥不进入 URL。
 
 下面是插件行配置示例。按实际套餐选择推送入口，更改后重载插件。
 
@@ -38,7 +47,10 @@ config:
 ```
 
 - `plan` 默认为 `free`，本地每个资产桶每分钟 5 次。目录翻页为交互请求留一次额度。
-  `paid` 取消本地次数限制。两档收到 429 后都暂停该桶一分钟。
+  `paid` 取消本地次数限制。[上游按资产类别分别计算订阅额度](https://massive.com/knowledge-base/article/what-is-the-request-limit-for-massives-restful-apis)，
+  混合套餐建议保留 `free`。两档收到 429 后都暂停该桶一分钟。
+  同一实例的 dataset、目录、行情和详情共用调度，每桶最多同时发 4 个请求、排队 16 个。
+  交互等待上限 5 秒，目录翻页 65 秒。排队取消后不再出站。多个进程共用订阅时应集中在一个实例请求。
 - `stream` 可选 `auto`（默认）、`off`、`realtime` 或 `delayed`。`auto` 在免费档关闭推送，
   付费档使用实时入口。延迟档下外汇和加密仍使用它们唯一的实时入口。各频道权限取决于订阅。
 - `optionUnderlyings` 默认空，不自动下载期权目录。可用 `massive:option-contracts` 查找合约，
@@ -109,6 +121,9 @@ config:
 | 期权 | `option-trades` `option-quotes` `option-last-trade` `option-contracts` `option-contract` `option-chain` `option-contract-snapshot` `option-greeks-iv` `option-open-interest` `option-open-interest-by-underlying` `option-exposure` `option-exposure-by-strike` `option-exposure-by-expiration` `option-unusual-trades` |
 | 期货 | `futures-products` `futures-contracts` `futures-schedules` `futures-snapshot` `futures-trades` `futures-quotes` `futures-exchanges` `futures-market-status` |
 | 外汇 / 加密 | `fx-movers` `crypto-movers` `fx-quotes` `fx-last-quote` `fx-conversion` `crypto-trades` `crypto-last-trade` |
+
+dataset 保留成功响应的原始 JSON，包括分页信息和空列表。按接口检查顶层结构，例如市场休假日数组、
+涨跌榜的 `tickers` 和常规查询的 `results`。错误对象和无法识别的响应返回 `upstream-error`。
 
 每个 dataset 的参数在 `/dsh-invest/datasets` 的 schema 里。参数名是 `ticker`、`date`、`from`、
 `to`、`limit` 这类直白写法；`underlying` 是期权的标的，`ticker` 是期权合约本身。

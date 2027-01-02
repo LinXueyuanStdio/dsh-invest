@@ -6,6 +6,7 @@
 
 | 位置 | 内容 |
 | --- | --- |
+| `action-registry.ts` | 文档生成与契约测试共用的跨包动作注册表，由 esbuild 或 Vitest 加载 |
 | `release.mjs` + `release/` | 双通道发布：顺序、打包、安装验证、发布、晋升；判据用例是 `release/*.test.mjs` |
 | `e2e/` | 端到端运行器与帮手：起隔离 DSH、行情缓存、失败取证、job summary、对话用例夹 |
 | `gates/` | 门禁与它们的 `*-baseline.json`：lint、duplication、identity-parsing、技能引用、打包安装、锁文件 |
@@ -13,7 +14,7 @@
 | `install-git-hooks.mjs` | `pnpm install` 的 `prepare` 调用，把 `core.hooksPath` 指向 `.githooks` |
 
 单文件工具放 `scripts/` 根；一簇同主题的多文件放自己的目录；基线 JSON 与门禁脚本同目录。
-脚本一律 ESM（`.mjs`），仓库根从 `import.meta.url` 上溯，不依赖当前工作目录。
+直接运行的脚本一律 ESM（`.mjs`），仓库根从 `import.meta.url` 上溯，不依赖当前工作目录。
 
 ## 命令
 
@@ -21,7 +22,8 @@
 | --- | --- |
 | `pnpm run e2e:run`（`DSH_E2E_PATH=…`） | `e2e/run.mjs`：起隔离 DSH 跑套件 |
 | `pnpm run e2e:lake` | `e2e/lake.mjs`：行情湖控制面与落盘往返 |
-| `node scripts/e2e/all.mjs` | 分阶段的整套端到端 |
+| `pnpm run e2e:history` | 读取本机逐用例历史，查看首次失败、重试通过和耗时中位数 |
+| `pnpm run e2e:all` | 按 [CI 共用清单](./e2e/suites.mjs) 串行隔离执行并汇总 HTML 与 JSON，`--list` 预检，`--suites` 选组或套件 |
 | `node scripts/e2e/diagnose.mjs [日志]` | 失败现场取证 |
 | `node scripts/e2e/chat-case-fixtures.mjs`、`chat-case-pairs.mjs` | 对话用例的 HTML 与并排截图 |
 | `pnpm run lint` / `lint:update-baseline` | `gates/lint.mjs`，存量见 `gates/lint-baseline.json` |

@@ -64,13 +64,14 @@ pnpm dev:web                                  # 重启 dsh web
 - **热门板块**（`eastmoney:hot-sectors`）：行业板块涨幅、领涨股、主力净流入；
 - **涨停聚焦**（`eastmoney:limit-up`）：涨停池，带首封时间、连板与原因；
 - **主力资金**（`eastmoney:capital-flow`）：主力净流入榜，带表头、列与表头对齐；底部「查看更多」与整卡点击进详情，行内点击进标的详情；
-- **成交趋势**（`dsh-invest-home:turnover`，双列）：近 30 个交易日两市成交额（沪 + 深）
-  的柱状走势 + 最新成交额/日期；详情是放大图与逐日列表。数据来自 `home:turnover`
-  场景（腾讯日线主源、东财第二源）；
+- **成交趋势**（`dsh-invest-home:turnover`）默认显示沪深两市近 60 个交易日的成交额，可切换到 5 日或 20 日。
+  悬停预览，点击或触屏拖动固定日期，方向键逐日查看，按 Esc 或点「最新」回到最新交易日。
+  虚线为当前区间均额，前 5 日均额不含所选日。点标题打开大图与逐日明细，切换区间时列表同步更新。
+  数据来自 `home:turnover` 场景，主源腾讯财经，备选东方财富。
 - **全球机会**（`dsh-invest-home:global`，双列）：上证 / 恒生 / 纳指 / 韩综 / 日经 /
   布伦特 / 纽约金七个资产的最新价 + 涨跌；详情是八列表（多出今开/最高/最低/
-  行情时间）。数据订阅 `market:global` 场景（新浪主源、腾讯第二源）；没有标的行，
-  整卡点击进详情；
+  行情时间）。数据订阅 `market:global` 场景（新浪主源、腾讯第二源）。点标题查看汇总表，
+  在卡片或汇总表中点资产行打开对应标的详情，暂无行情的资产也可打开；
 - **财经日历**（`eastmoney:calendar`，双列）：重要财经事件与数据发布，带重要度、
   地区与公布值/预期/前值，整卡点击进详情；
 - **并购重组**（`eastmoney:ma`，双列）：最近披露的并购事件，带交易标的/买方/进展/
@@ -133,7 +134,7 @@ ctx.effect(() => ctx.slots.inject('dsh-invest-home.cards', () => ctx.slots.regis
   与浏览器 IndexedDB `dsh-invest:datasets`。页面启动时先画出上次那一份（带
   `cached`/`stale`），WS 首帧到了就地覆盖；读不到只是晚一拍出数，不影响订阅；
 - **拖拽**走卡片把手（pointer 手势），保存时把可见卡的新顺序摊回完整目录顺序；
-  禁用卡没参与拖拽，占住原位置。把手的键盘等价物是「打开自定义弹窗」。
+  禁用卡保留原位置。落点线贴在目标卡片边缘，按 Esc 取消。点击、轻触把手或聚焦后按回车或空格，可打开自定义弹窗并定位到这张卡。
 
 「自定义首页」弹窗（宿主 `Modal`）可以调顺序、开关、单/双列，保存发**完整 order**
 + 用户真的改过的 per-card 补丁 + 保存那一刻的 `baseRevision`；读不到布局时整份
@@ -188,11 +189,14 @@ ctx.effect(() => ctx.slots.inject('dsh-invest-home.cards', () => ctx.slots.regis
 「发现」与「热榜」之间的 `news` 标签提供 7×24 快讯、要闻、热门专题和分类快讯。
 面板宽度达到 780px 时，右栏同时显示要闻或快讯。相邻标签预读本地缓存，进入资讯后只订阅
 可见栏目。滚动接近列表末尾时自动加载更多，也可手动加载。搜索范围是已加载的标题和摘要。
-分类快讯可按频道刷新和翻阅历史，点开标题才请求正文。
+同花顺分类快讯可按频道刷新和翻阅历史，点开标题才请求正文。
+「分类快讯 → 加密」合并 CoinDesk 和 The Block 当前公开 RSS，按链接或标题去重，
+最新的排在前面。点击标题打开原文。无需 API Key，只有一家可用时仍能阅读。
 
 首页负责注册以下场景，沿用原有 ID，保留数据源绑定。独立安装首页即可使用。
 
 - 要闻和快讯用 `market:headlines`、`market:flash`。
+- 加密频道分别订阅 `home:crypto-news:coindesk` 和 `home:crypto-news:theblock`。
 - 同花顺专题、分类快讯、增量刷新和正文用 `market:topics`、`market:news-by-category`、
   `market:flash-refresh`、`market:article`，需要配置同花顺 API Key。
 
@@ -358,6 +362,7 @@ ctx.inject(['investHome'], (injected) => {
     getSnapshot: () => ({ status: 'anonymous' }),   // 引用要稳定
     subscribe: (listener) => store.subscribe(listener),
     AuthPanel: TokenPlanAuthPanel,                  // 登录表单(注册跳站点网页)
+    SignedInActions: TokenPlanActions,              // 可选，登录后显示在退出键上方，打开站内页面后调用 onClose()
     signOut: () => store.logout(),
     refresh: () => store.refresh(true),
   });

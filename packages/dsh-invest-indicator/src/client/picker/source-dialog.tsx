@@ -7,6 +7,7 @@
  * @module dsh-invest-indicator/client/picker/source-dialog
  */
 
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useState, type ReactElement } from 'react';
 import type { Translate } from '../i18n.ts';
 import type { LibraryRevision, LibrarySource, LibrarySourcePreview } from './library.ts';
@@ -45,7 +46,8 @@ function hostOf(url: string): string {
 
 /** 同步失败只显示状态，不把后端校验原文丢给用户。 */
 function statusOf(source: LibrarySource, t: Translate): string {
-  return source.lastError === undefined ? t('indicatorPicker.source.status.ready') : t('indicatorPicker.source.status.failed');
+  if (source.lastError !== undefined) return t('indicatorPicker.source.status.failed');
+  return source.kind === 'official' ? t('indicatorPicker.source.status.offline') : t('indicatorPicker.source.status.ready');
 }
 
 /** 来源管理弹窗。 */
@@ -62,6 +64,7 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
   const [previewSource, setPreviewSource] = useState<LibrarySource | undefined>();
   const [updatePreview, setUpdatePreview] = useState<LibrarySourcePreview | undefined>();
   const [previewBusy, setPreviewBusy] = useState(false);
+  const [offlineNotice, setOfflineNotice] = useState(false);
   const official = sources.filter((source) => source.kind === 'official');
   const thirdparty = sources.filter((source) => source.kind === 'thirdparty');
 
@@ -124,7 +127,6 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
     try {
       await rollback(source.id, revision);
       setHistorySource(undefined);
-      await refresh(source.id);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -137,13 +139,16 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
       setPreviewSource(undefined);
       return;
     }
+    setError(undefined);
+    setOfflineNotice(false);
     setPreviewSource(source);
     setUpdatePreview(undefined);
     setPreviewBusy(true);
     try {
       setUpdatePreview(await preview(source.id));
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      if (source.kind === 'official' && source.count > 0) setOfflineNotice(true);
+      else setError(reason instanceof Error ? reason.message : String(reason));
       setPreviewSource(undefined);
     } finally {
       setPreviewBusy(false);
@@ -153,12 +158,14 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
   const applyUpdate = async (source: LibrarySource): Promise<void> => {
     setPreviewBusy(true);
     setError(undefined);
+    setOfflineNotice(false);
     try {
       await refresh(source.id);
       setPreviewSource(undefined);
       setUpdatePreview(undefined);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      if (source.kind === 'official' && source.count > 0) setOfflineNotice(true);
+      else setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       setPreviewBusy(false);
     }
@@ -166,8 +173,9 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
 
   const previewPanel = (source: LibrarySource): ReactElement | null => {
     if (previewSource?.id !== source.id) return null;
-    const changed = updatePreview !== undefined
-      && (updatePreview.inserted > 0 || updatePreview.updated > 0 || updatePreview.removed > 0 || updatePreview.revision !== updatePreview.currentRevision);
+    const changed = updatePreview !== undefined && (source.kind === 'official'
+      ? updatePreview.revision > updatePreview.currentRevision
+      : updatePreview.inserted > 0 || updatePreview.updated > 0 || updatePreview.removed > 0 || updatePreview.revision !== updatePreview.currentRevision);
     return (
       <div className="dsh-invest-source-preview" role="group" aria-label={t('indicatorPicker.source.preview')}>
         <div className="dsh-invest-source-preview-head">
@@ -228,132 +236,131 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
   };
 
   return (
-    <div className="dsh-invest-source-backdrop">
-      <div className="dsh-invest-source-dialog" role="dialog" aria-modal="true" aria-label={t('indicatorPicker.source.manageTitle')}>
-        <div className="dsh-invest-source-head">
-          <h2>{t('indicatorPicker.source.manageTitle')}</h2>
-          <button type="button" className="dsh-invest-indicator-close" onClick={close} aria-label={t('indicatorPicker.close')}><CloseIcon size={16} /></button>
-        </div>
-        <div className="dsh-invest-source-body">
-          <section className="dsh-invest-source-section">
-            <h3>{t('indicatorPicker.source.builtinSection')}</h3>
-            {official.length === 0 && !loading ? (
-              <div className="dsh-invest-source-empty">
-                <span>{t('indicatorPicker.source.empty.official')}</span>
-                <button type="button" disabled={busy} onClick={() => { void retry(); }}>{t('indicatorPicker.source.retry')}</button>
-              </div>
-            ) : null}
-            <ul className="dsh-invest-source-list">
-              {official.map((source) => (
-                <li className="dsh-invest-source-row" key={source.id} title={source.lastError}>
-                  <span className="dsh-invest-source-mark">官</span>
-                  <span className="dsh-invest-source-main">
-                    <b>{t('indicatorPicker.source.officialLibrary')}</b>
-                    <small>{hostOf(source.url) || source.slug} · {t('indicatorPicker.count', { n: source.count })}</small>
-                  </span>
-                  <span className={`dsh-invest-source-status${source.lastError === undefined ? ' is-ready' : ' is-error'}`}>
-                    {statusOf(source, t)}
-                  </span>
-                  <button type="button" className="dsh-invest-source-history-button" aria-label={t('indicatorPicker.source.preview')} onClick={() => { void checkUpdate(source); }}>
-                    <RefreshIcon />
-                  </button>
-                  <button type="button" className="dsh-invest-source-history-button" aria-label={t('indicatorPicker.source.history')} onClick={() => { void openHistory(source); }}>
-                    <HistoryIcon />
-                  </button>
-                  {source.lastError === undefined ? null : (
-                    <button type="button" className="dsh-invest-source-retry" disabled={busy} onClick={() => { void retry(source.id); }}>
-                      {t('indicatorPicker.source.retry')}
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-            {official.map((source) => <div key={`preview-${source.id}`}>{previewPanel(source)}</div>)}
-            {official.map((source) => <div key={`history-${source.id}`}>{historyPanel(source)}</div>)}
-          </section>
-
-          <section className="dsh-invest-source-section">
-            <h3>{t('indicatorPicker.source.thirdpartySection')}</h3>
-            {loading ? <div className="dsh-invest-source-empty"><span>{t('indicatorPicker.loading.library')}</span></div> : null}
-            {!loading && thirdparty.length === 0 ? (
-              <div className="dsh-invest-source-empty"><span>{t('indicatorPicker.source.empty.thirdparty')}</span></div>
-            ) : null}
-            <ul className="dsh-invest-source-list">
-              {thirdparty.map((source) => (
-                <li className="dsh-invest-source-row" key={source.id} title={source.lastError}>
-                  <span className="dsh-invest-source-mark">库</span>
-                  <span className="dsh-invest-source-main">
-                    <b>{(locale === 'en' ? source.title.en : source.title.zh) || source.slug}</b>
-                    <small>{hostOf(source.url)} · {t('indicatorPicker.count', { n: source.count })}</small>
-                  </span>
-                  <span className={`dsh-invest-source-status${source.lastError === undefined ? ' is-ready' : ' is-error'}`}>
-                    {source.lastError === undefined ? t('indicatorPicker.source.trusted') : t('indicatorPicker.source.status.failed')}
-                  </span>
-                  <button type="button" className="dsh-invest-source-history-button" aria-label={t('indicatorPicker.source.preview')} onClick={() => { void checkUpdate(source); }}>
-                    <RefreshIcon />
-                  </button>
-                  <button type="button" className="dsh-invest-source-history-button" aria-label={t('indicatorPicker.source.history')} onClick={() => { void openHistory(source); }}>
-                    <HistoryIcon />
-                  </button>
-                  {source.lastError === undefined ? null : (
-                    <button type="button" className="dsh-invest-source-retry" disabled={busy} onClick={() => { void retry(source.id); }}>
-                      {t('indicatorPicker.source.retry')}
-                    </button>
-                  )}
-                  <button type="button" className="dsh-invest-source-remove" aria-label={`${t('indicatorPicker.source.remove')} ${source.slug}`} onClick={() => { void drop(source.id); }}>
-                    <CloseIcon size={13} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {thirdparty.map((source) => <div key={`preview-${source.id}`}>{previewPanel(source)}</div>)}
-            {thirdparty.map((source) => <div key={`history-${source.id}`}>{historyPanel(source)}</div>)}
-          </section>
-
-          <section className="dsh-invest-source-section">
-            <h3>{t('indicatorPicker.source.addSection')}</h3>
-            <form className="dsh-invest-source-form" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-              <div className="dsh-invest-source-transport" role="tablist" aria-label={t('indicatorPicker.source.transport')}>
-                <button type="button" role="tab" aria-selected={transport === 'https'} className={transport === 'https' ? 'is-active' : ''} onClick={() => { setTransport('https'); setError(undefined); }}>
-                  {t('indicatorPicker.source.transport.https')}
-                </button>
-                <button type="button" role="tab" aria-selected={transport === 'git'} className={transport === 'git' ? 'is-active' : ''} onClick={() => { setTransport('git'); setError(undefined); }}>
-                  {t('indicatorPicker.source.transport.git')}
-                </button>
-              </div>
-              <label className="dsh-invest-source-field">
-                <span>{t('indicatorPicker.source.url')} <em>*</em></span>
-                <input
-                  value={url}
-                  onChange={(event) => setUrl(event.target.value)}
-                  placeholder={transport === 'git' ? 'git+https://github.com/owner/repo' : 'https://example.com/indicators/index.json'}
-                  spellCheck={false}
-                  required
-                  aria-invalid={error !== undefined && url.trim() === ''}
-                />
-              </label>
-              {transport === 'git' ? (
-                <>
-                  <label className="dsh-invest-source-field">
-                    <span>{t('indicatorPicker.source.path')}</span>
-                    <input value={path} onChange={(event) => setPath(event.target.value)} placeholder="index.json" spellCheck={false} />
-                  </label>
-                  <label className="dsh-invest-source-field">
-                    <span>{t('indicatorPicker.source.ref')}</span>
-                    <input value={ref} onChange={(event) => setRef(event.target.value)} placeholder="main" spellCheck={false} />
-                  </label>
-                </>
-              ) : null}
-              <p className="dsh-invest-source-notice">{t('indicatorPicker.source.trust')}</p>
-              {error === undefined ? null : <p className="dsh-invest-source-error-text" role="alert">{error}</p>}
-              <div className="dsh-invest-source-actions">
-                <button type="button" className="is-ghost" onClick={close}>{t('indicatorPicker.cancel')}</button>
-                <button type="submit" disabled={busy || url.trim() === ''}>{busy ? t('indicatorPicker.adding') : t('indicatorPicker.source.submit')}</button>
-              </div>
-            </form>
-          </section>
-        </div>
+    <Modal open headless className="dsh-invest-source-dialog" title={t('indicatorPicker.source.manageTitle')} onClose={close}>
+      <div className="dsh-invest-source-head">
+        <h2>{t('indicatorPicker.source.manageTitle')}</h2>
+        <button type="button" className="dsh-invest-indicator-close" onClick={close} aria-label={t('indicatorPicker.close')}><CloseIcon size={16} /></button>
       </div>
-    </div>
+      <div className="dsh-invest-source-body">
+        <section className="dsh-invest-source-section">
+          <h3>{t('indicatorPicker.source.builtinSection')}</h3>
+          {official.length === 0 && !loading ? (
+            <div className="dsh-invest-source-empty">
+              <span>{t('indicatorPicker.source.empty.official')}</span>
+              <button type="button" disabled={busy} onClick={() => { void retry(); }}>{t('indicatorPicker.source.retry')}</button>
+            </div>
+          ) : null}
+          <ul className="dsh-invest-source-list">
+            {official.map((source) => (
+              <li className="dsh-invest-source-row" key={source.id} title={source.lastError}>
+                <span className="dsh-invest-source-mark">官</span>
+                <span className="dsh-invest-source-main">
+                  <b>{t('indicatorPicker.source.officialLibrary')}</b>
+                  <small>{hostOf(source.url) || source.slug} · {t('indicatorPicker.count', { n: source.count })}</small>
+                </span>
+                <span className={`dsh-invest-source-status${source.lastError === undefined ? ' is-ready' : ' is-error'}`}>
+                  {statusOf(source, t)}
+                </span>
+                <button type="button" className="dsh-invest-source-history-button" aria-label={t('indicatorPicker.source.preview')} onClick={() => { void checkUpdate(source); }}>
+                  <RefreshIcon />
+                </button>
+                <button type="button" className="dsh-invest-source-history-button" aria-label={t('indicatorPicker.source.history')} onClick={() => { void openHistory(source); }}>
+                  <HistoryIcon />
+                </button>
+                {source.lastError === undefined ? null : (
+                  <button type="button" className="dsh-invest-source-retry" disabled={busy} onClick={() => { void retry(source.id); }}>
+                    {t('indicatorPicker.source.retry')}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {official.map((source) => <div key={`preview-${source.id}`}>{previewPanel(source)}</div>)}
+          {offlineNotice ? <p className="dsh-invest-source-error-text" role="alert">{t('indicatorPicker.source.updateFailed')}</p> : null}
+          {official.map((source) => <div key={`history-${source.id}`}>{historyPanel(source)}</div>)}
+        </section>
+
+        <section className="dsh-invest-source-section">
+          <h3>{t('indicatorPicker.source.thirdpartySection')}</h3>
+          {loading ? <div className="dsh-invest-source-empty"><span>{t('indicatorPicker.loading.library')}</span></div> : null}
+          {!loading && thirdparty.length === 0 ? (
+            <div className="dsh-invest-source-empty"><span>{t('indicatorPicker.source.empty.thirdparty')}</span></div>
+          ) : null}
+          <ul className="dsh-invest-source-list">
+            {thirdparty.map((source) => (
+              <li className="dsh-invest-source-row" key={source.id} title={source.lastError}>
+                <span className="dsh-invest-source-mark">库</span>
+                <span className="dsh-invest-source-main">
+                  <b>{(locale === 'en' ? source.title.en : source.title.zh) || source.slug}</b>
+                  <small>{hostOf(source.url)} · {t('indicatorPicker.count', { n: source.count })}</small>
+                </span>
+                <span className={`dsh-invest-source-status${source.lastError === undefined ? ' is-ready' : ' is-error'}`}>
+                  {source.lastError === undefined ? t('indicatorPicker.source.trusted') : t('indicatorPicker.source.status.failed')}
+                </span>
+                <button type="button" className="dsh-invest-source-history-button" aria-label={t('indicatorPicker.source.preview')} onClick={() => { void checkUpdate(source); }}>
+                  <RefreshIcon />
+                </button>
+                <button type="button" className="dsh-invest-source-history-button" aria-label={t('indicatorPicker.source.history')} onClick={() => { void openHistory(source); }}>
+                  <HistoryIcon />
+                </button>
+                {source.lastError === undefined ? null : (
+                  <button type="button" className="dsh-invest-source-retry" disabled={busy} onClick={() => { void retry(source.id); }}>
+                    {t('indicatorPicker.source.retry')}
+                  </button>
+                )}
+                <button type="button" className="dsh-invest-source-remove" aria-label={`${t('indicatorPicker.source.remove')} ${source.slug}`} onClick={() => { void drop(source.id); }}>
+                  <CloseIcon size={13} />
+                </button>
+              </li>
+            ))}
+          </ul>
+          {thirdparty.map((source) => <div key={`preview-${source.id}`}>{previewPanel(source)}</div>)}
+          {thirdparty.map((source) => <div key={`history-${source.id}`}>{historyPanel(source)}</div>)}
+        </section>
+
+        <section className="dsh-invest-source-section">
+          <h3>{t('indicatorPicker.source.addSection')}</h3>
+          <form className="dsh-invest-source-form" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+            <div className="dsh-invest-source-transport" role="tablist" aria-label={t('indicatorPicker.source.transport')}>
+              <button type="button" role="tab" aria-selected={transport === 'https'} className={transport === 'https' ? 'is-active' : ''} onClick={() => { setTransport('https'); setError(undefined); }}>
+                {t('indicatorPicker.source.transport.https')}
+              </button>
+              <button type="button" role="tab" aria-selected={transport === 'git'} className={transport === 'git' ? 'is-active' : ''} onClick={() => { setTransport('git'); setError(undefined); }}>
+                {t('indicatorPicker.source.transport.git')}
+              </button>
+            </div>
+            <label className="dsh-invest-source-field">
+              <span>{t('indicatorPicker.source.url')} <em>*</em></span>
+              <input
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+                placeholder={transport === 'git' ? 'git+https://github.com/owner/repo' : 'https://example.com/indicators/index.json'}
+                spellCheck={false}
+                required
+                aria-invalid={error !== undefined && url.trim() === ''}
+              />
+            </label>
+            {transport === 'git' ? (
+              <>
+                <label className="dsh-invest-source-field">
+                  <span>{t('indicatorPicker.source.path')}</span>
+                  <input value={path} onChange={(event) => setPath(event.target.value)} placeholder="index.json" spellCheck={false} />
+                </label>
+                <label className="dsh-invest-source-field">
+                  <span>{t('indicatorPicker.source.ref')}</span>
+                  <input value={ref} onChange={(event) => setRef(event.target.value)} placeholder="main" spellCheck={false} />
+                </label>
+              </>
+            ) : null}
+            <p className="dsh-invest-source-notice">{t('indicatorPicker.source.trust')}</p>
+            {error === undefined ? null : <p className="dsh-invest-source-error-text" role="alert">{error}</p>}
+            <div className="dsh-invest-source-actions">
+              <button type="button" className="is-ghost" onClick={close}>{t('indicatorPicker.cancel')}</button>
+              <button type="submit" disabled={busy || url.trim() === ''}>{busy ? t('indicatorPicker.adding') : t('indicatorPicker.source.submit')}</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </Modal>
   );
 }

@@ -1,158 +1,25 @@
 /**
  * 拖拽排序:120ms / 5px 激活、插入位置线、松手才 commit、容器乐观排序与失败回滚。
- *
- * 指针几何在 jsdom 里没有真实布局,所以 hook 的用例直接给每行 `top`/`height`;
- * 容器的用例让 DOM 量的零矩形把卡拖到末尾 —— 这两条都不依赖像素级渲染。
  */
 
-import { act, createElement, type ReactElement } from 'react';
+import { createElement, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import type { HomeCardView } from '../../../src/shared/cards.ts';
 import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../../src/host/registry.ts';
-import {
-  useCardDrag,
-  type CardDragController,
-  type DragRow,
-} from '../../../src/client/discover/drag.ts';
 import { DiscoverContainer } from '../../../src/client/discover/container.tsx';
 import { DICT_ZH } from '../../../src/client/i18nZh.ts';
 import { fullCardId } from '../../../src/shared/card-id.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
 let mounted: Mounted | undefined;
-let latest: CardDragController | undefined;
 
 afterEach(() => {
   mounted?.unmount();
   mounted = undefined;
-  latest = undefined;
   document.body.innerHTML = '';
   vi.useRealTimers();
   vi.restoreAllMocks();
-});
-
-/** 一行探针几何。 */
-interface ProbeRow extends DragRow {
-  readonly top: number;
-  readonly height: number;
-}
-
-/** 三行,每行 20px 高。 */
-const ROWS: readonly ProbeRow[] = [
-  { id: 'a', top: 0, height: 20 },
-  { id: 'b', top: 20, height: 20 },
-  { id: 'c', top: 40, height: 20 },
-];
-
-/** 一个指针坐标(React 的 PointerEvent 结构兼容)。 */
-function point(clientX: number, clientY: number): { clientX: number; clientY: number } {
-  return { clientX, clientY };
-}
-
-/** 把 hook 的控制面暴露给用例;渲染出的属性用来断言拖拽中的状态。 */
-function Probe(props: {
-  readonly rows: readonly ProbeRow[];
-  onCommit(rows: readonly ProbeRow[]): void;
-}): ReactElement {
-  const drag = useCardDrag({ rows: props.rows, onCommit: props.onCommit });
-  latest = drag;
-  return createElement('div', {
-    'data-dragging': drag.draggingId ?? '',
-    'data-target': drag.targetIndex === undefined ? '' : String(drag.targetIndex),
-  });
-}
-
-/** 装一个 hook 探针。 */
-function mountProbe(onCommit: (rows: readonly ProbeRow[]) => void): void {
-  mounted = mount(createElement(Probe, { rows: ROWS, onCommit }));
-}
-
-/** 探针上的拖拽状态。 */
-function probeState(): { readonly dragging: string; readonly target: string } {
-  const node = mounted?.query('[data-dragging]');
-  return {
-    dragging: node?.getAttribute('data-dragging') ?? '',
-    target: node?.getAttribute('data-target') ?? '',
-  };
-}
-
-describe('useCardDrag:激活阈值', () => {
-  it('does not start a drag below 5px and never commits before activation', async () => {
-    const onCommit = vi.fn();
-    mountProbe(onCommit);
-
-    await flush(() => { latest?.onPointerDown('b', point(0, 25)); });
-    await flush(() => { latest?.onPointerMove(point(0, 28)); });
-    expect(latest?.draggingId).toBeUndefined();
-    expect(probeState().dragging).toBe('');
-
-    await flush(() => { latest?.onPointerUp(point(0, 28)); });
-    expect(onCommit).not.toHaveBeenCalled();
-    expect(latest?.draggingId).toBeUndefined();
-  });
-
-  it('starts after 5px of movement', async () => {
-    const onCommit = vi.fn();
-    mountProbe(onCommit);
-
-    await flush(() => { latest?.onPointerDown('a', point(0, 5)); });
-    await flush(() => { latest?.onPointerMove(point(0, 10)); });
-    expect(latest?.draggingId).toBe('a');
-  });
-
-  it('starts after a 120ms hold without movement', async () => {
-    vi.useFakeTimers();
-    const onCommit = vi.fn();
-    mountProbe(onCommit);
-
-    await flush(() => { latest?.onPointerDown('b', point(0, 25)); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(119); });
-    expect(latest?.draggingId).toBeUndefined();
-    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-    expect(latest?.draggingId).toBe('b');
-    await flush(() => { latest?.onPointerUp(point(0, 25)); });
-    expect(onCommit).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('useCardDrag:插入位置与提交', () => {
-  it('shows the insertion target while moving but commits only on pointer up', async () => {
-    const onCommit = vi.fn((_rows: readonly ProbeRow[]) => undefined);
-    mountProbe(onCommit);
-
-    await flush(() => { latest?.onPointerDown('a', point(0, 5)); });
-    await flush(() => { latest?.onPointerMove(point(0, 55)); });
-    expect(probeState()).toEqual({ dragging: 'a', target: '3' });
-    expect(onCommit).not.toHaveBeenCalled();
-
-    await flush(() => { latest?.onPointerUp(point(0, 55)); });
-    expect(onCommit).toHaveBeenCalledTimes(1);
-    expect(onCommit.mock.calls[0]?.[0].map((row) => row.id)).toEqual(['b', 'c', 'a']);
-    expect(latest?.draggingId).toBeUndefined();
-    expect(latest?.targetIndex).toBeUndefined();
-  });
-
-  it('keeps the order when the pointer returns to the grabbed row', async () => {
-    const onCommit = vi.fn((_rows: readonly ProbeRow[]) => undefined);
-    mountProbe(onCommit);
-
-    await flush(() => { latest?.onPointerDown('b', point(0, 25)); });
-    await flush(() => { latest?.onPointerMove(point(0, 15)); });
-    await flush(() => { latest?.onPointerUp(point(0, 15)); });
-    expect(onCommit.mock.calls[0]?.[0].map((row) => row.id)).toEqual(['a', 'b', 'c']);
-  });
-
-  it('cancels without committing', async () => {
-    const onCommit = vi.fn();
-    mountProbe(onCommit);
-
-    await flush(() => { latest?.onPointerDown('a', point(0, 5)); });
-    await flush(() => { latest?.onPointerMove(point(0, 55)); });
-    await flush(() => { latest?.onPointerCancel(); });
-    expect(onCommit).not.toHaveBeenCalled();
-    expect(latest?.draggingId).toBeUndefined();
-  });
 });
 
 /** 三张目录卡(全为占位,不订阅数据)。 */
@@ -222,8 +89,11 @@ function slotOrder(): string[] {
 
 /** 在容器里按下第一张卡的把手。 */
 async function grabFirstCard(): Promise<void> {
+  mounted?.queryAll('.dsh-invest-home-masonry-item').forEach((node, i) => {
+    node.getBoundingClientRect = () => new DOMRect(i * 100, 0, 100, 100);
+  });
   await flush(() => {
-    handleOf('hot-stocks')?.dispatchEvent(new MouseEvent('pointerdown', {
+    handleOf('hot-stocks')?.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, isPrimary: true,
       bubbles: true,
       clientX: 0,
       clientY: 0,
@@ -232,9 +102,9 @@ async function grabFirstCard(): Promise<void> {
 }
 
 /** 在 window 上派发一个指针事件(hook 在按下后自己收移动/抬起)。 */
-async function pointerOnWindow(type: 'pointermove' | 'pointerup', clientY: number): Promise<void> {
+async function pointerOnWindow(type: 'pointermove' | 'pointerup' | 'pointercancel', clientX: number): Promise<void> {
   await flush(() => {
-    window.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: 0, clientY }));
+    window.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, clientX, clientY: 0 }));
   });
 }
 
@@ -257,6 +127,70 @@ function containerProps(
 }
 
 describe('DiscoverContainer:拖拽排序', () => {
+  it('activates only on 5px movement or 120ms hold and never saves a cancelled drag', async () => {
+    vi.useFakeTimers();
+    const save = vi.fn(async () => snapshotOf(2));
+    mounted = mount(containerProps(snapshotOf(), save));
+    await grabFirstCard();
+    await pointerOnWindow('pointermove', 4);
+    vi.advanceTimersByTime(119);
+    expect(mounted.query('[data-dragging]')).toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(mounted.query('[data-dragging]')).not.toBeNull();
+    await pointerOnWindow('pointercancel', 250);
+    expect(mounted.query('[data-dragging]')).toBeNull();
+    await grabFirstCard();
+    await pointerOnWindow('pointermove', 5);
+    expect(mounted.query('[data-dragging]')).not.toBeNull();
+    await pointerOnWindow('pointermove', 150);
+    expect(mounted.query('[data-drop]')?.getAttribute('data-card-local')).toBe('hot-sectors');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(mounted.query('[data-dragging], [data-drop]')).toBeNull();
+    await pointerOnWindow('pointerup', 150);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('allows an unhurried click but suppresses the click following a drag', async () => {
+    vi.useFakeTimers();
+    const save = vi.fn(async () => snapshotOf(2));
+    mounted = mount(containerProps(snapshotOf(), save));
+    const click = () => flush(() => {
+      handleOf('hot-stocks')?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    });
+    await grabFirstCard();
+    await pointerOnWindow('pointermove', 150);
+    await pointerOnWindow('pointerup', 150);
+    await click();
+    expect(document.querySelector('.dsh-invest-home-customize-list')).toBeNull();
+    await grabFirstCard();
+    vi.advanceTimersByTime(180);
+    await pointerOnWindow('pointerup', 1);
+    await click();
+    expect(document.querySelector('.dsh-invest-home-customize-list')).not.toBeNull();
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores the card body, outside drops, focus loss and release after unmount', async () => {
+    const save = vi.fn(async () => snapshotOf(2));
+    mounted = mount(containerProps(snapshotOf(), save));
+    mounted.query('article')?.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, isPrimary: true, bubbles: true }));
+    await pointerOnWindow('pointermove', 150);
+    expect(mounted.query('[data-dragging]')).toBeNull();
+    await grabFirstCard();
+    await pointerOnWindow('pointermove', 150);
+    await pointerOnWindow('pointerup', 340);
+    await grabFirstCard();
+    await pointerOnWindow('pointermove', 150);
+    window.dispatchEvent(new Event('blur'));
+    expect(mounted.query('[data-dragging], [data-drop]')).toBeNull();
+    await grabFirstCard();
+    await pointerOnWindow('pointermove', 150);
+    mounted.unmount();
+    mounted = undefined;
+    await pointerOnWindow('pointerup', 150);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it('shows an insertion line, optimistically reorders and saves the full order', async () => {
     const config = snapshotOf();
     const onSaveLayout = vi.fn(async () => snapshotOf(2));
@@ -268,20 +202,20 @@ describe('DiscoverContainer:拖拽排序', () => {
     ]);
 
     await grabFirstCard();
-    await pointerOnWindow('pointermove', 100);
-    expect(mounted.query('.dsh-invest-home-drag-line')).not.toBeNull();
+    await pointerOnWindow('pointermove', 250);
+    expect(mounted.query('[data-drop="right"]')).not.toBeNull();
     expect(slotOrder()).toEqual([
       'hot-stocks',
       'hot-sectors',
       'limit-up',
     ]);
 
-    await pointerOnWindow('pointerup', 100);
+    await pointerOnWindow('pointerup', 250);
     expect(onSaveLayout).toHaveBeenCalledWith({
       baseRevision: 1,
       order: ['hot-sectors', 'limit-up', 'hot-stocks'],
     });
-    expect(mounted.query('.dsh-invest-home-drag-line')).toBeNull();
+    expect(mounted.query('[data-drop="right"]')).toBeNull();
     // 保存还没推回新快照时先按新顺序画(乐观),不是等下一帧。
     expect(slotOrder()).toEqual([
       'hot-sectors',
@@ -290,14 +224,44 @@ describe('DiscoverContainer:拖拽排序', () => {
     ]);
   });
 
+  it('ignores a second pointer and leaves the order intact when returning to the source', async () => {
+    const save = vi.fn(async () => snapshotOf(2));
+    mounted = mount(containerProps(snapshotOf(), save));
+    await grabFirstCard();
+    await pointerOnWindow('pointermove', 150);
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 2, clientX: 150 }));
+    expect(mounted.query('[data-drop]')).not.toBeNull();
+    await pointerOnWindow('pointermove', 20);
+    await pointerOnWindow('pointerup', 20);
+    expect(mounted.query('[data-drop], [data-dragging]')).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('keeps disabled cards in their original slots when reordering the visible cards', async () => {
+    const config = snapshotOf();
+    const save = vi.fn(async () => snapshotOf(2));
+    mounted = mount(containerProps({
+      ...config,
+      cards: config.cards.map(row => ({ ...row, enabled: row.local !== 'hot-sectors' })),
+    }, save));
+    await grabFirstCard();
+    await pointerOnWindow('pointermove', 150);
+    await pointerOnWindow('pointerup', 150);
+    expect(save).toHaveBeenCalledWith({
+      baseRevision: 1,
+      order: ['limit-up', 'hot-sectors', 'hot-stocks'],
+    });
+    expect(slotOrder()).toEqual(['limit-up', 'hot-stocks']);
+  });
+
   it('rolls the order back and says so when the save fails', async () => {
     const config = snapshotOf();
     const onSaveLayout = vi.fn(async () => { throw new Error('409'); });
     mounted = mount(containerProps(config, onSaveLayout));
 
     await grabFirstCard();
-    await pointerOnWindow('pointermove', 100);
-    await pointerOnWindow('pointerup', 100);
+    await pointerOnWindow('pointermove', 250);
+    await pointerOnWindow('pointerup', 250);
 
     expect(onSaveLayout).toHaveBeenCalledTimes(1);
     expect(slotOrder()).toEqual([
@@ -320,8 +284,6 @@ describe('DiscoverContainer:拖拽排序', () => {
       openPage: () => false,
     }));
 
-    await grabFirstCard();
-    await pointerOnWindow('pointermove', 100);
-    expect(mounted.query('.dsh-invest-home-drag-line')).toBeNull();
+    expect(handleOf('hot-stocks')).toBeNull();
   });
 });

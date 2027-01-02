@@ -12,6 +12,12 @@ const meta = { symbol: 'BHP.AX', currency: 'AUD', exchangeTimezoneName: 'Austral
 const date = Date.parse('2026-11-30T23:00Z') / 1000;
 const daily = (fields: Record<string, unknown>) => ({ chart: { result: [{ meta, ...fields }] } });
 
+it.each([adjustedCloses, marketInfo, extendedHours])('$id 非法标的不出站', async dataset => {
+  const ctx = context({ symbol: 'AAPL/../' }, {});
+  await expect(dataset.read(ctx)).rejects.toMatchObject({ code: 'bad-args' });
+  expect(ctx.port.fetchJson).not.toHaveBeenCalled();
+});
+
 it('公司行动按时间排序，使用当地除权日，保留逆向拆股和分配币种，跳过非法比例', async () => {
   const ctx = context({ symbol: 'bhp.ax', range: '5y' }, daily({
     events: {
@@ -97,7 +103,9 @@ it('官方订阅保留署名、标题和链接，按链接去重并按日期降�
   ] });
   expect(ctx.port.fetchJson.mock.calls[0]![0]).toBe('https://tw.stock.yahoo.com/rss?category=research');
   for (const params of [{ category: 'unknown' }, { feed: 'https://example.com/rss?a' }, { feed: 'https://tw.stock.yahoo.com/rss/../x?a' }]) {
-    await expect(financeNews.read(context(params, ''))).rejects.toMatchObject({ code: 'bad-args' });
+    const invalid = context(params, '');
+    await expect(financeNews.read(invalid)).rejects.toMatchObject({ code: 'bad-args' });
+    expect(invalid.port.fetchJson).not.toHaveBeenCalled();
   }
 });
 
@@ -114,7 +122,9 @@ it('入口默认只注册行情与研究数据，显式开启才有私人 RSS', 
   }
   try {
     const ids = ['yahoo:global-quotes', 'yahoo:corporate-actions', 'yahoo:adjusted-closes', 'yahoo:market-info', 'yahoo:extended-hours', 'yahoo:financials', 'yahoo:trending',
-      'yahoo:us-movers', 'yahoo:futures', 'yahoo:metals', ...['vix', 'dxy', 'us10y', 'wti', 'brent', 'gold'].map(id => 'yahoo:cross-asset-' + id)];
+      'yahoo:us-movers', 'yahoo:world-sectors', 'yahoo:world-fx', 'yahoo:world-extra', 'yahoo:world-contracts',
+      'yahoo:futures', 'yahoo:metals', ...['vix', 'dxy', 'us10y', 'wti', 'brent', 'gold'].map(id => 'yahoo:cross-asset-' + id)];
+    ids.push('yahoo:world-closes');
     expect(datasets()).toEqual(ids);
     expect(datasets('1')).toEqual([...ids, 'yahoo:finance-news']);
   } finally {

@@ -138,6 +138,12 @@ const MARKET_TYPE = { type: 'string', description: '市场类型，例如 linear
  * 错误，接着很可能重试一遍。轻量视图本来就不带 `requestId` / 进度 / 结算字段，
  * 这里不能为它们编一个 `null`（那是在说「有这个字段，值是空」）。
  */
+function selectorResult(value?: Record<string, unknown>) {
+  if (!value) return undefined;
+  const { symbols, order, ...fields } = value;
+  return { ...fields, ...(symbols !== undefined && { tickers: symbols }), ...(order !== undefined && { order: order === 'symbol' ? 'ticker' : order }) };
+}
+
 function intentSummary(intent: Record<string, unknown>): Record<string, unknown> {
   const select = (key: string): unknown => intent[key];
   const summary: Record<string, unknown> = {
@@ -145,11 +151,11 @@ function intentSummary(intent: Record<string, unknown>): Record<string, unknown>
     requestId: select('requestId'),
     state: select('state'),
     venue: select('venue'),
-    marketType: select('marketType'),
+    market: select('marketType'),
     target: select('target'),
-    selector: select('selector'),
+    selector: selectorResult(objectOf(intent, 'selector')),
     kinds: select('kinds'),
-    tfs: select('tfs'),
+    timeframes: select('tfs'),
     seriesTotal: select('seriesTotal'),
     seriesDone: select('seriesDone'),
     coveragePct: select('coveragePct'),
@@ -177,9 +183,9 @@ function compactIntentOf(intent: Record<string, unknown>): Record<string, unknow
     intentId: intent['intentId'],
     state: intent['state'],
     venue: intent['venue'],
-    marketType: intent['marketType'],
+    market: intent['market'],
     kinds: intent['kinds'],
-    tfs: intent['tfs'],
+    timeframes: intent['timeframes'],
     seriesTotal: intent['seriesTotal'],
     seriesDone: intent['seriesDone'],
     coveragePct: intent['coveragePct'],
@@ -223,7 +229,7 @@ function seriesPage(reply: Reply): Record<string, unknown> {
   const body = ok(reply);
   const rows = Array.isArray(body['series']) ? body['series'] as Record<string, unknown>[] : [];
   const items = rows.map((row) => withoutUndefined({
-    symbol: row['symbol'], kind: row['kind'], tf: row['tf'],
+    ticker: row['symbol'], kind: row['kind'], timeframe: row['tf'],
     firstTs: row['firstTs'], lastTs: row['lastTs'],
     parts: row['parts'], tailRows: row['tailRows'], bytes: row['bytes'],
     segments: row['segments'], wantedBy: row['wantedBy'], blockedBy: row['blockedBy'],
@@ -258,14 +264,17 @@ function modeOf(args: unknown): Mode {
   return value as Mode;
 }
 
-/** 取 create 的 selector；顶层 symbols 是 list 的糖。 */
+/** 取 create 的 selector；顶层 tickers 是 list 的糖。 */
 function selectorOf(args: unknown): Record<string, unknown> | undefined {
   const selector = objectOf(args, 'selector');
-  const symbols = textArray(args, 'symbols');
+  const symbols = textArray(args, 'tickers');
   if (selector !== undefined && symbols !== undefined) {
-    throw codedError('bad-args', 'selector 与 symbols 只能给一个');
+    throw codedError('bad-args', 'selector 与 tickers 只能给一个');
   }
-  if (selector !== undefined) return selector;
+  if (selector !== undefined) {
+    const { tickers, order, ...fields } = selector;
+    return { ...fields, ...(tickers !== undefined && { symbols: tickers }), ...(order !== undefined && { order: order === 'ticker' ? 'symbol' : order }) };
+  }
   return symbols === undefined ? undefined : { kind: 'list', symbols };
 }
 
@@ -274,10 +283,10 @@ function createBody(args: unknown): { mode: Mode; body: Record<string, unknown> 
   const mode = modeOf(args);
   const body: Record<string, unknown> = {
     venue: requiredText(args, 'venue'),
-    marketType: requiredText(args, 'marketType'),
+    marketType: requiredText(args, 'market'),
     from: epochOf(args, 'from'),
     kinds: textArray(args, 'kinds') ?? ['trade'],
-    tfs: textArray(args, 'tfs') ?? ['1d'],
+    tfs: textArray(args, 'timeframes') ?? ['1d'],
     selector: selectorOf(args),
   };
   const to = epochOf(args, 'to');
@@ -285,7 +294,7 @@ function createBody(args: unknown): { mode: Mode; body: Record<string, unknown> 
   const requestId = text(args, 'requestId');
   if (requestId !== undefined) body['requestId'] = requestId;
   if (body['from'] === undefined) throw codedError('bad-args', 'from 必须给');
-  if (body['selector'] === undefined) throw codedError('bad-args', 'symbols 或 selector 必须给一个');
+  if (body['selector'] === undefined) throw codedError('bad-args', 'tickers 或 selector 必须给一个');
   return { mode, body };
 }
 
@@ -305,23 +314,23 @@ export function registerDownloadActions(registry: ActionRegistry, depsFor: LakeD
 
   add({
     name: 'download.markets', side: 'host', title: '列出可下载的市场、能力、标的数与健康',
-    args: { type: 'object', properties: { venue: VENUE, marketType: MARKET_TYPE } },
+    args: { type: 'object', properties: { venue: VENUE, market: MARKET_TYPE } },
     idempotency: 'pure', timeoutMs: 5_000,
     run: (args) => withDeps(async (deps) => {
       const body = ok(await call(deps, 'GET', '/lake/markets'));
       const markets = (Array.isArray(body['markets']) ? body['markets'] as Record<string, unknown>[] : [])
         .filter((one) => (text(args, 'venue') === undefined || one['venue'] === text(args, 'venue'))
-          && (text(args, 'marketType') === undefined || one['marketType'] === text(args, 'marketType')));
-      return { markets };
+          && (text(args, 'market') === undefined || one['marketType'] === text(args, 'market')));
+      return { markets: markets.map(({ marketType, ...row }) => ({ ...row, market: marketType })) };
     }),
   });
 
   add({
-    name: 'download.symbols', side: 'host', title: '搜索/翻页一个市场的标的',
+    name: 'download.instruments', side: 'host', title: '搜索/翻页一个市场的标的',
     args: {
-      type: 'object', required: ['venue', 'marketType'],
+      type: 'object', required: ['venue', 'market'],
       properties: {
-        venue: VENUE, marketType: MARKET_TYPE,
+        venue: VENUE, market: MARKET_TYPE,
         query: { type: 'string', description: '子串搜索，大小写不敏感' },
         limit: { type: 'integer', minimum: 1, maximum: 200 },
         cursor: { type: 'string' },
@@ -330,7 +339,7 @@ export function registerDownloadActions(registry: ActionRegistry, depsFor: LakeD
     idempotency: 'pure', timeoutMs: 15_000,
     run: (args) => withDeps(async (deps) => {
       const venue = encodeURIComponent(requiredText(args, 'venue'));
-      const marketType = encodeURIComponent(requiredText(args, 'marketType'));
+      const marketType = encodeURIComponent(requiredText(args, 'market'));
       const query = new URLSearchParams();
       const q = text(args, 'query');
       if (q !== undefined) query.set('q', q);
@@ -338,7 +347,8 @@ export function registerDownloadActions(registry: ActionRegistry, depsFor: LakeD
       query.set('limit', String(limit));
       const cursor = text(args, 'cursor');
       if (cursor !== undefined) query.set('cursor', cursor);
-      return ok(await call(deps, 'GET', `/lake/markets/${venue}/${marketType}/symbols?${query.toString()}`));
+      const { symbols, order, ...page } = ok(await call(deps, 'GET', `/lake/markets/${venue}/${marketType}/symbols?${query.toString()}`));
+      return { ...page, tickers: symbols, order: order === 'symbol' ? 'ticker' : order };
     }),
   });
 
@@ -346,14 +356,18 @@ export function registerDownloadActions(registry: ActionRegistry, depsFor: LakeD
     name: 'download.create', side: 'host', class: 'display', displayAt: 'downloads',
     title: '创建静态/最新/订阅下载（requestId 幂等）',
     args: {
-      type: 'object', required: ['venue', 'marketType', 'mode', 'from'],
+      type: 'object', required: ['venue', 'market', 'mode', 'from'],
       properties: {
-        venue: VENUE, marketType: MARKET_TYPE,
+        venue: VENUE, market: MARKET_TYPE,
         mode: { type: 'string', enum: [...MODES] },
-        symbols: { type: 'array', minItems: 1, items: { type: 'string' } },
-        selector: { type: 'object', description: '{kind:"list"|"all"|"rank", ...}' },
+        tickers: { type: 'array', minItems: 1, items: { type: 'string' } },
+        selector: { type: 'object', required: ['kind'], properties: {
+          kind: { type: 'string', enum: ['list', 'all', 'rank'] },
+          tickers: { type: 'array', minItems: 1, items: { type: 'string' } },
+          rank: { type: 'integer', minimum: 1 }, order: { type: 'string', enum: ['volume', 'ticker'] },
+        } },
         kinds: { type: 'array', minItems: 1, items: { type: 'string' } },
-        tfs: { type: 'array', minItems: 1, items: { type: 'string' } },
+        timeframes: { type: 'array', minItems: 1, items: { type: 'string' } },
         from: { type: ['integer', 'string'], description: 'epoch ms 或 ISO-8601' },
         to: { type: ['integer', 'string'], description: 'static 必填；latest/follow 禁止' },
         requestId: { type: 'string' },
@@ -393,7 +407,7 @@ export function registerDownloadActions(registry: ActionRegistry, depsFor: LakeD
       properties: {
         state: { type: 'string', description: 'queued / running / done / failed / paused 等' },
         venue: VENUE,
-        marketType: MARKET_TYPE,
+        market: MARKET_TYPE,
         limit: { type: 'integer', minimum: 1, maximum: 100, description: '每页条数,默认 20' },
         cursor: { type: 'string', description: '上一次返回的 nextCursor' },
         detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 带 target/selector/lastAttempt 的完整行' },
@@ -408,7 +422,7 @@ export function registerDownloadActions(registry: ActionRegistry, depsFor: LakeD
       const all = intentViews(await call(deps, 'GET', '/lake/intents?view=brief'));
       const state = text(args, 'state');
       const venue = text(args, 'venue');
-      const marketType = text(args, 'marketType');
+      const marketType = text(args, 'market');
       const filtered = all.filter((one) =>
         (state === undefined || one['state'] === state)
         && (venue === undefined || one['venue'] === venue)
@@ -579,14 +593,14 @@ export function registerDownloadActions(registry: ActionRegistry, depsFor: LakeD
 
   add({
     name: 'download.extend', side: 'host', class: 'display', displayAt: 'downloads',
-    title: '延长静态下载，或改 latest/follow 的 kinds/tfs',
+    title: '延长静态下载，或改 latest/follow 的 kinds/timeframes',
     args: {
       type: 'object', required: ['intentId'],
       properties: {
         intentId: INTENT_ID,
         to: { type: ['integer', 'string'] },
         kinds: { type: 'array', minItems: 1, items: { type: 'string' } },
-        tfs: { type: 'array', minItems: 1, items: { type: 'string' } },
+        timeframes: { type: 'array', minItems: 1, items: { type: 'string' } },
         requestId: { type: 'string' },
       },
     },
@@ -598,7 +612,7 @@ export function registerDownloadActions(registry: ActionRegistry, depsFor: LakeD
       if (to !== undefined) body['to'] = to;
       const kinds = textArray(args, 'kinds');
       if (kinds !== undefined) body['kinds'] = kinds;
-      const tfs = textArray(args, 'tfs');
+      const tfs = textArray(args, 'timeframes');
       if (tfs !== undefined) body['tfs'] = tfs;
       const requestId = text(args, 'requestId');
       if (requestId !== undefined) body['requestId'] = requestId;

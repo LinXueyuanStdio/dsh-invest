@@ -38,7 +38,7 @@ import { Bell, UserRound } from 'lucide-react';
 import { openOutbox, useOutboxUnread } from 'dsh-invest/client';
 import type { InvestDataApi, PageRenderProps } from 'dsh-invest/client/service';
 import { MARKET_CATEGORIES } from '../categories.tsx';
-import { DEFAULT_CATEGORY_ID } from '../category-meta.ts';
+import { defaultCategoryOf } from '../category-meta.ts';
 import type { LocaleSource, Translate } from '../i18n.ts';
 import type { IndexQuotesPayload } from '../market-data.ts';
 import { isMarketStatus, resolveMarketPhase } from '../market-phase.ts';
@@ -50,15 +50,21 @@ import type {
   MarketCategoryId,
   MarketTabProps,
   OpenInstrumentTarget,
+  PredictionRoute,
 } from '../types.ts';
 import { useDataset } from '../use-dataset.ts';
 import { MarketVisibilityContext, useDocumentVisible, useElementVisible } from '../visibility.ts';
 import { SwipePager } from 'dsh-invest-ui-primitives';
 import { MarketTabStrip } from './tab-strip.tsx';
+import { OpenSettings, SettingsDialog, type SettingsTarget } from './settings-dialog.tsx';
+import { type CardMenuServices } from './card-menu.tsx';
 import { useLocale } from './modules/shared.tsx';
 
 /** 页面 props。 */
-export interface MarketSurfaceProps {
+export interface MarketSurfaceProps extends CardMenuServices {
+  readonly preferredMarkets?: readonly string[];
+  readonly predictionPage?: { route: PredictionRoute; back: () => void; coreT: PageRenderProps['t'] };
+  readonly onPrediction?: MarketTabProps['onPrediction'];
   /** 首页插件提供的账号入口。 */
   readonly heatPage?: { mode: 'world' | 'stocks' | 'boards'; back: () => void; coreT: PageRenderProps['t']; industry?: string };
   readonly account?: ReactNode;
@@ -123,6 +129,7 @@ function samePanel(prev: PanelProps, next: PanelProps): boolean {
     && a.activeId === b.activeId
     && a.selectTab === b.selectTab
     && a.categories === b.categories
+    && a.onPrediction === b.onPrediction
     && a.onHeat === b.onHeat
     && a.onOpenInstrument === b.onOpenInstrument
     && a.onRestartGuide === b.onRestartGuide
@@ -152,7 +159,10 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
   const base = useId().replace(/:/g, '');
 
   const categories: readonly MarketCategory[] = MARKET_CATEGORIES;
-  const [activeId, setActiveId] = useState<MarketCategoryId>(DEFAULT_CATEGORY_ID);
+  // 偏好可能晚于页面到达，手动切页后始终以用户选择为准。
+  const [selectedId, setSelectedId] = useState<MarketCategoryId>();
+  const [settings, customize] = useState<SettingsTarget>();
+  const activeId = selectedId ?? defaultCategoryOf(props.preferredMarkets);
   const [visited, setVisited] = useState<ReadonlySet<MarketCategoryId>>(() => new Set<MarketCategoryId>());
   /*
    * 页头不再提供「刷新」入口：每个分区自己带重试，切回来也会重新订阅。
@@ -216,7 +226,7 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
   }, []);
 
   const selectTab = useCallback((id: MarketCategoryId): void => {
-    setActiveId(id);
+    setSelectedId(id);
     resetScroll();
   }, [resetScroll]);
 
@@ -283,6 +293,7 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
         {categories.map((category, index) => {
           const current = category.id === activeId;
           const pageProps: MarketTabProps = {
+            ...(props.onPrediction && { onPrediction: props.onPrediction }),
             ...(props.onHeat && { onHeat: props.onHeat }),
             data,
             localeSource,
@@ -310,13 +321,16 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
               }}
             >
               {isMounted(index, category.id) ? (
-                <CategoryPanel category={category} page={pageProps} visible={current && pageVisible} />
+                <OpenSettings.Provider value={customize}>
+                  <CategoryPanel category={category} page={pageProps} visible={current && pageVisible} />
+                </OpenSettings.Provider>
               ) : null}
             </div>
           );
         })}
       </SwipePager>
-
+      {settings && <SettingsDialog open pageKeys={[settings.pageKey]} initialId={settings.id}
+        localeSource={localeSource} onClose={() => customize(undefined)} />}
     </main>
   );
 }

@@ -35,7 +35,7 @@ describe('宏观与另类数据 dataset', () => {
   });
 
   it('经济序列要求 code', async () => {
-    const fake = portOf(() => ({ status: 200, body: {} }));
+    const fake = portOf(() => ({ status: 200, body: { data: [] } }));
     await expect(byId('finnhub:economic-series').read(ctxOf({}, fake.port))).rejects.toMatchObject({ code: 'bad-args' });
     await byId('finnhub:economic-series').read(ctxOf({ code: 'CPI' }, fake.port));
     expect(fake.calls[0]!.url).toBe(`${BASE}/economic?code=CPI`);

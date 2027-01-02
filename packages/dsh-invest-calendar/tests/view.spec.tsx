@@ -35,7 +35,7 @@ function harness() {
   const data = { scene: { subscribe, peek: vi.fn(), refresh } } as unknown as InvestDataApi;
   const stops: (() => void)[] = [];
   const tabs = new Map<string, ComponentType<{ active: boolean }>>();
-  const services = new Map<string, unknown>([['invest', { pages, data }]]);
+  const services = new Map<string, unknown>([['invest', { pages, data, features: ['datasets'] }]]);
   const ctx: ClientCtx = {
     effect(fn) { const stop = fn(); if (stop) stops.push(stop); },
     get: key => services.get(key),
@@ -117,6 +117,62 @@ it('首页重复挂载不重复占位，隐藏时不订阅，恢复后只接收�
   expect(h.tabs.size).toBe(0);
 });
 
+it('冷开先订阅，镜像就绪后补上旧值，实时帧覆盖旧值', async () => {
+  const h = harness();
+  let release!: () => void;
+  const ready = new Promise<void>(resolve => { release = resolve; });
+  const data = { ...h.data, ready: () => ready };
+  const peek = vi.mocked(data.scene.peek);
+  act(() => root.render(<CalendarView data={data} initial={{ category: 'lockup' }} />));
+  expect(h.handlers.size).toBe(1);
+  expect(peek).toHaveBeenCalledTimes(1);
+  peek.mockReturnValue({ data: { rows: [stock] }, asOf: 10, stale: true });
+  await act(async () => release());
+  expect(host.textContent).toContain(stock.name);
+  expect(host.textContent).toContain('显示上次数据');
+  act(() => h.emit('lockup', [{ ...stock, name: '实时' }]));
+  expect(host.textContent).toContain('实时');
+  expect(host.querySelector('.dsh-invest-cal-note')).toBeNull();
+});
+
+it('镜像晚到不覆盖实时帧，不再回读已切走的周', async () => {
+  const h = harness();
+  let release!: () => void;
+  const ready = new Promise<void>(resolve => { release = resolve; });
+  const data = { ...h.data, ready: () => ready };
+  const peek = vi.mocked(data.scene.peek);
+  act(() => root.render(<CalendarView data={data} initial={{ category: 'macro' }} />));
+  click('[aria-label="上一周"]');
+  act(() => h.emit('macro', [{ event: '先到实时帧', date: '2026-12-28' }]));
+  peek.mockClear().mockReturnValue({ data: { rows: [] }, asOf: 1, stale: true });
+  await act(async () => release());
+  expect(peek).not.toHaveBeenCalled();
+  expect(host.textContent).toContain('先到实时帧');
+});
+
+it('旧形状与禁用的持久层都不影响订阅，切源后拒绝旧推送', async () => {
+  const first = harness();
+  const second = harness();
+  const data = { ...first.data, ready: async () => { throw new Error('disabled'); } };
+  vi.mocked(data.scene.peek).mockReturnValue({ asOf: 1, data: { rows: [{ name: '坏快照' }] } });
+  const initial = { category: 'lockup' } as const;
+  await act(async () => root.render(<CalendarView data={data} initial={initial} />));
+  expect(host.textContent).not.toContain('坏快照');
+  const previous = first.handlers.get('calendar:lockup')!;
+  act(() => first.emit('lockup', [stock]));
+  expect(host.textContent).toContain(stock.name);
+  act(() => root.render(<CalendarView data={second.data} initial={initial} />));
+  expect(first.handlers.size).toBe(0);
+  expect(host.textContent).not.toContain(stock.name);
+  act(() => {
+    second.emit('lockup', [{ ...stock, name: '新来源' }]);
+    previous[2]({ asOf: Date.now() + 1, data: { rows: [stock] } });
+    second.handlers.get('calendar:lockup')![2]({ stale: true, asOf: 1, data: { rows: [] } });
+  });
+  expect(host.textContent).toContain('新来源');
+  expect(host.textContent).not.toContain(stock.name);
+});
+
 it('首帧超时可单独重试，断线保留数据并允许后续恢复', () => {
   const h = harness();
   vi.setSystemTime(new Date('2027-01-01T03:00:00Z'));
@@ -165,6 +221,44 @@ it('新股分类包含港股，基金和发行编号都不作为 A 股代码打�
   expect(host.querySelectorAll('li')).toHaveLength(2);
   expect(host.textContent).toContain('025480.OF');
   expect(host.querySelector('li button')).toBeNull();
+});
+
+it('首页只向对应的来源传递过期提示与重试，新帧恢复后撤下', () => {
+  const h = harness();
+  act(() => root.render(<CalendarView data={h.data} SceneSource={({ scene, status }) =>
+    <span data-scene={scene}>{status && <button onClick={status.retry}>{status.label}</button>}</span>} />));
+  const scene = 'calendar:lockup';
+  const current = h.handlers.get(scene)!;
+  const button = () => host.querySelector<HTMLButtonElement>('[data-scene="calendar:lockup"] button');
+  act(() => current[2]({ data: { rows: [] }, stale: true, asOf: Date.now() }));
+  expect(button()?.textContent).toBe('旧数据');
+  expect(host.querySelector('.dsh-invest-cal-note')).toBeNull();
+  act(() => button()!.click());
+  expect(h.refresh).toHaveBeenCalledOnce();
+  expect(h.refresh).toHaveBeenCalledWith(scene, current[1]);
+  act(() => h.handlers.get(scene)![2]({ data: { rows: [] }, asOf: Date.now() }));
+  expect(button()).toBeNull();
+});
+
+it('首页来源入口跟随查询参数，未配置仍可筛选，原订阅恢复后显示实际来源', () => {
+  const h = harness();
+  act(() => root.render(<CalendarView data={h.data} SceneSource={props =>
+    <span data-scene={props.scene} data-params={JSON.stringify(props.params)}>
+      {props.unconfigured ? '需要 Key' : props.source}
+    </span>} />));
+  const node = (id: string) => host.querySelector('[data-scene="calendar:' + id + '"]');
+  expect(JSON.parse(node('lockup')!.getAttribute('data-params')!)).toEqual(h.handlers.get('calendar:lockup')![1]);
+  const fund = h.handlers.get('calendar:fund')!;
+  act(() => {
+    fund[3]?.({ code: 'unconfigured', message: '', retryable: false });
+    fund[4]?.('down');
+  });
+  expect(node('fund')?.textContent).toContain('需要 Key');
+  act(() => host.querySelector<HTMLButtonElement>('[data-category=fund]')!.click());
+  expect(node('lockup')).toBeNull();
+  expect(h.handlers.get('calendar:fund')).toBe(fund);
+  act(() => fund[2]({ data: { rows: [] }, asOf: Date.now(), source: 'ths:api-fund-calendar' }));
+  expect(node('fund')?.textContent).toBe('ths:api-fund-calendar');
 });
 
 it('可选源未配置时不打扰已有分类，部分响应保留可用记录并提示', () => {

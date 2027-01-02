@@ -1,6 +1,6 @@
 # docs —— 文档配图
 
-每个 `NN-<slug>.spec.ts` 对应 `apps/docs/content/` 的同名页面，跑一遍真实 DSH 页面，把截图写到：
+每个 `NN-<slug>.spec.ts` 对应下表的一篇文档。`01-quickstart` 对应 `index.mdx`，部分页面无需配图。真实 DSH 截图写入两处。
 
 - 本次运行：`artifacts/e2e/results-<RUN_ID>/docs-.../NN-<slug>.png`
 - 文档资产：`apps/docs/content/_screenshots/NN-<slug>.png`
@@ -14,8 +14,8 @@
 文档套件的隔离 profile 只装 `dsh-invest-workbench`（用户真实装法），插件页拍的是
 workbench 的详情页与组件列表，不是核心包 `dsh-invest` 的详情页。
 
-`apps/docs/scripts/check-screenshots.mjs` 核对 spec / 页面 / 图片三方对齐；首页两篇
-（`01` / `15`）的东财卡片源不可达时先 `test.skip`，恢复后去掉跳过即可重拍。
+`01` 和 `15` 都会打开首页、全屏、刷新再打开，分别拍宽、中、窄三档。上游异常时检查实际画面，避免把空卡、加载中或错误页写成文档示例。
+在仓库根目录运行 `node apps/docs/scripts/check-screenshots.mjs` 核对 spec、页面和图片，另需打开本次 PNG 检查内容。
 
 | spec | 页面 | 截什么 |
 | --- | --- | --- |
@@ -49,6 +49,7 @@ workbench 的详情页与组件列表，不是核心包 `dsh-invest` 的详情�
 ```bash
 DSH_E2E_PATH=e2e/docs pnpm run e2e          # 先构建，再跑
 DSH_E2E_PATH=e2e/docs pnpm run e2e:run      # 已构建过，只重拍
+DSH_E2E_PATH=e2e/docs/01-quickstart.spec.ts pnpm run e2e:run # 仅重拍快速开始
 ```
 
 需要 `dsh` 在 PATH、本机 Chrome、公网行情。套件和其它 e2e 一样串行；它会把图写回工作区，这是**文档资产**，不是普通失败证据，所以允许提交。

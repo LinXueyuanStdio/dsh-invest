@@ -1,6 +1,9 @@
 const POSITION_CARD_CSS = `
 /* 持仓回单：与订单卡同一套印刷语言（方形身份块、等宽数字、发丝分隔）。 */
 .dsh-invest-executor-pos-card {
+  /* 独立面板可能还没有宿主主题变量。底色和小字都跟随父级前景色。 */
+  --dsh-pos-secondary: var(--dsw-alias-label-secondary, color-mix(in srgb, currentColor 88%, transparent));
+  --dsh-pos-muted: var(--dsw-alias-label-tertiary, color-mix(in srgb, currentColor 74%, transparent));
   --dsh-pos-side: var(--dsw-alias-border-l3, #c8d0db);
   position: relative;
   display: grid;
@@ -9,8 +12,8 @@ const POSITION_CARD_CSS = `
   padding: 9px 10px;
   border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
   border-radius: 10px;
-  background: var(--dsw-alias-bg-layer-2, #f6f8fb);
-  color: var(--dsw-alias-label-primary, #101827);
+  background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, currentColor 5%, transparent));
+  color: var(--dsw-alias-label-primary, inherit);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -59,7 +62,7 @@ const POSITION_CARD_CSS = `
 .dsh-invest-executor-pos-name {
   min-width: 0;
   overflow: hidden;
-  color: var(--dsw-alias-label-primary, #101827);
+  color: inherit;
   font-size: 13px;
   font-weight: 650;
   letter-spacing: 0.01em;
@@ -70,7 +73,7 @@ const POSITION_CARD_CSS = `
 .dsh-invest-executor-pos-code {
   flex: none;
   overflow: hidden;
-  color: var(--dsw-alias-label-tertiary, #8794a6);
+  color: var(--dsh-pos-muted);
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   font-size: 10px;
   line-height: 1.25;
@@ -83,7 +86,7 @@ const POSITION_CARD_CSS = `
   border: 1px solid color-mix(in srgb, var(--dsh-pos-side) 34%, transparent);
   border-radius: 4px;
   /* 方向文字与正文色轻混：浅色主题里压暗一档，9px 也保得住对比度；方向签的描边与文字仍用方向色。 */
-  color: color-mix(in srgb, var(--dsh-pos-side) 78%, var(--dsw-alias-label-primary, #101827));
+  color: color-mix(in srgb, var(--dsh-pos-side) 78%, currentColor);
   font-size: 9px;
   font-weight: 650;
   line-height: 1.55;
@@ -91,12 +94,12 @@ const POSITION_CARD_CSS = `
 }
 .dsh-invest-executor-pos-side[data-pos-side="flat"] {
   border-color: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
-  color: var(--dsw-alias-label-tertiary, #8794a6);
+  color: var(--dsh-pos-muted);
 }
 /* 模式是风险信号，不是场所信息：模拟盘是默认语境，只给实盘/测试网彩色小签。 */
 .dsh-invest-executor-pos-mode {
   flex: none;
-  color: var(--dsw-alias-label-tertiary, #8794a6);
+  color: var(--dsh-pos-muted);
   font-size: 9px;
   line-height: 1.55;
   white-space: nowrap;
@@ -119,7 +122,7 @@ const POSITION_CARD_CSS = `
   padding: 0 5px;
   border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
   border-radius: 4px;
-  color: var(--dsw-alias-label-secondary, #5d6673);
+  color: var(--dsh-pos-secondary);
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   font-size: 9px;
   line-height: 1.55;
@@ -152,17 +155,22 @@ const POSITION_CARD_CSS = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dsh-invest-executor-pos-pnl-figure span { flex: none; font-size: 10px; font-weight: 600; opacity: 0.9; }
+.dsh-invest-executor-pos-pnl-figure span {
+  flex: none;
+  font-size: 10px;
+  font-weight: 600;
+  color: color-mix(in srgb, currentColor 76%, var(--dsw-alias-label-primary, currentColor));
+}
 .dsh-invest-executor-pos-label {
   display: block;
-  color: var(--dsw-alias-label-tertiary, #8794a6);
-  font-size: 9px;
+  color: color-mix(in srgb, var(--dsh-pos-muted) 75%, currentColor);
+  font-size: 10px;
   line-height: 1.35;
 }
 .dsh-invest-executor-pos-value { display: grid; flex: none; gap: 0; min-width: 0; text-align: right; }
 .dsh-invest-executor-pos-value b {
   overflow: hidden;
-  color: var(--dsw-alias-label-primary, #101827);
+  color: inherit;
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   font-size: 12.5px;
   font-weight: 600;
@@ -173,7 +181,7 @@ const POSITION_CARD_CSS = `
 }
 .dsh-invest-executor-pos-value b small {
   margin-left: 3px;
-  color: var(--dsw-alias-label-tertiary, #8794a6);
+  color: var(--dsh-pos-muted);
   font-family: inherit;
   font-size: 8.5px;
   font-weight: 500;
@@ -194,7 +202,7 @@ const POSITION_CARD_CSS = `
   display: block;
   overflow: hidden;
   margin-top: 1px;
-  color: var(--dsw-alias-label-secondary, #5d6673);
+  color: var(--dsh-pos-secondary);
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   font-size: 11.5px;
   font-weight: 550;
@@ -205,7 +213,7 @@ const POSITION_CARD_CSS = `
 }
 .dsh-invest-executor-pos-cell b small {
   margin-left: 3px;
-  color: var(--dsw-alias-label-tertiary, #8794a6);
+  color: var(--dsh-pos-muted);
   font-size: 8.5px;
   font-weight: 500;
 }
@@ -221,7 +229,7 @@ const POSITION_CARD_CSS = `
 .dsh-invest-executor-pos-account {
   min-width: 0;
   overflow: hidden;
-  color: var(--dsw-alias-label-tertiary, #8794a6);
+  color: var(--dsh-pos-muted);
   font-size: 9.5px;
   line-height: 1.35;
   text-overflow: ellipsis;
@@ -235,12 +243,12 @@ const POSITION_CARD_CSS = `
   border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
   border-radius: 5px;
   background: transparent;
-  color: var(--dsw-alias-label-secondary, #5d6673);
+  color: var(--dsh-pos-secondary);
   font-size: 9.5px;
   white-space: nowrap;
   cursor: pointer;
 }
-.dsh-invest-executor-pos-action:hover { border-color: var(--dsw-alias-border-l3, #c8d0db); color: var(--dsw-alias-label-primary, #101827); }
+.dsh-invest-executor-pos-action:hover { border-color: var(--dsw-alias-border-l3, #c8d0db); color: var(--dsw-alias-label-primary, inherit); }
 .dsh-invest-executor-pos-action[data-pos-action="close"] {
   border-color: color-mix(in srgb, currentColor 24%, transparent);
 }

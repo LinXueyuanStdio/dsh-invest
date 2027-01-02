@@ -8,15 +8,14 @@
  *  2. **业务码判定**:Infoway 把「套餐没权限 / 标的不存在 / 超历史范围」放在
  *     HTTP 200 + `ret` 里,所以只看状态码会把失败当成空数组。
  *  3. **排队 + 限速退避**:同一个 Key 的 HTTP 请求共享一个每秒额度(免费档是
- *     1 次/秒)。串行队列保证不并发;撞到 429 时把请求间隔抬到至少 1 秒并把
- *     这一条重试几次 —— 付费档永远不会 429,所以间隔一直停在基线,不会被拖慢。
- *     刻意**不加**固定延迟:那会让付费档的翻页也变慢。
+ *     1 次/秒)。串行队列保证同一 Key 不并发，遇到 429 只允许在途任务按预算退避重试。
  *
  * @module dsh-invest-provider-infoway/host/http
  */
 
+import { createHash } from 'node:crypto';
 import type { EgressPort } from 'dsh-invest';
-import { API_ORIGIN, type InfowayBusiness } from '../shared/descriptor.ts';
+import { API_ORIGIN, DEFAULT_REQUEST_INTERVAL_MS, type InfowayBusiness } from '../shared/descriptor.ts';
 import { errorOfRet, errorOfStatus, InfowayError } from './errors.ts';
 import { isRecord, textOf } from './parse.ts';
 
@@ -35,6 +34,10 @@ export interface InfowayCall {
   readonly key: string;
   /** 一句人话(`K 线` / `目录` / `盘口`),进错误消息。 */
   readonly what: string;
+  readonly signal?: AbortSignal;
+  /** 同一个 dataset 下的多次请求共享总截止时间。 */
+  readonly deadline?: number;
+  readonly maxRetries?: number;
 }
 
 /** 上游调用面。 */
@@ -89,6 +92,28 @@ function urlOf(origin: string, call: InfowayCall): string {
   return `${base}?${params.toString()}`;
 }
 
+interface Lane {
+  lastStart: number;
+  cooldown: number;
+  until: number;
+  active: boolean;
+  pending: Set<() => void>;
+}
+
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', cancel);
+      resolve();
+    }, ms);
+    const cancel = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    signal?.addEventListener('abort', cancel, { once: true });
+  });
+}
+
 /**
  * 造一个上游客户端。
  *
@@ -102,27 +127,15 @@ export function createInfowayClient(options: InfowayClientOptions = {}): Infoway
   const origin = (options.origin ?? API_ORIGIN).replace(/\/+$/, '');
   const baseOf = (): number => {
     const raw = typeof options.baseIntervalMs === 'function' ? options.baseIntervalMs() : options.baseIntervalMs;
-    return Number.isFinite(raw) ? Math.max(0, raw as number) : 120;
+    return Number.isFinite(raw) ? Math.max(0, raw as number) : DEFAULT_REQUEST_INTERVAL_MS;
   };
   const maxRetries = Math.max(0, options.maxRetries ?? 3);
-  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const sleep = options.sleep ?? pause;
   const now = options.now ?? (() => Date.now());
 
-  /** 429 之后抬高出来的**额外**间隔;最终间隔取它与基线的较大者。 */
-  let intervalMs = 0;
-  /** 上一次请求的开始时刻。 */
-  let lastStartedAt = Number.NEGATIVE_INFINITY;
-  /** 队列尾:永远是一个已 settle 的 promise,所以一次失败不会毒化后面的调用。 */
-  let tail: Promise<unknown> = Promise.resolve();
-
-  const waitForSlot = async (): Promise<void> => {
-    const interval = Math.max(intervalMs, baseOf());
-    if (interval <= 0) return;
-    const wait = lastStartedAt + interval - now();
-    if (wait > 0) await sleep(wait);
-  };
-
-  const once = async (port: EgressPort, call: InfowayCall): Promise<unknown> => {
+  const lanes = new Map<string, Lane>();
+  const busy = () => new InfowayError('rate-limited', 'Infoway 正在冷却或排队时间过长，请稍后再试');
+  const once = async (port: EgressPort, call: InfowayCall, lane: Lane): Promise<unknown> => {
     const url = urlOf(origin, call);
     const method = call.method ?? 'GET';
     const init = {
@@ -136,27 +149,33 @@ export function createInfowayClient(options: InfowayClientOptions = {}): Infoway
     };
 
     for (let attempt = 0; ; attempt += 1) {
-      await waitForSlot();
-      lastStartedAt = now();
+      call.signal?.throwIfAborted();
+      const at = now();
+      if (attempt === 0 && lane.until > at) throw busy();
+      const next = Math.max(lane.lastStart + baseOf(), lane.until);
+      if (call.deadline !== undefined && next >= call.deadline) throw busy();
+      if (next > at) await sleep(next - at, call.signal);
+      call.signal?.throwIfAborted();
+      const start = now();
+      const timeoutMs = call.deadline === undefined ? undefined : call.deadline - start;
+      if (timeoutMs !== undefined && timeoutMs <= 0) throw busy();
+      lane.lastStart = start;
 
       let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
       try {
-        response = await port.fetchJson(url, init);
+        response = await port.fetchJson(url, timeoutMs === undefined ? init : { ...init, timeoutMs });
       } catch (error) {
         throw new InfowayError(
           'upstream-error',
-          `Infoway ${call.what} 请求失败:${error instanceof Error ? error.message : String(error)}`,
+          `Infoway ${call.what} 请求失败:${(error instanceof Error ? error.message : String(error)).replaceAll(call.key, '[REDACTED]')}`,
         );
       }
 
       const ret = retCodeOf(response.body);
       if (response.status === 429 || ret === 429) {
-        /*
-         * 免费档是 1 次/秒。把间隔抬到至少 1 秒(最多 5 秒)再重试 —— 抬不上去
-         * 会一直 429,抬太狠会让付费档在偶发一次 429 之后永久变慢。
-         */
-        intervalMs = Math.min(Math.max(intervalMs * 8, 1_000), 5_000);
-        if (attempt < maxRetries) continue;
+        lane.cooldown = Math.min(Math.max(lane.cooldown * 2, 1_000), 5_000);
+        lane.until = now() + lane.cooldown;
+        if (attempt < (call.maxRetries ?? maxRetries)) continue;
         throw errorOfStatus(429, `Infoway ${call.what}`);
       }
 
@@ -170,21 +189,55 @@ export function createInfowayClient(options: InfowayClientOptions = {}): Infoway
         throw new InfowayError('upstream-error', `Infoway ${call.what} 的响应缺少 ret`);
       }
       if (ret !== 200) {
-        throw errorOfRet(ret, messageOf(response.body), call.what);
+        throw errorOfRet(ret, messageOf(response.body).replaceAll(call.key, '[REDACTED]'), call.what);
       }
+      if (!('data' in response.body)) throw new InfowayError('upstream-error', 'Infoway 成功响应缺少 data');
+      lane.cooldown = 0;
+      lane.until = 0;
       return response.body['data'];
     }
   };
 
   return {
-    call(port, call) {
-      // 入队;`then` 两条分支都把队尾收回一个 settled 状态,失败才不会堵住后来者。
-      const task = tail.then(
-        () => once(port, call),
-        () => once(port, call),
-      );
-      tail = task.catch(() => undefined);
-      return task;
+    async call(port, call) {
+      const { signal, deadline } = call;
+      signal?.throwIfAborted();
+      const at = now();
+      const id = createHash('sha256').update(call.key).digest('hex');
+      for (const [key, lane] of lanes) {
+        if (!lane.active && lane.until <= at && lane.lastStart + 60_000 <= at) lanes.delete(key);
+      }
+      const lane = lanes.get(id) ?? {
+        lastStart: Number.NEGATIVE_INFINITY, cooldown: 0, until: 0, active: false, pending: new Set<() => void>(),
+      };
+      lanes.set(id, lane);
+      if (lane.until > at || lane.pending.size >= 16) throw busy();
+      if (lane.active) {
+        const wait = Math.min(5_000, (deadline ?? Infinity) - at);
+        if (wait <= 0) throw busy();
+        await new Promise<void>((resolve, reject) => {
+          const finish = (error?: unknown) => {
+            clearTimeout(timer);
+            signal?.removeEventListener('abort', cancel);
+            lane.pending.delete(resume);
+            if (error === undefined) resolve();
+            else reject(error);
+          };
+          const resume = () => finish();
+          const cancel = () => finish(signal?.reason);
+          const timer = setTimeout(() => finish(busy()), wait);
+          signal?.addEventListener('abort', cancel, { once: true });
+          lane.pending.add(resume);
+        });
+      }
+      lane.active = true;
+      try {
+        return await once(port, call, lane);
+      } finally {
+        const next = lane.pending.values().next().value;
+        if (next) next();
+        else lane.active = false;
+      }
     },
   };
 }

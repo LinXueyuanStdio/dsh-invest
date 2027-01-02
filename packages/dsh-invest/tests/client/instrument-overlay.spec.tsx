@@ -103,17 +103,19 @@ describe('InstrumentDetailOverlay', () => {
     view.unmount();
   });
 
-  test('创建后常驻；close 只加 hidden，View 还在', async () => {
+  test('关闭后移出文档，重新打开复用同一 View', async () => {
     const { face, setInstance, setVisible } = setup();
     const view = mount(createElement(InstrumentDetailOverlay, { face }));
     await flush(() => { setInstance(fakeInstance()); });
-    expect(view.query('[data-testid="instrument-detail-overlay"]')?.hasAttribute('hidden')).toBe(true);
+    const detail = () => document.querySelector('[role="dialog"] [data-testid="fake-detail"]');
+    expect(detail()).toBeNull();
     await flush(() => { setVisible(true); });
-    expect(view.query('[data-testid="instrument-detail-overlay"]')?.hasAttribute('hidden')).toBe(false);
-    expect(view.query('[data-testid="fake-detail"]')).not.toBeNull();
+    const first = detail();
+    expect(first).not.toBeNull();
     await flush(() => { setVisible(false); });
-    expect(view.query('[data-testid="instrument-detail-overlay"]')?.hasAttribute('hidden')).toBe(true);
-    expect(view.query('[data-testid="fake-detail"]')).not.toBeNull();
+    expect(first?.isConnected).toBe(false);
+    await flush(() => { setVisible(true); });
+    expect(detail()).toBe(first);
     view.unmount();
   });
 });
@@ -124,13 +126,13 @@ describe('registerInstrumentDetailActions', () => {
     const actions = createActionRegistry();
     registerInstrumentDetailActions(actions, face);
     const open = actions.get('detail.open');
-    await expect(open?.run({ venue: 'binance', ticker: 'BTCUSDT' })).resolves.toMatchObject({ ok: true });
+    await expect(open?.run({ instrument: { venue: 'binance', ticker: 'BTCUSDT' } })).resolves.toMatchObject({ ok: true, templateId: 'stock' });
     expect(face.open).toHaveBeenCalledWith({ venue: 'binance', ticker: 'BTCUSDT' });
     const state = actions.get('detail.state');
     await expect(state?.run({})).rejects.toMatchObject({ code: 'ui-not-ready' });
   });
 
-  test('detail.set_tab 未知 id → bad-args；有实例时返回 tab', async () => {
+  test('detail.set_tab 未知 id → bad-args；有实例时返回 tabId', async () => {
     const { face, setInstance } = setup();
     const instance = fakeInstance();
     setInstance(instance);
@@ -138,9 +140,9 @@ describe('registerInstrumentDetailActions', () => {
     registerInstrumentDetailActions(actions, face);
     const setTab = actions.get('detail.set_tab');
     (instance.controller.setTab as ReturnType<typeof vi.fn>).mockReturnValueOnce(false);
-    await expect(setTab?.run({ tab: 'nope' })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(setTab?.run({ tabId: 'nope' })).rejects.toMatchObject({ code: 'bad-args' });
     (instance.controller.setTab as ReturnType<typeof vi.fn>).mockReturnValueOnce(true);
-    await expect(setTab?.run({ tab: 'core:depth' })).resolves.toEqual({ tab: 'core:depth' });
+    await expect(setTab?.run({ tabId: 'core:depth' })).resolves.toEqual({ tabId: 'core:depth' });
   });
 
   test('detail.state 有实例时返回快照与图表状态', async () => {
@@ -149,8 +151,8 @@ describe('registerInstrumentDetailActions', () => {
     const actions = createActionRegistry();
     registerInstrumentDetailActions(actions, face);
     await expect(actions.get('detail.state')?.run({})).resolves.toMatchObject({
-      snapshot: { id: 'detail:1' },
-      chart: { tf: 'D' },
+      snapshot: { instanceId: 'detail:1', tabId: 'core:depth', instrument: { ticker: 'BTCUSDT' } },
+      chartState: { tf: 'D' },
     });
   });
 });

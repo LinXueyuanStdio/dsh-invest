@@ -7,7 +7,7 @@
  * @module dsh-invest-provider-ccxt/host/paper-account
  */
 
-import type { EgressFetch, PaperAccountData, PaperAccountFees } from 'dsh-invest';
+import type { EgressFetch, PaperAccountData, PaperAccountFees, PaperLeverageBracket } from 'dsh-invest';
 import { loadCcxtExchange, type CcxtExchangeLike, type CcxtLoader } from './venue.ts';
 
 /** 构造参数。 */
@@ -34,6 +34,40 @@ function numberOf(value: unknown): number | undefined {
     return Number.isFinite(parsed) ? parsed : undefined;
   }
   return undefined;
+}
+
+/** 单合约读数是数组，批量接口以 unified symbol 为键。 */
+async function tierBracket(exchange: CcxtExchangeLike, symbol: string): Promise<PaperLeverageBracket | undefined> {
+  let tiers: unknown;
+  if (exchange.fetchMarketLeverageTiers && exchange.has?.fetchMarketLeverageTiers !== false) {
+    tiers = await exchange.fetchMarketLeverageTiers(symbol);
+  } else if (exchange.fetchLeverageTiers && exchange.has?.fetchLeverageTiers !== false) {
+    const result = await exchange.fetchLeverageTiers([symbol]);
+    tiers = Array.isArray(result)
+      ? recordOf(result.find(row => recordOf(row)?.symbol === symbol))?.tiers
+      : recordOf(result)?.[symbol];
+  }
+  if (!Array.isArray(tiers)) return undefined;
+  let max: number | undefined;
+  let maintenanceMarginBps: number | undefined;
+  for (const tier of tiers) {
+    const row = recordOf(tier);
+    if (row?.symbol !== undefined && row.symbol !== symbol) continue;
+    const value = numberOf(row?.maxLeverage);
+    const bps = bpsOf(row?.maintenanceMarginRate);
+    if (value !== undefined && value >= 1 && (max === undefined || value > max)) {
+      max = value;
+      maintenanceMarginBps = bps !== undefined && bps >= 0 && bps < 10_000 ? bps : undefined;
+    } else if (max === undefined && bps !== undefined && bps >= 0 && bps < 10_000) {
+      maintenanceMarginBps ??= bps;
+    }
+  }
+  if (max === undefined && maintenanceMarginBps === undefined) return undefined;
+  return { ...(max !== undefined && { maxLeverage: max }), ...(maintenanceMarginBps !== undefined && { maintenanceMarginBps }) };
+}
+
+export async function tierMaximum(exchange: CcxtExchangeLike, symbol: string): Promise<number | undefined> {
+  return (await tierBracket(exchange, symbol))?.maxLeverage;
 }
 
 /** 分数（0.0002）→ 基点。 */
@@ -87,21 +121,7 @@ export function createCcxtPaperAccountData(options: CcxtPaperAccountOptions): Pa
     async leverageBracket(symbol) {
       try {
         const exchange = await exchangeOf();
-        if (typeof exchange.fetchLeverageTiers !== 'function') return undefined;
-        const rows = await exchange.fetchLeverageTiers([symbol]);
-        for (const row of rows) {
-          const record = recordOf(row);
-          if (record === undefined) continue;
-          if (record['symbol'] !== undefined && record['symbol'] !== symbol) continue;
-          const tiers = Array.isArray(record['tiers']) ? record['tiers'] : [];
-          let maxLeverage: number | undefined;
-          for (const tier of tiers) {
-            const value = numberOf(recordOf(tier)?.['maxLeverage']);
-            if (value !== undefined && (maxLeverage === undefined || value > maxLeverage)) maxLeverage = value;
-          }
-          if (maxLeverage !== undefined) return { maxLeverage };
-        }
-        return undefined;
+        return await tierBracket(exchange, symbol);
       } catch (error) {
         if (!warnedBracket) {
           warnedBracket = true;

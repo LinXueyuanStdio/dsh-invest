@@ -2,7 +2,7 @@
 
 覆盖 `dsh-invest-executor-session-ui` 的 Chat 列表在**各种会话/事件状态**下的渲染。
 设计稿的 11 个用例 + 61 个边缘状态，共 72 个页面；每个页面都跑真实 `ChatView`，
-断言关键文案/行类型，并输出一张 760px 宽的截图。
+断言关键文案和行类型，以 780 × 900 视口截取整页。
 
 ## 文件
 
@@ -10,14 +10,13 @@
   `packages/client/dsh-invest-executor-session-ui/tests/chat-cases.ts`，边缘状态在本文件。
 - `render.mjs`：用 esbuild 打包真实 `ChatView`，把每个状态写成静态 HTML。
 - `chat-states.spec.ts`：Playwright 逐页打开、断言、截图。
-- 产物：`artifacts/e2e/executor-session-ui/<id>.png` 与 `.../html/`。
+- 产物：`artifacts/e2e/executor-session-ui/<id>.png` 与 `.../html/`。 每张图也会附到本次报告。固定目录会留下旧图，核对本次 `html/manifest.json` 和写入时间。
 
 ## 跑
 
 ```bash
-# 只跑图册（不需要启动 DSH）
-cd e2e/packages/executor-session
-../../../node_modules/.bin/playwright test ui/chat-states.spec.ts --config ../../../playwright.config.ts
+# 以下命令均在仓库根目录运行。只跑图册，无需启动 DSH。
+DSH_E2E_RUN_ID="$(node -p 'Date.now()')" pnpm exec playwright test e2e/packages/executor-session/ui/chat-states.spec.ts
 
 # 单独重渲染，不跑浏览器
 node e2e/packages/executor-session/ui/render.mjs
@@ -44,7 +43,7 @@ node e2e/packages/executor-session/ui/render.mjs
 
 图册只渲染 `ChatView`（会话内正文 + 底部以外的 chat 行）。`SessionHeader` 的状态行、
 dock composer 的审批接管属于 `SessionShell`，由真实页面故事
-`31-approval-dock.spec.ts` 与 journey 的 paper 路径覆盖，不在这里重复。
+[31-approval-dock.spec.ts](../31-approval-dock.spec.ts) 与 [工作台旅程](../../../journey/workbench/README.md) 的 paper 路径覆盖。
 
 审批卡的订单信息走 `executorOrderCard`（provider 注册的 `OrderCard`），聊天里取
 `history` 紧凑档、底部 dock 取完整执行档；图册里注册的是真实的 Binance /

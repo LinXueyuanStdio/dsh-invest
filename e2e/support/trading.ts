@@ -11,12 +11,44 @@
 
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { appUrl, unique, workspaceDir } from './env.ts';
 import { clickThroughGates, passModalGates } from './gates.ts';
 import { suppressOnboarding } from './onboarding.ts';
 
 export { appUrl, clickThroughGates, passModalGates, suppressOnboarding, unique };
+
+/** 仅在向导选标的期间替换目录，按请求中的场馆与市场返回候选。 */
+export async function pickWizardSymbols(
+  page: Page,
+  symbols: readonly { venue: string; market: string; ticker: string }[],
+  screenshot?: string,
+): Promise<void> {
+  const routePattern = '**/dsh-invest/catalog/search**';
+  const catalog = async (route: Route): Promise<void> => {
+    const params = new URL(route.request().url()).searchParams;
+    const venues = params.get('venues')?.split(',');
+    const rows = symbols.filter((item) => venues?.includes(item.venue) && item.market === params.get('market'));
+    await route.fulfill({ json: { ok: true, rows, total: rows.length } });
+  };
+  await page.route(routePattern, catalog);
+  try {
+    await page.getByTestId('wizard-allowlist-pick').click();
+    const picker = page.getByTestId('batch-dialog');
+    for (const { ticker } of symbols) {
+      await picker.getByRole('checkbox', { name: ticker, exact: true }).check();
+    }
+    if (screenshot) {
+      await expect(page.locator('.dsh-invest-search-modal')).toHaveCSS('opacity', '1');
+      await page.screenshot({ path: screenshot });
+    }
+    await picker.getByTestId('batch-submit').click();
+    await expect(picker).toBeHidden();
+    await expect(page.getByTestId('wizard-allowlist-items').locator('li')).toHaveCount(symbols.length);
+  } finally {
+    await page.unroute(routePattern, catalog);
+  }
+}
 
 /**
  * 宽档竖栏自动收起：把指针移到左缘热区，等它滑出来。
@@ -42,8 +74,12 @@ export async function ensureRailNav(page: Page): Promise<void> {
   const app = page.locator('.dsh-invest-app');
   const autoHide = await app.getAttribute('data-nav-autohide').catch(() => null);
   if (autoHide !== 'true') return;
-  const revealed = await app.getAttribute('data-nav-revealed').catch(() => null);
-  if (revealed === 'true') return;
+  if (await app.boundingBox().catch(() => null) === null) return;
+  /*
+   * 不能只看 revealed：开场 peek 或键盘焦点也会让它为 true，但指针不在左缘热区，
+   * peek 计时一到导航就滑走，随后的点击会落在动画中/屏外的按钮上。总是先把指针
+   * 放进热区，让 revealed 由指针维持。
+   */
   await revealRailNav(page);
 }
 
@@ -57,49 +93,31 @@ async function openInvestTab(page: Page): Promise<void> {
   const guide = page.locator('[data-sidebar-right-guide]');
   const openSidebar = page.getByRole('button', { name: /打开右侧边栏|Open right sidebar/i }).first();
   const rightTab = page.locator('[data-dockkit-strip]').getByRole('tab', { name: /投资|Invest/i }).first();
+  const invest = guide.getByRole('button', { name: /投资|Invest/i }).first();
+  const chartNav = page.locator('.dsh-invest-nav-item[data-nav-id="chart"]');
+  // 恢复工作区时指南可能只出现一帧，随后就是已经打开的投资首页。
+  // 每轮以当前可用入口为准，不把见过指南当作必须再点一次指南的依据。
   const deadline = Date.now() + 45_000;
   while (Date.now() < deadline) {
     await passModalGates(page);
-    if (await chartRoot.isVisible().catch(() => false)) {
+    if (await chartRoot.isVisible()) {
       await ensureRailNav(page);
       return;
     }
-    if (await rightTab.isVisible().catch(() => false)) {
-      await rightTab.click({ timeout: 8_000 }).catch(() => undefined);
-      await page.waitForTimeout(600);
-      if (await chartRoot.isVisible().catch(() => false)) {
-        await ensureRailNav(page);
-        return;
-      }
+    if (await chartNav.isVisible()) {
+      await ensureRailNav(page);
+      // 恢复或首跑引导可能正好在这几毫秒里换掉正文；再探一轮，不把瞬态当失败。
+      await clickThroughGates(page, chartNav).catch(() => undefined);
+      await chartRoot.waitFor({ state: 'visible', timeout: 8_000 }).catch(() => undefined);
+      if (await chartRoot.isVisible().catch(() => false)) return;
+      continue;
     }
-    if (await guide.isVisible().catch(() => false)) break;
-    if (await openSidebar.isVisible().catch(() => false)) {
-      await openSidebar.click({ timeout: 8_000 }).catch(() => undefined);
-      await page.waitForTimeout(900);
-      if (await guide.isVisible().catch(() => false)) break;
+    const entry = await rightTab.isVisible() ? rightTab : await invest.isVisible() ? invest : openSidebar;
+    if (await entry.isVisible()) {
+      // 点击期间若指南已被恢复的标签替换，下一轮会重新定位。
+      await entry.click({ timeout: 2_000 }).catch(() => undefined);
     }
     await page.waitForTimeout(500);
-  }
-  // 指南里的入口按钮名字是「标题 + 描述」，所以不能按精确名匹配。
-  // 右侧栏打开后宿主可能才挂上登录/预览门，点之前再过一遍，别被遮罩吃掉点击。
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    await passModalGates(page);
-    const invest = guide.getByRole('button', { name: /投资|Invest/i }).first();
-    await expect(invest).toBeVisible({ timeout: 20_000 });
-    const clicked = await invest.click({ timeout: 8_000 }).then(() => true).catch(() => false);
-    if (clicked) break;
-    await page.waitForTimeout(600);
-  }
-  /*
-   * 投资 tab 的默认落点现在是「首页」(order 0)。这个 helper 的所有调用方都要
-   * 图表,所以打开 tab 之后再切一次一级导航 —— 否则每个故事都会停在首页上等
-   * `.dsh-invest-chart-root` 等到超时。
-   */
-  await page.waitForTimeout(600);
-  const chartNav = page.locator('.dsh-invest-nav-item[data-nav-id="chart"]');
-  if (await chartNav.isVisible().catch(() => false)) {
-    await ensureRailNav(page);
-    await chartNav.click({ timeout: 8_000 }).catch(() => {});
   }
 }
 
@@ -141,7 +159,8 @@ export async function openChart(page: Page, options: OpenChartOptions = {}): Pro
    */
   const chartNav = page.locator('.dsh-invest-nav-item[data-nav-id="chart"]');
   if (await chartNav.isVisible().catch(() => false)) {
-    await chartNav.click({ timeout: 8000 }).catch(() => {});
+    await ensureRailNav(page);
+    await clickThroughGates(page, chartNav).catch(() => undefined);
     if (await chart.isVisible().catch(() => false)) return chart;
   }
 
@@ -290,7 +309,8 @@ export async function enterTrading(page: Page): Promise<Locator> {
     // 故事可能忘了先关设置；覆盖层留着会挡住导航组。
     await closeSettings(page);
     await openChart(page);
-    await page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]').click({ timeout: 8000 });
+    await ensureRailNav(page);
+    await clickThroughGates(page, page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]'));
     await expect(root).toBeVisible({ timeout: 20_000 });
   }
   return root;
@@ -454,7 +474,11 @@ export async function openDockTicket(page: Page): Promise<Locator> {
 /** 在 dock 的 ticket 里下一笔 paper 单。 */
 export async function placePaperOrder(page: Page, qty = '0.001', price = '10000'): Promise<void> {
   await openManualOrder(page);
-  await page.locator('[data-ticket-qty]').fill(qty);
+  // 等票据真正就绪（加载态也有 data-ticket 根）：数量/价格输入框出现后默认值已经落好，
+  // 再覆盖成测试要的限价单，避免和自动填值抢同一帧。
+  const qtyInput = page.locator('[data-ticket-qty]');
+  await expect(qtyInput).toBeVisible({ timeout: 15_000 });
+  await qtyInput.fill(qty);
   await page.locator('[data-ticket-price]').fill(price);
   const submit = page.locator('[data-ticket-submit]');
   await expect(submit).toBeEnabled({ timeout: 15_000 });
@@ -668,17 +692,19 @@ export async function openStrategyList(page: Page): Promise<void> {
   // 会话页 → 策略详情 → 列表：底部一级导航只会停在详情，必须走面包屑根节点。
   const sessionBack = page.locator('[data-session-back]');
   if (await sessionBack.isVisible().catch(() => false)) {
-    await sessionBack.click().catch(() => undefined);
+    await sessionBack.click({ timeout: 2_000 }).catch(() => undefined);
   }
   const crumb = page.getByTestId('trading-breadcrumb-root');
   if (await crumb.isVisible().catch(() => false)) {
-    await crumb.click().catch(() => undefined);
+    await crumb.click({ timeout: 2_000 }).catch(() => undefined);
   }
   if (!(await page.locator('.dsh-invest-strategy-list').isVisible().catch(() => false))) {
     const back = page.getByRole('button', { name: /Back to strategies|返回策略/i }).first();
     if (await back.isVisible().catch(() => false)) {
-      await back.click();
+      await back.click({ timeout: 2_000 }).catch(() => undefined);
     } else {
+      // 宽档竖栏自动收起后 nav 按钮在屏外；先滑出来再点，否则这次点击被静默吞掉。
+      await ensureRailNav(page);
       await page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]').click({ timeout: 8_000 }).catch(() => undefined);
     }
   }
@@ -719,28 +745,41 @@ export async function persistWorkspaceView(
 
 /**
  * 打开 seed 出来的 JSONL executor session。seed 后列表刷新偶尔晚一拍，点击
- * `session-open-*` 会一直等不到元素；这里按「刷新 → 展开 strategy → 打开 session」
+ * `session-open-*` 会一直等不到元素；这里按「刷新 → 从汇总表打开 session」
  * 重试，避免把列表刷新竞态误判成会话页失败。
  */
 export async function openSeededExecutorSession(
   page: Page,
   seeded: { readonly executorSessionId: string; readonly strategyId: string },
+  options: { readonly restore?: boolean } = {},
 ): Promise<void> {
-  const opened = page.locator(`[data-executor-session-page][data-executor-session-id="${seeded.executorSessionId}"]`);
+  /*
+   * 右侧栏较窄时，会话恢复会落在策略详情里的内联会话区（`role=region`，名称是会话 id），
+   * 不一定压成整页；从列表点开才走 `data-executor-session-page`。两种形态都算已打开。
+   */
+  const opened = page.locator(
+    `[data-executor-session-page][data-executor-session-id="${seeded.executorSessionId}"]`,
+  ).or(page.getByRole('region', { name: seeded.executorSessionId })).first();
+  /** 等会话出现；宿主启动门会在 reload 后延迟重挂，必须边等边清。 */
+  const waitOpened = (timeoutMs: number): Promise<boolean> => expect.poll(async () => {
+    await passModalGates(page).catch(() => undefined);
+    return opened.isVisible().catch(() => false);
+  }, { timeout: timeoutMs, intervals: [500, 1_000, 2_000] }).toBe(true).then(() => true, () => false);
   for (let attempt = 0; attempt < 3; attempt += 1) {
     // 上一次操作可能刚好还在导航，reload 会被中止；下一轮再试即可。
     await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => undefined);
     // 上一次点击已经打开这条会话时，reload 会直接恢复到会话页，不再回策略列表。
-    if (await opened.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false)) return;
+    // 会话页要等恢复快照和宿主门；5 秒在满载的 Linux/macOS runner 上不够，放弃了就会
+    // 去点被会话页压住而 inert 的面包屑，最终卡到用例超时。
+    if ((options.restore ?? true) && await waitOpened(10_000)) return;
     await openStrategyList(page);
     await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
     const row = page.locator(`[data-testid="strategy-row-${seeded.strategyId}"]`);
     await expect(row).toBeVisible({ timeout: 20_000 });
-    await row.locator('.dsh-invest-strategy-expand').click();
     const open = page.getByTestId(`session-open-${seeded.executorSessionId}`);
     if (await open.waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false)) {
       await open.click();
-      if (await opened.waitFor({ state: 'visible', timeout: 20_000 }).then(() => true, () => false)) return;
+      if (await waitOpened(20_000)) return;
     }
   }
   throw new Error(`seeded executor session ${seeded.executorSessionId} did not open`);

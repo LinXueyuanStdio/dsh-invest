@@ -4,7 +4,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { DetailFacet, VenueManifest } from 'dsh-invest';
+import type { DatasetProvider, DetailFacet, SceneBinding, VenueManifest } from 'dsh-invest';
 import { apply, name, RSS_URL, VENUE_ID } from '../src/index.ts';
 
 afterEach(() => {
@@ -15,12 +15,24 @@ afterEach(() => {
 function harness(): {
   ctx: unknown;
   manifests: VenueManifest[];
+  datasets: DatasetProvider[];
+  bindings: SceneBinding[];
   disposers: Array<() => void>;
 } {
   const manifests: VenueManifest[] = [];
   const disposers: Array<() => void> = [];
+  const datasets: DatasetProvider[] = [];
+  const bindings: SceneBinding[] = [];
   const ctx = {
     invest: {
+      provideDataset(dataset: DatasetProvider) {
+        datasets.push(dataset);
+        return () => { datasets.pop(); };
+      },
+      provideSceneBinding(binding: SceneBinding) {
+        bindings.push(binding);
+        return () => { bindings.pop(); };
+      },
       provideVenue: (manifest: VenueManifest) => {
         manifests.push(manifest);
         const dispose = () => {
@@ -35,7 +47,7 @@ function harness(): {
       if (typeof dispose === 'function') disposers.push(dispose);
     },
   };
-  return { ctx, manifests, disposers };
+  return { ctx, manifests, disposers, datasets, bindings };
 }
 
 /** 取出唯一那份 manifest 的详情切面。 */
@@ -96,6 +108,32 @@ describe('apply', () => {
     expect(detail.planeOf?.({ venue: 'binance', symbol: 'BTCUSDT', family: 'perp' })).toBe('crypto:perp');
     expect(detail.planeOf?.({ venue: 'binance', symbol: 'BTC/USDT:USDT', family: 'spot' })).toBe('crypto:spot');
     expect(detail.planeOf?.({ venue: 'binance', symbol: 'BTCUSDT', market: 'linear-usdt' })).toBe('crypto:perp');
+  });
+
+  it('首页绑定全站 RSS，保留不含币种的标题并拒绝无效响应', async () => {
+    const { ctx, datasets, bindings, disposers } = harness();
+    apply(ctx as never);
+    const dataset = datasets[0]!;
+    expect(bindings).toMatchObject([{ scene: 'home:crypto-news:theblock', sceneVersion: 1, source: dataset.id }]);
+    const read = (body: string, status = 200) => dataset.read({
+      port: { fetchJson: async () => ({ status, body }) }, signal: new AbortController().signal, params: {},
+    });
+    const xml = '<rss><channel><item><title>Policy update</title><description>Summary</description>'
+      + '<pubDate>2026-12-01T00:00:00Z</pubDate><link>https://example.org/story</link></item></channel></rss>';
+    expect(await read(xml)).toEqual({ rows: [{
+      name: 'Policy update', code: 'The Block', note: 'Summary',
+      published: Date.UTC(2026, 11, 1), url: 'https://example.org/story',
+    }] });
+    await expect(read('<html/>')).rejects.toThrow();
+    await expect(read('<rss><channel/></rss>')).resolves.toEqual({ rows: [] });
+    await expect(read('<rss><channel><item>')).rejects.toThrow();
+    await expect(read('<rss><channel><item><guid>1</guid></item></channel></rss>')).rejects.toThrow();
+    const minimal = await read('<rss><channel><item><title>Headline</title></item></channel></rss>');
+    expect(minimal).toStrictEqual(JSON.parse(JSON.stringify(minimal)));
+    expect(minimal).toMatchObject({ rows: [{ name: 'Headline' }] });
+    await expect(read(xml, 429)).rejects.toMatchObject({ code: 'rate-limited' });
+    for (const dispose of disposers.reverse()) dispose();
+    expect([datasets, bindings]).toEqual([[], []]);
   });
 
   it('注册失败时不抛', () => {

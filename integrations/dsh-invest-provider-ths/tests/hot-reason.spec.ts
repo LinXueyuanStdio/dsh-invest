@@ -99,6 +99,7 @@ describe('parseHotReason', () => {
 
   it('errocode 非 0 / 不是 JSON / 缺 data 都返回 undefined', () => {
     expect(parseHotReason(JSON.stringify({ errocode: 1, data: [] }))).toBeUndefined();
+    expect(parseHotReason(JSON.stringify({ errocode: 0, data: [{}] }))).toBeUndefined();
     expect(parseHotReason('<html>')).toBeUndefined();
     expect(parseHotReason(JSON.stringify({ errocode: 0 }))).toBeUndefined();
   });

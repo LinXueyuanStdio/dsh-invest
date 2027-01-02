@@ -1,13 +1,13 @@
 /**
  * 用户故事 13：腾讯 A 股数据源（独立 provider 插件的真实页面验收）。
  *
- * 行为轨迹：打开自选 → 点「+」→ 在手动输入行写 tencent:600519 → 加入
+ * 行为轨迹：打开自选 → 点「+」→ 在搜索框输入 tencent:600519 → 加入
  * → 看到 TENCENT 的真实 A 股价格 → 点行 → 新 tab → Invest
  * → 图表切到 TENCENT:600519 → 检查 /sources 里注册了十维。
  *
  * 这条故事同时回答三件事：
  *  1. `dsh-invest-provider-tencent-finance` 真的被 `dsh plugin add` 装进了隔离 profile；
- *  2. 手动输入行真的能把 A 股加入自选，行情走 HostFeed → 腾讯；
+ *  2. 搜索框能把 A 股加入自选，行情走 HostFeed → 腾讯；
  *  3. 图表页从 `/sources` 注册了插件 venue，并能画出来。
  *
  * 价格只断言形状（真实端点在变），不断言某一刻的具体数字。
@@ -70,10 +70,9 @@ test.describe('US-13 腾讯 A 股数据源', () => {
     await panel.getByTestId('batch-add-button').click();
     await expect(dialog).toBeVisible();
 
-    // 这一版新增的手动输入行：placeholder 自己就是 A 股写法。
-    const manual = dialog.getByTestId('batch-manual-input');
-    await expect(manual).toHaveAttribute('placeholder', /tencent:600519/);
-    await manual.fill('tencent:600519');
+    const input = dialog.getByTestId('batch-input');
+    await expect(dialog.getByRole('textbox')).toHaveCount(1);
+    await input.fill('tencent:600519');
     await dialog.getByTestId('batch-manual-add').click();
 
     // 行情是异步的：先等表格行出现真实价格，再关弹窗。

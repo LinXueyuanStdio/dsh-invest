@@ -41,6 +41,17 @@ describe('ccxt paper account data', () => {
     await expect(data.leverageBracket('BTC/USDT')).resolves.toEqual({ maxLeverage: 50 });
   });
 
+  it('从 CCXT 分标的档位表取当前合约，不借用其他合约的档位', async () => {
+    const data = createCcxtPaperAccountData({
+      egress: egress(), exchange: 'gate',
+      load: async () => exchangeOf({ fetchLeverageTiers: async () => ({
+        'BTC/USDT:USDT': [{ maxLeverage: 125 }], 'ETH/USDT:USDT': [{ maxLeverage: 15, maintenanceMarginRate: '0.006' }, { maxLeverage: 5, maintenanceMarginRate: 0.02 }],
+      }) }),
+    });
+    expect(await data.leverageBracket('ETH/USDT:USDT')).toEqual({ maxLeverage: 15, maintenanceMarginBps: 60 });
+    expect(await data.leverageBracket('OTHER/USDT:USDT')).toBeUndefined();
+  });
+
   it('只读凭据传进 ccxt 客户端配置', async () => {
     const seen: Record<string, unknown>[] = [];
     const data = createCcxtPaperAccountData({

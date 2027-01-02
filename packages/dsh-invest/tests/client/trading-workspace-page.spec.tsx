@@ -128,9 +128,20 @@ describe('TradingWorkspacePage', () => {
       await flush(() => { vi.advanceTimersByTime(10_000); });
       expect(readState).toHaveBeenCalledTimes(1);
 
-      const rows = [{ executorSessionId: 'r9', status: 'running', createdAt: 9 }];
+      const rows = [{ executorSessionId: 'r9', strategyId: 'main', lastSeq: 1, status: 'running', createdAt: 9,
+        startedAt: Date.now() - 5000, accountIds: ['a1', 'a2'], accountLabels: { a2: 'paper/spot' } }];
       // 首帧只落列表;挂载时的读已经覆盖了状态。
       await flush(() => { push!({ data: rows, asOf: 1 }); });
+      expect(readState).toHaveBeenCalledTimes(1);
+      const row = view.query('[data-testid="session-row-r9"]')!;
+      expect(row.querySelector('[data-col="accounts"]')?.textContent).toBe('Binance testnet, paper/spot');
+      expect(row.querySelector('[data-col="duration"]')?.textContent).toBe('5s');
+      await flush(() => { vi.advanceTimersByTime(1000); });
+      expect(row.querySelector('[data-col="duration"]')?.textContent).toBe('6s');
+      await flush(() => { push!({ data: [{ ...rows[0], lastSeq: 2, metrics: { orders: 2, trades: 1, pnl: -12 } }], asOf: 2 }); });
+      expect(row.querySelector('[data-col="orders"]')?.textContent).toBe('2');
+      expect(row.querySelector('[data-col="trades"]')?.textContent).toBe('1');
+      expect(row.querySelector('[data-col="pnl"]')?.textContent).toBe('-$12.00');
       expect(readState).toHaveBeenCalledTimes(1);
       // 行变了 → 重读一次。
       await flush(() => { push!({ data: [rows[0], { executorSessionId: 'r10', status: 'stopped', createdAt: 10 }], asOf: 2 }); });
@@ -677,6 +688,35 @@ describe('插件源 label 的双语解析', () => {
     return view;
   }
 
+  test('多市场源按声明展开，筛选和勾选互不覆盖', async () => {
+    const markets = [
+      { family: 'spot' },
+      { family: 'perp', contract: { margin: 'linear', settle: 'USDT' } },
+      { family: 'perp', contract: { margin: 'inverse', settle: 'BTC' } },
+    ];
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
+      sources: ['binance', 'binance-testnet'].map((id, i) => ({
+        id, label: { zh: id, en: id }, marketType: 'spot',
+        venue: { id, markets: markets.slice(0, 3 - i) },
+      })),
+    })));
+    const view = await openBindings(t);
+    const row = (id: string) => document.querySelector<HTMLInputElement>('[data-testid="wizard-source-' + id + '"]');
+    expect(document.querySelectorAll('[data-testid^="wizard-source-row-"]')).toHaveLength(5);
+    expect(row('binance-testnet:inverse-btc')).toBeNull();
+    await flush(() => { row('binance:linear-usdt')!.click(); });
+    expect(row('binance:spot')?.checked).toBe(false);
+    expect(row('binance-testnet:linear-usdt')?.checked).toBe(false);
+    await flush(() => { document.querySelector<HTMLButtonElement>('[data-testid="wizard-source-filter-market"] button')!.click(); });
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((entry) => entry.textContent?.startsWith('trading.market.inverse-btc'));
+    await flush(() => { item!.click(); });
+    expect(document.querySelectorAll('[data-testid^="wizard-source-row-"]')).toHaveLength(1);
+    expect(row('binance:inverse-btc')).not.toBeNull();
+    expect(document.querySelector('[data-testid="wizard-source-chips"]')?.textContent).toContain('trading.market.linear-usdt');
+    view.unmount();
+  });
+
   test('label 是 LocalizedText：中文界面显示中文，不把对象/英文当字符串', async () => {
     stubSources();
     const tZh = Object.assign((key: string) => key, { locale: 'zh' as const });
@@ -715,7 +755,7 @@ describe('display 通知:agent 改了 Executor Session 状态时页面要自动�
       expect([action, refreshesTradingPage(action)]).toEqual([action, true]);
     }
     // 图表页自己订阅 chart.;本页不画分配与信号;设置/自选是别的页。
-    for (const action of ['chart.set_symbol', 'chart.apply_script', 'allocation.replace', 'signal.emit', 'settings.write', 'watchlist.add']) {
+    for (const action of ['chart.set_instrument', 'chart.apply_script', 'signal.emit', 'settings.write', 'watchlist.add']) {
       expect([action, refreshesTradingPage(action)]).toEqual([action, false]);
     }
   });
@@ -732,9 +772,8 @@ function pagesWithSessionPage(): InvestPagesApi {
   return pages;
 }
 
-/** 展开策略行并点开第一条 Executor Session。 */
+/** 从汇总表点开 Executor Session。 */
 async function openFirstSession(view: ReturnType<typeof mount>): Promise<void> {
-  await flush(() => { (view.query('[data-testid="strategy-row-main"] button') as HTMLButtonElement).click(); });
   await flush(() => { (view.query('[data-testid="session-open-r1"]') as HTMLButtonElement).click(); });
   await flush(() => {});
 }

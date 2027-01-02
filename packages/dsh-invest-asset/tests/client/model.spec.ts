@@ -326,6 +326,27 @@ describe('quoteRowsOf / viewsWithMarks', () => {
     expect(view?.availableCash).toBe(0.5);
     expect(view?.unrealizedPnl).toBeCloseTo(-0.0008, 10);
     expect(view?.equity).toBeCloseTo(0.9992, 10);
+    expect(view?.positions[0]?.weight).toBeCloseTo(-200 / 62_500 / 0.9992, 10);
+    expect(view?.exposure.net).toBeCloseTo(-0.0032, 10);
+    expect(concentrationOf([view!], view?.equity)?.share).toBeCloseTo(0.0032 / 0.9992, 10);
+    expect(positionRowsOf(view!)[0]?.pnlPct).toBeCloseTo(-20);
+  });
+
+  it('反向持仓用开仓时的结算币成本算收益率', () => {
+    const position = {
+      instrument: { venue: 'binance', market: 'inverse-btc', ticker: 'BTC/USD:BTC' },
+      qty: 1, avgPrice: 50_000, markPrice: 55_000, notional: 100,
+      unrealizedPnl: 100 * (1 / 50_000 - 1 / 55_000), weight: 0.002,
+    };
+    expect(positionRowsOf({ ...ACCOUNT_WIRE, positions: [position] })[0]?.pnlPct).toBeCloseTo(9.09);
+  });
+
+  it('只按持仓浮盈增量移动权益，保留账户与持仓之间的差额', () => {
+    const [view] = viewsWithMarks([{ ...ACCOUNT_WIRE, unrealizedPnl: 750 }], new Map([
+      [instrumentRefKey(ACCOUNT_WIRE.positions[0].instrument), 65_010],
+    ]));
+    expect(view?.equity).toBe(10_501);
+    expect(view?.unrealizedPnl).toBe(751);
   });
 
   it('按标记价重估名义价值、盈亏、敞口、权重与权益', () => {

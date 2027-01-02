@@ -169,14 +169,15 @@ export function parseRssItems(xml: string): RssItem[] | undefined {
   const text = xml.trim();
   if (text === '') return undefined;
 
-  const isRss = /<rss\b/i.test(text) || /<channel\b/i.test(text);
+  if (!/<rss\b/i.test(text) || !/<\/rss\s*>/i.test(text)
+    || !/<channel\b/i.test(text) || !/<\/channel\s*>|<channel\b[^>]*\/>/i.test(text)) return undefined;
   const blocks: string[] = [];
   const itemPattern = /<item(?:\s[^>]*)?>([\s\S]*?)<\/item\s*>/gi;
   for (let match = itemPattern.exec(text); match !== null; match = itemPattern.exec(text)) {
     if (match[1] !== undefined) blocks.push(match[1]);
   }
 
-  if (!isRss && blocks.length === 0) return undefined;
+  if (blocks.length === 0 && /<item\b/i.test(text)) return undefined;
   return blocks.map((block): RssItem => {
     const title = optional(tagText(block, 'title')) ?? '';
     const link = optional(tagText(block, 'link')) ?? optional(linkHref(block));

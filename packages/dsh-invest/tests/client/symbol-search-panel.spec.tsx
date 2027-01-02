@@ -22,7 +22,19 @@ import {
 } from '../../src/client/components/symbol-search-panel.tsx';
 import type { WatchlistQuote } from '../../src/shared/watchlist.ts';
 import { instrumentRefKey } from '../../src/shared/invest/identity.ts';
-import { mount, type Mounted } from './helpers/kit.ts';
+import { mount as mountView, type Mounted } from './helpers/kit.ts';
+
+/** 弹窗由宿主 portal 到 body，整页留在原容器。 */
+function mount(element: Parameters<typeof mountView>[0]): Mounted {
+  const view = mountView(element);
+  const scope = document.querySelector('.dsh-invest-search-modal') ?? view.container;
+  return {
+    ...view,
+    text: () => scope.textContent ?? '',
+    query: (selector) => scope.querySelector(selector),
+    queryAll: (selector) => [...scope.querySelectorAll(selector)],
+  };
+}
 
 interface SearchCall {
   readonly q: string;
@@ -198,6 +210,49 @@ describe('categoryMarkOf', () => {
 });
 
 describe('SymbolSearchPanel 的报价请求', () => {
+  it('从详情打开时聚合同组的不同交易场所，当前场所优先，长列表只补进入视口的报价', async () => {
+    const state = harness('venuefirst', 1);
+    const sources = [...await state.api.sources(), ...await harness('venuesecond').api.sources()];
+    const target = { venue: 'venuesecond', market: 'spot', ticker: 'ABC/USDT' };
+    const group = { base: 'ABC', groupKey: 'crypto:ABC' };
+    const rows = [
+      ...catalogRows('venuefirst', 22).map((row) => ({ ...row, ...group })),
+      { ...target, ...group },
+    ];
+    const calls: SymbolQuoteTarget[][] = [];
+    const observed = new Set<Element>();
+    let intersect: (target: Element) => void = () => {};
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(cb: (entries: { target: Element; isIntersecting: boolean }[]) => void) {
+        intersect = (target) => cb([{ target, isIntersecting: true }]);
+      }
+      observe(target: Element) { observed.add(target); }
+      unobserve(target: Element) { observed.delete(target); }
+      disconnect() { observed.clear(); }
+    });
+    vi.stubGlobal('fetch', async () => Response.json({ rows, total: rows.length }));
+    const view = mount(<SymbolSearchPanel t={(key) => key} api={state.api} sources={sources}
+      selection="single" currentInstrument={target} loadQuotes={quoteLoader(calls)}
+      onPick={() => {}} onClose={() => {}} />);
+    try {
+      await settle(0);
+      await settle(250);
+      const venues = view.queryAll('.dsh-invest-watchlist-add-venue');
+      expect(venues).toHaveLength(23);
+      expect(venues[0]?.getAttribute('data-instrument-id')).toBe(instrumentRefKey(target));
+      expect(calls.flat()).toContainEqual(target);
+      const last = rows[21]!;
+      expect(calls.flat().some((row) => row.ticker === last.ticker)).toBe(false);
+      expect(observed.has(venues.at(-1)!)).toBe(true);
+      intersect(venues.at(-1)!);
+      await settle(250);
+      expect(calls.flat()).toContainEqual({ venue: last.venue, market: last.market, ticker: last.ticker });
+    } finally {
+      view.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('只为画出来的那一段取报价,并在面板重开后直接用缓存', async () => {
     const state = harness('quoteone', 120);
     const calls: SymbolQuoteTarget[][] = [];
@@ -336,6 +391,20 @@ describe('SymbolSearchPanel 的索引刷新', () => {
 });
 
 describe('SymbolSearchPanel 的跨搜索多选', () => {
+  it('目录未返回预选项时也能确认完整身份，重名的不同市场不合并', async () => {
+    const onConfirm = vi.fn();
+    const initial = ['spot', 'linear-usdt'].map((market) => ({ venue: 'multi', market, ticker: 'ABC' }));
+    const view = mount(<SymbolSearchPanel
+      t={(key) => key} mode="dialog" venues={['multi']} selection="multiple"
+      initialSelected={initial} search={async () => ({ rows: [], total: 0 })}
+      onConfirm={onConfirm} onClose={() => {}}
+    />);
+    await settleOpen();
+    await act(async () => { (view.query('[data-testid="batch-submit"]') as HTMLButtonElement).click(); });
+    expect(onConfirm.mock.calls[0]?.[0]).toMatchObject(initial);
+    view.unmount();
+  });
+
   it('分两次搜到的标的都在确认时交回', async () => {
     const row = (ticker: string): SymbolCatalogRow => ({
       venue: 'multi', ticker, market: 'spot', base: ticker, quote: 'USDT', name: ticker,
@@ -463,6 +532,20 @@ describe('SymbolSearchPanel 的市场分类', () => {
       ...extra,
     };
   }
+
+  it('等源列表到达再判断预选市场，缺席时回到全部', async () => {
+    for (const hasIndex of [true, false]) {
+      const { api } = harness('stock');
+      const sources = [source('stock', '股票', 'Stocks')];
+      if (hasIndex) sources.push(source('indices', '指数', 'Indices', { assetClass: 'index' }));
+      const view = mount(<SymbolSearchPanel t={(key) => key} initialMarket="index" mode="panel"
+        api={{ ...api, sources: async () => sources }} onClose={() => {}} />);
+      await settle(0);
+      const selected = hasIndex ? 'index' : 'all';
+      expect(view.query(`[data-testid="add-tab-${selected}"]`)?.getAttribute('aria-pressed')).toBe('true');
+      view.unmount();
+    }
+  });
 
   it('港美股按标的地区拆成港股与美股；展示名认不出的 A 股源按说明归到 A 股', async () => {
     const rows: SymbolCatalogRow[] = [

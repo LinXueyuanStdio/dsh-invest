@@ -1,6 +1,9 @@
 /** A 股分段共用行情页的布局偏好，只订阅当前分段需要的数据。 */
+import { limitEvents } from '../activity.ts';
+import { LimitTimeline, SectorLeaders, StockActivity } from '../components/modules/activity.tsx';
 import { More, StockHeat } from '../pages/heat.tsx';
-import { useState, type ReactNode } from 'react';
+import { MarketVisibilityContext } from '../visibility.ts';
+import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   BOARD_FLOW_PARAMS,
   LOCKUP_PARAMS_BY_DAYS,
@@ -15,7 +18,7 @@ import {
   MOVERS_PARAMS,
   TURNOVER_PARAMS,
 } from '../dataset-params.ts';
-import { hiddenByConfiguration, useDataset, type DatasetState } from '../use-dataset.ts';
+import { isNotCovered, useDataset, type DatasetState } from '../use-dataset.ts';
 import { A_SHARE_PAGE_KEYS, useModulePrefs } from '../module-prefs.ts';
 import { LayoutFooter } from '../components/layout-footer.tsx';
 import { ModuleGrid, ModuleTile, ScenePanel } from '../components/module-slot.tsx';
@@ -51,6 +54,7 @@ import { BreadthBody } from '../components/modules/breadth.tsx';
 import { CapitalFlowList } from '../components/modules/capital-flow.tsx';
 import { HotSectorList } from '../components/modules/hot-sectors.tsx';
 import { HotspotsGrid } from '../components/modules/hotspots.tsx';
+import { MarketValuation, signals, SignalSection } from '../components/a-share-signals.tsx';
 import { PeriodReturns } from '../components/period-returns.tsx';
 import { INDEX_IDS, IndexBoard } from '../components/modules/index-board.tsx';
 import { IpoCalendar, Review, SectorDirectory } from './research.tsx';
@@ -65,7 +69,6 @@ import { LockupBoard } from '../components/modules/lockup.tsx';
 import { LimitUpBoard } from '../components/modules/limit-up.tsx';
 import { MoversGrid } from '../components/modules/movers.tsx';
 import {
-  Card,
   EmptyCard,
   EmptyState,
   Section,
@@ -77,7 +80,6 @@ import {
   retryActionOf,
   useLocale,
   useReportDataTime,
-  ConfiguredGate,
   type ChipSpec,
 } from '../components/modules/shared.tsx';
 import { TurnoverBody } from '../components/modules/turnover.tsx';
@@ -86,7 +88,7 @@ import { ValuationSection, type ValuationSpec } from '../components/modules/valu
 /** A 股页内导航。 */
 export type AShareSegment = 'market' | 'sectors' | 'stocks' | 'review' | 'lhb' | 'ipo';
 
-/** 大盘段里的三个估值指数（理杏仁日频数据，需要 Token）。 */
+/** 宽基估值概览。 */
 const VALUATIONS: readonly ValuationSpec[] = [
   { id: 'csi300', labelKey: 'valuation.csi300', market: 'cn', index: '000300' },
   { id: 'sse50', labelKey: 'valuation.sse50', market: 'cn', index: '000016' },
@@ -119,40 +121,57 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const stockPrefs = useModulePrefs('a-share/stocks');
 
   const overview = segment === 'market';
+  // 切分类后核心保留上一页订阅 1 秒。次屏卡等旧订阅释放，避免挤占首屏轮询名额。
+  const visible = useContext(MarketVisibilityContext) && overview;
+  const [secondaryVisible, setSecondaryVisible] = useState(visible && typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (!visible) { setSecondaryVisible(false); return; }
+    if (secondaryVisible) return;
+    const timer = setTimeout(() => setSecondaryVisible(true), 1100);
+    return () => clearTimeout(timer);
+  }, [visible, secondaryVisible]);
   const stocks = segment === 'stocks';
   const sectors = segment === 'sectors';
+  const timelineEnabled = overview && marketPrefs.enabled('a-share.timeline');
+  const activityEnabled = timelineEnabled || (overview && marketPrefs.enabled('a-share.activity'));
+  const timeline = useDataset<LimitUpPayload>(data, CARD_SCENES['a-share.timeline'][0], LIMIT_POOLS_PARAMS, nonce, { enabled: activityEnabled });
   const indices = useDataset<IndexQuotesPayload>(data, CARD_SCENES['a-share.indices'][0], undefined, nonce, { enabled: overview && marketPrefs.enabled('a-share.indices') });
   const trends = useDataset<TrendsPayload>(data, CARD_SCENES['a-share.indices'][1], undefined, nonce, {
-    enabled: overview && marketPrefs.enabled('a-share.indices'),
+    enabled: timelineEnabled || (overview && marketPrefs.enabled('a-share.indices')),
     history: TRENDS_HISTORY,
   });
-  const breadth = useDataset<MarketBreadth>(data, CARD_SCENES['a-share.pulse'][0], undefined, nonce, {
-    enabled: overview && marketPrefs.enabled('a-share.pulse'), firstFrameTimeoutMs: 40_000,
+  const breadth = useDataset<MarketBreadth>(data, CARD_SCENES['a-share.breadth'][0], undefined, nonce, {
+    enabled: overview && marketPrefs.enabled('a-share.breadth'), firstFrameTimeoutMs: 40_000,
   });
-  const turnover = useDataset<TurnoverPayload>(data, CARD_SCENES['a-share.pulse'][1], TURNOVER_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.pulse') });
+  const turnover = useDataset<TurnoverPayload>(data, CARD_SCENES['a-share.turnover'][0], TURNOVER_PARAMS, nonce, {
+    enabled: overview && marketPrefs.enabled('a-share.turnover'),
+  });
   const capital = useDataset<CapitalFlowPayload>(data, CARD_SCENES['a-share.capital'][0], CAPITAL_FLOW_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.capital') });
   const sentiment = useDataset<LimitPoolsPayload>(data, CARD_SCENES['a-share.sentiment'][0], LIMIT_POOLS_PARAMS, nonce, {
-    enabled: overview && marketPrefs.enabled('a-share.sentiment'),
+    enabled: activityEnabled || (overview && marketPrefs.enabled('a-share.sentiment')),
   });
   const distribution = useDataset<DistributionPayload>(data, CARD_SCENES['a-share.distribution'][0], undefined, nonce, {
-    enabled: overview && marketPrefs.enabled('a-share.distribution'), firstFrameTimeoutMs: 40_000,
+    enabled: overview && marketPrefs.enabled('a-share.distribution'), visible: secondaryVisible, firstFrameTimeoutMs: 40_000,
   });
   const sizeStyle = useDataset<SizeStylePayload>(data, CARD_SCENES['a-share.size-style'][0], undefined, nonce, {
-    enabled: overview && marketPrefs.enabled('a-share.size-style'),
+    enabled: overview && marketPrefs.enabled('a-share.size-style'), visible: secondaryVisible,
   });
   // 与「涨跌停情绪」共用同一次涨停四池读取（同 dataset + 同参数由宿主去重）。
   const limitReview = useDataset<LimitUpReviewPayload>(data, CARD_SCENES['a-share.limit-review'][0], LIMIT_POOLS_PARAMS, nonce, {
-    enabled: overview && marketPrefs.enabled('a-share.limit-review'),
+    enabled: overview && marketPrefs.enabled('a-share.limit-review'), visible: secondaryVisible,
   });
-  const margin = useDataset<MarginPayload>(data, CARD_SCENES['a-share.margin'][0], MARGIN_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.margin') });
-  const lockup = useDataset<LockupPayload>(data, CARD_SCENES['a-share.lockup'][0], LOCKUP_PARAMS_BY_DAYS[lockupDays], nonce, { enabled: overview && marketPrefs.enabled('a-share.lockup') });
+  const margin = useDataset<MarginPayload>(data, CARD_SCENES['a-share.margin'][0], MARGIN_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.margin'), visible: secondaryVisible });
+  const lockup = useDataset<LockupPayload>(data, CARD_SCENES['a-share.lockup'][0], LOCKUP_PARAMS_BY_DAYS[lockupDays], nonce, { enabled: overview && marketPrefs.enabled('a-share.lockup'), visible: secondaryVisible });
   const limitUp = useDataset<LimitUpPayload>(data, CARD_SCENES['a-share.limit-up'][0], LIMIT_UP_PARAMS, nonce, { enabled: stocks && stockPrefs.enabled('a-share.limit-up') });
   const lhb = useDataset<LhbPayload>(data, CARD_SCENES['a-share.billboard'][0], LHB_PARAMS, nonce, { enabled: segment === 'lhb' || (stocks && stockPrefs.enabled('a-share.billboard')) });
   const movers = useDataset<MoversPayload>(data, CARD_SCENES['a-share.movers'][0], MOVERS_PARAMS, nonce, { enabled: stocks && stockPrefs.enabled('a-share.movers') });
-  const hotspots = useDataset<HotspotsPayload>(data, CARD_SCENES['a-share.hotspots'][0], HOTSPOTS_PARAMS, nonce, { enabled: sectors && sectorPrefs.enabled('a-share.hotspots') });
+  const hotspots = useDataset<HotspotsPayload>(data, CARD_SCENES['a-share.hotspots'][0], HOTSPOTS_PARAMS, nonce, {
+    visible: sectors || secondaryVisible,
+    enabled: (sectors && sectorPrefs.enabled('a-share.hotspots')) || (overview && marketPrefs.enabled('a-share.leaders')),
+  });
   /*
    * 板块热力是 48 行的横截面，只在「板块」段真的被打开时才订阅：它是 push2 上最重
-   * 的一条，和指数 / 脉搏 / 资金 / 热点排在同一条配额上，提前订阅会让最后一条排到
+   * 的一条，和指数 / 涨跌家数 / 资金 / 热点排在同一条配额上，提前订阅会让最后一条排到
    * 8 秒的排队上限之外。切段时先出骨架，比首屏少一块数据更划算。
    */
   const boardFlow = useDataset<BoardFlowPayload>(data, CARD_SCENES['a-share.sector-heat'][0], BOARD_FLOW_PARAMS, nonce, {
@@ -161,17 +180,17 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const hotSectors = useDataset<HotSectorsPayload>(data, CARD_SCENES['a-share.hot-sectors'][0], HOT_SECTORS_PARAMS, nonce, { enabled: sectors && sectorPrefs.enabled('a-share.hot-sectors') });
   const valuationEnabled = overview && marketPrefs.enabled('a-share.valuation');
   const valuation300 = useDataset<IndexFundamentalPayload>(
-    data, CARD_SCENES['a-share.valuation'][0], { market: 'cn', index: '000300' }, nonce, { enabled: valuationEnabled },
+    data, CARD_SCENES['a-share.valuation'][0], { market: 'cn', index: '000300' }, nonce, { enabled: valuationEnabled, visible: secondaryVisible },
   );
   const valuation50 = useDataset<IndexFundamentalPayload>(
-    data, CARD_SCENES['a-share.valuation'][0], { market: 'cn', index: '000016' }, nonce, { enabled: valuationEnabled },
+    data, CARD_SCENES['a-share.valuation'][0], { market: 'cn', index: '000016' }, nonce, { enabled: valuationEnabled, visible: secondaryVisible },
   );
   const valuation500 = useDataset<IndexFundamentalPayload>(
-    data, CARD_SCENES['a-share.valuation'][0], { market: 'cn', index: '000905' }, nonce, { enabled: valuationEnabled },
+    data, CARD_SCENES['a-share.valuation'][0], { market: 'cn', index: '000905' }, nonce, { enabled: valuationEnabled, visible: secondaryVisible },
   );
 
   const states: readonly DatasetState<unknown>[] = overview
-    ? [indices, trends, breadth, turnover, capital, sentiment, distribution, sizeStyle, limitReview,
+    ? [indices, trends, timeline, hotspots, breadth, turnover, capital, sentiment, distribution, sizeStyle, limitReview,
       lockup, margin, valuation300, valuation50, valuation500]
     : stocks ? [limitUp, lhb, movers]
     : sectors ? [hotspots, hotSectors, boardFlow]
@@ -183,12 +202,10 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const quiet = isQuietPhase(phase);
   const quietChip = phaseChip(t, phase);
   const allEmpty = (overview || stocks) && states.every(one => one.status === 'empty');
-  /*
-   * 估值是可选增强：没配理杏仁 Token 时三条都会失败，这时整段隐藏，而不是在 A 股页
-   * 上摆三张「数据源暂时不可用」。有 Token 时先进 loading（骨架），再出数。
-   */
+  // 缺凭据时保留估值卡和配置入口，缺源时仍然隐藏。
   const valuationStates = [valuation300, valuation50, valuation500];
-  // 估值是可选增强：只在至少一条 ready 时画，未配置/空/失败都不先摆骨架。
+  const showValuation = valuationStates.some(state =>
+    state.status === 'ready' || state.status === 'unconfigured' || (state.status === 'error' && !isNotCovered(state)));
 
   /** 一个分区的数据态条。 */
   const chipsFor = <T,>(state: DatasetState<T>): readonly ChipSpec[] => {
@@ -217,6 +234,22 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const openStock = props.onOpenInstrument === undefined
     ? {}
     : { onOpenInstrument: props.onOpenInstrument };
+
+  const activity = useMemo(() => limitEvents(sentiment.status === 'ready' ? sentiment.value : undefined,
+    timeline.status === 'ready' ? timeline.value : undefined), [sentiment, timeline]);
+  // 同日参与合并的旧帧也要标旧，只有汇总时不能掩盖另一条明细的加载或错误。
+  const matching = [timeline, sentiment].filter(s => s.status === 'ready' && s.value.date === activity.date);
+  const pending = [timeline, sentiment].find(s => s.status === 'loading' || (s.status === 'error' && !isNotCovered(s)));
+  const activityState = (!activity.events.length && pending)
+    || matching.find(s => s.status === 'ready' && (s.cached || s.stale))
+    || matching[0] || (isNotCovered(timeline) ? sentiment : timeline);
+  const activityProps = { t, locale, closed: quiet, ...openStock, ...activity, matching, state: activityState };
+
+  const signalTile = (kind: typeof signals[number]) => (
+    <ModuleTile prefs={marketPrefs} id={`a-share.${kind}` as const}>
+      <SignalSection page={props} kind={kind} />
+    </ModuleTile>
+  );
 
   const billboard = (
     <Section kind="lhb" title={t('section.lhb')} chips={chipsFor(lhb)} retry={retryActionOf(t, lhb)}>
@@ -263,7 +296,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
       {segment === 'ipo' && <IpoCalendar ctx={props} />}
       {segment === 'lhb' && <ScenePanel scene={CARD_SCENES['a-share.billboard'][0]}>{billboard}</ScenePanel>}
       {segment === 'market' ? (
-        <ModuleGrid>
+        <ModuleGrid localeSource={localeSource}>
           <ModuleTile prefs={marketPrefs} id="a-share.indices" wide>
           <Section
             kind="indices"
@@ -271,7 +304,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
             chips={indexChips}
             retry={retryActionOf(t, indices) ?? trendRetry}
           >
-            <SectionBody state={indices} t={t} closed={quiet} skeleton={<SkeletonRows rows={2} />}>
+            <SectionBody state={indices} related={[trends]} t={t} closed={quiet} skeleton={<SkeletonRows rows={2} />}>
               {(value) => {
                 const quotes = Array.isArray(value.quotes) ? value.quotes : [];
                 // 整份载荷没有一条指数时是空态；四个「不可用」卡片只会让人以为缺了四行。
@@ -312,39 +345,23 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </Section>
           </ModuleTile>
 
-          <ModuleTile prefs={marketPrefs} id="a-share.pulse" wide>
-          <Section kind="pulse" title={t('section.pulse')}>
-            <div className="dsh-invest-market-pulse">
-              <Card
-                module="breadth"
-                title={t('breadth.label')}
-                t={t}
-                chips={chipsFor(breadth)}
-                retry={breadth.status === 'ready' && (breadth.cached || breadth.stale) ? breadth.retry : undefined}
-              >
-                <SectionBody state={breadth} t={t} closed={quiet}>
-                  {(value) => <BreadthBody value={value} t={t} locale={locale} closed={quiet} />}
-                </SectionBody>
-              </Card>
-              <Card
-                module="turnover"
-                title={t('turnover.label')}
-                t={t}
-                chips={maybeChip(dataChip(t, turnover, locale))}
-                retry={turnover.status === 'ready' && (turnover.cached || turnover.stale) ? turnover.retry : undefined}
-              >
-                <SectionBody state={turnover} t={t} closed={quiet}>
-                  {(value) => <TurnoverBody value={value} t={t} locale={locale} closed={quiet} />}
-                </SectionBody>
-              </Card>
-            </div>
-          </Section>
+          <ModuleTile prefs={marketPrefs} id="a-share.breadth">
+            <Section kind="breadth" title={t('breadth.label')} chips={chipsFor(breadth)} retry={retryActionOf(t, breadth)}>
+              <SectionBody state={breadth} t={t} closed={quiet}>
+                {(value) => <BreadthBody value={value} t={t} locale={locale} closed={quiet} />}
+              </SectionBody>
+            </Section>
           </ModuleTile>
 
-          <ModuleTile prefs={marketPrefs} id="a-share.heat" wide>
-            <StockHeat {...props} />
+          <ModuleTile prefs={marketPrefs} id="a-share.turnover">
+            <Section kind="turnover" title={t('turnover.label')} chips={chipsFor(turnover)} retry={retryActionOf(t, turnover)}>
+              <SectionBody state={turnover} t={t} closed={quiet}>
+                {(value) => <TurnoverBody value={value} t={t} locale={locale} closed={quiet} />}
+              </SectionBody>
+            </Section>
           </ModuleTile>
-          {hiddenByConfiguration(distribution) ? null : (
+
+          {isNotCovered(distribution) ? null : (
           <ModuleTile prefs={marketPrefs} id="a-share.distribution">
           <Section
             kind="distribution"
@@ -361,7 +378,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </ModuleTile>
           )}
 
-          {hiddenByConfiguration(sizeStyle) ? null : (
+          {isNotCovered(sizeStyle) ? null : (
           <ModuleTile prefs={marketPrefs} id="a-share.size-style">
           <Section
             kind="size-style"
@@ -378,7 +395,20 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </ModuleTile>
           )}
 
-          {hiddenByConfiguration(sentiment) ? null : (
+          <ModuleTile prefs={marketPrefs} id="a-share.leaders">
+            <SectorLeaders {...openStock} t={t} locale={locale} closed={quiet} state={hotspots} more={() => setSegment('sectors')} />
+          </ModuleTile>
+          <ModuleTile prefs={marketPrefs} id="a-share.heat" wide>
+            <StockHeat {...props} />
+          </ModuleTile>
+          <ModuleTile prefs={marketPrefs} id="a-share.timeline">
+            <LimitTimeline {...activityProps} trends={trends} />
+          </ModuleTile>
+          <ModuleTile prefs={marketPrefs} id="a-share.activity">
+            <StockActivity {...activityProps} page={props} />
+          </ModuleTile>
+
+          {isNotCovered(sentiment) ? null : (
           <ModuleTile prefs={marketPrefs} id="a-share.sentiment">
           <Section
             kind="sentiment"
@@ -395,7 +425,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </ModuleTile>
           )}
 
-          {hiddenByConfiguration(limitReview) ? null : (
+          {isNotCovered(limitReview) ? null : (
           <ModuleTile prefs={marketPrefs} id="a-share.limit-review">
           <Section
             kind="limit-review"
@@ -411,6 +441,26 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </Section>
           </ModuleTile>
           )}
+
+          <MarketVisibilityContext.Provider value={visible && secondaryVisible}>
+            {signalTile('mood')}
+            {signalTile('flows')}
+          </MarketVisibilityContext.Provider>
+
+          <ModuleTile prefs={marketPrefs} id="a-share.capital">
+          <Section
+            kind="capital-flow"
+            title={t(capital.status === 'ready' && capital.value.basis === 'net' ? 'section.capitalFlowNet' : 'section.capitalFlow')}
+            chips={chipsFor(capital)}
+            retry={retryActionOf(t, capital)}
+          >
+            <SectionBody state={capital} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
+              {(value) => (
+                <CapitalFlowList value={value} t={t} locale={locale} closed={quiet} {...openStock} />
+              )}
+            </SectionBody>
+          </Section>
+          </ModuleTile>
 
           <ModuleTile prefs={marketPrefs} id="a-share.margin">
           <Section
@@ -450,47 +500,28 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </Section>
           </ModuleTile>
 
-          <ModuleTile prefs={marketPrefs} id="a-share.valuation">
-          <ConfiguredGate states={valuationStates}>
-            <Section
-              kind="valuation"
-              title={t('section.valuation')}
-            >
-              <ValuationSection
-                title={t('section.valuation')}
-                cards={[
-                  { spec: VALUATIONS[0]!, state: valuation300 },
-                  { spec: VALUATIONS[1]!, state: valuation50 },
-                  { spec: VALUATIONS[2]!, state: valuation500 },
-                ]}
-                t={t}
-                locale={locale}
-              />
-            </Section>
-          </ConfiguredGate>
-          </ModuleTile>
-
-          <ModuleTile prefs={marketPrefs} id="a-share.capital">
-          <Section
-            kind="capital-flow"
-            title={t(capital.status === 'ready' && capital.value.basis === 'net' ? 'section.capitalFlowNet' : 'section.capitalFlow')}
-            chips={chipsFor(capital)}
-            retry={retryActionOf(t, capital)}
-          >
-            <SectionBody state={capital} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
-              {(value) => (
-                <CapitalFlowList value={value} t={t} locale={locale} closed={quiet} {...openStock} />
-              )}
-            </SectionBody>
-          </Section>
-          </ModuleTile>
+          <MarketVisibilityContext.Provider value={visible && secondaryVisible}>
+            <ModuleTile prefs={marketPrefs} id="a-share.valuation">
+              {showValuation && <MarketValuation page={props} t={t}>
+                <ValuationSection
+                  title={t('section.valuation')}
+                  cards={VALUATIONS.map((spec, i) => ({ spec, state: valuationStates[i]! }))}
+                  t={t}
+                  locale={locale}
+                />
+              </MarketValuation>}
+            </ModuleTile>
+            {signalTile('linkage')}
+            {signalTile('money')}
+            {signalTile('bonds')}
+          </MarketVisibilityContext.Provider>
         </ModuleGrid>
       ) : null}
 
       {segment === 'sectors' ? (
         <>
-          <ModuleGrid>
-          {hiddenByConfiguration(boardFlow) ? null : (
+          <ModuleGrid localeSource={localeSource}>
+          {isNotCovered(boardFlow) ? null : (
           <ModuleTile prefs={sectorPrefs} id="a-share.sector-heat" wide={boardFlow.status === 'ready'}>
           <Section
             kind="sector-heat"
@@ -541,7 +572,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
       ) : null}
 
       {segment === 'stocks' ? (
-        <ModuleGrid>
+        <ModuleGrid localeSource={localeSource}>
           <ModuleTile prefs={stockPrefs} id="a-share.limit-up">
           <Section
             kind="limit-up"

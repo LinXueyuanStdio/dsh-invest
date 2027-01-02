@@ -18,7 +18,7 @@ const bindings = [
   ['chain:flow', 'eastmoney:stock-fund-flow', '个股资金流', 'Fund flows', 60000],
 ] as const;
 
-function focusAction(getMarket: () => Market | undefined): InvestAction {
+export function focusAction(getMarket: () => Market | undefined): InvestAction {
   return {
     name: 'chain.focus',
     side: 'host',
@@ -29,20 +29,20 @@ function focusAction(getMarket: () => Market | undefined): InvestAction {
     args: {
       type: 'object',
       properties: {
-        chain: { type: 'string', enum: maps.map((c) => c.id) },
-        node: {
+        chainId: { type: 'string', enum: maps.map((c) => c.id) },
+        nodeId: {
           type: 'string',
           description: maps
             .map((c) => c.id + ' = ' + c.nodes.map((n) => n.id + ' (' + n.name.zh + ')').join(', '))
             .join(' / '),
         },
       },
-      required: ['chain'],
+      required: ['chainId'],
     },
     async run(args) {
-      const input = args as { chain?: unknown; node?: unknown } | null;
-      const chain = maps.find((c) => c.id === input?.chain);
-      const node = chain?.nodes.find((n) => n.id === (input?.node === undefined ? chain.focus : input.node));
+      const input = args as { chainId?: unknown; nodeId?: unknown } | null;
+      const chain = maps.find((c) => c.id === input?.chainId);
+      const node = chain?.nodes.find((n) => n.id === (input?.nodeId === undefined ? chain.focus : input.nodeId));
       if (!chain || !node) throw Object.assign(new Error('请指定有效产业链及其环节。'), { code: 'bad-args' });
       const market = getMarket();
       let matches: string[] = [];
@@ -58,8 +58,8 @@ function focusAction(getMarket: () => Market | undefined): InvestAction {
         }
       }
       return {
-        chain: chain.id,
-        node: node.id,
+        chainId: chain.id,
+        nodeId: node.id,
         companies: [...new Set([...node.firms.map((f) => f.symbol), ...matches])],
         productMatches: matches,
         inputs: node.inputs,
@@ -67,7 +67,7 @@ function focusAction(getMarket: () => Market | undefined): InvestAction {
       };
     },
     reveal(result) {
-      const { chain, node } = result as { chain: string; node: string };
+      const { chainId: chain, nodeId: node } = result as { chainId: string; nodeId: string };
       return { kind: 'chain:focus', params: { chain, node } };
     },
   };
@@ -79,9 +79,9 @@ interface Context {
 export function apply(ctx: Context) {
   let current: Market | undefined;
   ctx.inject(['invest', 'investMarket'], (runtime) => {
-    const invest = runtime.get('invest') as InvestSeam | undefined;
+    const invest = runtime.get('invest') as Pick<InvestSeam, 'provideDataset'> | undefined;
     const market = runtime.get('investMarket') as Market | undefined;
-    if (market?.catalog && invest?.provideDataset) {
+    if (typeof market?.catalog === 'function' && typeof invest?.provideDataset === 'function') {
       const off = invest.provideDataset(catalogDataset(market));
       current = market;
       return () => {
@@ -90,17 +90,20 @@ export function apply(ctx: Context) {
       };
     }
   });
-  for (const dataset of [basketDataset, evidenceDataset]) {
+  // 成分只读 dataset，主营与公告只读 detail。分别挂载，缺一项不影响另一项和本地目录。
+  for (const [method, dataset] of [['dataset', basketDataset], ['detail', evidenceDataset]] as const) {
     ctx.inject(['invest', 'investMarket', 'investReads'], (runtime) => {
-      const invest = runtime.get('invest') as InvestSeam | undefined;
+      const invest = runtime.get('invest') as Pick<InvestSeam, 'provideDataset'> | undefined;
       const market = runtime.get('investMarket') as Market | undefined;
-      const reads = runtime.get('investReads') as InvestReadsService | undefined;
-      if (market?.catalog && reads && invest?.provideDataset) return invest.provideDataset(dataset(market, reads));
+      const reads = runtime.get('investReads') as Pick<InvestReadsService, 'dataset' | 'detail'> | undefined;
+      if (typeof market?.catalog !== 'function' || typeof invest?.provideDataset !== 'function') return;
+      if (typeof reads?.[method] !== 'function') return;
+      return invest.provideDataset(dataset(market, reads));
     });
   }
   ctx.inject(['invest'], (runtime) => {
-    const invest = runtime.get('invest') as InvestSeam | undefined;
-    if (!invest?.provideScene || !invest.provideSceneBinding) return;
+    const invest = runtime.get('invest') as Pick<InvestSeam, 'provideScene' | 'provideSceneBinding'> | undefined;
+    if (typeof invest?.provideScene !== 'function' || typeof invest.provideSceneBinding !== 'function') return;
     const stops: (() => void)[] = [];
     const dispose = () => {
       for (const stop of stops.splice(0).reverse()) stop();

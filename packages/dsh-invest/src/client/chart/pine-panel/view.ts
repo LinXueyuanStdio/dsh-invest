@@ -7,9 +7,13 @@
 import { marketOfKey } from '../../../shared/invest/identity.ts';
 import type { ContractReport } from '../../../shared/indicator/contract.ts';
 import type { WidgetContext } from '@luxalgo/vela/plugin';
+import { createDropdownMenu } from '@luxalgo/vela-ui/dropdown-menu';
 import { PINE_PANEL_SYNC_EVENT, type PinePanelSyncDetail } from './events.ts';
 import type { Report, Study } from '../../../shared/document.ts';
-import { createPineEditor, DEFAULT_PINE } from './editor.ts';
+import { EditorView } from '@codemirror/view';
+import type { EditorState } from '@codemirror/state';
+import { pineEditorState } from './editor.ts';
+import { pineTemplates } from './templates.ts';
 import { PINE_PANEL_CSS } from './styles.ts';
 import {
   bestWorstOf,
@@ -59,6 +63,7 @@ interface LogEntry {
 const SOURCE_EVENT = 'dsh-invest:pine-source';
 
 const ICON = {
+  plus: '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M2 6h8M6 2v8"/></svg>',
   play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
   spinner: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.2-8.56" stroke-linecap="round"/></svg>',
   chevron: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
@@ -122,7 +127,7 @@ function inputVisible(field: PineInputField, values: Record<string, unknown>): b
 /** 数字或文本。 */
 function inputValue(field: PineInputField, values: Record<string, unknown>): string | number | boolean {
   const value = values[field.key];
-  if (typeof value === 'string' || typeof value === 'number') return value;
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
   return field.defval;
 }
 
@@ -145,6 +150,8 @@ function dateOf(ms: number | undefined): string {
 export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   const { body, host, locale } = deps;
   const copy = (zh: string, en: string): string => (locale === 'en' ? en : zh);
+  const templates = pineTemplates(locale);
+  const defaultSource = templates[0]!.source;
   ensureStyles();
 
   const panelState: PinePanelState = {
@@ -162,12 +169,14 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   let indicatorRuns: PineIndicatorRun[] = [];
   let indicatorResult: PineIndicatorRun | undefined;
   let runPhase: RunPhase = 'idle';
-  let lastRunSource = '';
+  let runningTab: PineTab | undefined;
+  let settingsVersion = 0;
+  let resultVersion = 0;
   let runStarted = 0;
   let runElapsed = 0;
   let runError: string | undefined;
   let resultRunId: string | undefined;
-  let derivative: string | undefined;
+  let market: ReturnType<typeof marketOfKey>;
   let resultTab = 'overview';
   let resultDetail: PineRunDetail | undefined;
   let resultError: string | undefined;
@@ -176,13 +185,16 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   let runDrawerHeight = panelState.drawer.height;
   let prepareTimer: ReturnType<typeof setTimeout> | undefined;
   let prepareVersion = 0;
-  let prepared: { source: string; kind: 'strategy' | 'indicator' } | undefined;
+  let prepared: { kind: 'strategy' | 'indicator' } | undefined;
+  const inputDefaults = new WeakMap<PineTab, Record<string, unknown>>();
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let runTimer: ReturnType<typeof setInterval> | undefined;
   let pendingCloseId: string | undefined;
   let closeNotice: string | undefined;
   let closeNoticeTimer: ReturnType<typeof setTimeout> | undefined;
-  let suppress = false;
+  const editorStates = new WeakMap<PineTab, EditorState>();
+  let displayedTab: PineTab | undefined;
+  let initialized = false;
   let disposed = false;
 
   const root = el('section', 'dsh-invest-pine-root');
@@ -190,17 +202,28 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   const tabsBar = el('div', 'dsh-invest-pine-tabs');
   tabsBar.dataset.testid = 'pine-tabs';
   const tabScroll = el('div', 'dsh-invest-pine-tabscroll');
-  const addButton = el('button', 'dsh-invest-pine-add', '+');
+  const createGroup = el('div', 'dsh-invest-pine-create');
+  createGroup.setAttribute('role', 'group');
+  createGroup.setAttribute('aria-label', copy('新建脚本与策略模板', 'New script and strategy templates'));
+  const addButton = el('button', 'dsh-invest-pine-add');
+  addButton.innerHTML = ICON.plus;
   addButton.type = 'button';
   addButton.dataset.pp = 'new';
   addButton.title = copy('新建脚本', 'New script');
   addButton.setAttribute('aria-label', copy('新建脚本', 'New script'));
+  const templateButton = el('button', 'dsh-invest-pine-templates');
+  templateButton.type = 'button';
+  templateButton.dataset.testid = 'pine-templates';
+  templateButton.setAttribute('aria-label', copy('策略模板', 'Strategy templates'));
+  templateButton.title = copy('在新标签中打开策略模板', 'Open a strategy template in a new tab');
+  templateButton.innerHTML = ICON.chevron;
+  createGroup.append(addButton, templateButton);
   const spacer = el('span', 'dsh-invest-pine-spacer');
   const topRun = el('button', 'dsh-invest-pine-run');
   topRun.dataset.testid = 'pine-run-top';
   topRun.type = 'button';
   topRun.dataset.pp = 'run';
-  tabsBar.append(tabScroll, addButton, spacer, topRun);
+  tabsBar.append(tabScroll, createGroup, spacer, topRun);
   const editorHost = el('div', 'dsh-invest-pine-editor');
   editorHost.dataset.testid = 'pine-editor';
   const status = el('div', 'dsh-invest-pine-status');
@@ -223,6 +246,19 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   const headerSlot = panelHeader?.querySelector<HTMLElement>('.vela-panel-header-slot') ?? null;
   if (headerSlot === null) root.prepend(tabsBar);
   else headerSlot.append(tabsBar);
+  const templateMenu = createDropdownMenu({
+    host: deps.ctx.host,
+    trigger: templateButton,
+    align: 'start',
+    items: templates.map(({ id, title, hint, rule }) => ({
+      id, label: title, hint, title: rule, separatorBefore: id === 'rsi' || id === 'donchian',
+    })),
+    onSelect(id) {
+      const selected = templates.find(item => item.id === id);
+      if (!initialized || disposed || !selected) return;
+      newTab(selected.source);
+    },
+  });
   const panelHandle = el('button', 'dsh-invest-pine-panel-resizer');
   panelHandle.type = 'button';
   panelHandle.title = copy('拖动调整面板高度', 'Drag to resize the panel');
@@ -235,8 +271,11 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     });
   sizeObserver?.observe(body);
 
-  const editor = createPineEditor(editorHost, DEFAULT_PINE, () => {
-    if (disposed || suppress) return;
+  const editor = new EditorView({ parent: editorHost });
+  editorHost.inert = true;
+  topRun.disabled = addButton.disabled = templateButton.disabled = true;
+  function onEditorChange(): void {
+    if (disposed) return;
     const tab = activeTab();
     if (tab === undefined) return;
     const source = editor.state.doc.toString();
@@ -246,12 +285,12 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     }
     tab.source = source;
     tab.updatedAt = Date.now();
-    if (runPhase === 'idle' || runPhase === 'done' || runPhase === 'error') runPhase = 'preparing';
+    runError = undefined;
+    schedulePrepare();
     renderTabs();
     renderStatus();
-    schedulePrepare();
     scheduleSave();
-  });
+  }
 
   function ensureStyles(): void {
     if (document.getElementById('dsh-invest-pine-style') !== null) return;
@@ -304,7 +343,11 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   function isDirty(tab: PineTab | undefined): boolean {
     if (tab === undefined) return false;
     const base = baselineOf(tab);
-    if (base === undefined) return tab.source.trim() !== '';
+    if (base === undefined) {
+      const defaultInputs = inputDefaults.get(tab);
+      return !templates.some(template => template.source === tab.source)
+        || Object.entries(tab.inputs).some(([key, value]) => defaultInputs?.[key] !== value);
+    }
     return base.source !== tab.source || JSON.stringify(base.inputs) !== JSON.stringify(tab.inputs);
   }
 
@@ -325,9 +368,17 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     return /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?$/.test(value) && instantOf(value, false) !== undefined;
   }
 
+  function datesFor(tab: PineTab): Pick<PineTab, 'fromDay' | 'toDay'> {
+    if (market?.family !== 'perp' || tab.fillMode !== 'trades') return tab;
+    // 当天及前一天的逐笔日档可能还未发布。两个模式的区间分别保存。
+    const day = dayOf(Date.now() - 2 * 86_400_000);
+    return tab.tradeRange ??= { fromDay: day, toDay: day };
+  }
+
   function rangeOfTab(tab: PineTab | undefined): { from?: number; to?: number; valid: boolean } {
-    const fromDay = tab?.fromDay ?? '';
-    const toDay = tab?.toDay ?? '';
+    const dates = tab && datesFor(tab);
+    const fromDay = dates?.fromDay ?? '';
+    const toDay = dates?.toDay ?? '';
     const from = instantOf(fromDay, false);
     const to = instantOf(toDay, true);
     return {
@@ -338,16 +389,17 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   }
 
   function loadSource(tab: PineTab): void {
-    suppress = true;
-    editor.dispatch({
-      changes: { from: 0, to: editor.state.doc.length, insert: tab.source },
-    });
-    suppress = false;
-    editor.dispatch({ selection: { anchor: 0 } });
+    if (displayedTab) editorStates.set(displayedTab, editor.state);
+    displayedTab = tab;
+    editor.setState(editorStates.get(tab) ?? pineEditorState(tab.source, onEditorChange));
+    editor.requestMeasure();
     renderStatus();
   }
 
   function schedulePrepare(delay = 400): void {
+    ++prepareVersion;
+    prepared = undefined;
+    runPhase = 'preparing';
     if (prepareTimer !== undefined) clearTimeout(prepareTimer);
     prepareTimer = setTimeout(() => { void prepareActive(); }, delay);
   }
@@ -356,10 +408,6 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const tab = activeTab();
     if (tab === undefined) return;
     const version = ++prepareVersion;
-    const keepDone = runPhase === 'done' && tab.source === lastRunSource;
-    if (!keepDone && (runPhase === 'idle' || runPhase === 'done' || runPhase === 'error')) {
-      runPhase = 'preparing';
-    }
     renderStatus();
     try {
       const source = tab.source;
@@ -369,13 +417,15 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       schema = result.inputs;
       diagnostics = [];
       warnings = [];
-      tab.inputs = reconcileInputs(tab.inputs, result.inputs);
+      // 切换脚本或修改 input 声明后，旧的自动填充值不应遮住新默认值。
+      tab.inputs = reconcileInputs(tab.inputs, result.inputs, inputDefaults.get(tab));
+      inputDefaults.set(tab, reconcileInputs({}, result.inputs));
       tab.title = declaredName(tab.source) ?? result.meta.title ?? tab.title;
-      prepared = { source: source.trim(), kind: result.kind };
+      prepared = { kind: result.kind };
       if (runPhase === 'preparing') runPhase = 'idle';
       renderAll();
     } catch (error) {
-      if (version !== prepareVersion || disposed) return;
+      if (version !== prepareVersion || disposed || tab !== activeTab()) return;
       prepared = undefined;
       schema = [];
       diagnostics = [{ message: error instanceof Error ? error.message : String(error) }];
@@ -385,10 +435,17 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     }
   }
 
-  function reconcileInputs(current: Record<string, unknown>, fields: readonly PineInputField[]): Record<string, unknown> {
+  function reconcileInputs(
+    current: Record<string, unknown>, fields: readonly PineInputField[], previousDefaults?: Record<string, unknown>,
+  ): Record<string, unknown> {
     const next: Record<string, unknown> = {};
     for (const field of fields) {
-      next[field.key] = current[field.key] !== undefined ? current[field.key] : field.defval;
+      const value = current[field.key];
+      const valid = value !== previousDefaults?.[field.key] && typeof value === typeof field.defval
+        && (typeof value !== 'number' || (Number.isFinite(value) && (field.type !== 'int' || Number.isInteger(value))
+          && (field.min === undefined || value >= field.min) && (field.max === undefined || value <= field.max)))
+        && (!field.options?.length || field.options.includes(String(value)));
+      next[field.key] = valid ? value : field.defval;
     }
     return next;
   }
@@ -442,10 +499,9 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   }
 
   function runButtonState(): RunButtonState {
-    const running = runPhase === 'running' || runPhase === 'applying'
-      || runPhase === 'committing' || runPhase === 'preparing';
-    const disabled = running || editor.state.doc.toString().trim() === ''
-      || diagnostics.length > 0 || !rangeOfTab(activeTab()).valid;
+    const running = runningTab !== undefined || runPhase === 'preparing';
+    const disabled = running || !prepared || editor.state.doc.toString().trim() === ''
+      || diagnostics.length > 0 || (prepared.kind === 'strategy' && !rangeOfTab(activeTab()).valid);
     const html = `${running ? `<span class="dsh-invest-pine-spin">${ICON.spinner}</span>` : ICON.play}<span>${running ? copy('运行中', 'Running') : copy('运行', 'Run')}</span>`;
     return { running, disabled, html };
   }
@@ -488,6 +544,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   }
 
   function renderAll(): void {
+    if (disposed) return;
     renderTabs();
     renderStatus();
     renderDrawer();
@@ -554,8 +611,11 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const currentTab = activeTab();
     const wrap = el('div', 'dsh-invest-pine-runview');
     const form = el('div', 'dsh-invest-pine-form');
-    form.append(renderRange(currentTab));
-    if (derivative && currentTab && prepared?.kind === 'strategy') form.append(renderMargin(currentTab));
+    if (currentTab && prepared?.kind === 'strategy') {
+      if (market?.family === 'perp') form.append(renderMode(currentTab));
+      form.append(renderRange(currentTab));
+      if (market?.family === 'perp' && currentTab.fillMode === 'trades') form.append(renderMargin(currentTab));
+    }
     const formHead = el('div', 'dsh-invest-pine-form-head');
     formHead.append(el('span', 't', copy('输入参数', 'Inputs')));
     formHead.append(el('span', 'n', copy(`${schema.length} 项`, `${schema.length} ${schema.length === 1 ? 'field' : 'fields'}`)));
@@ -609,23 +669,87 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     return wrap;
   }
 
+  function settingsChanged(tab: PineTab): void {
+    settingsVersion++;
+    tab.updatedAt = Date.now();
+    if (runPhase !== 'preparing') runPhase = 'idle';
+    runError = undefined;
+    warnings = [];
+    renderStatus();
+    scheduleSave();
+  }
+
+  function renderMode(tab: PineTab): HTMLElement {
+    const section = el('div', 'dsh-invest-pine-mode');
+    const choices = el('div', 'dsh-invest-pine-range-presets');
+    const trades = tab.fillMode === 'trades';
+    for (const [mode, label] of [['bars', copy('K 线模拟', 'Bar simulation')], ['trades', copy('逐笔全仓', 'Tick replay · cross margin')]] as const) {
+      const button = el('button', '', label);
+      button.type = 'button';
+      button.dataset.fillMode = mode;
+      const selected = (mode === 'trades') === trades;
+      button.classList.toggle('is-active', selected);
+      button.setAttribute('aria-pressed', String(selected));
+      button.addEventListener('click', () => {
+        if (selected) return;
+        tab.fillMode = mode;
+        if (mode === 'trades') {
+          tab.margin = marginDefaults(tab);
+        }
+        settingsChanged(tab);
+        renderDrawer();
+      });
+      choices.append(button);
+    }
+    section.append(choices, el('div', 'dsh-invest-pine-mode-note', trades
+      ? copy('需要完整逐笔、标记价格与资金费数据。下方为模拟参数，可修改。', 'Requires complete trades, mark prices and funding. Adjust the example rates below.')
+      : copy('用已收盘 K 线模拟成交，不含全仓结算与资金费。', 'Uses closed bars. Excludes cross margin and funding.')));
+    return section;
+  }
+
+  function marginDefaults(tab: PineTab): NonNullable<PineTab['margin']> {
+    const saved = tab.margin;
+    const inverse = market?.contract?.margin === 'inverse';
+    const leverage = saved?.leverage && saved.leverage > 0 ? saved.leverage : 2;
+    const tiers = saved?.tiers?.length ? saved.tiers : [undefined];
+    return {
+      leverage, makerBps: saved?.makerBps ?? 2, takerBps: saved?.takerBps ?? 5,
+      tiers: tiers.map((tier, i) => ({
+        cap: tier?.cap && tier.cap > 0 ? tier.cap : (inverse ? 100 : 1_000_000) * (i + 1),
+        maintenanceBps: tier?.maintenanceBps || 50,
+        maxLeverage: tier?.maxLeverage || Math.max(10, leverage),
+      })),
+    };
+  }
+
   function renderMargin(tab: PineTab): HTMLElement {
     const section = el('div', 'dsh-invest-pine-margin');
-    const inverse = marketOfKey(derivative ?? '')?.contract?.margin === 'inverse';
+    const inverse = market?.contract?.margin === 'inverse';
     const head = el('div', 'dsh-invest-pine-form-head');
     head.append(el('span', 't', copy('单向全仓 · 自定参数', 'One-way cross · custom rates')),
       el('span', 'n', inverse ? copy('币计本金 · 整张', 'Coin balance · contracts') : copy('计价币本金 · 基础币数量', 'Quote balance · base qty')));
-    const draft = tab.margin ?? { leverage: 0, makerBps: 0, takerBps: 0, tiers: [{ cap: 0, maintenanceBps: 0, maxLeverage: 0 }] };
-    function save() { tab.margin = draft; tab.updatedAt = Date.now(); scheduleSave(); }
+    const draft = marginDefaults(tab);
+    function save() { tab.margin = draft; settingsChanged(tab); }
     function field(name: string, key: string, value: number, set: (num: number) => void) {
       const label = el('label', undefined, name);
       const input = el('input', 'dsh-invest-pine-input');
       input.type = 'number';
-      input.step = 'any';
-      input.min = '0';
+      const integer = key === 'leverage' || key === 'maxLeverage';
+      const fee = key === 'makerBps' || key === 'takerBps';
+      input.step = integer ? '1' : 'any';
+      input.min = integer ? '1' : '0';
+      input.required = true;
       input.dataset.margin = key;
-      input.value = value || key === 'takerBps' || key === 'makerBps' ? String(value) : '';
-      input.addEventListener('input', () => { set(input.valueAsNumber); save(); });
+      input.value = String(value);
+      input.addEventListener('input', () => {
+        const next = input.valueAsNumber;
+        if (input.validity.valid && (fee || next > 0) && (!key.endsWith('Bps') || next < 10_000)) {
+          value = next;
+          set(next);
+          save();
+        }
+      });
+      input.addEventListener('change', () => { input.value = String(value); });
       label.append(input);
       return label;
     }
@@ -644,7 +768,10 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       edit.title = i ? copy('移除档位', 'Remove tier') : copy('添加档位', 'Add tier');
       edit.addEventListener('click', () => {
         if (i) draft.tiers.splice(i, 1);
-        else draft.tiers.push({ cap: 0, maintenanceBps: 0, maxLeverage: 0 });
+        else {
+          const previous = draft.tiers.at(-1)!;
+          draft.tiers.push({ ...previous, cap: previous.cap * 2 });
+        }
         save(); renderDrawer();
       });
       row.append(edit);
@@ -653,20 +780,24 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     return section;
   }
 
-  function renderRange(tab: PineTab | undefined): HTMLElement {
+  function renderRange(currentTab: PineTab): HTMLElement {
+    const tab = datesFor(currentTab);
+    const trades = market?.family === 'perp' && currentTab.fillMode === 'trades';
     const section = el('div', 'dsh-invest-pine-range');
     const head = el('div', 'dsh-invest-pine-range-head');
     head.append(el('span', 't', copy('回测区间 (UTC)', 'Backtest range (UTC)')));
     const today = dayOf(Date.now());
-    const presets: Array<{ id: string; label: string; days?: number }> = [
+    const presets: Array<{ id: string; label: string; days?: number }> = trades ? [
+      { id: 'archive', label: copy('前天', 'Two days ago') },
+    ] : [
       { id: '1m', label: copy('1 月', '1M'), days: 30 },
       { id: '3m', label: copy('3 月', '3M'), days: 90 },
       { id: '6m', label: copy('6 月', '6M'), days: 180 },
       { id: '1y', label: copy('1 年', '1Y'), days: 365 },
-      { id: 'all', label: copy('全部', 'All') },
+      { id: 'all', label: copy('最近 1000 根', 'Last 1,000 bars') },
     ];
     const chips = el('div', 'dsh-invest-pine-range-presets');
-    const current = rangeOfTab(tab);
+    const current = rangeOfTab(currentTab);
     for (const preset of presets) {
       const button = el('button', '', preset.label);
       button.type = 'button';
@@ -675,22 +806,24 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       } else if (preset.days !== undefined) {
         button.classList.remove('is-active');
       }
-      if (preset.days === undefined && (tab?.fromDay ?? '') === '' && (tab?.toDay ?? '') === '') {
+      const archiveDay = dayOf(Date.now() - 2 * 86_400_000);
+      if (preset.days === undefined && (trades ? tab.fromDay === archiveDay && tab.toDay === archiveDay : !tab.fromDay && !tab.toDay)) {
         button.classList.add('is-active');
       }
       button.addEventListener('click', () => {
         const target = activeTab();
         if (target === undefined) return;
-        if (preset.days === undefined) {
-          delete target.fromDay;
-          delete target.toDay;
+        if (trades) {
+          tab.fromDay = tab.toDay = archiveDay;
+        } else if (preset.days === undefined) {
+          delete tab.fromDay;
+          delete tab.toDay;
         } else {
-          target.fromDay = dayOf(Date.now() - preset.days * 86_400_000);
-          target.toDay = today;
+          tab.fromDay = dayOf(Date.now() - preset.days * 86_400_000);
+          tab.toDay = today;
         }
-        target.updatedAt = Date.now();
+        settingsChanged(target);
         renderDrawer();
-        scheduleSave();
       });
       chips.append(button);
     }
@@ -702,11 +835,10 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     fromInput.addEventListener('change', () => {
       const target = activeTab();
       if (target === undefined) return;
-      if (fromInput.value === '') delete target.fromDay;
-      else target.fromDay = fromInput.value;
-      target.updatedAt = Date.now();
+      if (fromInput.value === '' && !trades) delete tab.fromDay;
+      else tab.fromDay = fromInput.value || dayOf(Date.now() - 2 * 86_400_000);
+      settingsChanged(target);
       renderDrawer();
-      scheduleSave();
     });
     const toInput = el('input', 'dsh-invest-pine-input');
     toInput.type = 'datetime-local';
@@ -716,11 +848,10 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     toInput.addEventListener('change', () => {
       const target = activeTab();
       if (target === undefined) return;
-      if (toInput.value === '') delete target.toDay;
-      else target.toDay = toInput.value;
-      target.updatedAt = Date.now();
+      if (toInput.value === '' && !trades) delete tab.toDay;
+      else tab.toDay = toInput.value || dayOf(Date.now() - 2 * 86_400_000);
+      settingsChanged(target);
       renderDrawer();
-      scheduleSave();
     });
     const dates = el('div', 'dsh-invest-pine-range-dates');
     dates.append(fromInput, toInput);
@@ -748,9 +879,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
         const tab = activeTab();
         if (tab === undefined) return;
         tab.inputs[field.key] = input.checked;
-        tab.updatedAt = Date.now();
+        settingsChanged(tab);
         renderTabs();
-        scheduleSave();
         renderDrawer();
       });
       control.append(wrap);
@@ -763,8 +893,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
         const tab = activeTab();
         if (tab === undefined) return;
         tab.inputs[field.key] = input.value;
+        settingsChanged(tab);
         renderTabs();
-        scheduleSave();
       });
       control.append(input);
     } else if (Array.isArray(field.options) && field.options.length > 0) {
@@ -773,15 +903,17 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       for (const option of field.options) {
         const node = el('option', undefined, option);
         node.value = option;
-        node.selected = option === value;
+        // Vela 的选项是字符串，Pine 的 int/float 默认值仍是数字。
+        node.selected = option === String(value);
         select.append(node);
       }
       select.addEventListener('change', () => {
         const tab = activeTab();
         if (tab === undefined) return;
-        tab.inputs[field.key] = select.value;
+        tab.inputs[field.key] = typeof field.defval === 'number' ? Number(select.value) : select.value;
+        settingsChanged(tab);
+        renderDrawer();
         renderTabs();
-        scheduleSave();
       });
       control.append(select);
     } else {
@@ -795,9 +927,11 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       input.addEventListener('change', () => {
         const tab = activeTab();
         if (tab === undefined) return;
-        tab.inputs[field.key] = input.type === 'number' ? Number(input.value) : input.value;
+        const next = reconcileInputs({ [field.key]: input.type === 'number' ? input.valueAsNumber : input.value }, [field]);
+        tab.inputs[field.key] = next[field.key];
+        input.value = String(next[field.key]);
+        settingsChanged(tab);
         renderTabs();
-        scheduleSave();
       });
       control.append(input);
     }
@@ -952,7 +1086,6 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     back.type = 'button';
     back.dataset.pp = 'back';
     back.innerHTML = `${ICON.back}<span>${copy('返回', 'Back')}</span>`;
-    const tab = activeTab();
     if (indicatorResult !== undefined) {
       top.append(back, el('span', 'dsh-invest-pine-result-title', indicatorResult.title));
       top.append(el('span', 'dsh-invest-pine-result-meta', copy(`${indicatorResult.plots.length} 条线 · ${indicatorResult.bars} 根`, `${indicatorResult.plots.length} plots · ${indicatorResult.bars} bars`)));
@@ -979,10 +1112,10 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       ? undefined
       : snapshotStudies.find((item) => item.id === report.studyId);
     const title = declaredName(reportStudy?.source ?? '') ?? reportStudy?.title
-      ?? tab?.title ?? report?.name ?? copy('回测结果', 'Backtest');
+      ?? report?.name ?? copy('回测结果', 'Backtest');
     top.append(back, el('span', 'dsh-invest-pine-result-title', title));
     if (resultDetail !== undefined) {
-      top.append(el('span', 'dsh-invest-pine-result-meta', resultDetail.mode + ' · ' + resultDetail.trades.length + ' ' + copy('笔', 'trades') + (resultDetail.contract ? ' · ' + resultDetail.contract.currency : '')));
+      top.append(el('span', 'dsh-invest-pine-result-meta', modeLabel(resultDetail) + ' · ' + resultDetail.trades.length + ' ' + copy('笔', 'trades') + (resultDetail.contract ? ' · ' + resultDetail.contract.currency : '')));
     }
     const tabs = el('div', 'dsh-invest-pine-result-tabs');
     for (const [id, zh, en] of [
@@ -1383,17 +1516,23 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     return wrap;
   }
 
+  function modeLabel(detail: PineRunDetail): string {
+    if (detail.contract) return copy('逐笔全仓', 'Tick replay · cross margin');
+    return detail.mode === 'strategy' ? copy('K 线模拟', 'Bar simulation') : detail.mode;
+  }
+
   function resultSettings(detail: PineRunDetail): HTMLElement {
     const wrap = el('div');
     const card = el('div', 'dsh-invest-pine-card');
     const head = el('div', 'dsh-invest-pine-card-head');
     head.append(el('span', 't', copy('运行设置', 'Run settings')));
     const body = el('div', 'dsh-invest-pine-settings');
+    const utc = (ms?: number) => ms === undefined ? '—' : new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
     const rows: Array<[string, string]> = [
-      [copy('脚本', 'Script'), activeTab()?.title ?? '—'],
-      [copy('模式', 'Mode'), detail.mode],
+      [copy('脚本', 'Script'), snapshotStudies.find(study => study.id === detail.studyId)?.title ?? detail.name],
+      [copy('模式', 'Mode'), modeLabel(detail)],
       [copy('初始资金', 'Initial cash'), money(detail.initialCash)],
-      [copy('区间', 'Range'), `${dateOf(detail.from)} — ${dateOf(detail.to)}`],
+      [copy('区间 (UTC)', 'Range (UTC)'), `${utc(detail.from)} — ${utc(detail.to)}`],
       [copy('成交', 'Trades'), String(detail.trades.length)],
       [copy('引擎', 'Engine'), 'pinets 0.13'],
       [copy('平均持仓', 'Avg hold'), `${statsOf(detail).avgHoldingDays.toFixed(1)} d`],
@@ -1428,30 +1567,20 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
 
   async function run(): Promise<void> {
     const tab = activeTab();
-    if (tab === undefined || runPhase === 'running' || runPhase === 'applying' || runPhase === 'committing' || runPhase === 'preparing') return;
-    const source = tab.source.trim();
-    if (source === '') return;
-    if (!rangeOfTab(tab).valid) return;
-    panelState.drawer.open = true;
-    panelState.drawer.tab = 'run';
-    renderDrawer();
-    if (prepared?.source !== source) {
-      await prepareActive();
-      if (tab !== activeTab() || source !== tab.source.trim()) return;
-    }
-    if (diagnostics.length > 0) {
-      runPhase = 'error';
-      runError = diagnostics[0]?.message;
-      panelState.drawer.tab = 'error';
-      panelState.drawer.open = true;
-      renderAll();
-      return;
-    }
-    if (prepared?.source !== source) return;
+    if (tab === undefined || runButtonState().disabled || !prepared) return;
+    const source = tab.source;
+    const inputs = { ...tab.inputs };
+    const title = tab.title ?? declaredName(source) ?? 'Pine';
+    const isStrategy = prepared.kind === 'strategy';
+    // 现货与永续连续交易，其他市场保留行情源按交易时段选择窗口的行为。
+    const fillMode = market?.family === 'perp' ? tab.fillMode ?? 'bars' : market?.family === 'spot' ? 'bars' : undefined;
+    const version = prepareVersion;
+    const settings = settingsVersion;
+    const current = () => !disposed && tab === activeTab() && version === prepareVersion && settings === settingsVersion;
+    runningTab = tab;
+    resetResult();
     const studyId = tab.studyId ?? `s_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e4).toString(36)}`;
     runError = undefined;
-    resultRunId = undefined;
-    resultDetail = undefined;
     panelState.drawer.tab = 'run';
     panelState.drawer.open = true;
     runPhase = 'running';
@@ -1464,13 +1593,11 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       renderStatus();
     }, 120);
     try {
-      const isStrategy = prepared?.kind === 'strategy';
       if (!isStrategy) {
         const analysis = await host.runIndicator({
-          id: studyId, language: 'pine', visible: true, source, inputs: tab.inputs,
-          title: tab.title ?? declaredName(source) ?? 'Pine',
+          id: studyId, language: 'pine', visible: true, source, inputs, title,
         });
-        warnings = analysis.warnings.map((warning) => ({
+        if (current()) warnings = analysis.warnings.map((warning) => ({
           message: warning.message,
           ...(warning.line === undefined ? {} : { line: warning.line }),
         }));
@@ -1480,70 +1607,67 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
         indicatorRuns.unshift({
           ...analysis,
           studyId,
-          title: tab.title ?? declaredName(source) ?? 'Pine',
+          title,
         });
         if (indicatorRuns.length > 50) indicatorRuns.length = 50;
         const applied = await host.snapshot();
         snapshotStudies = applied.studies;
-        runPhase = 'done';
-        lastRunSource = source;
+        if (current()) runPhase = 'done';
         appendLog('info', copy('引擎', 'Engine'), copy('指标已应用到图表', 'Indicator applied to chart'));
         scheduleSave();
-        renderAll();
         return;
       }
       const range = rangeOfTab(tab);
       const result = await host.stageRun({
         study: studyId,
-        ...(derivative && tab.margin ? { margin: tab.margin } : {}),
+        fillMode,
+        ...(fillMode === 'trades' ? { margin: marginDefaults(tab) } : {}),
         source,
-        inputs: tab.inputs,
+        inputs,
         ...(range.from === undefined ? {} : { from: range.from }),
         ...(range.to === undefined ? {} : { to: range.to }),
       });
-      if (result.warnings !== undefined) {
+      if (current() && result.warnings !== undefined) {
         warnings = result.warnings.map((warning) => ({
           message: warning.message,
           ...(warning.line === undefined ? {} : { line: warning.line }),
         }));
         for (const warning of result.warnings) appendLog('warn', copy('脚本', 'Script'), warning.message);
       }
-      runPhase = 'applying';
+      if (current()) runPhase = 'applying';
       renderStatus();
       await host.applyStudy({
         id: studyId,
         language: 'pine',
         visible: true,
-        title: tab.title ?? declaredName(source) ?? 'Pine',
+        title,
         source,
-        inputs: tab.inputs,
+        inputs,
       });
       tab.studyId = studyId;
       tab.updatedAt = Date.now();
       const applied = await host.snapshot();
       snapshotStudies = applied.studies;
       scheduleSave();
-      runPhase = 'committing';
+      if (current()) runPhase = 'committing';
       renderStatus();
       await host.commitRun(result.name);
-      tab.studyId = studyId;
-      tab.updatedAt = Date.now();
       const fresh = await host.snapshot();
       snapshotStudies = fresh.studies;
       reports = [...fresh.reports];
-      runPhase = 'done';
-      lastRunSource = source;
+      if (current()) runPhase = 'done';
       appendLog('info', copy('引擎', 'Engine'), copy(`完成 · ${result.metrics['trades'] ?? 0} 笔成交`, `Done · ${result.metrics['trades'] ?? 0} trades`));
       scheduleSave();
-      renderAll();
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      appendLog('error', title, message);
+      if (!current()) return;
       runPhase = 'error';
-      runError = error instanceof Error ? error.message : String(error);
-      appendLog('error', copy('引擎', 'Engine'), runError);
+      runError = message;
       panelState.drawer.tab = 'error';
       panelState.drawer.open = true;
-      renderAll();
     } finally {
+      runningTab = undefined;
       if (runTimer !== undefined) clearInterval(runTimer);
       runTimer = undefined;
       runElapsed = (performance.now() - runStarted) / 1000;
@@ -1566,6 +1690,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   }
 
   async function openResult(name: string): Promise<void> {
+    const version = ++resultVersion;
     expandForResult();
     resultRunId = name;
     indicatorResult = undefined;
@@ -1577,18 +1702,22 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     panelState.drawer.open = true;
     renderDrawer();
     try {
-      resultDetail = await host.readRun(name);
+      const detail = await host.readRun(name);
+      if (version === resultVersion) resultDetail = detail;
     } catch (error) {
-      resultError = error instanceof Error ? error.message : String(error);
+      if (version === resultVersion) resultError = error instanceof Error ? error.message : String(error);
     } finally {
-      resultLoading = false;
-      renderDrawer();
+      if (version === resultVersion && !disposed) {
+        resultLoading = false;
+        renderDrawer();
+      }
     }
   }
 
   function openIndicatorResult(id: string): void {
     const run = indicatorRuns.find((item) => item.id === id);
     if (run === undefined) return;
+    ++resultVersion;
     expandForResult();
     indicatorResult = run;
     resultRunId = run.id;
@@ -1601,12 +1730,18 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     renderDrawer();
   }
 
-  function backToRun(): void {
+  function resetResult(): void {
+    ++resultVersion;
+    resultLoading = false;
     collapseFromResult();
     resultRunId = undefined;
     indicatorResult = undefined;
     resultDetail = undefined;
     resultError = undefined;
+  }
+
+  function backToRun(): void {
+    resetResult();
     renderDrawer();
   }
 
@@ -1615,33 +1750,29 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const next = tabs.find((tab) => tab.id === id);
     if (next === undefined) return;
     activeId = id;
-    collapseFromResult();
-    resultRunId = undefined;
-    indicatorResult = undefined;
-    resultDetail = undefined;
+    resetResult();
     runError = undefined;
     schema = [];
+    warnings = [];
     diagnostics = [];
-    loadSource(next);
-    renderTabs();
-    renderDrawer();
     schedulePrepare(0);
+    loadSource(next);
+    renderAll();
     scheduleSave();
   }
 
-  function newTab(): void {
+  function newTab(source = defaultSource): void {
     const tab: PineTab = {
       id: `draft_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e4).toString(36)}`,
-      source: DEFAULT_PINE,
+      source,
       inputs: {},
       updatedAt: Date.now(),
     };
     tabs = [...tabs, tab];
-    activeId = tab.id;
-    loadSource(tab);
-    renderAll();
-    schedulePrepare(0);
-    scheduleSave();
+    historyScope = 'current';
+    panelState.drawer.tab = 'run';
+    panelState.drawer.open = false;
+    selectTab(tab.id);
     editor.focus();
   }
 
@@ -1700,16 +1831,11 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   function requestClose(id: string): void {
     const tab = tabs.find((item) => item.id === id);
     if (tab === undefined) return;
-    const activeRun = runPhase === 'preparing' || runPhase === 'running'
-      || runPhase === 'applying' || runPhase === 'committing';
-    if (activeId === id && activeRun) {
+    if (runningTab === tab) {
       setCloseNotice(copy('运行中，暂时不能关闭', 'Cannot close while running'));
       return;
     }
-    const dirty = tab.studyId !== undefined
-      ? isDirty(tab)
-      : tab.source.trim() !== DEFAULT_PINE.trim() || Object.keys(tab.inputs).length > 0;
-    if (dirty) {
+    if (isDirty(tab)) {
       pendingCloseId = id;
       renderCloseConfirm();
       return;
@@ -1722,40 +1848,26 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     if (index < 0) return;
     const closingActive = activeId === id;
     tabs = tabs.filter((item) => item.id !== id);
-    if (closingActive) {
-      resultRunId = undefined;
-      indicatorResult = undefined;
-      resultDetail = undefined;
-      resultError = undefined;
-      resultTab = 'overview';
-      runError = undefined;
-      schema = [];
-      diagnostics = [];
-      warnings = [];
-    }
-    if (tabs.length === 0) {
-      const fresh: PineTab = { id: `draft_${Date.now().toString(36)}`, source: DEFAULT_PINE, inputs: {}, updatedAt: Date.now() };
-      tabs = [fresh];
-      activeId = fresh.id;
-      loadSource(fresh);
+    if (!tabs.length) {
+      newTab();
     } else if (closingActive) {
-      activeId = tabs[Math.min(index, tabs.length - 1)]!.id;
-      loadSource(tabs.find((item) => item.id === activeId)!);
+      selectTab(tabs[Math.min(index, tabs.length - 1)]!.id);
+    } else {
+      renderTabs();
+      scheduleSave();
     }
-    renderAll();
-    schedulePrepare(0);
-    scheduleSave();
   }
 
-  function savePanelLater(): void {
+  function scheduleSave(): void {
+    if (disposed) return;
     if (saveTimer !== undefined) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => { void savePanel(); }, 500);
+    saveTimer = setTimeout(() => { saveTimer = undefined; void savePanel(); }, 500);
   }
 
   async function savePanel(): Promise<void> {
     if (disposed) return;
     const state: PinePanelState = {
-      tabs: tabs.map((tab) => ({ ...tab, inputs: { ...tab.inputs } })),
+      tabs: structuredClone(tabs),
       ...(activeId === '' ? {} : { activeId }),
       drawer: {
         ...panelState.drawer,
@@ -1766,12 +1878,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     try {
       await host.savePanel(state);
     } catch {
-      // 面板状态只是界面偏好;保存失败不阻塞编辑。
+      if (!disposed) setCloseNotice(copy('草稿保存失败', 'Draft save failed'));
     }
-  }
-
-  function scheduleSave(): void {
-    savePanelLater();
   }
 
   function saveThemeHeight(): void {
@@ -1808,13 +1916,14 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   }
 
   function maxDrawerHeight(): number {
-    const panelHeight = body.clientHeight > 0 ? body.clientHeight - 16 : root.clientHeight;
+    const panelHeight = root.clientHeight || body.clientHeight;
     // 抽屉可以一直顶到编辑区顶部：编辑区让位，只保留状态行与拖拽条。
     const available = panelHeight - 25 - 7;
-    return Math.max(160, available);
+    return Math.max(100, available);
   }
 
   function fitDrawer(): void {
+    if (!body.clientHeight) return;
     const next = Math.min(panelState.drawer.height, maxDrawerHeight());
     if (next !== panelState.drawer.height) {
       panelState.drawer.height = next;
@@ -1822,10 +1931,9 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     }
   }
 
-  function syncFromSnapshot(snapshot: Awaited<ReturnType<PinePanelHost['snapshot']>>, initial = false): void {
+  function syncFromSnapshot(snapshot: Awaited<ReturnType<PinePanelHost['snapshot']>>): void {
     snapshotStudies = snapshot.studies;
-    const instrument = snapshot.document?.instrument;
-    derivative = marketOfKey(instrument?.market ?? '')?.family === 'perp' ? instrument?.market : undefined;
+    market = marketOfKey(snapshot.document?.instrument?.market ?? '');
     const stored = snapshot.panel.tabs;
     const next: PineTab[] = stored.map((tab) => ({ ...tab, inputs: { ...tab.inputs } }));
     const referenced = new Set(next.map((tab) => tab.studyId).filter((id): id is string => id !== undefined));
@@ -1847,7 +1955,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       }
     }
     if (next.length === 0) {
-      next.push({ id: `draft_${Date.now().toString(36)}`, source: snapshot.panel.tabs[0]?.source ?? DEFAULT_PINE, inputs: {}, updatedAt: Date.now() });
+      next.push({ id: `draft_${Date.now().toString(36)}`, source: snapshot.panel.tabs[0]?.source ?? defaultSource, inputs: {}, updatedAt: Date.now() });
     }
     tabs = next;
     activeId = snapshot.panel.activeId !== undefined && next.some((tab) => tab.id === snapshot.panel.activeId)
@@ -1858,7 +1966,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     panelState.drawer = {
       ...snapshot.panel.drawer,
       ...(storedDrawer === undefined ? {} : { height: storedDrawer }),
-      ...(initial ? { open: false } : { open: panelState.drawer.open }),
+      open: false,
     };
     panelState.panelHeight = storedPanel ?? snapshot.panel.panelHeight;
     reports = [...snapshot.reports];
@@ -1871,7 +1979,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     if (disposed) return;
     try {
       const snapshot = await host.snapshot();
-      if (disposed) return;
+      if (disposed || !initialized) return;
+      market = marketOfKey(snapshot.document?.instrument?.market ?? '');
       snapshotStudies = snapshot.studies;
       reports = [...snapshot.reports];
       const referenced = new Set(tabs.map((tab) => tab.studyId).filter((id): id is string => id !== undefined));
@@ -1892,11 +2001,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
         added = tab;
       }
       if (added !== undefined) {
-        activeId = added.id;
-        loadSource(added);
-        renderAll();
-        schedulePrepare(0);
-        scheduleSave();
+        selectTab(added.id);
       } else {
         renderAll();
       }
@@ -1906,7 +2011,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   }
 
   function bindEvents(): void {
-    (panelElement ?? root).addEventListener('click', (event) => {
+    const onClick = (event: MouseEvent): void => {
       const target = event.target as HTMLElement;
       const action = target.closest<HTMLElement>('[data-pp]')?.dataset.pp;
       if (action === undefined) return;
@@ -1930,8 +2035,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       } else if (action === 'drawer-tab') {
         panelState.drawer.tab = (element.dataset.tab as PinePanelState['drawer']['tab']) ?? 'run';
         panelState.drawer.open = true;
-        resultRunId = panelState.drawer.tab === 'run' ? resultRunId : undefined;
-        if (panelState.drawer.tab !== 'run') indicatorResult = undefined;
+        if (panelState.drawer.tab !== 'run') resetResult();
         renderDrawer();
         scheduleSave();
       } else if (action === 'open-result') void openResult(element.dataset.name ?? '');
@@ -1951,7 +2055,9 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
           editor.focus();
         }
       }
-    });
+    };
+    (panelElement ?? root).addEventListener('click', onClick);
+    cleanupClick = () => (panelElement ?? root).removeEventListener('click', onClick);
     const onResizeStart = (event: PointerEvent): void => {
       if (event.button !== 0) return;
       event.preventDefault();
@@ -2031,17 +2137,13 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       const tab: PineTab = {
         id: `study_${detail.id}`,
         studyId: detail.id,
-        source: typeof detail.source === 'string' ? detail.source : study?.source ?? DEFAULT_PINE,
+        source: typeof detail.source === 'string' ? detail.source : study?.source ?? defaultSource,
         inputs: cloneInputs(study?.inputs),
         title: study?.title,
         updatedAt: Date.now(),
       };
       tabs = [...tabs, tab];
-      activeId = tab.id;
-      loadSource(tab);
-      renderAll();
-      schedulePrepare(0);
-      scheduleSave();
+      selectTab(tab.id);
     };
     deps.ctx.host.addEventListener(SOURCE_EVENT, onSource);
     root.addEventListener('wheel', (event) => {
@@ -2050,6 +2152,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     cleanupSource = () => deps.ctx.host.removeEventListener(SOURCE_EVENT, onSource);
   }
 
+  let cleanupClick: (() => void) | undefined;
   let cleanupSource: (() => void) | undefined;
   let cleanupWindowResize: (() => void) | undefined;
   let cleanupEscape: (() => void) | undefined;
@@ -2058,7 +2161,12 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   void (async () => {
     try {
       const snapshot = await host.snapshot();
-      syncFromSnapshot(snapshot, true);
+      if (disposed) return;
+      syncFromSnapshot(snapshot);
+      initialized = true;
+      editorHost.inert = false;
+      addButton.disabled = templateButton.disabled = false;
+      schedulePrepare(0);
       loadSource(tabs.find((tab) => tab.id === activeId)!);
       bindEvents();
       renderAll();
@@ -2072,7 +2180,6 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
         syncPanelHandle();
         applyPanelHeight(panelState.panelHeight);
       }, 250);
-      schedulePrepare(0);
     } catch (error) {
       root.append(el('div', 'dsh-invest-pine-error-text', error instanceof Error ? error.message : String(error)));
     }
@@ -2080,25 +2187,19 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
 
   return {
     onChart() {
-      if (disposed) return;
-      void (async () => {
-        try {
-          const snapshot = await host.snapshot();
-          syncFromSnapshot(snapshot);
-          loadSource(tabs.find((tab) => tab.id === activeId)!);
-          renderAll();
-          schedulePrepare(0);
-        } catch { /* 切图时文档可能还没就绪 */ }
-      })();
+      if (initialized) void mergeExternalStudies();
     },
     onOpen() {
-      void mergeExternalStudies().then(() => { editor.focus(); });
+      void mergeExternalStudies().then(() => { if (!disposed) editor.focus(); });
     },
     destroy() {
+      if (disposed) return;
+      if (saveTimer !== undefined) void savePanel();
       disposed = true;
       if (prepareTimer !== undefined) clearTimeout(prepareTimer);
       if (saveTimer !== undefined) clearTimeout(saveTimer);
       if (runTimer !== undefined) clearInterval(runTimer);
+      cleanupClick?.();
       cleanupSource?.();
       panelHandle.remove();
       sizeObserver?.disconnect();
@@ -2106,7 +2207,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       cleanupEscape?.();
       cleanupPineSync?.();
       if (closeNoticeTimer !== undefined) clearTimeout(closeNoticeTimer);
-      void savePanel();
+      templateMenu.destroy();
+      tabsBar.remove();
       editor.destroy();
       root.remove();
     },

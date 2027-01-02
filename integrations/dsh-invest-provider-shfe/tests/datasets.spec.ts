@@ -209,3 +209,29 @@ describe('INE 视图', () => {
     expect(payload.rows.map((one) => one.symbol)).toEqual(['sc2701']);
   });
 });
+
+describe('交易日与文件内容一致性', () => {
+  it.each([
+    ['futures-daily', DAILY],
+    ['option-daily', OPTIONS],
+    ['position-rank', RANK],
+  ] as const)('%s 逐日查找也校验交易日，坏行与未发布分开处理', async (local, file) => {
+    const ds = datasetOf('shfe:' + local, { now: () => Date.parse('2026-11-27T04:00:00Z') });
+    const calls: Call[] = [];
+    const params = { product: 'cu' };
+    const read = (body: unknown) => ds.read(ctxOf(params, portOf([{ match: '20261127.dat', body }], calls)));
+    await expect(read({ ...file, report_date: '20261126' })).rejects.toMatchObject({ code: 'upstream-error' });
+    await expect(read({ ...file, report_date: 'bad' })).rejects.toMatchObject({ code: 'upstream-error' });
+    const key = local === 'position-rank' ? 'o_cursor' : 'o_curinstrument';
+    await expect(read({ [key]: [{}] })).rejects.toMatchObject({ code: 'upstream-error' });
+    expect(calls).toHaveLength(3);
+    const port = portOf([{ match: '20261127.dat', body: { [key]: [] } }], calls);
+    await expect(ds.read(ctxOf({ ...params, date: '2026-02-30' }, port))).rejects.toMatchObject({ code: 'bad-args' });
+    expect(calls).toHaveLength(3);
+    await expect(ds.read(ctxOf({ ...params, date: '2026-11-27' }, port))).rejects.toMatchObject({ code: 'not-covered' });
+    const controller = new AbortController();
+    controller.abort();
+    await expect(ds.read({ ...ctxOf(params, port), signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(calls).toHaveLength(4);
+  });
+});

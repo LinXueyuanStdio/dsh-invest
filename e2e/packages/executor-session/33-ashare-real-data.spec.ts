@@ -11,7 +11,7 @@ import { expect, test } from '@playwright/test';
 import {
   createExecutorSession, createStrategy, openDockTicket, openTrading, startExecutorSession, unique,
 } from '../../support/trading.ts';
-import { pickTicketSymbol } from '../../journey/helpers.ts';
+import { pickTicketSymbol } from '../../journey/workbench/helpers.ts';
 
 const DAY = 86_400_000;
 /** 真实行情 e2e 默认跳过；手动验证时设 `DSH_E2E_REAL_DATA=1`。 */

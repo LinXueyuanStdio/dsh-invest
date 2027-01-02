@@ -1,3 +1,4 @@
+import { RequestWindow, throttled } from './window.ts';
 import { createHash } from 'node:crypto';
 import type { EgressPort, InvestHostCtx, ProviderConfigBackend } from 'dsh-invest';
 
@@ -20,6 +21,11 @@ export function malformed(): never {
   throw new ApiError('upstream-error', 'THS returned an invalid response');
 }
 
+function configuredLimit(): number {
+  const value = Number(process.env.DSH_INVEST_THS_API_RPS);
+  return Number.isInteger(value) && value >= 1 && value <= 6 ? value : 6;
+}
+
 interface Access {
   workspace?: string;
   credentials?: Readonly<Record<string, string>>;
@@ -28,12 +34,13 @@ interface Access {
 
 /** Re-resolve on each read. A change of credential must not inherit a prior quota. */
 export class ThsClient {
-  private readonly blockedUntil = new Map<string, number>();
+  private readonly windows = new Map<string, RequestWindow>();
 
   constructor(
     private readonly credentials: () => Credentials | undefined,
     private readonly environment = () => process.env[KEY_REF],
-    private readonly now = Date.now,
+    private readonly now = () => Date.now(),
+    private readonly perSecond = configuredLimit(),
   ) {}
 
   private async key(access: Access): Promise<string | undefined> {
@@ -50,7 +57,7 @@ export class ThsClient {
       label: { zh: '同花顺金融数据', en: 'HiThink Finance' },
       description: { zh: '官方接口使用 API Key，原有公开榜单无需配置。', en: 'An API key enables official queries. Public rankings work without it.' },
       fields: [{ key: 'apiKey', kind: 'secret', env: KEY_REF,
-        description: { zh: '也可使用环境变量 HITHINK_FINANCE_API_KEY。留空保存会保留现有密钥。', en: 'You can also set HITHINK_FINANCE_API_KEY. Leave this field blank to keep the current key.' },
+        description: { zh: '留空保存会保留现有密钥。', en: 'Leave this field blank to keep the current key.' },
         label: { zh: 'API Key', en: 'API key' } }],
       read,
       write: async (values, workspace) => {
@@ -72,53 +79,69 @@ export class ThsClient {
   async get(port: EgressPort, path: string, params: Readonly<Record<string, string | number | boolean>>, access: Access = {}): Promise<Row> {
     const key = await this.key(access);
     if (!key) throw new ApiError('unconfigured', 'Configure HITHINK_FINANCE_API_KEY');
-    const id = createHash('sha256').update(key).digest('hex');
-    const now = this.now();
-    for (const [entry, until] of this.blockedUntil) if (until <= now) this.blockedUntil.delete(entry);
-    if (this.blockedUntil.has(id)) throw new ApiError('rate-limited', 'THS quota temporarily exhausted');
     // Only package-owned paths are accepted. Never follow redirects with the key.
     if (!/^\/api\/[a-z0-9/-]+$/u.test(path)) invalid('Invalid THS path');
     const url = new URL(path, 'https://fuyao.aicubes.cn');
     for (const [field, value] of Object.entries(params)) url.searchParams.set(field, String(value));
-    access.signal?.throwIfAborted();
-    let response;
-    try {
-      response = await port.fetchJson(url.href, { method: 'GET', redirect: 'manual', headers: { 'X-api-key': key } });
-    } catch (error) {
-      if (object(error) && error.code === 'rate-limited') throw new ApiError('rate-limited', 'THS throttled');
-      throw new ApiError('upstream-error', 'THS request failed');
-    }
-    access.signal?.throwIfAborted();
-    const { status, body } = response;
-    const code = object(body) ? body.code : undefined;
-    if (status === 429 || code === 4001) {
-      const daily = object(body) && body.message === 'daily_limited';
-      const day = 86_400_000;
-      const nextDay = (Math.floor((now + 28_800_000) / day) + 1) * day - 28_800_000;
-      this.blockedUntil.set(id, Math.max(this.blockedUntil.get(id) ?? 0, daily ? nextDay : this.now() + 1000));
-      throw new ApiError('rate-limited', daily ? 'THS daily quota exhausted' : 'THS throttled');
-    }
-    if (code === 2004) throw new ApiError('not-covered', 'THS account lacks permission for this endpoint');
-    if (status === 401 || status === 403 || code === 2001 || code === 2003) {
-      throw new ApiError('unconfigured', 'Check the THS API key and account permissions');
-    }
-    if (typeof code === 'number' && code >= 1001 && code <= 1004) invalid('THS rejected query parameters');
-    if (code === 3001 || code === 3004) throw new ApiError('not-covered', 'THS does not cover this instrument');
-    if (code === 3002) throw new ApiError('upstream-error', 'THS data is not ready');
-    if (code === 5001 || code === 5002 || code === 5003) {
-      throw new ApiError('upstream-error', 'THS service unavailable (' + code + '), retry later');
-    }
-    if (status !== 200 || code !== 0 || !object(body)) malformed();
-    // QDII quota endpoints alone use a top-level data array.
-    if (path.startsWith('/api/fund/quota/') && Array.isArray(body.data)) return { item: body.data };
-    if (!object(body.data)) malformed();
-    return body.data;
+    const id = createHash('sha256').update(key).digest('hex');
+    const now = this.now();
+    for (const [entry, window] of this.windows) if (window.expired(now)) this.windows.delete(entry);
+    const window = this.windows.get(id) ?? new RequestWindow(this.now, this.perSecond, 4);
+    this.windows.set(id, window);
+    return window.run(access.signal, async () => {
+      let response;
+      try {
+        response = await port.fetchJson(url.href, { method: 'GET', redirect: 'manual', headers: { 'X-api-key': key } });
+      } catch (error) {
+        if (throttled(error)) {
+          window.block(this.now() + 1_000);
+          throw new ApiError('rate-limited', 'THS throttled');
+        }
+        throw new ApiError('upstream-error', 'THS request failed');
+      }
+      const { status, body } = response;
+      const code = object(body) ? body.code : undefined;
+      if (status === 429 || code === 4001) {
+        const daily = object(body) && body.message === 'daily_limited';
+        const day = 86_400_000;
+        const at = this.now();
+        const nextDay = (Math.floor((at + 28_800_000) / day) + 1) * day - 28_800_000;
+        window.block(daily ? nextDay : at + 1_000);
+        throw new ApiError('rate-limited', daily ? 'THS daily quota exhausted' : 'THS throttled');
+      }
+      access.signal?.throwIfAborted();
+      return parseBody(path, status, body, code);
+    }).catch(error => {
+      if (throttled(error) && !(error instanceof ApiError)) throw new ApiError('rate-limited', 'THS quota temporarily exhausted');
+      throw error;
+    });
   }
+}
+
+function parseBody(path: string, status: number, body: unknown, code: unknown): Row {
+  if (code === 2004) throw new ApiError('not-covered', 'THS account lacks permission for this endpoint');
+  if (status === 401 || status === 403 || code === 2001 || code === 2003) {
+    throw new ApiError('unconfigured', 'Check the THS API key and account permissions');
+  }
+  if (typeof code === 'number' && code >= 1001 && code <= 1004) invalid('THS rejected query parameters');
+  if (code === 3001 || code === 3004) throw new ApiError('not-covered', 'THS does not cover this instrument');
+  if (code === 3002) throw new ApiError('upstream-error', 'THS data is not ready');
+  if (code === 5001 || code === 5002 || code === 5003) {
+    throw new ApiError('upstream-error', 'THS service unavailable (' + code + '), retry later');
+  }
+  if (status !== 200 || code !== 0 || !object(body)) malformed();
+  // QDII quota endpoints alone use a top-level data array.
+  if (path.startsWith('/api/fund/quota/')) {
+    if (!Array.isArray(body.data)) malformed();
+    return { item: body.data };
+  }
+  if (!object(body.data)) malformed();
+  return body.data;
 }
 
 export function items(data: unknown, key = 'item'): Row[] {
   if (!object(data)) malformed();
   const list = data[key];
-  if (!Array.isArray(list) || !list.every(object)) malformed();
+  if (!Array.isArray(list) || !list.every(row => object(row) && Object.keys(row).length > 0)) malformed();
   return list;
 }

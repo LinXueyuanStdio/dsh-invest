@@ -42,7 +42,8 @@ export interface SceneReadPort {
   /**
    * 这组参数下是否至少有一个候选可用（凭据 + 覆盖范围）。
    *
-   * 只查配置/覆盖，不打上游；没有候选时 undefined（交给 read 回 not-covered）。
+   * 只查配置/覆盖，不打上游。缺配置时 false，没候选或不覆盖时 undefined
+   * （交给 read 回 not-covered，避免订阅时误发 unconfigured）。
    */
   configured?(
     sceneId: string,

@@ -169,6 +169,14 @@ export const INSIGHT_CSS = `
   .dsh-invest-market-candles g:hover { color: var(--market-accent); }
 }
 .dsh-invest-market-leaders { display: grid; gap: 6px; }
+.dsh-invest-market-comparison { margin: 0; min-width: 0; font-variant-numeric: tabular-nums; }
+.dsh-invest-market-leaders.dsh-invest-market-comparison > div { grid-template-columns: auto minmax(0, 1fr); }
+.dsh-invest-market-comparison dt { text-align: left; }
+.dsh-invest-market-comparison dd {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(74px, auto);
+  align-items: center; gap: 8px; margin: 0; overflow-wrap: anywhere;
+}
+.dsh-invest-market-comparison dd > span { border-radius: 5px; background: var(--market-border); }
 .dsh-invest-market-leaders > div {
   display: grid;
   grid-template-columns: minmax(80px, 1fr) 2fr 58px;

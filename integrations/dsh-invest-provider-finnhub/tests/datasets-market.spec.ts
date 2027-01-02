@@ -32,6 +32,14 @@ describe('行情与标的 dataset', () => {
     expect((payload as { rows: unknown[] }).rows).toHaveLength(2);
   });
 
+  it('代码搜索的 result 空数组合法，缺失容器时拒绝', async () => {
+    const read = (body: unknown) => byId('finnhub:symbol-search').read(
+      ctxOf({ q: 'apple' }, portOf(() => ({ status: 200, body })).port),
+    );
+    await expect(read({ result: [] })).resolves.toEqual({ rows: [] });
+    await expect(read({ count: 0 })).rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
   it('市场状态与假期：exchange 缺省 US', async () => {
     const fake = portOf(() => ({ status: 200, body: { isOpen: true } }));
     await byId('finnhub:market-status').read(ctxOf({}, fake.port));

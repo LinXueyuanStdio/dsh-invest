@@ -23,7 +23,6 @@ test.describe('US-EXEC-MISSING 不存在的执行会话给出退路', () => {
     const list = page.locator('.dsh-invest-strategy-list');
     const row = page.locator(`[data-testid="strategy-row-${seeded.strategyId}"]`);
     await expect(row).toBeVisible({ timeout: 20_000 });
-    await row.locator('.dsh-invest-strategy-expand').click();
 
     // 列表里还留着这条会话，但读取时它已经不在了 —— 就是用户点开一条刚被删掉的会话。
     await page.route('**/dsh-invest/executor-sessions/**', async (route) => {

@@ -1,5 +1,5 @@
 /**
- * ETF 概况：类型 / 成立 / 最新净值，以及无 Token 时整段隐藏。
+ * ETF 概况：类型 / 成立 / 最新净值，以及无 Token 时展示配置入口。
  *
  * @module dsh-invest-market/tests/client/modules/etf-profiles
  */
@@ -47,7 +47,18 @@ describe('EtfProfiles', () => {
     expect(first.textContent).toContain('4.018');
   });
 
-  it('拿不到数据（没 Token）时整段隐藏', async () => {
+  it('多只基金的资料和净值都缺 Key 时只显示一次配置引导', async () => {
+    const fake = framesData({}, { errors: {
+      'instrument:fund-profile': { code: 'unconfigured' },
+      'instrument:fund-net-value': { code: 'unconfigured' },
+    } });
+    mounted = mount(createElement(EtfProfiles, { data: fake.api, nonce: 0, localeSource: createLocaleSource() }));
+    await flush();
+    expect(mounted.queryAll('[data-section="etf-profiles"] .dsh-invest-market-source-setup')).toHaveLength(1);
+    expect(mounted.query('.dsh-invest-market-profile')).toBeNull();
+  });
+
+  it('没有数据时不显示空表', async () => {
     mounted = mountProfiles(false);
     await flush();
     expect(mounted.query('.dsh-invest-market-profile')).toBeNull();

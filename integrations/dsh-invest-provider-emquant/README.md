@@ -12,6 +12,18 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-emquant/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
+[东方财富证券](https://emt.18.cn/) 的量化终端支持策略开发、仿真与实盘执行。本包通过本机 Python 策略连接证券账户，使用终端签发的 Token。
+
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-emquant
+```
+
+按[终端快速开始指南](https://emt.18.cn/api/quant-help/guide/guide.html)完成登录，在「系统管理」中查看本机 Token。将它设为策略进程的 `EMQUANT_TOKEN`。工作台连接使用自行生成的 `BROKER_SECRET`，两者分开保存。
+
+## 策略接入
+
 使用东方财富量化终端的 Python 策略 SDK，委托以 `cl_ord_id` 关联，按账户及策略 ID 复核。参见[策略与定时器](https://emt.18.cn/api/quant-help/python/python_basic.html)、[资金持仓查询](https://emt.18.cn/api/quant-help/python/trade_data.html)、[交易数据结构](https://emt.18.cn/api/quant-help/python/python_object_trade.html)和[Python 交易接口](https://emt.18.cn/api/quant-help/python/book.pdf#page=290)。
 
 涉及外部系统接入时，请先向券商核实客户资格、软件版本、部署环境和接入方式是否已获认可。终端权限或 SDK 本身不能证明外部接入资格。参见[《证券公司交易信息系统接入管理规范（试行）》第 2、6、13、32 条](https://www.amac.org.cn/xwfb/tzgg/202608/P020260902356065183745.pdf)。

@@ -114,6 +114,13 @@ it('keeps the side colors tied to the host palette in the stylesheet', () => {
   expect(POSITION_CARD_CSS).toContain('[data-pos-side="short"] { --dsh-pos-side: var(--dsh-invest-down');
 });
 
+it('inherits panel colors when the host has not supplied theme tokens', () => {
+  const card = POSITION_CARD_CSS.match(/\.dsh-invest-executor-pos-card\s*\{([^}]*)\}/)?.[1];
+  expect(card).toContain('color: var(--dsw-alias-label-primary, inherit)');
+  expect(card).toMatch(/background: var\(--dsw-alias-bg-layer-2, color-mix\(in srgb, currentColor [\d.]+%, transparent\)\)/);
+  expect(POSITION_CARD_CSS).not.toMatch(/var\(--dsw-alias-label-\w+,\s*#/);
+});
+
 it('labels amounts and prices with the settle/quote unit', () => {
   const html = render();
   expect(html).toContain('未实现盈亏 (USDT)');
@@ -164,6 +171,31 @@ it('falls back to the account leverage and margin mode', () => {
   const html = render({ account: { ...account, leverage: 10, marginMode: 'isolated' } });
   expect(html).toContain('逐仓 10x');
   expect(html).toContain('保证金 (USDT)');
+});
+
+it('shows strategy leverage and estimated margin beside share, without account buying power', () => {
+  const html = render({
+    readOnly: true, strategyWeight: -0.25,
+    position: { ...position, qty: '-2', notional: '-900', leverage: 10, marginMode: 'cross' },
+    account: { ...account, availableCash: '98765' },
+  });
+  expect(html).toContain('全仓 10x');
+  expect(html).toContain('>90.00<');
+  expect(html).toContain('按名义价值 ÷ 杠杆估算');
+  expect(html).toContain('25.0%');
+  expect(html).not.toContain('可开保证金');
+  expect(html).not.toContain('98,765');
+});
+
+it('never infers inverse strategy margin from contract count without a face amount', () => {
+  const html = render({
+    readOnly: true, strategyWeight: 1,
+    executor: { ...executor, marketType: 'inverse-btc' }, account: { ...account, currency: 'BTC' },
+    position: { ...position, qty: '2', notional: '100000', mark: '50000', leverage: 4 },
+  });
+  expect(html).toContain('4x');
+  expect(html).toMatch(/保证金 \(BTC\)<\/span><b[^>]*>—<\/b>/);
+  expect(html).toContain('100.0%');
 });
 
 it('uses the inverse market units instead of the settle currency for prices', () => {

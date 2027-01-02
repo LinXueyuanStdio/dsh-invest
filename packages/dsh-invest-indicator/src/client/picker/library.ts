@@ -378,7 +378,7 @@ export interface LibrarySourcePreview {
 
 /** 预检来源更新，不写数据库。 */
 export async function previewLibrarySource(id: string): Promise<LibrarySourcePreview> {
-  // 预检要重读整份远程索引与全部 Pine；比普通列表请求慢，不能沿用 15 秒的列表超时。
+  // 只比较索引，Git 来源仍需留出克隆时间。
   const body = await call('/sources/preview', { method: 'POST', body: JSON.stringify({ id }) }, 60_000);
   const preview = typeof body['preview'] === 'object' && body['preview'] !== null
     ? body['preview'] as Record<string, unknown> : {};
@@ -456,6 +456,6 @@ export async function refreshLibrarySources(id?: string): Promise<void> {
   await call('/sources/refresh', {
     method: 'POST',
     body: JSON.stringify(id === undefined ? {} : { id }),
-  });
+  }, 60_000);
   clearIndicatorCache();
 }

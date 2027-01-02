@@ -194,3 +194,56 @@ describe('持仓排名', () => {
       .rejects.toMatchObject({ code: 'upstream-error' });
   });
 });
+
+describe('中金所三个文件入口', () => {
+  it('从同一 GBK 文件只取期权，缺该品种为 not-covered', async () => {
+    const calls: Call[] = [];
+    const port = portOf([{ match: '20261127_1.csv', bytes: bytesOf(DAILY) }], calls);
+    const read = (product: string) => datasetOf('cffex:option-daily').read({
+      params: { date: '2026-11-27', product }, port, signal: new AbortController().signal,
+    });
+    await expect(read('ho')).resolves.toMatchObject({ total: 1, rows: [{ symbol: 'HO2612-C-2450', right: 'call', strike: 2450 }] });
+    await expect(read('IO')).rejects.toMatchObject({ code: 'not-covered' });
+    expect(calls).toHaveLength(2);
+  });
+
+  it.each(cffexDatasets().map((one) => one.id))('%s 非字符串品种不得扩大为全部品种，坏文件不得折成无覆盖', async (id) => {
+    const calls: Call[] = [];
+    const port = portOf([{ match: '.csv', bytes: bytesOf('oops,wrong,columns') }], calls);
+    const read = (product: unknown) => datasetOf(id).read({
+      params: { date: '2026-11-27', product }, port, signal: new AbortController().signal,
+    });
+    await expect(read(1)).rejects.toMatchObject({ code: 'bad-args' });
+    expect(calls).toHaveLength(0);
+    await expect(read(id === 'cffex:option-daily' ? 'HO' : 'IF')).rejects.toMatchObject({ code: 'upstream-error' });
+    expect(calls).toHaveLength(1);
+  });
+});
+
+it.each(cffexDatasets().map((item) => item.id))('%s 取消后不再请求下一个文件', async (id) => {
+  const controller = new AbortController();
+  const provider = cffexDatasets().find((item) => item.id === id)!;
+  let calls = 0;
+  const port = {
+    async fetchJson() {
+      calls++;
+      controller.abort();
+      return { status: 404, body: '' };
+    },
+  } as EgressPort;
+  const signal = controller.signal;
+  await expect(provider.read({ params: {}, port, signal })).rejects.toMatchObject({ name: 'AbortError' });
+  expect(calls).toBe(1);
+});
+
+it.each(cffexDatasets().map((item) => item.id))('%s 收到无关对象应终止查找', async (id) => {
+  const ds = cffexDatasets().find((item) => item.id === id)!;
+  let calls = 0;
+  const port = { async fetchJson() {
+    calls++;
+    return { status: 200, body: { error: true } };
+  } } as EgressPort;
+  await expect(ds.read({ params: {}, port, signal: new AbortController().signal }))
+    .rejects.toMatchObject({ code: 'upstream-error' });
+  expect(calls).toBe(1);
+});

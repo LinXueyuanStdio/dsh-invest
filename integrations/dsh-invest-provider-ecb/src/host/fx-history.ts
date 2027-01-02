@@ -16,7 +16,7 @@
  * @module dsh-invest-provider-ecb/host/fx-history
  */
 
-import type { Bar, EgressPort, HistoryFacet, HistoryQuery } from 'dsh-invest';
+import type { DatasetProvider, Bar, EgressPort, HistoryFacet, HistoryQuery } from 'dsh-invest';
 import { DatasetError, parseCsvSeries, seriesUrl, type TimeWindow } from './datasets.ts';
 import {
   ECB_FX_FREQ,
@@ -272,3 +272,19 @@ export function ecbFxHistoryFacet(): HistoryFacet {
     },
   };
 }
+
+export const usdCnyRates: DatasetProvider = {
+  id: 'ecb:usd-cny', plugin: 'dsh-invest-provider-ecb',
+  title: { zh: '美元兑人民币参考汇率', en: 'USD/CNY reference rate' },
+  minIntervalMs: 3_600_000, cacheTtlMs: 3_600_000,
+  classifyError: error => error instanceof DatasetError && error.code !== 'bad-args' ? error.code : undefined,
+  async read({ signal, port }) {
+    signal.throwIfAborted();
+    const symbol = 'USDCNY';
+    const { bars } = await ecbFxHistoryFacet().fetch({
+      series: { venue: 'ecb.fx', family: 'fx', timeframe: '1d', symbol }, limit: 120,
+    }, port);
+    signal.throwIfAborted();
+    return { symbol, points: bars.map(bar => ({ date: dateOf(bar.eventTime), close: bar.close })) };
+  },
+};

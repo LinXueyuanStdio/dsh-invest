@@ -153,6 +153,7 @@ export function parseEtfShares(payload: unknown, date: string): EtfSharesPayload
   }
 
   const rows: EtfShareRow[] = [];
+  const codes = new Set<string>();
   for (const raw of rawRows) {
     const row = recordOf(raw);
     if (row === undefined) throw failed('upstream-error', '上交所 ETF 份额的行不是对象。');
@@ -162,12 +163,15 @@ export function parseEtfShares(payload: unknown, date: string): EtfSharesPayload
     const code = row['SEC_CODE'];
     const name = row['SEC_NAME'];
     const etfType = row['ETF_TYPE'];
-    if (typeof code !== 'string' || code === ''
-      || typeof name !== 'string' || name === ''
-      || typeof etfType !== 'string' || etfType === '') {
+    if (typeof code !== 'string' || !/^\d{6}$/u.test(code)
+      || typeof name !== 'string' || !name.trim()
+      || typeof etfType !== 'string' || !etfType.trim()) {
       throw failed('upstream-error', `上交所 ETF 份额的行缺字段：${JSON.stringify(row)}`);
     }
-    rows.push({ code, name, etfType, shares10k: numberOf(row['TOT_VOL'], 'TOT_VOL') });
+    const shares10k = numberOf(row['TOT_VOL'], 'TOT_VOL');
+    if (shares10k < 0 || codes.has(code)) throw failed('upstream-error', '上交所 ETF 份额为负数或代码重复。');
+    codes.add(code);
+    rows.push({ code, name, etfType, shares10k });
   }
   return { date, total, rows };
 }
@@ -326,6 +330,14 @@ export function parseInteractionPage(html: string, nowMs: number): EInteractionP
     rows.push(parseInteractionItem(item[1] as string, html.slice(start, end), nowMs));
   }
   return { rows };
+}
+
+function tickerOf(value: unknown): string {
+  if (value === undefined) return '';
+  if (typeof value !== 'string' || !/^\d{6}$/u.test(value.trim())) {
+    throw failed('bad-args', 'ticker 必须是 6 位代码。');
+  }
+  return value.trim();
 }
 
 /** 参数里的 `date`；缺省交给调用方。 */
@@ -530,6 +542,7 @@ async function readDragonTiger(
   ctx: DatasetReadContext,
   date: string,
 ): Promise<DragonTigerPayload | undefined> {
+  ctx.signal.throwIfAborted();
   const response = await ctx.port.fetchJson(dragonTigerUrl(date), {
     headers: { Referer: LHB_REFERER },
   });
@@ -585,7 +598,8 @@ export function marginUrl(date: string, page: number): string {
 /** 数值字段：null / 空串是缺失，不是 0。 */
 function marginNum(value: unknown, what: string): number | undefined {
   if (value === null || value === undefined || value === '') return undefined;
-  const parsed = typeof value === 'number' ? value : Number(value);
+  const parsed = typeof value === 'number' ? value
+    : typeof value === 'string' && value.trim() !== '' ? Number(value) : Number.NaN;
   if (!Number.isFinite(parsed)) {
     throw failed('upstream-error', `上交所两融的 ${what} 不是数字：${String(value)}`);
   }
@@ -610,7 +624,8 @@ export function parseMarginPage(
   const pageHelp = recordOf(recordOf(body)?.['pageHelp']);
   const data = pageHelp?.['data'];
   const total = pageHelp?.['total'];
-  if (!Array.isArray(data) || typeof total !== 'number' || !Number.isInteger(total) || total < 0) {
+  if (!Array.isArray(data) || typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0
+    || data.length > total || (total > 0 && data.length === 0)) {
     throw failed('upstream-error', `上交所两融第 ${page} 页的 pageHelp 不完整。`);
   }
   const wanted = date.replaceAll('-', '');
@@ -676,6 +691,9 @@ async function readMarginTable(
   if (rows.length !== first.total) {
     throw failed('upstream-error', `上交所两融取到 ${rows.length} 行，自报 ${first.total} 行。`);
   }
+  if (new Set(rows.map((row) => row.code)).size !== rows.length) {
+    throw failed('upstream-error', '上交所两融明细中有重复证券。');
+  }
   return { total: first.total, rows };
 }
 
@@ -685,6 +703,7 @@ async function readMarginPage(
   date: string,
   page: number,
 ): Promise<{ readonly total: number; readonly rows: readonly MarginTradingRow[] }> {
+  ctx.signal.throwIfAborted();
   const response = await ctx.port.fetchJson(marginUrl(date, page), {
     headers: { Referer: MARGIN_REFERER },
   });
@@ -790,11 +809,7 @@ export function sseDatasets(options: { readonly now?: () => number } = {}): read
     },
     classifyError: classifyDatasetError,
     async read(ctx: DatasetReadContext): Promise<MarginTradingPayload> {
-      const rawTicker = ctx.params['ticker'];
-      const ticker = typeof rawTicker === 'string' ? rawTicker.trim() : '';
-      if (ticker !== '' && !/^\d{6}$/u.test(ticker)) {
-        throw failed('bad-args', 'ticker 必须是 6 位代码。');
-      }
+      const ticker = tickerOf(ctx.params['ticker']);
       const limit = marginLimitOf(ctx.params['limit']);
       const asked = dateParamOf(ctx.params['date']);
       const candidates = asked === undefined
@@ -836,11 +851,7 @@ export function sseDatasets(options: { readonly now?: () => number } = {}): read
     },
     classifyError: classifyDatasetError,
     async read(ctx: DatasetReadContext): Promise<DragonTigerPayload> {
-      const rawTicker = ctx.params['ticker'];
-      const ticker = typeof rawTicker === 'string' ? rawTicker.trim() : '';
-      if (ticker !== '' && !/^\d{6}$/u.test(ticker)) {
-        throw failed('bad-args', 'ticker 必须是 6 位代码。');
-      }
+      const ticker = tickerOf(ctx.params['ticker']);
       const limit = lhbLimitOf(ctx.params['limit']);
       const asked = dateParamOf(ctx.params['date']);
       const candidates = asked === undefined
@@ -868,16 +879,22 @@ export function sseDatasets(options: { readonly now?: () => number } = {}): read
  * 所以 `amount` 换成元、`netBuy` 留空 —— 缺的那列界面留空，不写 0。
  * @param data - `sse:dragon-tiger` 的载荷。
  * @returns 场景载荷。
+ * @throws TypeError 缺列表、日期异常或非空页所有记录失效时交由场景换源。
  */
 export function toLhbScene(data: unknown): { date?: string; rows: Array<Record<string, unknown>> } {
   const record = recordOf(data);
-  const rows = Array.isArray(record?.['rows']) ? record['rows'] : [];
+  const rows = record?.['rows'];
+  if (!Array.isArray(rows)) throw new TypeError('sse:dragon-tiger 缺少 rows 数组');
+  const date = record?.['date'];
+  if (date !== undefined && (typeof date !== 'string' || !isDay(date))) {
+    throw new TypeError('sse:dragon-tiger 交易日期异常');
+  }
   const out: Array<Record<string, unknown>> = [];
   for (const raw of rows) {
     const row = recordOf(raw);
     if (row === undefined) continue;
     const ticker = typeof row['code'] === 'string' ? row['code'] : '';
-    const name = typeof row['name'] === 'string' ? row['name'] : '';
+    const name = typeof row['name'] === 'string' ? row['name'].trim() : '';
     if (!/^\d{6}$/u.test(ticker) || name === '') continue;
     const amountWan = typeof row['amountWan'] === 'number' && Number.isFinite(row['amountWan'])
       ? row['amountWan']
@@ -890,7 +907,7 @@ export function toLhbScene(data: unknown): { date?: string; rows: Array<Record<s
       ...(amountWan === undefined ? {} : { amount: Math.round(amountWan * 10_000) }),
     });
   }
-  const date = typeof record?.['date'] === 'string' ? record['date'] : undefined;
+  if (rows.length > 0 && out.length === 0) throw new TypeError('sse:dragon-tiger 整页记录格式异常');
   return { ...(date === undefined ? {} : { date }), rows: out };
 }
 

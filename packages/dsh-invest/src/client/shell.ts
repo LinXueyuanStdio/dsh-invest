@@ -246,7 +246,7 @@ export interface Shell {
    *
    * 宿主在动作成功后顺手推一个动作名过来;页面自己决定要不要跟(图表页会重读文档,
    * 把市场与脚本指标套上去)。这只是刷新建议:没页面、没订阅者都不影响动作本身。
-   * @param listener - 收到的动作名(例如 `chart.set_symbol`)。
+   * @param listener - 收到的动作名(例如 `chart.set_instrument`)。
    * @returns 取消订阅。
    */
   onDisplayApplied(listener: (action: string) => void): () => void;
