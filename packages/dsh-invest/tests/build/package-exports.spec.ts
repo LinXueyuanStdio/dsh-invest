@@ -31,14 +31,26 @@ describe('exports["."]', () => {
       default: './lib/testing.js',
     });
   });
+
+  it('actions 入口给仓库内工具复用动作辅助', () => {
+    expect(pkg.exports['./actions']).toMatchObject({
+      types: './lib/actions.d.ts',
+      import: './lib/actions.js',
+      default: './lib/actions.js',
+    });
+  });
 });
 
 describe('build-types 的输入', () => {
   it('同时 emit 主入口与 testing 的声明', () => {
-    expect(dts.include).toEqual(expect.arrayContaining(['src/index.ts', 'src/testing.ts']));
+    expect(dts.include).toEqual(expect.arrayContaining(['src/index.ts', 'src/testing.ts', 'src/actions.ts']));
   });
 
   it('files 白名单收得下生成的 .d.ts', () => {
     expect(pkg.files).toContain('lib/**/*.d.ts');
+  });
+
+  it('files 白名单收得下 actions 入口的 js', () => {
+    expect(pkg.files).toContain('lib/actions.js');
   });
 });

@@ -165,6 +165,20 @@ export const TESTING_BUILD = {
   define,
 };
 
+/** 动作辅助入口：MCP / CLI 等仓库内工具复用动作投影与结果分页，不打包 host 注册面。 */
+export const ACTIONS_BUILD = {
+  entryPoints: ['src/actions.ts'],
+  outfile: 'lib/actions.js',
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  target: 'node20',
+  sourcemap: true,
+  external: ['@deepseek-ai/*', 'ws'],
+  charset: 'utf8',
+  define,
+};
+
 /** 身份纯值入口：provider 唯一允许的 value-import。 */
 export const IDENTITY_BUILD = {
   entryPoints: ['src/identity.ts'],

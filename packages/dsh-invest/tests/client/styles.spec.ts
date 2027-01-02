@@ -6,6 +6,30 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { STYLE_TEXT, ensureStyles } from '../../src/client/styles.ts';
 
+/**
+ * 只按顶层逗号拆分选择器组。
+ * `:is([data-col='name'], [data-col='strategy'])` 里的逗号属于 :is() 的参数，
+ * 不是顶层选择器的分隔符。
+ * @param selector - 一条顶层选择器。
+ * @returns 顶层选择器数组。
+ */
+function splitSelectorList(selector: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < selector.length; index += 1) {
+    const char = selector[index];
+    if (char === '(' || char === '[') depth += 1;
+    else if (char === ')' || char === ']') depth = Math.max(0, depth - 1);
+    else if (char === ',' && depth === 0) {
+      parts.push(selector.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  parts.push(selector.slice(start).trim());
+  return parts.filter((one) => one !== '');
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -26,7 +50,7 @@ describe('STYLE_TEXT', () => {
     expect(topLevel.length).toBeGreaterThan(0);
     for (const selector of topLevel) {
       // 逗号分隔的选择器组里每一项都要合规。
-      for (const one of selector.split(',')) {
+      for (const one of splitSelectorList(selector)) {
         expect(one.trim(), one).toMatch(/^\.dsh-invest-[a-z0-9-]+/);
       }
     }
@@ -374,8 +398,8 @@ describe('交易页容器与列优先级', () => {
     expect(wide).toContain("[data-col='accounts']");
     expect(wide).toContain("[data-col='risk']");
     expect(wide).toContain('display: none');
-    const narrow = containerBlock('@container dsh-invest-trade (max-width: 560px)');
-    // 560 档只剩详情表的结果列要丢；列表的账户/风险已在 720 档让位给名字。
+    const narrow = containerBlock('@container dsh-invest-trade (max-width: 480px)');
+    // 480 档才降级会话表的类型/风控列；列表的账户/风险已在 720 档让位给名字。
     expect(narrow).not.toContain(".dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='accounts']");
     // 反向夹具:策略表的姓名列与动作列不在任何降级规则里(藏掉就没法打开/运行策略)。
     // 文件表的空动作列是例外:它没有内容,窄栏先走(见下面的文件表断言)。
@@ -385,28 +409,24 @@ describe('交易页容器与列优先级', () => {
     }
   });
 
-  test('详情页 Runs 表按自己的列优先级降级,五列导航始终保留', () => {
+  test('执行会话表窄档只降级会话/类型/风控列，导航列始终保留', () => {
     const wide = containerBlock('@container dsh-invest-trade (max-width: 720px)');
-    const narrow = containerBlock('@container dsh-invest-trade (max-width: 560px)');
-    // 第一档先丢时间列(启动时间已由身份条回答,时长/会话是追查用的)。
-    for (const col of ['started', 'duration', 'session']) {
-      expect(wide, col).toContain(`.dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='${col}']`);
+    const narrow = containerBlock('@container dsh-invest-trade (max-width: 480px)');
+    // 720 档先丢会话链接；汇总表再丢策略风控列（详情页没有 aggregate 标记）。
+    expect(wide).toContain(".dsh-invest-strategy-sessions-card .dsh-invest-strategy-table [data-col='session']");
+    expect(wide).toContain(".dsh-invest-strategy-sessions-card[data-aggregate] [data-col='risk']");
+    expect(wide).not.toContain(".dsh-invest-strategy-sessions-card .dsh-invest-strategy-table [data-col='type']");
+    // 480 档再丢类型与风控；其余数值列留在表格里横向滚动。
+    expect(narrow).toContain(".dsh-invest-strategy-sessions-card .dsh-invest-strategy-table [data-col='type']");
+    expect(narrow).toContain(".dsh-invest-strategy-sessions-card .dsh-invest-strategy-table [data-col='risk']");
+    // 反向夹具：名字/状态/账户等导航列不在任何降级规则里。
+    for (const col of ['name', 'status', 'accounts']) {
+      expect(wide + narrow, col).not.toContain(`.dsh-invest-strategy-sessions-card .dsh-invest-strategy-table [data-col='${col}']`);
     }
-    expect(wide).not.toContain(".dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='pnl']");
-    // 第二档才丢结果列。
-    for (const col of ['pnl', 'orders', 'trades']) {
-      expect(narrow, col).toContain(`.dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='${col}']`);
-    }
-    // 反向夹具:Executor Session/状态/类型/账户/风险是导航列,任何一档都不藏。
-    for (const col of ['name', 'status', 'type', 'accounts', 'risk']) {
-      expect(wide + narrow, col).not.toContain(`.dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='${col}']`);
-    }
-    // 列表的 720 档只作用于列表自己,不再顺手藏掉详情表的账户/风险。
-    expect(wide).toContain(".dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='accounts']");
-    expect(wide).toContain(".dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='risk']");
-    // 详情表不沿用列表的 640px 下限:否则 wrap 一开屏就横向滚动,把 PnL 推到裁切边缘。
+    // 详情页 Runs 复用同一张会话表：不再有详情表专属的 640px 下限。
+    expect(STYLE_TEXT).not.toContain('.dsh-invest-strategy-detail .dsh-invest-strategy-table');
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-sessions-card \.dsh-invest-strategy-table\s*\{[^}]*min-width:\s*0/);
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-table\s*\{[^}]*min-width:\s*640px/);
-    expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-detail \.dsh-invest-strategy-table\s*\{[^}]*min-width:\s*0/);
   });
 
   test('动作列贴右常驻(唯一会改变数据的按钮不该被横向滚动带走)', () => {

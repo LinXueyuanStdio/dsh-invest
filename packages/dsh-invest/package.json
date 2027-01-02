@@ -26,6 +26,11 @@
       "import": "./lib/identity.js",
       "default": "./lib/identity.js"
     },
+    "./actions": {
+      "types": "./lib/actions.d.ts",
+      "import": "./lib/actions.js",
+      "default": "./lib/actions.js"
+    },
     "./testing": {
       "types": "./lib/testing.d.ts",
       "import": "./lib/testing.js",
@@ -64,6 +69,7 @@
     "lib/client.js",
     "lib/identity.js",
     "lib/testing.js",
+    "lib/actions.js",
     "lib/**/*.d.ts",
     "locale/*.json",
     "cordis.patch.yml",

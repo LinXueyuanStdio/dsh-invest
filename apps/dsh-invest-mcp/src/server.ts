@@ -3,9 +3,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { ActionResult, InvestActionInfo } from 'dsh-invest';
+import { actionDetailOf, redactResult, ResultPages } from 'dsh-invest/actions';
 import { effectiveActionTimeout, HostError } from 'dsh-invest-host-client';
-import { actionDetailOf } from '../../../packages/dsh-invest/src/host/actions/args.ts';
-import { redactResult, ResultPages } from '../../../packages/dsh-invest/src/host/actions/result-pages.ts';
 import { version } from '../package.json';
 import { openHost, type Options } from './host.ts';
 

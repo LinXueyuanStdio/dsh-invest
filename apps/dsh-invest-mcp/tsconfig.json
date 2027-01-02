@@ -23,7 +23,8 @@
     "types": ["node"],
 
     "paths": {
-      "dsh-invest": ["../../packages/dsh-invest/src/index.ts"]
+      "dsh-invest": ["../../packages/dsh-invest/src/index.ts"],
+      "dsh-invest/actions": ["../../packages/dsh-invest/src/actions.ts"]
     }
   },
   "include": ["src/**/*.ts", "tests/**/*.ts"]
