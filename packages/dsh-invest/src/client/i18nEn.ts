@@ -1438,6 +1438,7 @@ export const DICT_EN = {
   'trading.session.mode.live': 'Live / paper',
   'trading.session.mode.backtest': 'Historical backtest',
   'trading.session.starting': 'Starting…',
+  'trading.session.noMatchingTarget': 'No trading account or paper executor matches the markets selected for this strategy.',
   'trading.session.empty': 'The strategy has no execution account yet.',
   'trading.session.paperExecutor': 'Local paper trading',
   'trading.session.emptySimulator': 'No local paper executor available',

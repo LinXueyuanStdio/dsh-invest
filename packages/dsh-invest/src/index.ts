@@ -5799,6 +5799,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 strategy,
                 accountInstruments: account.instruments,
                 accountVenue: account.venue,
+                accountMarket: strategy && account.instruments === undefined
+                  ? tradingRuntimeFor(root).executors.get(account.executorId)?.marketType
+                  : undefined,
                 riskMode: input.riskMode,
                 providedPolicies: effectivePolicies,
               });

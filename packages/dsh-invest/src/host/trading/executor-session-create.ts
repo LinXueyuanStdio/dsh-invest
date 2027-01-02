@@ -27,6 +27,8 @@ export interface StrategySessionDefaultsInput {
    * 缺省表示不过滤（调用方没有账户上下文）。
    */
   readonly accountVenue?: string;
+  /** 执行器声明的规范市场键；同场馆的不同合约不能只看 kind。 */
+  readonly accountMarket?: string;
   /** 调用方显式给的风险规则 id；优先级最高。 */
   readonly riskMode: string | undefined;
   /** 调用方显式给的 policies；其中的 risk 用来补/覆盖默认值。 */
@@ -51,16 +53,19 @@ function plainRecord(value: unknown): Record<string, unknown> | undefined {
  * 策略白名单 → 账户的标的。
  * @param allowlist - 结构化白名单。
  * @param venue - 账户的 venue；空串或缺省时取全部。
+ * @param market - 执行器的规范市场键。
  * @returns header 里的结构化标的。
  */
 function sessionInstrumentsOf(
   allowlist: readonly OrderInstrumentRef[] | undefined,
   venue: string | undefined,
+  market: string | undefined,
 ): readonly SessionInstrument[] {
   if (allowlist === undefined) return [];
   const wanted = venue?.trim().toLowerCase() ?? '';
   return allowlist
-    .filter((instrument) => wanted === '' || instrument.venue.toLowerCase() === wanted)
+    .filter((instrument) => (wanted === '' || instrument.venue.toLowerCase() === wanted)
+      && (!market || !instrument.market || market === instrument.market))
     .map((instrument) => ({
       venue: instrument.venue,
       ticker: instrument.ticker,
@@ -83,7 +88,7 @@ export function strategySessionDefaults(input: StrategySessionDefaultsInput): St
   const providedLimits = providedValue?.['limits'];
   const riskLimits = providedLimits === undefined ? limits : providedLimits;
   return {
-    instruments: input.accountInstruments ?? sessionInstrumentsOf(limits?.symbolAllowlist, input.accountVenue),
+    instruments: input.accountInstruments ?? sessionInstrumentsOf(limits?.symbolAllowlist, input.accountVenue, input.accountMarket),
     risk: {
       version: provided?.version ?? 1,
       value: {

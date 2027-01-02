@@ -1434,6 +1434,7 @@ export const DICT_ZH = {
   'trading.session.mode.live': '实时 / 模拟盘',
   'trading.session.mode.backtest': '历史回测',
   'trading.session.starting': '启动中…',
+  'trading.session.noMatchingTarget': '没有与策略所选市场匹配的交易账户或模拟执行器。',
   'trading.session.empty': '策略还没有可执行账户。',
   'trading.session.paperExecutor': '本地模拟盘',
   'trading.session.emptySimulator': '没有可用的本地模拟执行器',

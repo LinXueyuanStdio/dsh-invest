@@ -2,8 +2,8 @@
  * 用户故事 40:策略行 →「执行会话」打开运行启动器。
  *
  * 三条轨迹:
- *  · 默认的「实时 / 模拟盘」——执行器清单没有「加载更多」,靠预取+滚动把全部
- *    执行器拉完;选一个市场后按它的场馆搜标的(宿主目录替身)、在风控规则里单选;
+ *  · 默认的「实时 / 模拟盘」——只展示策略选中的交易所与市场，
+ *    选一个市场后按它的场馆搜标的(宿主目录替身)、在风控规则里单选;
  *  · 「历史回测」——标的收成单选,先给区间/资金/周期,再由预检说这一条回测能不能跑;
  *  · 实盘 + 全权风控的确认闸门 —— 没有勾选就不能启动。账户由 `page.route` 播进
  *    trading state(隔离工作区里没有真实 Key),闸门本身与按钮禁用都是真逻辑。
@@ -78,24 +78,18 @@ test.describe('US-40 新建执行会话弹窗', () => {
     await openStrategyList(page);
     const name = unique('Launcher');
     await createStrategy(page, name);
+    const executors = page.waitForRequest((request) => request.url().includes('/dsh-invest/trading/executors?'));
     await openLauncher(page, name);
 
     const dialog = page.locator('.dsh-invest-session-dialog');
     await expect(dialog.getByRole('tab', { name: /实时|live/i })).toHaveAttribute('aria-selected', 'true');
-
-    // 执行器清单:没有「加载更多」,分页在后台自己往下取。
-    const paperRequests: string[] = [];
-    page.on('request', (request) => {
-      if (request.url().includes('/dsh-invest/trading/executors')) paperRequests.push(request.url());
-    });
+    const query = new URL((await executors).url()).searchParams;
+    expect(query.get('venue')).toBe('binance');
+    expect(query.get('marketType')).toBe('spot');
     const paper = page.getByTestId('session-paper');
     await expect(paper).toBeVisible({ timeout: 30_000 });
-    expect(await page.locator('[data-testid="session-paper-more"]').count()).toBe(0);
-    await expect.poll(() => paperRequests.length, { timeout: 30_000 }).toBeGreaterThan(1);
-    expect(paperRequests.some((url) => url.includes('limit=40'))).toBe(true);
-
-    const binanceSpot = paper.locator('[data-paper-executor="paper:binance:spot"]');
-    await (await binanceSpot.count() > 0 ? binanceSpot : paper.locator('[data-paper-executor]').first()).click();
+    await expect(paper.locator('[data-paper-executor]')).toHaveCount(1);
+    await paper.locator('[data-paper-executor="paper:binance:spot"]').click();
     await expect(page.getByTestId('session-paper-cash')).toBeVisible();
 
     // 白名单从策略里预选 BTC/USDT;打开搜索弹窗后按这个执行器的场馆查。
@@ -110,6 +104,7 @@ test.describe('US-40 新建执行会话弹窗', () => {
     const ethRow = picker.locator('.dsh-invest-watchlist-add-row').filter({ hasText: 'ETH/USDT' });
     await expect(ethRow).toBeVisible({ timeout: 15_000 });
     expect(catalogUrls.at(-1)).toContain('venues=binance');
+    expect(catalogUrls.at(-1)).toContain('market=spot');
     await ethRow.locator('input[type="checkbox"]').click();
     await page.screenshot({ path: testInfo.outputPath('us40-live-symbols.png'), fullPage: true });
     await picker.getByTestId('batch-submit').click();
@@ -165,7 +160,10 @@ test.describe('US-40 新建执行会话弹窗', () => {
         strategies?: { items?: Array<Record<string, unknown>> };
       };
       body.accounts?.items?.push({
-        id: 'us40-live', label: 'Binance live', executorId: 'binance:spot', mode: 'live',
+        id: 'us40-perp', label: 'Binance perpetual', executorId: 'live:binance:linear-usdt', mode: 'live',
+        createdAt: 1, updatedAt: 1,
+      }, {
+        id: 'us40-live', label: 'Binance live', executorId: 'live:binance:spot', mode: 'live',
         defaultRiskRuleId: 'full-access', createdAt: 1, updatedAt: 1,
       });
       for (const entry of body.strategies?.items ?? []) delete entry['riskRuleId'];
@@ -178,7 +176,9 @@ test.describe('US-40 新建执行会话弹窗', () => {
     await openLauncher(page, name);
 
     const dialog = page.locator('.dsh-invest-session-dialog');
-    await dialog.locator('[data-account="us40-live"]').click();
+    await expect(dialog.locator('[data-account="us40-live"]')).toHaveAttribute('aria-checked', 'true');
+    await expect(dialog.locator('[data-account="us40-perp"]')).toHaveCount(0);
+    await expect(page.getByTestId('session-symbol-chips')).toContainText('BTC/USDT');
     const gate = page.getByTestId('session-live-approval');
     await expect(gate).toBeVisible();
     await expect(gate).toContainText(/自动模式立即下单|places orders automatically/);

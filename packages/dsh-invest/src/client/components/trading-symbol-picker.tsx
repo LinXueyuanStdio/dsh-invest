@@ -7,7 +7,7 @@ import { openSymbolSearchSurface, type SymbolSearchSurfaceHandle } from '../symb
 import type { TradingApi } from '../trading-api.ts';
 import { SymbolSearchPanel, type SymbolCatalogRow, type SymbolScopedSearch } from './symbol-search-panel.tsx';
 
-interface MarketScope {
+export interface MarketScope {
   readonly sourceId: string;
   readonly market?: string;
 }

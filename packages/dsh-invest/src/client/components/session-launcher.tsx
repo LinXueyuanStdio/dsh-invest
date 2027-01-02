@@ -26,6 +26,7 @@ import { RefreshCw } from 'lucide-react';
 import type { BacktestCostEstimate, BacktestEngineInfo } from '../../shared/backtest/engines.ts';
 import type { Translate } from '../i18n.ts';
 import type {
+  ExecutorInfo,
   ExecutorPageInfo,
   ExecutorPageOptions,
   RiskRuleInfo,
@@ -43,7 +44,7 @@ import type { InvestPagesApi } from '../invest/pages.ts';
 import { DEFAULT_LOCALE, resolveText, type LocaleId } from '../../shared/locale.ts';
 import { sourceLabel, sourceMarketLabel } from '../trading-format.ts';
 import { accountVenueOf } from '../trading-account.ts';
-import { useTradingSymbolPicker } from './trading-symbol-picker.tsx';
+import { useTradingSymbolPicker, type MarketScope } from './trading-symbol-picker.tsx';
 
 /** 启动器的两种模式。 */
 export type ExecutorSessionLauncherMode = 'live' | 'backtest';
@@ -153,6 +154,18 @@ function accountModeLabel(t: Translate, mode: string): string {
   return mode;
 }
 
+/** 同一场馆的现货、正向与反向合约必须分别匹配。 */
+function matchesScope(scope: MarketScope, venue: string | undefined, market: string | undefined): boolean {
+  return scope.sourceId.toLowerCase() === venue?.toLowerCase()
+    && (scope.market === undefined || scope.market === market);
+}
+
+function executorScope(info: ExecutorInfo | undefined, account?: TradingAccount): MarketScope | undefined {
+  const sourceId = info?.venue ?? (account && accountVenueOf(account));
+  const market = info?.marketType ?? account?.market ?? info?.market;
+  return sourceId ? { sourceId, market } : undefined;
+}
+
 /**
  * 运行弹窗。
  * @param props - 见 {@link ExecutorSessionLauncherProps}。
@@ -160,24 +173,40 @@ function accountModeLabel(t: Translate, mode: string): string {
  */
 export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAccounts, mode: initialMode = 'live', onClose, onStarted, sourceLabels, availableExecutors, onOpenSimulator, pages }: ExecutorSessionLauncherProps): ReactElement {
   // 账户列表里没有 paper：paper 的账本属于每条 Executor Session，不在这里选全局账户。
-  const accounts = (providedAccounts ?? strategy.accounts).filter((item) => item.mode !== 'paper');
+  const candidates = (providedAccounts ?? strategy.accounts).filter((item) => item.mode !== 'paper');
+  const bindings = strategy.strategy.sourceMarkets ?? [];
+  const scoped = bindings.length > 0;
+  // 混合选择中，未声明市场的源只按场馆匹配。旧策略没有任何市场绑定，保留原有目标范围。
+  const strategyScope: readonly MarketScope[] = scoped ? [
+    ...bindings,
+    ...strategy.dataProviderIds.filter((id) => !bindings.some(({ sourceId }) => sourceId.toLowerCase() === id.toLowerCase()))
+      .map((sourceId) => ({ sourceId })),
+  ] : [];
   const [mode, setMode] = useState<ExecutorSessionLauncherMode>(initialMode);
   /* 默认选策略上一次用过的账户;没有 Executor Session 的新策略退回账户列表第一个。 */
   const [selectedAccountId, setSelectedAccountId] = useState<string>(() => strategy.accounts[0]?.id ?? (providedAccounts ?? [])[0]?.id ?? '');
-  /**
-   * paper 的账户属于每条 Executor Session，所以这里选的是**执行后端**与起始资金，而不是一个
-   * 全局 paper 账户；选中后由 host 在创建 Executor Session 时生成隐藏的 `paper:<executorSessionId>`。
-   */
-  /*
-   * paper 执行器清单可能 200+ 行：只取第一页（20），空闲预取下一页，弹窗里的
-   * 「加载更多」再追加。旧 host 没有分页字段时退回全量。
-   */
+  // 有账户要匹配时，同一份分页清单也用于按 executorId 解析实盘和测试网账户。
+  // 服务端只接受单值筛选；多个组合由下面逐对核验，不能把交易所和市场做笛卡尔积。
   const executorPageFetcher = useCallback(async (request: ExecutorPageOptions): Promise<ExecutorPageInfo> => {
-    if (typeof api.listExecutorsPage === 'function') return api.listExecutorsPage({ ...request, mode: 'paper' });
+    if (typeof api.listExecutorsPage === 'function') return api.listExecutorsPage(request);
     if (typeof api.listExecutors !== 'function') return { executors: [], hasNext: false };
-    return { executors: (await api.listExecutors()).filter((item) => item.modes.includes('paper')), hasNext: false };
+    return { executors: await api.listExecutors(), hasNext: false };
   }, [api]);
-  const executorPager = useExecutorPager(executorPageFetcher, { pageSize: 40, mode: 'paper', autoLoad: true });
+  const firstBinding = strategyScope[0];
+  const executorPager = useExecutorPager(executorPageFetcher, {
+    pageSize: 40, autoLoad: true,
+    mode: scoped && candidates.length > 0 ? undefined : 'paper',
+    venue: strategyScope.every((item) => item.sourceId === firstBinding?.sourceId) ? firstBinding?.sourceId : undefined,
+    marketType: strategyScope.every((item) => item.market === firstBinding?.market) ? firstBinding?.market : undefined,
+  });
+  const byId = new Map(executorPager.executors.map((item) => [item.id, item]));
+  const inStrategy = (scope: MarketScope | undefined) => !scoped || (scope !== undefined
+    && strategyScope.some((item) => matchesScope(item, scope.sourceId, scope.market)));
+  const accounts = candidates.filter((item) => {
+    if (!scoped) return true;
+    const info = byId.get(item.executorId);
+    return (info === undefined || info.modes.includes(item.mode)) && inStrategy(executorScope(info, item));
+  });
   const [paperExecutorIds, setPaperExecutorIds] = useState<readonly string[]>([]);
   const [paperCash, setPaperCash] = useState('10000');
   const [paperLeverage, setPaperLeverage] = useState('');
@@ -193,7 +222,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
    * 实盘 + 自动模式会在启动瞬间开始下单,host 因此要求调用方带上一次**人类**的明确
    * 确认(allowed-once)。这份勾选就是那一次确认:没有它不派发启动请求。
    */
-  const [liveApproved, setLiveApproved] = useState(false);
+  const [approvedAccountId, setApprovedAccountId] = useState<string>();
   const [estimate, setEstimate] = useState<BacktestCostEstimate | undefined>(undefined);
   const [estimateError, setEstimateError] = useState<string | undefined>(undefined);
   /*
@@ -203,34 +232,32 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
   const [createdExecutorSessionId, setCreatedExecutorSessionId] = useState<string | undefined>(undefined);
   /* 标的与风控都是这条会话的安全边界:标的进会话风控白名单,风控规则决定要不要人确认。 */
   const strategyLimits = riskLimitsOf(strategy.strategy.riskRuleConfig);
-  const [symbols, setSymbols] = useState<readonly OrderInstrumentRef[]>(strategyLimits.symbolAllowlist);
+  const [symbolDraft, setSymbolDraft] = useState<readonly OrderInstrumentRef[]>(() => {
+    if (!scoped) return strategyLimits.symbolAllowlist;
+    return strategyLimits.symbolAllowlist.flatMap((entry) => {
+      const markets = strategyScope.filter(({ sourceId }) => sourceId.toLowerCase() === entry.venue.toLowerCase());
+      const market = entry.market ?? (markets.length === 1 ? markets[0]?.market : undefined);
+      return markets.some((item) => matchesScope(item, entry.venue, market)) ? [{ ...entry, market }] : [];
+    });
+  });
   const backtestVenue = strategy.dataProviderIds[0]?.trim().toLowerCase();
   const backtestMarkets = useMemo(() => (strategy.strategy.sourceMarkets ?? [])
     .filter(({ sourceId }) => sourceId.toLowerCase() === backtestVenue)
     .map(({ market }) => market), [strategy.strategy.sourceMarkets, backtestVenue]);
-  const [backtestInstrument, setBacktestInstrument] = useState<SessionInstrument | undefined>(() => {
-    if (backtestMarkets.length === 0) return strategyLimits.symbolAllowlist[0];
-    for (const entry of strategyLimits.symbolAllowlist) {
-      if (entry.venue.toLowerCase() !== backtestVenue) continue;
-      const market = entry.market ?? (backtestMarkets.length === 1 ? backtestMarkets[0] : undefined);
-      if (market !== undefined && backtestMarkets.includes(market)) return { ...entry, market };
-    }
-    return undefined;
-  });
+  const [backtestInstrument, setBacktestInstrument] = useState<SessionInstrument | undefined>(() =>
+    scoped ? symbolDraft.find((entry) => entry.venue.toLowerCase() === backtestVenue) : symbolDraft[0]);
   const [riskRules, setRiskRules] = useState<readonly RiskRuleInfo[]>([]);
   const [riskRulesError, setRiskRulesError] = useState<string | undefined>(undefined);
   const [riskRulesNonce, setRiskRulesNonce] = useState(0);
   /** 用户亲手选过的规则;没选过时跟着策略/账户的默认值走。 */
   const [riskRuleChoice, setRiskRuleChoice] = useState<string | undefined>(undefined);
-  /** live/testnet 账户的执行器场馆(异步查 `/executors`;paper 自带 venue)。 */
-  const [accountScope, setAccountScope] = useState<{ sourceId: string; market?: string }>();
   useEffect(() => {
     if (api.listBacktestEngines === undefined) return undefined;
     let cancelled = false;
     void api.listBacktestEngines().then((next) => { if (!cancelled) setEngines(next); }).catch((caught: unknown) => {
       if (!cancelled) setError(messageOf(caught, t));
     });
-  return () => { cancelled = true; };
+    return () => { cancelled = true; };
   }, [api, t]);
 
   /* 风控规则清单:单选的数据源。旧 host 没这条路由时 `listRiskRules` 会抛,界面退回按 id 猜。 */
@@ -254,16 +281,34 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
   const engine = engines.find((item) => sources.length > 0 && sources.every((entry) => item.sources.includes(entry)));
   // 账户是 Executor Session 的执行目标:用户在这里选,默认沿用策略上一次用过的那个。
   const account = accounts.find((item) => item.id === selectedAccountId) ?? accounts[0];
-  /*
-   * 执行器列表用 /executors 的全量：安装/湖只决定「详情跳哪、标的是哪个」，
-   * 不该把还没下过数据的执行器从列表里藏掉 —— 用户要看到全部可模拟的执行器。
-   */
-  const paperExecutors = executorPager.executors.filter((item) => item.modes.includes('paper'));
+  const paperExecutors = executorPager.executors.filter((item) => item.modes.includes('paper') && inStrategy(executorScope(item)));
   const paperSelected = paperExecutors.filter((item) => paperExecutorIds.includes(item.id));
   const paperHasPerp = paperSelected.some((item) => item.supportsLeverage ?? item.market === 'perp');
   /** 起始资金的币种来自执行器；A 股是 CNY、币安是 USDT，别让用户对着裸数字猜。 */
   const paperCurrency = [...new Set(paperSelected.flatMap((item) => (item.settleCurrency === undefined ? [] : [item.settleCurrency])))].join(' / ');
   const paperTarget = paperSelected.length > 0;
+  // 旧策略的分页只查 paper，单独读取当前账户；切换期间不能借用上个账户的市场。
+  const [legacyInfo, setLegacyInfo] = useState<ExecutorInfo>();
+  const lookupId = scoped || paperTarget ? undefined : account?.executorId;
+  useEffect(() => {
+    if (lookupId === undefined) return;
+    let cancelled = false;
+    void executorInfoOf(api, lookupId).catch(() => undefined).then((info) => { if (!cancelled) setLegacyInfo(info); });
+    return () => { cancelled = true; };
+  }, [api, lookupId]);
+  const accountInfo = account && (byId.get(account.executorId)
+    ?? (!scoped && legacyInfo?.id === account.executorId ? legacyInfo : undefined));
+  const accountScope = executorScope(accountInfo, account);
+  const targetScope = paperTarget
+    ? paperSelected.map((item) => executorScope(item)).filter((item) => item !== undefined)
+    : accountScope ? [accountScope] : [];
+  // 保留其他市场的草稿，切回时恢复手动增删；只展示、提交本次执行目标的标的。
+  const visibleSymbol = (entry: OrderInstrumentRef) => !scoped || !targetScope.length
+    || targetScope.some((scope) => matchesScope(scope, entry.venue, entry.market));
+  const symbols = symbolDraft.filter(visibleSymbol);
+  const confirmSymbols = (entries: readonly OrderInstrumentRef[]) => {
+    setSymbolDraft((current) => [...current.filter((entry) => !visibleSymbol(entry)), ...entries]);
+  };
   const paperCashOk = !paperTarget || Number(paperCash) > 0;
   const paperLeverageOk = !paperTarget || !paperHasPerp
     || paperLeverage.trim() === '' || (Number(paperLeverage) >= 1 && Number(paperLeverage) <= 125);
@@ -297,37 +342,15 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
   const autoApproves = effectiveRule === undefined
     ? effectiveRiskRuleId === 'full-access'
     : effectiveRule.requiresHuman === false;
+  const liveApproved = account !== undefined && account.id === approvedAccountId;
   const needsLiveApproval = !paperTarget && account !== undefined && account.mode === 'live' && autoApproves;
   const hasTarget = account !== undefined || paperTarget;
 
-  /* 标的候选按执行器的场馆收窄；场馆由 /executors 声明。 */
-  const targetScope = paperTarget
-    ? paperSelected.flatMap((item) => item.venue ? [{ sourceId: item.venue, market: item.marketType }] : [])
-    : accountScope?.sourceId ? [accountScope] : [];
   /* 回测没有执行目标,行情从策略的第一个数据源读,所以候选按同一个 venue 收窄。 */
   const backtestScope = !backtestVenue ? [] : backtestMarkets.length === 0
     ? [{ sourceId: backtestVenue }]
     : backtestMarkets.map((market) => ({ sourceId: backtestVenue, market }));
   const { openPicker, pickerShowing } = useTradingSymbolPicker(api, t, pages, sourceLabels);
-
-  /* 账户场馆:异步查一次执行器;查不到就退回账户自带的 venue。 */
-  const accountExecutorId = account?.executorId;
-  const accountVenueFallback = account === undefined ? undefined : accountVenueOf(account);
-  useEffect(() => {
-    if (paperTarget || accountExecutorId === undefined) {
-      setAccountScope(undefined);
-      return undefined;
-    }
-    let cancelled = false;
-    void executorInfoOf(api, accountExecutorId).then((info) => {
-      if (cancelled) return;
-      const sourceId = info?.venue ?? accountVenueFallback;
-      setAccountScope(sourceId ? { sourceId, market: info?.marketType ?? account?.market } : undefined);
-    }).catch(() => {
-      if (!cancelled) setAccountScope(accountVenueFallback ? { sourceId: accountVenueFallback, market: account?.market } : undefined);
-    });
-    return () => { cancelled = true; };
-  }, [api, accountExecutorId, accountVenueFallback, account?.market, paperTarget]);
 
   /*
    * 估算跟着「哪一个引擎覆盖这一组数据源」走;范围/刷新只决定重新问一次,不改变
@@ -405,19 +428,31 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
    * 没有「先建后启动」的第二跳。
    */
   async function startExecutorSession(): Promise<void> {
-    if (!hasTarget) return;
+    if (startDisabled || !hasTarget) return;
     setBusy(true);
     setError(undefined);
     try {
       const executorSessionId = newExecutorSessionId();
+      const liveInfo = paperTarget ? undefined : accountInfo ?? await executorInfoOf(api, account!.executorId);
+      const liveScope = executorScope(liveInfo, account);
+      if (!paperTarget && scoped && (!liveScope || !accountScope
+        || !matchesScope(accountScope, liveScope.sourceId, liveScope.market)
+        || (liveInfo && !liveInfo.modes.includes(account!.mode)))) {
+        throw new Error(t('trading.session.noMatchingTarget'));
+      }
       const executors = paperTarget
         ? paperSessionAccounts(executorSessionId, paperSelected, Number(paperCash), paperLeverage)
-        : [sessionAccountOf(account!, await executorInfoOf(api, account!.executorId))];
+        : [sessionAccountOf(account!, liveInfo)];
       const riskMode = effectiveRiskRuleId;
       const created = await createExecutorSession({
         sessionId: executorSessionId,
         by: 'human',
-        accounts: executors,
+        accounts: executors.map((entry) => {
+          const scope = paperTarget ? executorScope(byId.get(entry.executorId)) : liveScope;
+          const instruments = symbols.filter((symbol) => scope === undefined
+            || matchesScope(scope, symbol.venue, symbol.market ?? scope.market));
+          return { ...entry, instruments };
+        }),
         scheduler: { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS },
         riskMode,
         // 标的白名单是这条会话的安全边界:用弹窗里选的那组覆盖策略快照,别的上限保持策略值。
@@ -448,18 +483,21 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
 
   /* 选执行目标:账户单选、模拟盘多选。点账户会清掉模拟盘,两种目标不会同时生效。 */
   function chooseAccount(id: string): void {
+    setApprovedAccountId(undefined);
     setSelectedAccountId(id);
     setPaperExecutorIds([]);
   }
 
   function togglePaper(id: string, checked: boolean): void {
+    setApprovedAccountId(undefined);
     setPaperExecutorIds((current) => checked
       ? (current.includes(id) ? current : [...current, id])
       : current.filter((entry) => entry !== id));
   }
 
-  const loadingTargets = executorPager.loading && accounts.length === 0 && paperExecutors.length === 0;
-  const nothingToRun = accounts.length === 0 && paperExecutors.length === 0 && !loadingTargets;
+  const noTargets = executorPager.error === undefined && accounts.length === 0 && paperExecutors.length === 0;
+  const loadingTargets = noTargets && (executorPager.loading || executorPager.hasNext);
+  const nothingToRun = noTargets && !loadingTargets;
   /* 有安装、但没有可模拟执行器:空态里给一条去管理页的路。 */
   const simulatorEmpty = !executorPager.loading && availableExecutors !== undefined && paperExecutors.length === 0;
 
@@ -530,6 +568,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
                   <div className="dsh-invest-session-options" role="radiogroup" aria-label={t('trading.session.account')}>
                     {accounts.map((item) => {
                       const active = !paperTarget && item.id === account?.id;
+                      const market = executorScope(byId.get(item.executorId), item)?.market;
                       return (
                         <button
                           key={item.id}
@@ -542,7 +581,10 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
                           disabled={busy}
                           onClick={() => { chooseAccount(item.id); }}
                         >
-                          <span className="dsh-invest-session-option-copy"><strong>{item.label}</strong></span>
+                          <span className="dsh-invest-session-option-copy">
+                            <strong>{item.label}</strong>
+                            {market ? <small>{marketTypeLabel(t, market)}</small> : null}
+                          </span>
                           <Tag tone={item.mode === 'live' ? 'danger' : 'neutral'}>{accountModeLabel(t, item.mode)}</Tag>
                         </button>
                       );
@@ -594,19 +636,6 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
                       );
                     })}
                   </div>
-                  {executorPager.error === undefined ? null : (
-                    <div className="dsh-invest-session-more-error">
-                      <p className="dsh-invest-trade-error" role="alert">{executorPager.error}</p>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="dsh-invest-session-more"
-                        onClick={executorPager.executors.length === 0 ? executorPager.refresh : executorPager.loadMore}
-                      >
-                        {t('retry')}
-                      </Button>
-                    </div>
-                  )}
                   {paperTarget ? (
                     <div className="dsh-invest-session-fields">
                       <label className="dsh-invest-session-field">
@@ -648,7 +677,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
                   data-testid="session-symbol-pick"
                   disabled={busy || targetScope.length === 0}
                   title={targetScope.length === 0 ? t('trading.session.check.noTarget') : undefined}
-                  onClick={() => { openPicker(targetScope, { initial: symbols, onConfirm: setSymbols }); }}
+                  onClick={() => { openPicker(targetScope, { initial: symbols, onConfirm: confirmSymbols }); }}
                 >
                   {t('trading.session.chooseSymbols')}
                 </Button>
@@ -664,7 +693,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
                         type="button"
                         aria-label={t('trading.session.removeSymbol').replace('{symbol}', instrumentLabelOf(symbol))}
                         disabled={busy}
-                        onClick={() => { setSymbols((current) => current.filter((entry) => instrumentKeyOf(entry) !== instrumentKeyOf(symbol))); }}
+                        onClick={() => { setSymbolDraft((current) => current.filter((entry) => instrumentKeyOf(entry) !== instrumentKeyOf(symbol))); }}
                       >
                         ×
                       </button>
@@ -711,12 +740,25 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
                   )}
                 </>
               )}
+              {executorPager.error === undefined ? null : (
+                <div className="dsh-invest-session-more-error">
+                  <p className="dsh-invest-trade-error" role="alert">{executorPager.error}</p>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="dsh-invest-session-more"
+                    onClick={executorPager.executors.length === 0 ? executorPager.refresh : executorPager.loadMore}
+                  >
+                    {t('retry')}
+                  </Button>
+                </div>
+              )}
               {nothingToRun ? (
                 <div
                   className="dsh-invest-session-empty"
                   data-testid={simulatorEmpty ? 'session-empty-simulator' : 'session-empty'}
                 >
-                  <p>{t(simulatorEmpty ? 'trading.session.emptySimulator' : 'trading.session.empty')}</p>
+                  <p>{t(scoped ? 'trading.session.noMatchingTarget' : simulatorEmpty ? 'trading.session.emptySimulator' : 'trading.session.empty')}</p>
                   {onOpenSimulator === undefined ? null : (
                     <Button variant="outline" size="sm" className="dsh-invest-session-open-simulator" onClick={() => { onOpenSimulator(); }}>
                       {t('trading.session.openSimulator')}
@@ -868,7 +910,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
                 checked={liveApproved}
                 disabled={busy}
                 label={t('trading.session.confirmLive')}
-                onChange={setLiveApproved}
+                onChange={(checked) => { setApprovedAccountId(checked ? account?.id : undefined); }}
               />
             </div>
           ) : null}
