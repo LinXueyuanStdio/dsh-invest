@@ -337,6 +337,7 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await page.screenshot({ path: testInfo.outputPath('world-09-country-table.png'), fullPage: true });
 
     const tableRow = root.getByTestId('world-table-row-USA');
+    const tableHoverCard = root.getByTestId('world-hover-card');
     /*
      * 悬停预览会被表格滚动清掉再按指针恢复;一次 hover 后可能正好落在清空窗口。
      * 每次都先把指针移开再移回目标行,直到预览国家与行的选中高亮同时立住。
@@ -346,14 +347,19 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
       await tableRow.hover();
       await expect(root).toHaveAttribute('data-preview-country', 'USA', { timeout: 3_000 });
       await expect(root.getByTestId('world-table-row-USA')).toHaveClass(/is-active/, { timeout: 3_000 });
+      await expect(tableHoverCard).toBeVisible({ timeout: 3_000 });
     }).toPass({ timeout: 60_000, intervals: [500, 1_000] });
-    const tableHoverCard = root.getByTestId('world-hover-card');
-    await expect(tableHoverCard).toBeVisible();
     await expect(tableHoverCard).toContainText(/美国|United States/);
     await expect(tableHoverCard).toContainText(/发展画像|Development profile/);
     await page.waitForTimeout(700);
     await page.screenshot({ path: testInfo.outputPath('world-10-table-hover.png'), fullPage: true });
     await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
+    // 整页截图与换主题都会重排，表格预览可能被滚动清理掉；暗色下重新悬停再确认卡片。
+    await expect(async () => {
+      await page.mouse.move(4, 4);
+      await tableRow.hover();
+      await expect(tableHoverCard).toBeVisible({ timeout: 3_000 });
+    }).toPass({ timeout: 30_000, intervals: [500, 1_000] });
     await page.waitForTimeout(250);
     await expect(tableHoverCard).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('world-11-table-hover-dark.png'), fullPage: true });
