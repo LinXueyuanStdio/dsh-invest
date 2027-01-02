@@ -1,6 +1,10 @@
 # 创建工作台插件 · Plugin starters
 
-先在 Fork 的仓库根运行 `pnpm install --frozen-lockfile`。建议使用 Node.js 24 和 pnpm 11.8.0。选择一行创建一个本地开发包，无需预先构建整个仓库。
+独立开发请安装 [dsh-invest Agent Skills](https://github.com/LinXueyuanStdio/dsh-invest-skills)，模板随技能分发，无需克隆本仓库。下文命令供主仓库贡献者使用。
+
+**Standalone development** · Install [dsh-invest Agent Skills](https://github.com/LinXueyuanStdio/dsh-invest-skills) in your own project. The commands below are for contributors working in this repository.
+
+先在本仓库根运行 `pnpm install --frozen-lockfile`。建议使用 Node.js 24 和 pnpm 11.8.0。选择一行创建一个本地开发包，无需预先构建整个仓库。
 
 | 想完成什么 | 创建命令 | 打开哪里 |
 | --- | --- | --- |

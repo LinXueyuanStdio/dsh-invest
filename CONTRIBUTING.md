@@ -4,7 +4,9 @@
 
 ## 从模板创建插件
 
-[Fork 本仓库](https://github.com/LinXueyuanStdio/dsh-invest/fork)并克隆到本地。用 Node.js 24 和 pnpm 11.8.0 在根目录运行 `pnpm install --frozen-lockfile`，然后从下表选一条创建命令。示例名可以替换为自己的名称。
+在自己的项目中开发插件，安装 [dsh-invest Agent Skills](https://github.com/LinXueyuanStdio/dsh-invest-skills) 即可。技能自带应用、行情源和数据集模板，详见[独立开发教程](https://docs.dsh-invest.com/starters)。
+
+为本仓库贡献插件时，可先 [Fork 本仓库](https://github.com/LinXueyuanStdio/dsh-invest/fork)并克隆到本地。用 Node.js 24 和 pnpm 11.8.0 在根目录运行 `pnpm install --frozen-lockfile`，然后从下表选一条创建命令。示例名可以替换为自己的名称。
 
 | 目标 | 创建命令 | 生成目录 | 首次验收 |
 | --- | --- | --- | --- |

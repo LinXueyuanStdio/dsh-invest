@@ -79,11 +79,11 @@ questions:
       - 主动发起的行情请求不受影响
 
   - id: starter-app
-    question: Fork 仓库后，如何创建一个能在工作台看到的市场情绪应用？能直接调数据源吗？
+    question: 如何在自己的项目里用技能创建一个能在工作台看到的市场情绪应用？能直接调数据源吗？
     routes: [/starters, /data-flow]
     expected:
-      - 在仓库根运行 pnpm create:app sentiment 和 pnpm install，再运行 pnpm --filter dsh-invest-app-sentiment run check:all
-      - 在工作台使用的同一份配置中添加 apps/dsh-invest-app-sentiment 包目录，重启 DSH 后刷新浏览器
+      - 安装 writing-dsh-invest-app，运行技能的 scripts/create.mjs app sentiment，进入 dsh-invest-app-sentiment 后运行 pnpm install 和 pnpm run check:all
+      - 在工作台使用的同一份配置中添加 dsh-invest-app-sentiment 包目录，重启 DSH 后刷新浏览器
       - 应用宿主绑定 alternative-me:fear-greed，页面即使只有一个来源也通过场景订阅
 
   - id: starter-dataset

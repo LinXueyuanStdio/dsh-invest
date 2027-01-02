@@ -580,43 +580,52 @@ dsh plugin --profile web add dsh-invest-app-world
 
 ## 开发投资插件
 
-想给 DeepSeek Harness 加一个投资看板，或把自己的金融数据接入工作台？[Fork 本仓库](https://github.com/LinXueyuanStdio/dsh-invest/fork)，把你的副本克隆到本地，选一个[开发模板](./templates/README.md)开始。
+想给 DeepSeek Harness 加一个投资看板，或接入自己的金融数据？在自己的项目里安装 [dsh-invest 编程技能](https://github.com/LinXueyuanStdio/dsh-invest-skills)，就能拿到模板、构建脚本和测试，无需 Fork 或克隆工作台。
 
-| 想做什么 | 在仓库根目录创建 | 运行后能看到什么 | 参考实现 |
+| 想做什么 | 技能自带的模板 | 运行后能看到什么 | 参考实现 |
 | --- | --- | --- | --- |
-| 自定义投资应用 | `pnpm create:app sentiment` | 「市场情绪」页展示 Alternative.me 加密恐慌贪婪指数和历史走势 | [世界](./apps/dsh-invest-app-world) · [产业链](./apps/dsh-invest-app-industry-chain) |
-| 接入行情数据源 | `pnpm create:provider demo` | 搜索虚构标的 `DEMO:SAMPLE`，查看离线报价和日 K 线 | [腾讯行情](./integrations/dsh-invest-provider-tencent-finance) |
-| 提供金融数据集 | `pnpm create:dataset macro` | 读取 `macro:sample` 的离线月度数据，调整返回条数 | [World Bank](./integrations/dsh-invest-provider-worldbank) |
+| 自定义投资应用 | [`app`](https://github.com/LinXueyuanStdio/dsh-invest-skills/tree/main/skills/writing-dsh-invest-app/templates/app) | 「市场情绪」页展示 Alternative.me 加密恐慌贪婪指数和历史走势 | [世界](./apps/dsh-invest-app-world) · [产业链](./apps/dsh-invest-app-industry-chain) |
+| 接入行情数据源 | [`provider`](https://github.com/LinXueyuanStdio/dsh-invest-skills/tree/main/skills/writing-dsh-invest-provider/templates/provider) | 搜索虚构标的 `DEMO:SAMPLE`，查看离线报价和日 K 线 | [腾讯行情](./integrations/dsh-invest-provider-tencent-finance) |
+| 提供金融数据集 | [`dataset`](https://github.com/LinXueyuanStdio/dsh-invest-skills/tree/main/skills/writing-dsh-invest-provider/templates/dataset) | 读取 `macro:sample` 的离线月度数据，调整返回条数 | [World Bank](./integrations/dsh-invest-provider-worldbank) |
 
-第一次开发可以先跑通「市场情绪」。准备好 Node.js 24、pnpm 11.8.0，并在 DSH 的 `web` 配置中[安装工作台](#安装投资工作台)。在新克隆的仓库根目录执行以下命令。
+开发应用选第一条，接入行情源或数据集选第二条。
 
-```bash
-pnpm install --frozen-lockfile
-pnpm create:app sentiment
+```sh
+npx skills add LinXueyuanStdio/dsh-invest-skills --skill writing-dsh-invest-app
+npx skills add LinXueyuanStdio/dsh-invest-skills --skill writing-dsh-invest-provider
+```
+
+可以直接让编程助手创建 sentiment 应用，也可以手动运行以下命令。这里使用 Node.js 24 和 pnpm 11.8.0，假设技能装在 `.agents/skills`，DSH 的 `web` 配置中已[安装工作台](#安装投资工作台)。
+
+```sh
+node .agents/skills/writing-dsh-invest-app/scripts/create.mjs app sentiment
+cd dsh-invest-app-sentiment
 pnpm install
-pnpm --filter dsh-invest-app-sentiment run check:all
-dsh plugin --profile web add ./apps/dsh-invest-app-sentiment
+pnpm run check:all
+dsh plugin --profile web add .
 ```
 
 重启 DSH，刷新浏览器，打开「投资 → 市场情绪」，切换 7、30、90 日查看走势。读取指数需要联网。生成的插件默认是私有包，需单独加载。另见[三个模板的完整教程](https://docs.dsh-invest.com/starters)。
 
-只想加一张首页卡片、一个标的详情页签或一个 AI 动作？先[选择扩展点](https://docs.dsh-invest.com/extend)，再参考[东财卡片](./integrations/dsh-invest-provider-eastmoney/src/client/cards)、[详情页签](./.agents/skills/writing-dsh-invest-provider/references/03-provide-ui/instrument-detail.md)或[动作注册指南](./.agents/skills/writing-dsh-invest-provider/references/06-actions.md)。
+在主仓库内贡献代码时，可继续用[工作区模板命令](./templates/README.md)。
+
+只想加一张首页卡片、一个标的详情页签或一个 AI 动作？先[选择扩展点](https://docs.dsh-invest.com/extend)，再参考[东财卡片](./integrations/dsh-invest-provider-eastmoney/src/client/cards)、[详情页签](https://github.com/LinXueyuanStdio/dsh-invest-skills/blob/main/skills/writing-dsh-invest-provider/references/03-provide-ui/instrument-detail.md)或[动作注册指南](https://github.com/LinXueyuanStdio/dsh-invest-skills/blob/main/skills/writing-dsh-invest-provider/references/06-actions.md)。
 
 ### AI 编程技能
 
-用支持 Agent Skills 的编程助手打开仓库，选择一个任务，把提示词发给它。
+用支持 Agent Skills 的编程助手打开自己的项目，选择一个任务，把提示词发给它。
 
-**[开发投资应用](./.agents/skills/writing-dsh-invest-app/SKILL.md)**
+**[开发投资应用](https://github.com/LinXueyuanStdio/dsh-invest-skills/blob/main/skills/writing-dsh-invest-app/SKILL.md)**
 
-> 用 writing-dsh-invest-app 扩展刚创建的 sentiment 应用。复用已有订阅，显示最新读数与前一天的差值。缺少前一天的数据时显示「暂无对比」。补齐中英文和定向测试。
+> 用 writing-dsh-invest-app 创建或扩展 sentiment 应用。复用已有订阅，显示最新读数与前一天的差值。缺少前一天的数据时显示「暂无对比」。补齐中英文和定向测试。
 
-**[接入金融数据源](./.agents/skills/writing-dsh-invest-provider/SKILL.md)**
+**[接入金融数据源](https://github.com/LinXueyuanStdio/dsh-invest-skills/blob/main/skills/writing-dsh-invest-provider/SKILL.md)**
 
 > 用 writing-dsh-invest-provider 阅读我提供的官方接口文档。先核对授权、限流和时间单位，再从行情模板创建插件。用离线样本验证标的搜索、报价和日 K 线，列出仍需联网验证的步骤。
 
-**[扩展金融数据集](./.agents/skills/writing-dsh-invest-provider/references/02-provide-data/datasets.md)**
+**[扩展金融数据集](https://github.com/LinXueyuanStdio/dsh-invest-skills/blob/main/skills/writing-dsh-invest-provider/references/02-provide-data/datasets.md)**
 
-> 用 writing-dsh-invest-provider 扩展 macro:sample。增加一个可选的截止月份，从该月往前取最近几条记录。保留原来的默认行为，为无效月份和空区间各写一个测试。
+> 用 writing-dsh-invest-provider 从数据集模板创建 macro，扩展 macro:sample。增加一个可选的截止月份，从该月往前取最近几条记录。保留原来的默认行为，为无效月份和空区间各写一个测试。
 
 ## 🏗️ 核心与插件架构
 
