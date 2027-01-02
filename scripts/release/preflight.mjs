@@ -1,14 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { resolveDshBin } from '../../packages/dsh-invest/scripts/dsh-bin.mjs';
 import { launchCommand } from '../e2e/dsh-process.mjs';
 import { loadLocalEnv } from '../e2e/local-env.mjs';
 import { missingOf, SUITES, suiteIdOf, validateSuites } from '../e2e/suites.mjs';
 import { capture, npmInstallCommand, pnpmCommand, runConcurrent } from './process.mjs';
 
-function versionOf(bin) {
-  const { command, args, windowsVerbatimArguments } = launchCommand(bin, ['--version']);
+function versionOf(bin, direct = false) {
+  const { command, args, windowsVerbatimArguments } = direct
+    ? { command: bin, args: ['--version'], windowsVerbatimArguments: false }
+    : launchCommand(bin, ['--version']);
   try {
     return execFileSync(command, args, {
       encoding: 'utf8', stdio: 'pipe', windowsVerbatimArguments, timeout: 15000,
@@ -16,6 +18,30 @@ function versionOf(bin) {
   } catch {
     return undefined;
   }
+}
+
+// 包级 verify:pack 用 execFileSync('pnpm')，Windows 上不能直接执行 .cmd。
+// 将同版本原生入口仅加入预检子进程的 PATH，不替换用户的全局安装。
+async function prepareWindowsPnpm(root, env, list) {
+  const { packageManager } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const version = /^pnpm@(\d+\.\d+\.\d+)/u.exec(packageManager)?.[1];
+  if (!version) throw new Error('缺少锁定的 pnpm 版本');
+  const installed = versionOf('pnpm', true);
+  if (installed === version) return;
+  const dir = join(root, '.tmp', 'release-preflight', 'pnpm-native');
+  const bin = join(dir, 'node_modules', '@pnpm', 'exe');
+  const exe = join(bin, 'pnpm.exe');
+  if (versionOf(exe, true) !== version) {
+    console.log(`为 Windows 打包检查准备 @pnpm/exe@${version}`);
+    if (list) return;
+    const [npm, ...prefix] = npmInstallCommand();
+    await runConcurrent(npm, [...prefix, 'install', '--prefix', dir, '--no-audit', '--no-fund',
+      '--ignore-scripts', '@pnpm/exe@' + version]);
+    await runConcurrent(process.execPath, [join(bin, 'setup.js')]);
+    if (versionOf(exe, true) !== version) throw new Error('无法启动已锁定版本的 pnpm.exe');
+  }
+  const key = Object.keys(env).find(key => key.toUpperCase() === 'PATH') ?? 'PATH';
+  env[key] = (installed ? [bin, env[key]] : [env[key], bin]).join(delimiter);
 }
 
 async function localHost(root, list) {
@@ -69,7 +95,10 @@ export async function preflight(root, plan, list) {
     if (missing.length) throw new Error(missing.join('\n'));
     if (list) await localHost(root, true);
   }
-  if (list) return;
+  if (list) {
+    if (process.platform === 'win32') await prepareWindowsPnpm(root, env, true);
+    return;
+  }
   const git = (...args) => capture('git', args, { cwd: root });
   const sha = git('rev-parse', 'HEAD');
   function checkSource() {
@@ -78,6 +107,7 @@ export async function preflight(root, plan, list) {
     }
   }
   checkSource();
+  if (process.platform === 'win32') await prepareWindowsPnpm(root, env, false);
   if (plan.channel === 'latest') {
     env.DSH_BIN = await localHost(root, false);
     env.LONGBRIDGE_E2E_ACCOUNT = '1';
