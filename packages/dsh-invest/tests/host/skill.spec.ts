@@ -101,11 +101,17 @@ describe('invest skill', () => {
 });
 
 
-describe('onboarding skill', () => {
-  it('注册两份 skill，第二份是 onboarding，且都是 runtime', () => {
+describe('运行时技能', () => {
+  it('分别注册交易、上手和开发指引，卸载时一并撤销', () => {
     const calls: Array<Record<string, unknown>> = [];
-    const dispose = registerInvestSkills({ register(skill: Record<string, unknown>) { calls.push(skill); return () => {}; } });
-    expect(calls.map((call) => call['name'])).toEqual([SKILL_NAME, ONBOARDING_SKILL_NAME]);
+    const removed: unknown[] = [];
+    const dispose = registerInvestSkills({
+      register(skill: Record<string, unknown>) {
+        calls.push(skill);
+        return () => { removed.push(skill['name']); };
+      },
+    });
+    expect(calls.map((call) => call['name'])).toEqual([SKILL_NAME, ONBOARDING_SKILL_NAME, 'dsh-invest-development']);
     expect(calls[1]).toMatchObject({
       name: ONBOARDING_SKILL_NAME,
       description: ONBOARDING_SKILL_DESCRIPTION,
@@ -113,7 +119,31 @@ describe('onboarding skill', () => {
       source: 'runtime',
       invocation: { modelInvocable: true, userInvocable: true },
     });
-    expect(typeof dispose).toBe('function');
+    expect(calls[2]).toMatchObject({
+      source: 'runtime',
+      invocation: { modelInvocable: true, userInvocable: true },
+    });
+    dispose();
+    expect(removed).toEqual(calls.map((call) => call['name']));
+  });
+
+  it('只有开发指引包含安装命令，先查找技能，缺失时按需安装并读取说明', () => {
+    const content = new Map<string, string>();
+    registerInvestSkills({
+      register(skill: { name: string; content: string }) {
+        content.set(skill.name, skill.content);
+        return () => {};
+      },
+    });
+    const guide = content.get('dsh-invest-development') ?? '';
+    const commands = guide.match(/^npx .+$/gm);
+    expect(commands).toEqual(['app', 'provider'].map(kind =>
+      `npx --yes skills add LinXueyuanStdio/dsh-invest-skills --skill writing-dsh-invest-${kind} --agent universal --copy -y`));
+    expect(guide.split('npx --yes')[0]).toContain('skill({name})');
+    expect(guide.split('npx --yes')[0]).toContain('.agents/skills/<name>/SKILL.md');
+    expect(guide.split('npx --yes').at(-1)).toContain('先读对应的 SKILL.md');
+    expect(content.get(SKILL_NAME)).not.toContain('npx');
+    expect(content.get(ONBOARDING_SKILL_NAME)).not.toContain('npx');
   });
 
   it('正文覆盖问卷、画像与落地动作，且不指导下单', () => {

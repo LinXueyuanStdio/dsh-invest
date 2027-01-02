@@ -869,13 +869,14 @@ describe('apply 的接线', () => {
     expect(second).toBe(0);
   });
 
-  test('skills 服务在场时 apply 注册交易 playbook', () => {
+  test('skills 服务在场时 apply 注册交易、上手和插件开发技能', () => {
     const registered: Array<Record<string, unknown>> = [];
     const { ctx } = makeCtx({ skills: { register(skill: Record<string, unknown>) { registered.push(skill); return () => { /* 撤销 */ }; } } });
     apply(ctx);
-    expect(registered).toHaveLength(2);
+    expect(registered).toHaveLength(3);
     expect(registered[0]).toMatchObject({ name: 'dsh-invest-trading' });
     expect(registered[1]).toMatchObject({ name: 'dsh-invest-onboarding' });
+    expect(registered[2]).toMatchObject({ name: 'dsh-invest-development' });
     expect(String(registered[0]?.['content'])).toContain('invest_action');
     expect(String(registered[1]?.['content'])).toContain('profile.set');
   });

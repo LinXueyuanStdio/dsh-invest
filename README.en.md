@@ -619,19 +619,21 @@ For a home card, an instrument detail tab or an AI action, [choose an extension 
 
 ### AI coding skills
 
-Open your project in a coding assistant that supports Agent Skills and try one of these prompts.
+We recommend [dsh-invest Agent Skills](https://github.com/LinXueyuanStdio/dsh-invest-skills) for plugin development. Use `writing-dsh-invest-app` for pages and dashboards or `writing-dsh-invest-provider` for market data feeds and datasets. Open your project in a coding assistant and try one of these prompts.
+
+If `dsh-invest-development` appears in your DSH skill catalog, ask the model to load it first. It guides the model to check for existing skills, try installing missing ones locally with npx and read their instructions before writing code.
 
 **[Build an investment app](https://github.com/LinXueyuanStdio/dsh-invest-skills/blob/main/skills/writing-dsh-invest-app/SKILL.md)**
 
-> Use writing-dsh-invest-app to create or extend the sentiment app. Reuse its subscription to show the difference between the latest reading and the previous day's value. Show “Comparison unavailable” if the previous day is missing. Add Chinese and English labels and focused tests.
+> Use writing-dsh-invest-app to create a sentiment app in this project or extend the existing one. Start with the Mood template and reuse its Alternative.me Fear & Greed Index subscription to show the day-over-day change. Show “Comparison unavailable” if the previous day is missing. Add Chinese and English labels, run focused tests and show me how to open the page in the workbench.
 
 **[Connect a financial data provider](https://github.com/LinXueyuanStdio/dsh-invest-skills/blob/main/skills/writing-dsh-invest-provider/SKILL.md)**
 
-> Use writing-dsh-invest-provider to review the official API documentation I supply. Check access rights, rate limits and time units before creating a plugin from the provider template. Test symbol search, quotes and daily candles with offline fixtures. List the checks that still need a live connection.
+> Use writing-dsh-invest-provider to create a demo plugin from the market data template. Add a second fictional symbol with a price history that differs from SAMPLE. Test offline that I can find both symbols and that each returns its own quotes and daily candles. Show me how to verify this in the workbench and what to check about access rights, rate limits and time units before connecting a live feed.
 
 **[Extend a financial dataset](https://github.com/LinXueyuanStdio/dsh-invest-skills/blob/main/skills/writing-dsh-invest-provider/references/02-provide-data/datasets.md)**
 
-> Use writing-dsh-invest-provider to create the macro dataset from the template and add an optional end month to macro:sample. Return the most recent rows up to and including that month. Keep the existing defaults and add tests for invalid months and empty ranges.
+> Use writing-dsh-invest-provider to create the macro dataset from the template and add an optional end month to macro:sample. Return the most recent rows up to and including that month. Keep the existing defaults, test invalid months and empty ranges, and give me a query I can run locally.
 
 ## 🏗️ Core and plugin architecture
 

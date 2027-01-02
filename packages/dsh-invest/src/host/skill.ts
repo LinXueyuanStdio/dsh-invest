@@ -1,5 +1,5 @@
 /**
- * 随插件发布的交易 playbook（一个 DSH 运行时 skill）。
+ * 随插件发布的交易、上手和插件开发指引（DSH 运行时技能）。
  *
  * 为什么是 skill 而不是写进工具描述：工具描述只在**模型已经决定调用这个工具**时
  * 被读到；而「用户说帮我交易」发生在它之前。skill 目录在会话开始时就摆在那里，
@@ -902,19 +902,49 @@ invest_action { "name": "list_actions", "args": { "autoOpenPath": "chart" } }
 
 用户说「想跑策略 / 开始交易 / 帮我盯盘」时，加载 \`dsh-invest-trading\` 并按它的顺序走；
 把 profile.get 的结果作为默认（风险规则、模拟盘资金、白名单市场）。
+
+用户要自己写投资应用、行情源或数据集插件时，加载 \`dsh-invest-development\`，按需查找开发技能。
 `;
 
+/** 只向模型提供开发流程。注册和加载这份技能均不执行安装命令。 */
+const DEVELOPMENT_SKILL = {
+  name: 'dsh-invest-development',
+  description: '用户要为 dsh-invest 开发、扩展或调试应用、行情源或数据集插件时，先查找并加载对应的开发技能，缺失时用 npx 安装。',
+  whenToUse: '仅用于编写插件代码。查询行情、配置现有数据源、使用工作台或运行策略时不安装开发技能。',
+  source: 'runtime',
+  invocation: { modelInvocable: true, userInvocable: true },
+  content: `# 开发 dsh-invest 插件
+
+1. 按任务选技能。工作台页面、导航、看板和已有数据的场景订阅用 \`writing-dsh-invest-app\`。
+   新增行情源、K 线、报价、外部接口或数据集用 \`writing-dsh-invest-provider\`。两种任务都涉及时分别检查。
+2. 先查当前会话的技能目录。已列出的用 \`skill({name})\` 按完整名称加载。目录里没有时，
+   再检查项目和用户技能目录中的 \`.agents/skills/<name>/SKILL.md\`。能读取就直接使用，不重复安装或覆盖本地改动。
+3. 仅当所需技能缺失，且允许联网和执行命令时，在用户项目根目录尝试对应的一条命令。只安装缺少的技能。
+
+\`\`\`sh
+npx --yes skills add LinXueyuanStdio/dsh-invest-skills --skill writing-dsh-invest-app --agent universal --copy -y
+npx --yes skills add LinXueyuanStdio/dsh-invest-skills --skill writing-dsh-invest-provider --agent universal --copy -y
+\`\`\`
+
+4. 安装后核对文件，先读对应的 SKILL.md 再开发。会话目录未刷新时直接读项目里的文件。
+   如果安装失败或没有执行权限，说明具体原因和对应命令，可从 https://github.com/LinXueyuanStdio/dsh-invest-skills 读取同名技能。
+   不要假定安装成功，不运行缺失的脚本。
+5. 新项目按技能说明选择 app、provider 或 dataset 模板。以 SKILL.md 所在目录为基准定位脚本，
+   在用户项目中创建插件，无需克隆工作台。已有插件直接修改，保留用户代码。运行相关测试，说明本地加载方法和未验证项。
+`,
+} as const;
+
 /**
- * 把交易 playbook 与 onboarding playbook 一起注册。
+ * 逐份注册运行时技能。
  * @param service - `ctx.skills` 的值。
  * @param log - 诊断出口。
- * @returns 幂等 disposer；两份各自失败只少对应的说明书。
+ * @returns 幂等 disposer；单份注册失败不影响其他技能。
  */
 export function registerInvestSkills(service: unknown, log?: InvestLogger): () => void {
   const out = log ?? createLogger(undefined, 'dsh-invest');
   const skills = typeof service === 'object' && service !== null ? service as Partial<SkillsLike> : {};
   if (typeof skills.register !== 'function') {
-    out.info('skills 服务不可用,交易与引导 playbook 未注册(动作面不受影响)。');
+    out.info('skills 服务不可用，运行时技能未注册（动作面不受影响）。');
     return () => {};
   }
   const disposers: Array<() => void> = [];
@@ -934,6 +964,7 @@ export function registerInvestSkills(service: unknown, log?: InvestLogger): () =
     source: 'runtime',
     invocation: { modelInvocable: true, userInvocable: true },
   });
+  register(DEVELOPMENT_SKILL);
   return () => {
     for (const dispose of disposers) {
       try {

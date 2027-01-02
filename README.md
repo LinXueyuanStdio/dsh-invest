@@ -613,19 +613,21 @@ dsh plugin --profile web add .
 
 ### AI 编程技能
 
-用支持 Agent Skills 的编程助手打开自己的项目，选择一个任务，把提示词发给它。
+推荐用 [dsh-invest Agent Skills](https://github.com/LinXueyuanStdio/dsh-invest-skills) 开发插件。页面和看板用 `writing-dsh-invest-app`，行情源和数据集用 `writing-dsh-invest-provider`。用编程助手打开自己的项目，复制下面任一段提示词即可开始。
+
+如果 DSH 的技能目录里有 `dsh-invest-development`，可以先让模型加载它。模型会先检查已有技能，缺少时尝试用 npx 安装到当前项目，读完技能说明再开发。
 
 **[开发投资应用](https://github.com/LinXueyuanStdio/dsh-invest-skills/blob/main/skills/writing-dsh-invest-app/SKILL.md)**
 
-> 用 writing-dsh-invest-app 创建或扩展 sentiment 应用。复用已有订阅，显示最新读数与前一天的差值。缺少前一天的数据时显示「暂无对比」。补齐中英文和定向测试。
+> 用 writing-dsh-invest-app 在当前项目创建 sentiment 应用，已有就直接扩展。用市场情绪模板展示 Alternative.me 恐慌贪婪指数，复用已有订阅显示今日与前一天的差值。缺少前一天的数据时显示「暂无对比」。补齐中英文，运行相关测试，告诉我如何在工作台打开页面。
 
 **[接入金融数据源](https://github.com/LinXueyuanStdio/dsh-invest-skills/blob/main/skills/writing-dsh-invest-provider/SKILL.md)**
 
-> 用 writing-dsh-invest-provider 阅读我提供的官方接口文档。先核对授权、限流和时间单位，再从行情模板创建插件。用离线样本验证标的搜索、报价和日 K 线，列出仍需联网验证的步骤。
+> 用 writing-dsh-invest-provider 从行情模板创建 demo 插件。在 SAMPLE 之外再加一个走势不同的虚构标的。用离线测试验证两个标的都能搜到，报价和日 K 线各自正确。告诉我如何在工作台验证，以及换成真实接口前需要核对哪些授权、限流和时间单位。
 
 **[扩展金融数据集](https://github.com/LinXueyuanStdio/dsh-invest-skills/blob/main/skills/writing-dsh-invest-provider/references/02-provide-data/datasets.md)**
 
-> 用 writing-dsh-invest-provider 从数据集模板创建 macro，扩展 macro:sample。增加一个可选的截止月份，从该月往前取最近几条记录。保留原来的默认行为，为无效月份和空区间各写一个测试。
+> 用 writing-dsh-invest-provider 从数据集模板创建 macro，给 macro:sample 增加可选的截止月份。指定月份时，返回截至该月的最近几条记录。省略时保留默认行为。测试无效月份和空区间，给我一个能在本机验证的查询示例。
 
 ## 🏗️ 核心与插件架构
 
