@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { resolveDshBin } from '../../packages/dsh-invest/scripts/dsh-bin.mjs';
 import { launchCommand } from '../e2e/dsh-process.mjs';
 import { loadLocalEnv } from '../e2e/local-env.mjs';
@@ -22,15 +22,16 @@ function versionOf(bin, direct = false) {
 
 // 包级 verify:pack 用 execFileSync('pnpm')，Windows 上不能直接执行 .cmd。
 // 将同版本原生入口仅加入预检子进程的 PATH，不替换用户的全局安装。
-async function prepareWindowsPnpm(root, env, list) {
+async function prepareWindowsPnpm(root, env, list, command) {
   const { packageManager } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const version = /^pnpm@(\d+\.\d+\.\d+)/u.exec(packageManager)?.[1];
   if (!version) throw new Error('缺少锁定的 pnpm 版本');
   const installed = versionOf('pnpm', true);
   if (installed === version) return;
   const dir = join(root, '.tmp', 'release-preflight', 'pnpm-native');
-  const bin = join(dir, 'node_modules', '@pnpm', 'exe');
-  const exe = join(bin, 'pnpm.exe');
+  const native = /[\\/]pnpm\.exe$/iu.test(command) && versionOf(command, true) === version;
+  const exe = native ? command : join(dir, 'node_modules', '@pnpm', 'exe', 'pnpm.exe');
+  const bin = dirname(exe);
   if (versionOf(exe, true) !== version) {
     console.log(`为 Windows 打包检查准备 @pnpm/exe@${version}`);
     if (list) return;
@@ -96,7 +97,7 @@ export async function preflight(root, plan, list) {
     if (list) await localHost(root, true);
   }
   if (list) {
-    if (process.platform === 'win32') await prepareWindowsPnpm(root, env, true);
+    if (process.platform === 'win32') await prepareWindowsPnpm(root, env, true, command);
     return;
   }
   const git = (...args) => capture('git', args, { cwd: root });
@@ -107,7 +108,7 @@ export async function preflight(root, plan, list) {
     }
   }
   checkSource();
-  if (process.platform === 'win32') await prepareWindowsPnpm(root, env, false);
+  if (process.platform === 'win32') await prepareWindowsPnpm(root, env, false, command);
   if (plan.channel === 'latest') {
     env.DSH_BIN = await localHost(root, false);
     env.LONGBRIDGE_E2E_ACCOUNT = '1';

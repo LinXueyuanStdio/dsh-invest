@@ -94,13 +94,12 @@ export function isEntry(moduleUrl) {
 /**
  * pnpm 的命令前缀(不含参数)。
  *
- * 不能直接起 `pnpm`:Windows 上它是个 `.cmd` 批处理,spawnSync 不借 shell 起不来;
- * 而且"用哪个 pnpm"应该跟启动这次脚本的那个一致,否则会去写另一份 lockfile。
- * 所以优先用 `npm_execpath` 指向的 JavaScript 入口。
+ * 跟随启动脚本的 pnpm。Windows 的 .cmd 会传入实际 JS 入口，独立版会传入
+ * pnpm.exe 本身。两者都直接执行，不把参数拼进 shell。
  * @returns 命令与前置参数。
  */
-export function pnpmCommand() {
-  const execpath = process.env.npm_execpath;
+export function pnpmCommand(execpath = process.env.npm_execpath) {
+  if (execpath && /[\\/]pnpm\.exe$/iu.test(execpath)) return [execpath];
   if (execpath !== undefined && /[\\/]pnpm[\\/]/u.test(execpath) && /\.[cm]?js$/u.test(execpath)) {
     return [process.execPath, execpath];
   }

@@ -4,6 +4,14 @@ import { test } from 'node:test';
 import { releaseSelection } from '../e2e/reuse.mjs';
 import { SUITES, suiteIdOf } from '../e2e/suites.mjs';
 import { preflightSteps } from './preflight.mjs';
+import { pnpmCommand } from './process.mjs';
+
+test('Windows 下复用 pnpm.cmd 传入的 JS 或独立的 pnpm.exe，含空格路径仍是单个参数', () => {
+  const js = String.raw`C:\Program Files\nodejs\node_modules\pnpm\bin\pnpm.cjs`;
+  const exe = String.raw`C:\Local Tools\pnpm.exe`;
+  assert.deepEqual(pnpmCommand(js), [process.execPath, js]);
+  assert.deepEqual(pnpmCommand(exe), [exe]);
+});
 
 const matrix = SUITES.flatMap(({ path }) => ['linux', 'macos', 'windows']
   .map(platform => ({ id: suiteIdOf(path), path, platform })));
