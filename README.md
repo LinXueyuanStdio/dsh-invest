@@ -16,6 +16,15 @@
 
 <p align="center"><strong>一句话，让 DeepSeek Harness 创造财富</strong></p>
 
+<p align="center">
+  <a href="#安装投资工作台">快速安装</a> ·
+  <a href="https://docs.dsh-invest.com/">使用文档</a> ·
+  <a href="#开发投资插件">开发插件</a> ·
+  <a href="#ai-编程技能">AI 编程技能</a> ·
+  <a href="#精选应用案例">应用案例</a> ·
+  <a href="./CONTRIBUTING.md">参与贡献</a>
+</p>
+
 **dsh-invest-workbench（大烧货 · 投资工作台）** 是 [DSH（DeepSeek Harness）](https://github.com/deepseek-ai/deepseek-harness) 的投资插件。
 
 个人自用金融终端：
@@ -569,6 +578,46 @@ dsh plugin --profile web add dsh-invest-app-world
 - 在档案里查看十二项发展指标和年度趋势，最多可**并排比较三个国家**。不同国家的最新数据可能来自不同年份。
 - 在对话中指定国家、指标和年份，或从当前视图**生成 AI 研究提示**。用 `world.focus` 定位国家，传 `compare` 对比多个国家。
 
+## 开发投资插件
+
+想给 DeepSeek Harness 加一个投资看板，或把自己的金融数据接入工作台？[Fork 本仓库](https://github.com/LinXueyuanStdio/dsh-invest/fork)，把你的副本克隆到本地，选一个[开发模板](./templates/README.md)开始。
+
+| 想做什么 | 在仓库根目录创建 | 运行后能看到什么 | 参考实现 |
+| --- | --- | --- | --- |
+| 自定义投资应用 | `pnpm create:app sentiment` | 「市场情绪」页展示 Alternative.me 加密恐慌贪婪指数和历史走势 | [世界](./apps/dsh-invest-app-world) · [产业链](./apps/dsh-invest-app-industry-chain) |
+| 接入行情数据源 | `pnpm create:provider demo` | 搜索虚构标的 `DEMO:SAMPLE`，查看离线报价和日 K 线 | [腾讯行情](./integrations/dsh-invest-provider-tencent-finance) |
+| 提供金融数据集 | `pnpm create:dataset macro` | 读取 `macro:sample` 的离线月度数据，调整返回条数 | [World Bank](./integrations/dsh-invest-provider-worldbank) |
+
+第一次开发可以先跑通「市场情绪」。准备好 Node.js 24、pnpm 11.8.0，并在 DSH 的 `web` 配置中[安装工作台](#安装投资工作台)。在新克隆的仓库根目录执行以下命令。
+
+```bash
+pnpm install --frozen-lockfile
+pnpm create:app sentiment
+pnpm install
+pnpm --filter dsh-invest-app-sentiment run check:all
+dsh plugin --profile web add ./apps/dsh-invest-app-sentiment
+```
+
+重启 DSH，刷新浏览器，打开「投资 → 市场情绪」，切换 7、30、90 日查看走势。读取指数需要联网。生成的插件默认是私有包，需单独加载。另见[三个模板的完整教程](https://docs.dsh-invest.com/starters)。
+
+只想加一张首页卡片、一个标的详情页签或一个 AI 动作？先[选择扩展点](https://docs.dsh-invest.com/extend)，再参考[东财卡片](./integrations/dsh-invest-provider-eastmoney/src/client/cards)、[详情页签](./.agents/skills/writing-dsh-invest-provider/references/03-provide-ui/instrument-detail.md)或[动作注册指南](./.agents/skills/writing-dsh-invest-provider/references/06-actions.md)。
+
+### AI 编程技能
+
+用支持 Agent Skills 的编程助手打开仓库，选择一个任务，把提示词发给它。
+
+**[开发投资应用](./.agents/skills/writing-dsh-invest-app/SKILL.md)**
+
+> 用 writing-dsh-invest-app 扩展刚创建的 sentiment 应用。复用已有订阅，显示最新读数与前一天的差值。缺少前一天的数据时显示「暂无对比」。补齐中英文和定向测试。
+
+**[接入金融数据源](./.agents/skills/writing-dsh-invest-provider/SKILL.md)**
+
+> 用 writing-dsh-invest-provider 阅读我提供的官方接口文档。先核对授权、限流和时间单位，再从行情模板创建插件。用离线样本验证标的搜索、报价和日 K 线，列出仍需联网验证的步骤。
+
+**[扩展金融数据集](./.agents/skills/writing-dsh-invest-provider/references/02-provide-data/datasets.md)**
+
+> 用 writing-dsh-invest-provider 扩展 macro:sample。增加一个可选的截止月份，从该月往前取最近几条记录。保留原来的默认行为，为无效月份和空区间各写一个测试。
+
 ## 🏗️ 核心与插件架构
 
 <p align="center">
@@ -767,6 +816,8 @@ A 股、港股、美股、加密、期货、宏观与预测市场都有现成数
 </details>
 
 ## 🛠️ 开发
+
+开发自己的插件可直接从[三个模板](#开发投资插件)开始。以下命令用于维护工作台本身。
 
 ```bash
 pnpm install

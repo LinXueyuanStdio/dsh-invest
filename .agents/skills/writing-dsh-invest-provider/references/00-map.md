@@ -4,9 +4,7 @@
 路线图在 `<skill_dir>/references/01-decide.md`，manifest 怎么写在
 `<skill_dir>/references/02-provide-data/venue-manifest.md`。
 
-> 本技能只引用两类东西：**自带的 `<skill_dir>/templates/provider`** 与
-> **公开文档站 <https://docs.dsh-invest.com/>**。不引用核心源码路径或行号：版本升级后
-> 它们会漂移，而第三方作者手上也没有那份 checkout。
+> 在仓库内用[插件模板](../../../../templates/README.md)创建包。独立开发可查[公开文档站](https://docs.dsh-invest.com/)、[宿主片段](examples/host/README.md)和[浏览器片段](examples/client/README.md)。
 >
 > 契约的最终判据是**已安装的 `dsh-invest` 包**：`exports` 子路径与 `lib/*.d.ts` 的
 > 命名导出。下文说「没有公开导出」时，只能结构重述，不要 value-import 内部符号。
@@ -193,9 +191,9 @@ ctx.inject(['investActions'], (injected) => {
 
 ⚠️ 四类**没有**公开导出的东西，需要时只能结构重述或本地转换：
 
-- `VenueDriver` —— `LakeFacet.create` 的返回。模板的 `<skill_dir>/templates/provider/src/shared/manifest.ts` 没演示它；按类型形状本地声明。
+- `VenueDriver` —— `LakeFacet.create` 的返回。按类型形状本地声明。
 - `BacktestEngine` —— 见 `<skill_dir>/references/07-engines.md`。
 - `EpochMs` 与它的构造器 `epochMs()` —— 所以 `Bar.eventTime` 在 provider 里只能本地转换：
-  `Math.floor(t) as unknown as Bar['eventTime']`（模板的 `barTime()` 就是这么写的）。
+  `Math.floor(t) as unknown as Bar['eventTime']`。转换前检查毫秒单位和有限值。
 - **mux wire** —— 浏览器与宿主之间的订阅协议。provider 不实现传输，连类型都用不上：
   你只写 `StreamFacet` / `QuoteFacet` / `DetailFacet`。

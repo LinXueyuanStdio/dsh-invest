@@ -78,6 +78,22 @@ questions:
       - 相关事件和提供商跟踪上报停止，本机诊断日志仍记录
       - 主动发起的行情请求不受影响
 
+  - id: starter-app
+    question: Fork 仓库后，如何创建一个能在工作台看到的市场情绪应用？能直接调数据源吗？
+    routes: [/starters, /data-flow]
+    expected:
+      - 在仓库根运行 pnpm create:app sentiment 和 pnpm install，再运行 pnpm --filter dsh-invest-app-sentiment run check:all
+      - 在工作台使用的同一份配置中添加 apps/dsh-invest-app-sentiment 包目录，重启 DSH 后刷新浏览器
+      - 应用宿主绑定 alternative-me:fear-greed，页面即使只有一个来源也通过场景订阅
+
+  - id: starter-dataset
+    question: 创建 macro 数据集并重启后，导航栏没多出页面，怎么确认插件已生效？
+    routes: /starters
+    expected:
+      - 数据集模板只注册宿主数据，默认不添加页面
+      - 在本机读取 GET /dsh-invest/datasets/macro:sample，默认返回最近三个月的离线示例
+      - 三个月依次为 2025 年 10 月至 12 月，值为 110、111、112，单位为 points
+
   - id: register-venue
     question: 如何让一个只返回 SAMPLE 的离线目录在宿主注册，卸载时又自动清理？
     routes: /provider-manifest

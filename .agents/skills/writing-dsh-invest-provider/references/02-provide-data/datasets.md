@@ -21,7 +21,7 @@ const hotList: DatasetProvider = hotListDataset(pacedFetch);
 ctx.effect(() => ctx.invest.provideDataset(hotList), 'acme:dataset');
 ```
 
-见[完整读取样例](../../templates/provider/src/host/dataset.ts)。`pacedFetch(ctx, url)` 管理共享排队、
+见[读取片段](../examples/host/dataset.ts)。`pacedFetch(ctx, url)` 管理共享排队、
 冷却与取消，内部通过 `ctx.port.fetchJson` 出站。`read` 校验业务参数、解析响应和分类错误。
 第 3 节批量注册是另一种写法，同一 id 只注册一次。
 

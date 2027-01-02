@@ -1,10 +1,8 @@
 # 04 · 包骨架与装进 DSH
 
-可复制的骨架在 `<skill_dir>/templates/provider`。
-这页讲**为什么要那些文件**，以及模板装完之后还差哪几步接线（漏一步的症状都是「装上了，
-但像没装」）。
+按[仓库模板](../../../../templates/README.md)生成包后，先在本包完成构建、测试和打包预览。以下区分仓内私有示例和可独立发布的包。
 
-## 1 · 两种形状
+## 1 · 包目录
 
 ```
 dsh-invest-provider-<slug>/
@@ -12,8 +10,7 @@ dsh-invest-provider-<slug>/
 ├─ README.md             安装、配置、使用与限制
 ├─ package.json          name / exports / dsh.bundle.patch / files / peerDependencies
 ├─ cordis.patch.yml      一个 insert 行；id === name === 包名
-├─ tsconfig.json         类型从已安装的 dsh-invest 解析
-├─ tsconfig.tests.json   检查测试文件
+├─ tsconfig.json         检查 src、tests 和 Vitest 配置
 ├─ vitest.config.ts      environment: 'node'
 ├─ scripts/build.mjs     esbuild → lib/index.js + 产物自检
 ├─ scripts/verify-pack.mjs   pnpm pack --dry-run 核对清单与内容
@@ -25,8 +22,7 @@ dsh-invest-provider-<slug>/
 ```
 
 有浏览器半时再加 `src/client/index.ts`、`lib/client.js` 产物、`exports["./client"]`、
-`dsh.client.platform = "web"`，构建脚本改成双入口。接线步骤与可复制的客户端构建配置在
-`<skill_dir>/templates/provider/src/client/README.md`。
+`dsh.client.platform = "web"`，构建脚本改成双入口。参照[浏览器扩展示例](examples/client/README.md)核对入口和打包。
 
 **目录不是教条**：单入口包可以把 `src/config.ts` 放在 `src/` 根，有浏览器半的包才有
 `src/client`；但 `src/{shared,host}` 这条线是有用的：`shared/` 里不许出现 `ctx`、
@@ -52,30 +48,15 @@ dsh-invest-provider-<slug>/
 
 需要 `Config` schema（要在插件管理页出配置表单）时才把
 `@deepseek-ai/schemastery` 放进 peerDependencies，并且构建脚本要把它留成外部
-（模板里那一行 `external` 注释就是为这个）。不需要就别加。
+（esbuild 的 `external`）。不需要就别加。
 
 运行期依赖的现成例子只有少数包（`xlsx` 解析、交易所 SDK、OTel / 图标库）；
 其余包一律零运行期依赖；**核心永远不进这里**。
 
-## 3 · tsconfig：两份配置，不复制核心源码
+## 3 · 仓库内与独立包的类型解析
 
-```jsonc
-{
-  "compilerOptions": {
-    "moduleResolution": "bundler",
-    "verbatimModuleSyntax": true,
-    "types": ["node"]
-  },
-  "include": ["src/**/*.ts"]
-}
-```
-
-类型来自已安装的 `dsh-invest`：它的 `exports` 已经给每个入口配了 `types`，`tsc` 直接
-解析，不需要 paths，也不需要核心源码 checkout。host 使用 Node 类型，`tsconfig.tests.json` 继承该配置并检查测试文件。
-
-`vitest.config.ts` 不需要 alias：`dsh-invest/identity` 与 `dsh-invest/testing` 都是
-已发布的值入口，测试里是真实模块加载。**不要**把 paths/alias 指到核心源码——那会在
-自己机器上绿、在 CI 与用户机器上红。
+- 仓库内沿用[共享配置](../../../../templates/common/tsconfig.json)。`tsconfig.json` 覆盖 `src`、`tests` 和 `vitest.config.ts`，通过 paths 对齐工作区公开入口。测试用 alias 指向 `dsh-invest/identity`、`dsh-invest/testing` 的实现。
+- 独立包使用已安装核心的 exports 和类型声明。去掉仓内 paths、Vitest alias、`workspace:` 依赖以及构建和验包脚本对仓库内部工具的相对引用。用干净目录验证安装后的类型、运行期依赖和测试。
 
 ## 4 · `cordis.patch.yml`
 
@@ -88,48 +69,24 @@ dsh-invest-provider-<slug>/
 形状只允许这一种（`- insert:` / `- id:` / `name:`）。`id === name === 包名`：
 两者不同会让「同 id 后写赢」的去重失效。要加 `config:` 得先确认宿主版本支持。
 
-## 5 · 构建自检拦什么
+## 5 · 构建自检
 
-模板的 `scripts/build.mjs` 在 esbuild 之后跑四类断言（每次构建都跑，不是 lint）：
+生成包的 `scripts/build.mjs` 构建宿主入口并检查核心运行期导入。宿主通过注入使用核心服务，类型用 `import type`。有浏览器入口时核对 factory 使用完整包名，并检查产物没有打入核心和重复的 React。
 
-1. **产物非空**；包名与目录一致；`files` 里没有 `*.map`。
-2. **没有运行期 import 核心**：正则命中 `from/require/import 'dsh-invest…'` 就失败 ——
-   唯一例外是 `dsh-invest/identity`（`marketKey` 等纯函数），判之前先剥掉（模板里那一行）。
-3. **核心没被打进来**：查一批核心才会出现的字符串。
-4. **上游 marker 都在**：`MARKERS` 数组里每个字符串都必须出现在产物里 ——
-   这是唯一能发现「某个数据面没被打包」的闸。写的时候把**域名 + 关键路径 + 上游字段名**
-   都放进去（模板里注释给了例子）。
+接通真实上游后，针对每个数据面补产物检查。选择代表性域名、关键路径和上游字段名作为标记，可发现构建成功但遗漏切面的情况。离线示例无需伪造上游地址。
 
-第 4 条是最容易敷衍、也最容易救命的一条：少一个面时构建会成功、装上会静默少数据。
+## 6 · 验证用户实际安装的内容
 
-有客户端半、或自检变多的包把这几条搬进 `scripts/verify.mjs`，`build.mjs` 末尾调
-`verifyArtifacts()`；`pnpm run verify` 只是重读产物，不重建。
+运行 `pnpm run verify:pack`。生成包会加载宿主产物，检查注册入口、patch 和 `pnpm pack --dry-run --json` 列出的随包文件，排除源码、测试、脚本和 map。有客户端半时还检查 factory 首尾。
 
-**不要重复核心自己的预构建检查**（游离反引号、重复选择器、类名覆盖、未定义 JSX 标识符、
-宿主主题令牌）：它们扫的是核心的样式表与类名，provider 里没有这些东西。
+独立分发前再检查 tarball 内的 `package.json`。核心应为兼容的 semver peer，运行期只声明实际使用的依赖。核对第三方声明和许可证全文。
 
-## 6 · `verify-pack.mjs`：别跟着删
+## 7 · 装进 DSH
 
-它用 `pnpm pack --dry-run --json` 核对「用户真正装到的内容」：清单自洽、核心是 semver
-peer、没有运行期 dependencies、包里不含 `src/`/`tests/`/`scripts/`/`*.map`、LICENSE 是全文。
-有客户端半时再多两条（`exports["./client"]`、`dsh.client.platform`）。
+本地开发时从构建好的插件包目录运行以下命令。`web` 换成已启用工作台的开发 profile。
 
-有真实运行期依赖的包改的是「没有运行期 dependencies」那条断言，不是删脚本：例如只允许
-`xlsx` 一个依赖。其余包保持零运行期依赖。
-
-## 7 · 装进 DSH（外部包没有 monorepo 接线）
-
-包目录就是安装单位。DSH profile 用 pnpm 管理，`dsh plugin` 只是转发：
-
-```bash
-pnpm install
-pnpm approve-builds        # pnpm 默认不跑依赖安装脚本；允许 esbuild
-
-# 本地开发：路径会被链接进 profile
+```sh
 dsh plugin --profile web add .
-
-# 发布到 npm 之后：按包名安装
-dsh plugin --profile web add dsh-invest-provider-<slug>
 ```
 
 装完**必须重启 DSH**（host 半是 Node 模块），再刷新页面。确认装上：
@@ -167,21 +124,6 @@ dsh --profile web --dump-config | grep -E '^\s*- id: dsh-invest'
 4. 记录额度范围、限流与重试、历史边界、已知限制和常见错误的处理方法。链接官方依据与随包第三方声明。
    按文档走一遍最短路径，核对名称、字段和结果与当前实现一致。未实测的步骤要标明。
 
-## 8 · 用模板
+## 8 · 从离线示例接入真实服务
 
-```bash
-mkdir -p ~/code/dsh-invest-provider-acme
-cp -R <skill_dir>/templates/provider/. ~/code/dsh-invest-provider-acme/
-cd ~/code/dsh-invest-provider-acme
-pnpm install
-pnpm approve-builds
-grep -rln '__slug__\|__display_\|__MARKER_' . | xargs sed -i '' -e 's/__slug__/acme/g'   # 逐处核对，不要盲替
-```
-
-模板里的占位符与「复制后必须改的 6 处」写在
-`<skill_dir>/templates/README.md`。`src/host/` 与 `src/client/` 是两种交付的
-**样例**（默认不参与构建），按需接通或删掉 —— 见各自目录的 README。模板的
-`src/shared/manifest.ts` 已带 `plugin: 'dsh-invest-provider-__slug__'`（改 slug 时与包名一起
-替换）；漏了它插件页会显示「已关闭」（§7）。
-
-按[打包清单](10-checklists/08-packaging-and-verification.md)运行定向用例和构建、类型、包内容检查。
+先验证示例的查询与卸载，再按[宿主片段](examples/host/README.md)补齐需要的能力。接入数据时更新发布方、权限、配额、时间和单位说明，替换样例标识、数据与测试预期。按[打包清单](10-checklists/08-packaging-and-verification.md)验证。私有包在本地即可加载，发布另行确认。

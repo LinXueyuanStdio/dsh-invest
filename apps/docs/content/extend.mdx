@@ -5,7 +5,11 @@ search:
   keywords: [扩展点, 插件开发, 子插件]
 ---
 
-在[包目录](./packages)查找现有实现，再确定谁使用你的功能。展示已有数据可以直接开发页面。需要提供一种新数据时，再选择宿主端的注册接口。一个插件可以同时包含宿主和浏览器入口。
+第一次开发插件，可以[从模板创建插件](./starters)，在工作台看到自己的页面、搜到一个示例标的，或读到一组月度数据。三个模板都可以用仓库内的 AI 编程技能继续修改。
+
+## 给已有插件增加功能
+
+先在[包目录](./packages)查找现有实现。展示已有数据可以直接开发页面。需要提供一种新数据时，再选择宿主端的注册接口。一个插件可以同时包含宿主和浏览器入口。
 
 <CardGroup cols={2}>
   <Card title="新增工作台页面" icon="panels-top-left" href="./page-tabs">从「世界」应用学习导航注册、页面栈和清理。</Card>
@@ -51,4 +55,4 @@ pnpm --filter dsh-invest-provider-cninfo exec vitest run tests/index.spec.ts
   </Frame>
 </Expandable>
 
-实现完成后，按[测试与验收](./testing)检查行为和安装包。准备发布到 npm 时再看[发布插件](./publishing)。
+实现完成后，按[测试与验收](./testing)检查行为和安装包。发布前先[区分独立插件与仓库发布流程](./publishing)。

@@ -5,6 +5,8 @@ description: 在 macOS、Linux、Windows 上为 dsh-invest 新检出目录安装
 
 # 配置本项目的 Agent 技能
 
+只想在 Fork 里开发插件时，先装仓库依赖 `pnpm install --frozen-lockfile`，再按[模板指南](../../../templates/README.md)选择[应用](../writing-dsh-invest-app/SKILL.md)或[行情与数据集](../writing-dsh-invest-provider/SKILL.md)。这些技能随仓库提供，创建示例无需克隆宿主、Vela 或安装第三方技能。需要查宿主实现、修改图表引擎或维护核心时，再按下文补齐对应来源。
+
 从仓库根运行。需要 Git、Node.js（建议与 CI 一致用 24）和根 `package.json` 指定的 pnpm。
 下文通用命令可在 macOS 的 zsh、Linux 的 bash 和 Windows 的 PowerShell 运行。
 路径含空格时加双引号。使用与运行 Agent 相同的系统和检出目录，WSL 内按 Linux 操作。

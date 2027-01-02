@@ -9,6 +9,20 @@ description: 在 dsh-invest 仓库新建、扩展、评审或排查工作台应�
 
 先读根 [AGENTS.md](../../../AGENTS.md) 和可用的本地架构文档（`docs/architecture/08-engineering.md` 及相关主题篇）。私有文档未随检出时，以下链接直接指向公开类型、实现和测试。优先核实当前实现，尤其是注释中的旧回退路径。
 
+## 从零创建应用
+
+已有应用直接按下表找入口。新建应用时从仓库根运行[创建命令](../../../templates/README.md)。以下用 `sentiment` 举例，实际使用未占用的 slug。遇到同名目录先检查内容，保留用户改动。
+
+```sh
+pnpm create:app sentiment
+pnpm install
+pnpm --filter dsh-invest-app-sentiment run check:all
+```
+
+1. 在 `apps/dsh-invest-app-sentiment/` 里改生成包。核对 `src/index.ts` 的场景声明与绑定、`src/client/index.tsx` 的导航入口。先验证初始场景 `sentiment:sentiment` 能消费工作台自带的 `alternative-me:fear-greed`，再替换成目标数据。改参数或载荷时同步修改校验、订阅和测试。
+2. 从仓库根向已启用工作台的同一开发 profile 添加包，例如 `dsh plugin --profile web add ./apps/dsh-invest-app-sentiment`。重启 DSH 并刷新。在「市场情绪」核对最新读数、分类、UTC 日期和来源。切换 7、30、90 日，确认查询范围随选择改变，失败时能重试。离线夹具只能证明相应的本地行为。
+3. 定制后按[验证指南](references/verify.md)复测，更新双语展示名、图标和使用说明。脚手架生成私有包，保留在工作台整合包和正式发布计划之外。
+
 ## 按任务进入
 
 | 改什么 | 先读 | 完成时能回答 |

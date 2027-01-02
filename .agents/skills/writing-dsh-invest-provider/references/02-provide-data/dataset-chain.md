@@ -81,7 +81,7 @@
   不把敏感参数、密钥或不可持久化的私有数据放入共享快照，不能假定浏览器键含工作区或账号。
 - [页面取数](../03-provide-ui/data-in-ui.md)先 `data.scene.peek(id, params)`，同时订阅。
   首次未命中可在 `data.ready?.()` 完成后重查。只为仍活跃的同一身份补首帧，禁止晚到旧值覆盖新帧。
-  参考[首页 tab 样例](../../templates/provider/src/client/home-tab.tsx)。`cached` 是页面标记，`stale` 表示旧数据，`degraded` 表示发生换源，三者分开处理。
+  参考[首页 tab 样例](../examples/client/home-tab.tsx)。`cached` 是页面标记，`stale` 表示旧数据，`degraded` 表示发生换源，三者分开处理。
 
 ## 5 · 验证时隔离变量
 

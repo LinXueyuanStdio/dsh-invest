@@ -1,16 +1,32 @@
 ---
 name: writing-dsh-invest-provider
-description: 开发、评审或排查 dsh-invest 插件时使用。涵盖 provider 准入、VenueManifest、行情和交易切面、dataset 接入与批量审查、D1–D9 离线回归、匿名联网验收、scene 选源、主动限流、SQLite 与 IndexedDB 缓存验收、凭据、Agent 动作、首页卡片、详情页、图表扩展、回归测试、icon.svg 设计、README 编写与打包验证。
+description: 创建、扩展、评审或排查 dsh-invest 行情源和数据集插件时使用。涵盖 create:provider、create:dataset、VenueManifest、交易切面、凭据、选源、D1–D9 验收、首页卡片和标的详情扩展。独立工作台应用用 writing-dsh-invest-app。
 ---
 
 # 写一个 dsh-invest 插件
 
 文中 `<skill_dir>` 指本技能所在目录（安装后通常是 `.agents/skills/writing-dsh-invest-provider/`）。
 
-核心是**微内核**：只认识契约与空表。你的包把外部世界翻译成它认识的形状，并/或在它
-画好的界面里加东西。你的包是一个普通 npm 包：依赖已安装的 `dsh-invest`，不读核心源码。
+选择与需求匹配的公开契约。单独开发工作台页面且复用已有数据时，转到[应用技能](../writing-dsh-invest-app/SKILL.md)。改已有包时先追对应入口，跳过创建步骤。
 
-技能按**两个常用大场景**组织，其余面在路由表里。
+## 创建行情源或数据集
+
+从仓库根按[模板指南](../../../templates/README.md)选择一行。两种命令共用 `integrations/dsh-invest-provider-<slug>/` 命名空间，使用未占用的 slug。
+
+| 目标 | 创建命令 | 验证初始输出 |
+|---|---|---|
+| 搜索标的、读取报价和 K 线 | `pnpm create:provider demo` | 在 `src/shared/manifest.ts` 找到示例来源。搜索 `DEMO:SAMPLE`，核对报价与多根日 K 线 |
+| 发布指标、公告、统计序列 | `pnpm create:dataset macro` | 在 `src/host/dataset.ts` 找到 `macro:sample`。传 `{ "limit": 3 }`，核对月份、单位和三行数据，同时测试越界参数 |
+
+以行情源为例，在仓库根运行以下命令。数据集示例将包名换成 `dsh-invest-provider-macro`。
+
+```sh
+pnpm install
+pnpm --filter dsh-invest-provider-demo run check:all
+dsh plugin --profile web add ./integrations/dsh-invest-provider-demo
+```
+
+选用已启用工作台的开发 profile，重启 DSH 并刷新。生成包默认私有，两种示例都使用离线数据。接入真实服务前核对[数据来源准入](references/01-decide.md)，替换示例数据、标识和测试期望，区分离线验证与真实供数证据。需要新增首页卡片、详情页或选源时按需读[宿主片段](references/examples/host/README.md)与[浏览器片段](references/examples/client/README.md)。
 
 ## 每个 provider 的交付检查
 
@@ -53,8 +69,7 @@ description: 开发、评审或排查 dsh-invest 插件时使用。涵盖 provid
 2. `<skill_dir>/references/01-decide.md` —— 需求该落到哪个面、
    **不该用哪个面**（大多数返工是选错）。
 
-**从零建包**：按 [模板说明](templates/README.md) 复制包、替换占位符、选择入口并补齐随包文档。
-仓库内开发使用 workspace 依赖，独立包使用与已安装核心匹配的 semver 范围。
+独立包使用与已安装核心匹配的 semver 范围，见[仓内与独立开发的区别](references/04-package.md)。
 
 ## 路由表
 
@@ -145,4 +160,4 @@ dsh plugin --profile web add .
 ```
 
 有页面的改动在第 3 步之后打开真实页面，断言真实数据并截图。纯接口验证实际调用方与返回契约。截图的读法见
-[验证说明](references/08-testing.md)。本仓库发版按 `release` 技能操作。独立包见 <https://docs.dsh-invest.com/publishing>。
+[验证说明](references/08-testing.md)。本仓库发版按 `release` 技能操作。独立包先按[打包清单](references/10-checklists/08-packaging-and-verification.md)检查实际分发内容。

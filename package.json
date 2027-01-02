@@ -7,6 +7,10 @@
   "packageManager": "pnpm@11.8.0",
   "scripts": {
     "prepare": "node scripts/install-git-hooks.mjs",
+    "create:app": "node scripts/create/index.mjs app",
+    "create:provider": "node scripts/create/index.mjs provider",
+    "create:dataset": "node scripts/create/index.mjs dataset",
+    "test:starters": "node --test scripts/create/index.test.mjs",
     "build": "pnpm --filter dsh-invest run build",
     "build:brokers": "pnpm --workspace-concurrency=3 --filter dsh-invest-provider-xtp --filter dsh-invest-provider-emt --filter dsh-invest-provider-emquant --filter dsh-invest-provider-xtquant --filter dsh-invest-provider-tiger --filter dsh-invest-provider-usmart --filter dsh-invest-provider-chief --filter dsh-invest-provider-vbkr --filter dsh-invest-provider-moomoo --filter dsh-invest-provider-fubon --filter dsh-invest-provider-shioaji --filter dsh-invest-provider-kabu --filter dsh-invest-provider-kis --filter dsh-invest-provider-ibkr --filter dsh-invest-provider-saxo --filter dsh-invest-provider-webull --filter dsh-invest-provider-tradier --filter dsh-invest-provider-tradestation --filter dsh-invest-provider-trading212 --filter dsh-invest-provider-etrade --filter dsh-invest-provider-robinhood run build",
     "check:brokers": "pnpm --workspace-concurrency=3 --filter dsh-invest-broker --filter dsh-invest-provider-xtp --filter dsh-invest-provider-emt --filter dsh-invest-provider-emquant --filter dsh-invest-provider-xtquant --filter dsh-invest-provider-tiger --filter dsh-invest-provider-usmart --filter dsh-invest-provider-chief --filter dsh-invest-provider-vbkr --filter dsh-invest-provider-moomoo --filter dsh-invest-provider-fubon --filter dsh-invest-provider-shioaji --filter dsh-invest-provider-kabu --filter dsh-invest-provider-kis --filter dsh-invest-provider-ibkr --filter dsh-invest-provider-saxo --filter dsh-invest-provider-webull --filter dsh-invest-provider-tradier --filter dsh-invest-provider-tradestation --filter dsh-invest-provider-trading212 --filter dsh-invest-provider-etrade --filter dsh-invest-provider-robinhood run check:all",
