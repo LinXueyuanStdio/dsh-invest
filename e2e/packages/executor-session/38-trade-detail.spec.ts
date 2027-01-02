@@ -737,7 +737,7 @@ test.describe('执行会话触屏布局', () => {
     await ticket.locator('[data-ticket-exit="takeProfit"]').fill(String(tp));
     await ticket.locator('[data-ticket-exit="stopLoss"]').fill(String(sl));
     await ticket.locator('[data-ticket-source="stopLossSource"]').click();
-    await ticket.locator('[data-ticket-source-choice="mark"]').click();
+    await page.getByRole('dialog').locator('[data-ticket-source-choice="mark"]').click();
     await expect(ticket.locator('[data-ticket-submit-short]')).toBeDisabled();
     const submit = ticket.locator('[data-ticket-submit-long]');
     await expect(submit).toBeEnabled();
@@ -793,7 +793,7 @@ test.describe('执行会话触屏布局', () => {
     await captureTicket('perp-wide.png');
     await page.setViewportSize({ width: 390, height: 850 });
     await ticket.locator('.dsh-invest-binance-perp-type-info').tap();
-    const sheet = ticket.getByRole('dialog');
+    const sheet = page.getByRole('dialog');
     await expect(sheet.locator('[data-ticket-type-choice]')).toHaveCount(7);
     await captureTicket('perp-order-types.png');
     await sheet.locator('[data-ticket-type-choice="market"]').tap();

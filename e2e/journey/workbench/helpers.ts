@@ -75,6 +75,14 @@ export async function openInvest(page: Page): Promise<Locator> {
   return root;
 }
 
+/** 向导的数据源市场与标的选项。 */
+export interface StrategyWizardOptions {
+  /** 数据源市场；缺省按 ticker 的后缀推断（spot / linear-usdt / inverse-btc）。 */
+  readonly markets?: readonly ('spot' | 'linear-usdt' | 'inverse-btc')[];
+  /** 白名单标的；缺省按市场生成对应的 BTC 标的。 */
+  readonly symbols?: readonly { venue: string; market: string; ticker: string }[];
+}
+
 /**
  * 走完「新建策略」向导：免责门 → 提示词与名字（同一屏）→ 数据源 → 风控 → 确认。
  *
@@ -82,9 +90,13 @@ export async function openInvest(page: Page): Promise<Locator> {
  * human-approval（新建策略最安全的一档）。
  * @param page - Playwright 页面。
  * @param name - 策略名（同一次运行里必须唯一）。
+ * @param ticker - 白名单里的默认标的。
+ * @param options - 数据源市场与标的；缺省只选该 ticker 对应的市场。
  * @returns 策略名。
  */
-export async function createStrategyViaWizard(page: Page, name: string, ticker = 'BTC/USDT'): Promise<string> {
+export async function createStrategyViaWizard(
+  page: Page, name: string, ticker = 'BTC/USDT', options: StrategyWizardOptions = {},
+): Promise<string> {
   await page.getByRole('button', { name: /New strategy|新建策略/ }).first().click();
   const disclaimer = page.locator('.dsh-invest-disclaimer');
   if (await disclaimer.isVisible().catch(() => false)) {
@@ -100,10 +112,19 @@ export async function createStrategyViaWizard(page: Page, name: string, ticker =
   await page.getByTestId('wizard-name').fill(name);
   await page.getByTestId('wizard-next').click();
 
+  const inferred = ticker.endsWith(':USDT') ? 'linear-usdt' : ticker.endsWith(':BTC') ? 'inverse-btc' : 'spot';
+  const markets = options.markets ?? [inferred] as const;
   await wizard.getByTestId('wizard-source-search').fill('binance');
-  await wizard.getByTestId('wizard-source-binance:spot').check();
+  for (const market of markets) await wizard.getByTestId(`wizard-source-binance:${market}`).check();
   await page.getByTestId('wizard-next').click();
-  await pickWizardSymbols(page, [{ venue: 'binance', market: 'spot', ticker }]);
+  const symbols = options.symbols ?? markets.map((market) => ({
+    venue: 'binance',
+    market,
+    ticker: market === 'spot' ? ticker
+      : market === 'linear-usdt' ? (ticker.endsWith(':USDT') ? ticker : ticker + ':USDT')
+        : (ticker.endsWith(':BTC') ? ticker : ticker.replace(/\/USDT$/u, '/USD:BTC')),
+  }));
+  await pickWizardSymbols(page, symbols);
   await page.getByTestId('wizard-next').click();
 
   await expect(page.getByTestId('wizard-confirm-path')).toContainText('strategies/');

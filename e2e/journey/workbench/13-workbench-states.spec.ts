@@ -42,7 +42,8 @@ test.describe('US-53 下单工作台状态覆盖', () => {
     test.setTimeout(240_000);
     await openStrategyList(page);
     const name = `Workbench States ${unique('j13a')}`;
-    await createStrategyViaWizard(page, name);
+    // 策略要同时覆盖现货与 U 本位永续，启动器才会列出两个执行器给这条故事。
+    await createStrategyViaWizard(page, name, 'BTC/USDT', { markets: ['spot', 'linear-usdt'] });
     await startPaperRun(page, name, {
       paperExecutorIds: ['paper:binance:spot', 'paper:binance:linear-usdt'],
       riskRuleId: 'full-access',
