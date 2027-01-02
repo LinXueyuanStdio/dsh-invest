@@ -298,6 +298,10 @@ it('按券商声明投影时效，预览和写入都拒绝未支持的时效', a
     code: 'rejected',
   });
   await expect(executor.place({ ...intent, timeInForce: 'FOK' }, account)).rejects.toMatchObject({ code: 'rejected' });
+  await expect(executor.previewOrder!({ ...intent, timeInForce: 'GTD', expiresAt: Date.now() + 60_000 }, account))
+    .rejects.toMatchObject({ code: 'rejected' });
+  await expect(executor.place({ ...intent, timeInForce: 'GTD', expiresAt: Date.now() + 60_000 }, account))
+    .rejects.toMatchObject({ code: 'rejected' });
   for (const timeInForce of ['DAY', 'GTC'] as const) {
     await expect(executor.place({ ...intent, timeInForce }, account)).resolves.toMatchObject({ timeInForce });
   }

@@ -30,7 +30,13 @@ export function ticket(driver: BrokerDriver, intent: OrderIntent, account: Tradi
   const { instrument, side, qty, clientOrderId } = intent;
   const market = intent.type === 'market';
   const price = market ? intent.referencePrice : intent.limitPrice;
-  const timeInForce = intent.timeInForce === 'DAY' ? undefined : intent.timeInForce;
+  const requestedTif = intent.timeInForce;
+  // 券商驱动只声明 GTC/IOC/FOK；GTD 等其它时效不能传给驱动或静默降级。
+  if (requestedTif !== undefined && requestedTif !== 'DAY'
+    && requestedTif !== 'GTC' && requestedTif !== 'IOC' && requestedTif !== 'FOK') {
+    throw executionError('rejected', 'Expected a supported order for this cash account.');
+  }
+  const timeInForce = requestedTif === undefined || requestedTif === 'DAY' ? undefined : requestedTif;
   if (
     (market ? !driver.marketOrders || intent.timeInForce !== undefined : intent.type !== 'limit') ||
     intent.accountId !== account.id ||
