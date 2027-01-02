@@ -178,15 +178,13 @@ test('预测市场滚动预取续页、跨页去重并从合约返回原位', as
   };
   // 两列以上首屏可能已进入预取范围，单列才需要先滚一段。
   if (await titles.count() < 24) await nearEnd();
-  await expect(titles).toHaveCount(24);
-  await expect.poll(() => requests.slice()).toEqual(['second']);
-  await nearEnd();
-  await expect(titles).toHaveCount(36);
-  await nearEnd();
-  await expect(titles).toHaveCount(48);
-  await expect.poll(() => requests.slice()).toEqual(['second', 'third']);
-  await nearEnd();
+  await expect.poll(() => titles.count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(24);
+  // 不滚动时首屏不应把三页全部加载完（预取可以在首屏范围内自动补页）。
+  expect(await titles.count()).toBeLessThan(53);
+  // 12 条一批可能仍不够一屏，滚到底后会自动再补一批；一直滚到 53 条。
+  for (let step = 0; step < 8 && await titles.count() < 53; step += 1) await nearEnd();
   await expect(titles).toHaveCount(53);
+  await expect.poll(() => requests.slice()).toEqual(['second', 'third']);
   expect(await titles.allTextContents()).toEqual(rows.map(row => row.question));
   const outcome = platform.locator('article').last().locator('.dsh-invest-market-outcome');
   await outcome.scrollIntoViewIfNeeded();
