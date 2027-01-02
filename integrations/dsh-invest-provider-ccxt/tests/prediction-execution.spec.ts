@@ -24,7 +24,7 @@ function setup(namespace: Row, id: string, values: Record<string, string>, fetch
   return { execution, account, intent, read, create };
 }
 
-function fake(id = 'demo', flags: Row = {}) {
+function fake(id = 'demo', flags: Row = {}, features: Row = {}) {
   const createOrder = vi.fn(async (): Promise<Row> => ({ id: '42' }));
   const fetchOrder = vi.fn(async (): Promise<Row> => ({ id: '42', status: 'open', filled: 0 }));
   const fetchOrders = vi.fn(async (): Promise<Row[]> => []);
@@ -35,6 +35,7 @@ function fake(id = 'demo', flags: Row = {}) {
   const fetchPositions = vi.fn(async () => [{ outcomeId: 'no', contracts: 4, entryPrice: 0.3, markPrice: 0.35 }]);
   const configs: Row[] = [];
   class Exchange {
+    features = features;
     constructor(config: Row) { configs.push(config); }
     has = { createOrder: true, fetchOrder: true, cancelOrder: true, fetchMyTrades: true,
       fetchPositions: true, fetchOpenOrders: true, fetchBalance: true, ...flags };
@@ -60,6 +61,114 @@ function fake(id = 'demo', flags: Row = {}) {
 }
 
 describe('预测市场实盘', () => {
+  it.each([
+    ['binance', ['GTC'], ['FOK']],
+    ['hyperliquid', ['GTC', 'IOC'], ['IOC']],
+    ['kalshi', ['GTC', 'IOC', 'FOK'], ['IOC', 'FOK']],
+    ['limitless', ['GTC', 'IOC'], ['FOK']],
+    ['myriad', ['GTC', 'IOC', 'FOK'], ['FOK', 'IOC']],
+    ['opinion', ['GTC'], []],
+    ['polymarket', ['GTC', 'IOC', 'FOK'], ['FOK', 'IOC']],
+    ['predictfun', ['GTC', 'FOK'], ['FOK']],
+    ['sxbet', ['GTC', 'IOC', 'FOK'], ['IOC', 'FOK']],
+  ] as const)('%s 逐单型开放有效期，市价单按参考价预览且不会挂单', async (id, limit, market) => {
+    const { account, create, intent, createOrder } = fake(id);
+    const live = create();
+    const form = await live.orderForm!({ account, ticker: intent.instrument.ticker });
+    const [limitEntry, marketEntry] = form!.entries;
+    expect(limitEntry?.timeInForces).toEqual(limit);
+    expect(marketEntry?.timeInForces ?? []).toEqual(market);
+    expect(marketEntry?.reference).toBe('last');
+    expect(marketEntry?.fields.includes('timeInForce')).toBe(market.length > 1);
+    const buy = { ...intent, type: 'market' as const, referencePrice: 0.45, qty: 20 };
+    expect(await live.previewOrder!(buy, account)).toMatchObject({ qty: 20, price: 0.45, notional: 9, issues: [] });
+    for (const timeInForce of ['GTC', 'IOC', 'FOK', 'DAY'] as const) {
+      if (!market.some((allowed) => allowed === timeInForce)) {
+        await expect(live.place({ ...buy, timeInForce }, account)).rejects.toMatchObject({ code: 'not-covered' });
+      }
+    }
+    expect(createOrder).not.toHaveBeenCalled();
+    createOrder.mockResolvedValueOnce({ id: '42', status: 'closed', filled: id === 'sxbet' ? 9 : 20,
+      average: 0.45, info: { filledUsdtAmount: '9' } });
+    expect(await live.place(buy, account)).toMatchObject({ qty: 20, notional: 9, price: 0.45 });
+    const params = market.length ? { timeInForce: market[0] } : {};
+    expect(createOrder).toHaveBeenCalledExactlyOnceWith('EVENT:NO', 'market', 'buy',
+      id === 'opinion' || id === 'sxbet' ? 9 : 20, 0.45, expect.objectContaining(params));
+    if (id === 'opinion') expect(createOrder).toHaveBeenCalledWith('EVENT:NO', 'market', 'buy', 9, 0.45, {});
+    if (id === 'binance') expect(createOrder).toHaveBeenCalledWith('EVENT:NO', 'market', 'buy', 20, 0.45,
+      { accountType: 'SPOT', cost: 9, timeInForce: 'FOK' });
+  });
+
+  it('Predict.fun 仅在显式选择 GTC 时覆盖 CCXT 默认到期时间', async () => {
+    const { create, account, intent, createOrder } = fake('predictfun');
+    const live = create();
+    await live.place(intent, account);
+    await live.place({ ...intent, clientOrderId: 'local-2', timeInForce: 'GTC' }, account);
+    expect(createOrder).toHaveBeenNthCalledWith(1, 'EVENT:NO', 'limit', 'buy', 10, 0.45, {});
+    expect(createOrder).toHaveBeenNthCalledWith(2, 'EVENT:NO', 'limit', 'buy', 10, 0.45, { expiration: 4102444800 });
+  });
+
+  it('只挂单仅能搭配支持的 GTC 限价单，Myriad 使用 PO', async () => {
+    const { create, account, intent, createOrder } = fake('myriad');
+    const live = create();
+    const order = { ...intent, postOnly: true };
+    const form = await live.orderForm!({ account, ticker: intent.instrument.ticker });
+    expect(form!.entries[0]?.requiredTimeInForce).toEqual({ postOnly: 'GTC' });
+    await expect(live.place({ ...order, timeInForce: 'IOC' }, account)).rejects.toMatchObject({ code: 'not-covered' });
+    await expect(live.place({ ...order, type: 'market', referencePrice: 0.45 }, account)).rejects.toMatchObject({ code: 'not-covered' });
+    expect(await live.place(order, account)).toMatchObject({ resting: true, postOnly: true });
+    expect(createOrder).toHaveBeenCalledExactlyOnceWith('EVENT:NO', 'limit', 'buy', 10, 0.45, { timeInForce: 'PO' });
+  });
+
+  it('新适配器按声明发现市价单，明确禁用的有效期不再出现在表单', async () => {
+    const { create } = fake('newvenue', { createMarketOrder: 'emulated' },
+      { prediction: { createOrder: { timeInForce: { IOC: true, FOK: false } } } });
+    expect(create().liveMarketOrder?.timeInForces).toEqual(['IOC']);
+    expect(fake('kalshi', {}, { prediction: { createOrder: { timeInForce: { IOC: false, FOK: false } } } })
+      .create().orderTypes).toEqual(['limit']);
+  });
+
+  it('按金额买入可能成交更多份，Opinion 卖出仍按份数，参考价不是成交价', async () => {
+    const { create, account, intent, createOrder } = fake('opinion');
+    const live = create();
+    const order = { ...intent, type: 'market' as const, referencePrice: 0.45 };
+    createOrder.mockResolvedValueOnce({ id: '42', status: 'closed', filled: 15, average: 0.3 });
+    expect(await live.place(order, account)).toMatchObject({ qty: 15, price: 0.3, notional: 4.5 });
+    createOrder.mockResolvedValueOnce({ id: '43', status: 'closed', filled: 10, average: 0.42 });
+    expect(await live.place({ ...order, side: 'sell' }, account)).toMatchObject({ qty: 10, price: expect.closeTo(0.42) });
+    expect(createOrder).toHaveBeenLastCalledWith('EVENT:NO', 'market', 'sell', 10, 0.45, {});
+  });
+
+  it.each(['limitless', 'myriad'])('%s 的 IOC 限价单用 FAK 提交，仅返回已成交部分', async (id) => {
+    const { create, account, intent, createOrder } = fake(id);
+    createOrder.mockResolvedValueOnce({ id: '42', status: 'canceled', filled: 4, average: 0.4 });
+    expect(await create().place({ ...intent, timeInForce: 'IOC' }, account)).toMatchObject({ qty: 4, notional: 1.6 });
+    expect(createOrder).toHaveBeenCalledExactlyOnceWith('EVENT:NO', 'limit', 'buy', 10, 0.45, { timeInForce: 'FAK' });
+  });
+
+  it('即时单只回编号时查单，无法确认保留编号，不能回退成长期挂单或重发', async () => {
+    const { create, account, intent, createOrder, fetchOrder } = fake('kalshi');
+    const live = create();
+    const order = { ...intent, type: 'market' as const, referencePrice: 0.45, timeInForce: 'FOK' as const };
+    await expect(live.place(order, account)).rejects.toMatchObject({ code: 'unknown', venueOrderId: '42' });
+    expect(createOrder).toHaveBeenCalledOnce();
+    expect(fetchOrder).toHaveBeenCalledOnce();
+    fetchOrder.mockResolvedValueOnce({ id: '42', status: 'canceled', filled: 0 });
+    expect(await live.orderStatus!(account, { ...order, resting: true, filledQty: 0, price: 0.45, createdAt: now() }))
+      .toMatchObject({ status: 'canceled', filledQty: 0 });
+  });
+
+  it('没有合格的市价参考价时预览和提交都拒绝', async () => {
+    const { create, account, intent, createOrder } = fake('kalshi');
+    const live = create();
+    for (const referencePrice of [NaN, 0, 1, -1, Infinity]) {
+      const order = { ...intent, type: 'market' as const, referencePrice };
+      expect((await live.previewOrder!(order, account))!.issues).toHaveLength(1);
+      await expect(live.place(order, account)).rejects.toMatchObject({ code: 'rejected' });
+    }
+    expect(createOrder).not.toHaveBeenCalled();
+  });
+
   it('按声明裁剪执行、撤单、账户快照和查询', async () => {
     expect(fake('demo', { createOrder: false }).execution).toBeUndefined();
     const { create, account, fetchPositions } = fake('demo', { cancelOrder: false, fetchOrder: false, fetchBalance: false });
@@ -178,7 +287,9 @@ it('真实 Hyperliquid 适配器在注入出口签名下单和撤单，始终使
     const request = JSON.parse(init!.body!);
     requests.push(request.action ?? request);
     const type = request.action?.type;
-    const body = type ? { status: 'ok', response: { type, data: { statuses: [type === 'order' ? { resting: { oid: 123 } } : 'success'] } } }
+    const match = request.action?.orders?.[0]?.t?.limit?.tif === 'Ioc'
+      ? { filled: { oid: 124, totalSz: '10', avgPx: '0.46' } } : { resting: { oid: 123 } };
+    const body = type ? { status: 'ok', response: { type, data: { statuses: [type === 'order' ? match : 'success'] } } }
       : { outcomes: [{ outcome: 1, name: 'Recurring', sideSpecs: [{ name: 'Yes' }, { name: 'No' }],
         description: 'class:priceBinary|underlying:BTC|expiry:20300513-0300|targetPrice:81023|period:1d' }] };
     return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
@@ -190,9 +301,13 @@ it('真实 Hyperliquid 适配器在注入出口签名下单和撤单，始终使
   const result = await live.place({ ...intent, instrument: { ...intent.instrument, ticker: 'BTC_ABOVE_81023_20300513:NO' } }, account);
   expect(result).toMatchObject({ resting: true, venueOrderId: '123' });
   expect(await live.cancel!(account, 'local-1')).toBe(true);
+  const market = await live.place({ ...intent, clientOrderId: 'local-2', type: 'market', referencePrice: 0.45,
+    instrument: { ...intent.instrument, ticker: 'BTC_ABOVE_81023_20300513:NO' } }, account);
+  expect(market).toMatchObject({ venueOrderId: '124', qty: 10, price: expect.closeTo(0.46) });
   expect(requests).toMatchObject([{ type: 'outcomeMeta' }, { type: 'order', orders: [{
     a: 100000011, b: true, s: '10', p: '0.45', c: expect.stringMatching(/^0x[0-9a-f]{32}$/),
-  }] }, { type: 'cancel', cancels: [{ a: 100000011, o: 123 }] }]);
+  }] }, { type: 'cancel', cancels: [{ a: 100000011, o: 123 }] },
+  { type: 'order', orders: [{ a: 100000011, b: true, s: '10', t: { limit: { tif: 'Ioc' } } }] }]);
 });
 
 it('Polymarket 探针只用已有 L2 凭据读余额，不创建密钥和数据源卡', async () => {
@@ -219,13 +334,15 @@ it('Polymarket 探针只用已有 L2 凭据读余额，不创建密钥和数据�
   expect(calls).toEqual(['GET /balance-allowance']);
 });
 
-it('Kalshi 通过真实适配器把 NO 限价买单转换成互补价格，签名后只提交一次', async () => {
+it('Kalshi 通过真实适配器签署 NO 限价和即时单，使用互补价格且不重发', async () => {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const calls: Row[] = [];
   const markets = [{ ticker: 'KXTEST-26-ABC', event_ticker: 'KXTEST-26', title: 'Test event', status: 'active' }];
   const fetch: EgressFetch = async (url, init) => {
     if (init?.method === 'POST') calls.push({ path: new URL(url).pathname, ...JSON.parse(init.body!) });
-    const body = init?.method === 'POST' ? { order_id: 'k1', fill_count: '0', remaining_count: '10' } : { markets };
+    const body = init?.method === 'POST' ? { order_id: 'k' + calls.length, fill_count: '0', remaining_count: '10' }
+      : url.endsWith('/orders/k2') ? { order: { order_id: 'k2', status: 'canceled', fill_count_fp: '0', action: 'buy',
+        ticker: 'KXTEST-26-ABC', side: 'no' } } : { markets };
     return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
   };
   const ns = await loadCcxtNamespace();
@@ -238,6 +355,9 @@ it('Kalshi 通过真实适配器把 NO 限价买单转换成互补价格，签�
   expect(live.riskNotional!(ticker, 'sell', 10, 0.45, account)).toBe(5.5);
   const result = await live.place({ ...intent, instrument: { ...intent.instrument, ticker } }, account);
   expect(result).toMatchObject({ resting: true, venueOrderId: 'k1', side: 'buy', price: 0.45 });
+  await expect(live.place({ ...intent, clientOrderId: 'local-2', instrument: { ...intent.instrument, ticker },
+    type: 'market', timeInForce: 'FOK', referencePrice: 0.45 }, account)).rejects.toMatchObject({ code: 'rejected' });
   expect(calls).toMatchObject([{ path: '/trade-api/v2/portfolio/events/orders', ticker: 'KXTEST-26-ABC',
-    side: 'ask', price: '0.55', count: '10', time_in_force: 'good_till_canceled', client_order_id: 'local-1' }]);
+    side: 'ask', price: '0.55', count: '10', time_in_force: 'good_till_canceled', client_order_id: 'local-1' },
+  { side: 'ask', price: '0.55', count: '10', time_in_force: 'fill_or_kill', client_order_id: 'local-2' }]);
 });

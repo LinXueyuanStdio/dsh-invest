@@ -315,6 +315,10 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     properties: { price: { type: 'number', exclusiveMinimum: 0 }, source: triggerSource },
   };
   const allowedTifs = input.trading.timeInForces ?? ['GTC', 'IOC', 'FOK'];
+  const marketTifs = mode === 'live' ? input.trading.liveMarketOrder?.timeInForces ?? [] : [];
+  const placeTifs = [...new Set([...allowedTifs, ...marketTifs])];
+  const validTif = (type: string, limitLike: boolean, tif: unknown) =>
+    (limitLike ? allowedTifs : type === 'market' ? marketTifs : []).some((value) => value === tif);
   const actions: readonly ActionDescriptor[] = Object.freeze([
     {
       name: 'order.place', owner: 'executor', riskClass: 'write', capabilities,
@@ -363,7 +367,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
             },
           } } : {}),
           reduceOnly: { type: 'boolean' },
-          ...(allowedTifs.length ? { timeInForce: { type: 'string', enum: allowedTifs } } : {}),
+          ...(placeTifs.length ? { timeInForce: { type: 'string', enum: placeTifs } } : {}),
           postOnly: { type: 'boolean' },
           session: { type: 'string', description: '交易时段；取值由 OrderForm 的 session 字段声明。' },
           leverage: { type: 'number' },
@@ -897,13 +901,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     if ((type === 'stop-limit' || type === 'stop-market' || type === 'take-profit-limit' || type === 'take-profit-market') && stopPrice === undefined) {
       return badArgs('stopPrice is required for conditional orders', call.actionId);
     }
-    const timeInForce = args['timeInForce'] === undefined
-      ? undefined
-      : typeof args['timeInForce'] === 'string' && (allowedTifs as readonly string[]).includes(args['timeInForce'])
-        ? args['timeInForce'] as TimeInForce
-        : null;
-    if (timeInForce === null) return badArgs('timeInForce is invalid', call.actionId);
-    if (timeInForce !== undefined && !limitLike) return badArgs('timeInForce is only valid on limit orders', call.actionId);
+    const timeInForce = args['timeInForce'] as TimeInForce | undefined;
+    if (timeInForce !== undefined && !validTif(type, limitLike, timeInForce)) return badArgs('timeInForce is invalid', call.actionId);
     if (args['postOnly'] !== undefined && typeof args['postOnly'] !== 'boolean') return badArgs('postOnly must be boolean', call.actionId);
     if (args['postOnly'] === true && !limitLike) return badArgs('postOnly is only valid on limit orders', call.actionId);
     if (args['session'] !== undefined && (typeof args['session'] !== 'string' || args['session'] === '')) {
@@ -1131,7 +1130,10 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
        */
       const rejected = row?.['status'] === 'rejected' || row?.['code'] === 'rejected'
         || row?.['code'] === 'not-covered';
-      await writeOrder(clientOrderId, rejected ? 'rejected' : 'unknown', orderMeta);
+      const venueOrderId = row?.['code'] === 'unknown' ? payloadText(row['venueOrderId']) : undefined;
+      await writeOrder(clientOrderId, rejected ? 'rejected' : 'unknown', {
+        ...orderMeta, ...(venueOrderId ? { venueOrderId } : {}),
+      });
       if (!rejected && intent.protection) await writeState();
       await writeError(rejected ? 'venue-rejected' : 'venue-error', false, message);
       return {
@@ -1432,7 +1434,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
             accountId: tradingAccount.id,
             instrument: order.instrument,
             side: order.side ?? 'buy',
-            type: 'limit',
+            type: order.orderType === 'market' ? 'market' : 'limit',
             qty: order.qty ?? 0,
             price: order.price ?? 0,
             filledQty: order.filledQty ?? 0,
@@ -1525,7 +1527,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           accountId: tradingAccount.id,
           instrument: order.instrument,
           side: order.side ?? 'buy',
-          type: 'limit',
+          type: order.orderType === 'market' ? 'market' : 'limit',
           qty: order.qty ?? 0,
           price: order.price ?? 0,
           filledQty: order.filledQty ?? 0,
@@ -1782,7 +1784,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       || request.type === 'take-profit-limit' || request.type === 'take-profit-market';
     const stopPrice = amountOf(request.stopPrice);
     if (conditional ? stopPrice === undefined : request.stopPrice !== undefined) return { ok: false, issues: ['bad-trigger'] };
-    if (request.timeInForce !== undefined && (!limitLike || !allowedTifs.includes(request.timeInForce))) {
+    if (request.timeInForce !== undefined && !validTif(request.type, limitLike, request.timeInForce)) {
       return { ok: false, issues: ['unsupported-tif'] };
     }
     const referencePrice = amountOf(request.referencePrice) ?? price;

@@ -19,7 +19,7 @@ import { checkRiskLimits, type RiskInput } from './risk.ts';
 import { automationOrderAllowed } from './automation-runtime.ts';
 import { canonicalInstrument, contractPositionIssue } from './automation-capital.ts';
 import { isAutomationContractMarket } from '../../shared/trading/automation.ts';
-import type { TradingAccountSnapshot } from './executors.ts';
+import type { TradingAccountSnapshot, TradingExecutor } from './executors.ts';
 import { orderInstrumentRefOf } from './executor-adapter.ts';
 import { normalizeRiskLimits } from '../../shared/trading/schema.ts';
 import type { OrderIntent, RiskLimits, OrderInstrumentRef } from '../../shared/trading/types.ts';
@@ -41,6 +41,7 @@ interface SessionBook {
 }
 
 interface Pricing {
+  readonly liveMarketOrder?: TradingExecutor['liveMarketOrder'];
   canonicalTicker?(ticker: string): string;
   snapshot?(): Promise<TradingAccountSnapshot>;
   readonly state?: RiskInput['account']['state'];
@@ -339,7 +340,13 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
       }
       if (modifying && !found) return { verdict: 'deny', reason: 'unknown-order' };
       if (account.mode === 'live' && (request['type'] === 'market' || request['type'] === 'notional')) {
-        return { verdict: 'deny', reason: 'market-not-allowed-live' };
+        if (!pricing.liveMarketOrder || request['type'] !== 'market' || request['notional'] !== undefined) {
+          return { verdict: 'deny', reason: 'market-not-allowed-live' };
+        }
+        const tif = request['timeInForce'];
+        if (tif !== undefined && !pricing.liveMarketOrder.timeInForces.some((value) => value === tif)) {
+          return { verdict: 'deny', reason: 'tif-not-supported' };
+        }
       }
       const ref = orderInstrumentRefOf(request['instrument'], pricing.market);
       const instrument = ref && canonicalInstrument(ref, pricing.canonicalTicker);

@@ -392,6 +392,33 @@ test('never places a bad arg or a price-less limit and rejects a foreign target 
   expectOnly(sink.events);
 });
 
+test('live preview and submit validate market durations separately and preserve unconfirmed venue ids', async () => {
+  const { append, events } = collector();
+  const id = 'live:demo:prediction';
+  const previewOrder = vi.fn(async () => ({ qty: 10, price: 0.4, notional: 4, issues: [] }));
+  const place = vi.fn(async () => { throw Object.assign(new Error('unconfirmed'), { code: 'unknown', venueOrderId: '42' }); });
+  const executor = adaptTradingExecutor({
+    executorId: id, executorSessionId: 'es_1', pluginId: 'demo', kind: 'spot', mode: 'live', append,
+    account: { ...executorAccount, mode: 'live', venue: 'demo' },
+    tradingAccount: { ...account, mode: 'live', executorId: id },
+    trading: legacy({ id, modes: ['live'], orderTypes: ['limit', 'market'], timeInForces: ['GTC'],
+      liveMarketOrder: { timeInForces: ['FOK'] }, place, previewOrder }),
+  });
+  const request = { accountId: account.id, ticker: 'EVENT:YES', type: 'market', side: 'buy' as const, qty: '10', referencePrice: '0.4' };
+  const submit = async (timeInForce: string) => {
+    await executor.submit({ ...call('order.place', {
+      ...request, instrument: { venue: 'demo', ticker: request.ticker }, timeInForce,
+    }, { ...TARGET, executorId: id }), actionId: 'test-' + timeInForce });
+    return executor.pumpOne();
+  };
+  expect(await executor.previewOrder!({ ...request, timeInForce: 'GTC' })).toMatchObject({ ok: false });
+  expect(await executor.previewOrder!({ ...request, timeInForce: 'FOK' })).toMatchObject({ ok: true });
+  expect(await submit('GTC')).toMatchObject({ status: 'rejected' });
+  expect(await submit('FOK')).toMatchObject({ status: 'unknown' });
+  expect(place).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ timeInForce: 'FOK', referencePrice: 0.4 }), expect.anything());
+  expect(events.find((event) => event.type === 'order/unknown')?.data).toMatchObject({ venueOrderId: '42' });
+});
+
 test('maps a market price to referencePrice and turns a venue throw into order/unknown + error/raised', async () => {
   const sink = collector();
   let intent: Record<string, unknown> | undefined;
@@ -797,22 +824,22 @@ test('order.modify 的增量成交按 incrementalPrice 记账', async () => {
   expect(typesOf(sink.events)).toContain('order/filled');
 });
 
-test('recover 把持久化的 venueOrderId 交给 orderStatus', async () => {
+test('recover 把持久化的订单类型和 venueOrderId 交给 orderStatus', async () => {
   const sink = collector();
-  const seen: Array<{ venueOrderId?: string }> = [];
+  const seen: Array<{ venueOrderId?: string; type: string }> = [];
   const executor = adapt(legacy({
     async orderStatus(_account, order) {
-      seen.push({ ...(order.venueOrderId === undefined ? {} : { venueOrderId: order.venueOrderId }) });
+      seen.push({ type: order.type, venueOrderId: order.venueOrderId });
       return { status: 'filled', filledQty: 2, filledNotional: 200 };
     },
   }), { append: sink.append });
   await executor.recover?.({
     orders: [{
-      clientOrderId: 'c1', venueOrderId: 'v-9', instrument: { venue: 'binance', ticker: 'BTCUSDT' },
+      clientOrderId: 'c1', venueOrderId: 'v-9', orderType: 'market', instrument: { venue: 'binance', ticker: 'BTCUSDT' },
       side: 'buy', qty: 2, price: 100, filledQty: 0,
     }],
   });
-  expect(seen[0]?.venueOrderId).toBe('v-9');
+  expect(seen[0]).toEqual({ type: 'market', venueOrderId: 'v-9' });
 });
 
 test('金额下单接受 notional，按参考价折算 qty；未声明该能力的执行器拒绝', async () => {

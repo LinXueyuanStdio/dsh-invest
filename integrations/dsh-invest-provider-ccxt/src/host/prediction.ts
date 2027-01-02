@@ -40,6 +40,7 @@ export interface PredictionExchange extends PredictionTrading {
   name?: string;
   markets?: Record<string, PredictionMarket>;
   has?: Record<string, unknown>;
+  features?: Record<string, unknown>;
   timeframes?: Record<string, unknown>;
   precisionMode?: number;
   loadMarkets(reload?: boolean, params?: object): Promise<Record<string, PredictionMarket>>;

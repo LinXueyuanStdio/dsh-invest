@@ -503,7 +503,7 @@ export interface OrderIntentBase {
   readonly stopPrice?: number;
   /** 触发方向；缺省按止损。 */
   readonly stopKind?: StopKind;
-  /** 限价单生效时间；缺省 GTC。 */
+  /** 限价单缺省 GTC。普通市价单仅接受执行器明确声明的 IOC / FOK。 */
   readonly timeInForce?: TimeInForce;
   /** 只做 maker；只对限价有意义。 */
   readonly postOnly?: boolean;

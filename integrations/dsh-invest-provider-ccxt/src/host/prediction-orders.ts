@@ -1,17 +1,17 @@
-import { createHash } from 'node:crypto';
 import type { OrderIntent, OrderStatusView, RestingOrder, TradingAccount, TradingExecutor } from 'dsh-invest';
 import { limitIssue } from './amount.ts';
 import { executionError } from './execution-error.ts';
 import { numberOf, recordOf, statusOf, stringOf } from './executors.ts';
 import { loadPredictionMarkets, privateRead } from './prediction-client.ts';
 import type { LiveMarket } from './prediction-execution.ts';
+import { predictionParams } from './prediction-order-types.ts';
 import type { PredictionExchange } from './prediction.ts';
 import { instrumentSpecOf, type CcxtMarket } from './venue.ts';
 
 type Row = Record<string, unknown>;
 
-function uncertain(): never {
-  throw executionError('unknown', 'ccxt-prediction-order-unconfirmed');
+function uncertain(venueOrderId?: string): never {
+  throw Object.assign(executionError('unknown', 'ccxt-prediction-order-unconfirmed'), { venueOrderId });
 }
 
 function validate(market: LiveMarket, account: TradingAccount, intent: OrderIntent | RestingOrder) {
@@ -56,13 +56,14 @@ function notional(market: LiveMarket, side: string, qty: number, price: number) 
 
 async function terms(market: LiveMarket, account: TradingAccount, intent: OrderIntent) {
   const ticker = validate(market, account, intent);
-  if (intent.type !== 'limit' || intent.orderClass || intent.stopPrice !== undefined || intent.stopKind ||
+  const tif = market.orders.resolve(intent);
+  if (intent.orderClass || intent.stopPrice !== undefined || intent.stopKind ||
     intent.takeProfit || intent.stopLoss || intent.protection || intent.trailingStop || intent.reduceOnly ||
-    intent.leverage !== undefined || intent.notional !== undefined || intent.postOnly ||
-    (intent.timeInForce !== undefined && intent.timeInForce !== 'GTC')) {
-    throw executionError('not-covered', 'ccxt-prediction-limit-gtc-only');
+    intent.leverage !== undefined || intent.notional !== undefined || intent.session !== undefined) {
+    throw executionError('not-covered', 'ccxt-prediction-unsupported-order-options');
   }
-  const { qty, limitPrice: price } = intent;
+  const { qty } = intent;
+  const price = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
   if (!intent.clientOrderId || !['buy', 'sell'].includes(intent.side) || !Number.isFinite(qty) || qty <= 0 ||
     !Number.isFinite(price) || price <= 0 || price >= 1) throw executionError('rejected', 'ccxt-prediction-invalid-order');
   // SX Bet 的 sell 是另押对手方，不是减持。必须明确选择要承担风险的结果。
@@ -71,19 +72,15 @@ async function terms(market: LiveMarket, account: TradingAccount, intent: OrderI
   const client = await market.client(account);
   const spec = await specOf(market, client, ticker);
   const cost = notional(market, intent.side, qty, price);
-  const amount = stake ? cost : qty;
-  const issue = limitIssue(spec.row, amount, price, cost);
+  // Opinion 的市价买入 amount 是 USDT。Limitless 和 Binance 由 CCXT 在内部换算。
+  const quoteBuy = intent.type === 'market' && intent.side === 'buy' && market.exchangeId === 'opinion';
+  const amount = stake || quoteBuy ? cost : qty;
+  const size = stake ? cost : qty;
+  const issue = limitIssue(spec.row, size, price, cost);
   if (issue) throw executionError('rejected', issue);
-  if (!aligned(amount, spec.stepSize) || !aligned(price, spec.tickSize)) throw executionError('rejected', 'ccxt-prediction-invalid-increment');
-  return { ticker, price, qty, amount, cost, client };
-}
-
-function orderParams(id: string, clientOrderId: string): Row {
-  if (id === 'binance') return { accountType: 'SPOT' };
-  if (id === 'kalshi') return { client_order_id: clientOrderId };
-  if (id === 'hyperliquid') return { clientOrderId: '0x' + createHash('sha256').update(clientOrderId).digest('hex').slice(0, 32) };
-  if (id === 'sxbet') return { clientOrderId };
-  return {};
+  const priced = intent.type === 'limit' || stake || ['kalshi', 'polymarket', 'myriad'].includes(market.exchangeId);
+  if (!aligned(size, spec.stepSize) || (priced && !aligned(price, spec.tickSize))) throw executionError('rejected', 'ccxt-prediction-invalid-increment');
+  return { ticker, price, qty, amount, cost, client, tif, params: predictionParams(market.exchangeId, intent, tif, cost) };
 }
 
 async function query(market: LiveMarket, client: PredictionExchange, id: string, ticker: string): Promise<Row | undefined> {
@@ -146,6 +143,7 @@ async function costFromTrades(
 
 async function progress(
   market: LiveMarket, client: PredictionExchange, order: Row, id: string, ticker: string, side: string, price: number, qty: number,
+  isMarket: boolean,
 ): Promise<OrderStatusView> {
   checkIdentity(order, id, ticker, side);
   const raw = recordOf(order.info);
@@ -158,7 +156,8 @@ async function progress(
   if (state === 'rejected' || (state === 'open' && market.exchangeId === 'hyperliquid')) filled ??= 0;
   if (filled === undefined || filled < 0) uncertain();
   const filledQty = stakeToShares(market, filled, price);
-  if (filledQty > qty + 1e-9) uncertain();
+  const byCost = isMarket && side === 'buy' && ['binance', 'limitless', 'opinion'].includes(market.exchangeId);
+  if (!byCost && filledQty > qty + 1e-9) uncertain();
   const status = statusOf(['partial', 'partially_filled'].includes(state) ? 'open' : state, filledQty, qty);
   if (status === 'unknown' || (status === 'filled' && filledQty <= 0)) uncertain();
   let cost = executedCost(market.exchangeId, order, filled);
@@ -166,15 +165,16 @@ async function progress(
     cost = await costFromTrades(market, client, id, ticker, side, filledQty);
   }
   if (cost === undefined || !Number.isFinite(cost) || (filledQty > 0 && cost <= 0) || cost > filledQty + 1e-9) uncertain();
-  if (side === 'buy' ? cost > price * filledQty + 1e-9 : cost < price * filledQty - 1e-9) uncertain();
+  if (byCost && cost > price * qty + 1e-9) uncertain();
+  if (!isMarket && (side === 'buy' ? cost > price * filledQty + 1e-9 : cost < price * filledQty - 1e-9)) uncertain();
   const fee = recordOf(order.fee);
   const feeNotional = fee.currency === market.currency ? numberOf(fee, 'cost') : undefined;
   return { status, filledQty, filledNotional: cost, venueOrderId: id, feeNotional };
 }
 
-async function submit(client: PredictionExchange, market: LiveMarket, intent: OrderIntent, ticker: string, amount: number, price: number) {
+async function submit(intent: OrderIntent, { client, ticker, amount, price, params }: Awaited<ReturnType<typeof terms>>) {
   try {
-    return await client.createOrder(ticker, 'limit', intent.side, amount, price, orderParams(market.exchangeId, intent.clientOrderId));
+    return await client.createOrder(ticker, intent.type, intent.side, amount, price, params);
   } catch (error) {
     const name = error instanceof Error ? error.name : '';
     if (['InvalidOrder', 'InsufficientFunds', 'OrderNotFillable'].includes(name)) throw executionError('rejected', 'ccxt-prediction-rejected');
@@ -189,7 +189,7 @@ export function predictionOrders(market: LiveMarket): Pick<TradingExecutor, 'pla
   const { has, venue } = market;
   const canQuery = has('fetchOrder') || has('fetchOrders');
   // cancel 的契约没有 ticker。重启后也可用交易所订单号回查，不能把本地编号当上游编号。
-  type Ref = { id: string; ticker: string };
+  type Ref = { id: string; ticker: string; isMarket: boolean };
   const accounts = new Map<string, Map<string, Ref>>();
   function ordersOf(account: TradingAccount) {
     const key = JSON.stringify([account.id, account.connectionId]);
@@ -207,10 +207,12 @@ export function predictionOrders(market: LiveMarket): Pick<TradingExecutor, 'pla
       const spec = await specOf(market, await market.client(account), ticker);
       const stake = market.exchangeId === 'sxbet';
       return {
-        currency: market.currency, entries: [{ type: 'limit', fields: ['price'] }],
+        currency: market.currency, entries: market.orders.entries,
         quantity: { unit: 'share', minQty: stake ? 0 : spec.minQty ?? 0, step: stake ? 0 : spec.stepSize ?? 0, minNotional: spec.minNotional },
         price: { tick: spec.tickSize }, settlement: { days: 0 }, feeds: ['ticker'],
-        hints: stake ? [{ zh: '只支持买入。选择要押注的结果，份数乘限价为 USDC 投入。', en: 'Buy only. Select the outcome to back. Stake in USDC equals shares times limit price.' }] : [],
+        hints: stake ? [{ zh: '只支持买入。份数乘限价或市价参考价为 USDC 投入。', en: 'Buy only. Stake equals shares times the limit or reference price.' }]
+          : ['opinion', 'binance', 'limitless'].includes(market.exchangeId)
+            ? [{ zh: '市价买入按份数乘参考价确定支付金额，实际成交份数可能变化。', en: 'Market buys spend shares times the reference price. Filled shares may vary.' }] : [],
       };
     },
     async previewOrder(intent, account) {
@@ -223,8 +225,11 @@ export function predictionOrders(market: LiveMarket): Pick<TradingExecutor, 'pla
       }
     },
     async place(intent, account) {
-      const { client, ticker, qty, amount, price } = await terms(market, account, intent);
-      const order = await submit(client, market, intent, ticker, amount, price);
+      const request = await terms(market, account, intent);
+      const { client, ticker, qty, price, tif } = request;
+      const isMarket = intent.type === 'market';
+      const immediate = isMarket || tif === 'IOC' || tif === 'FOK';
+      const order = await submit(intent, request);
       const id = stringOf(recordOf(order), 'id');
       if (String(order?.status).toLowerCase() === 'rejected') throw executionError('rejected', 'ccxt-prediction-rejected');
       if (!id) uncertain();
@@ -234,20 +239,24 @@ export function predictionOrders(market: LiveMarket): Pick<TradingExecutor, 'pla
       let view: OrderStatusView | undefined;
       const terminal = ['closed', 'filled', 'canceled', 'cancelled', 'expired'].includes(String(order.status).toLowerCase());
       const missingFill = terminal && (numberOf(order, 'filled') === undefined || (order.status === 'closed' && order.filled === 0));
-      const confirmed = order.status && !missingFill ? order : await query(market, client, id, ticker).catch(() => undefined);
+      const confirm = !order.status || missingFill || (immediate && !terminal);
+      const confirmed = confirm ? await query(market, client, id, ticker).catch(() => undefined) : order;
       if (confirmed) {
         checkIdentity(confirmed, id, ticker, intent.side);
-        view = await progress(market, client, confirmed, id, ticker, intent.side, price, qty).catch(() => undefined);
+        view = await progress(market, client, confirmed, id, ticker, intent.side, price, qty, isMarket).catch(() => undefined);
       }
-      if (!view && !canQuery) uncertain();
+      if (!view && !canQuery) uncertain(id);
       if (view && ['filled', 'canceled', 'expired', 'rejected'].includes(view.status)) {
         ordersOf(account).delete(intent.clientOrderId);
         if (!view.filledQty) throw executionError('rejected', 'ccxt-prediction-not-filled');
         return { ...common, qty: view.filledQty, price: view.filledNotional / view.filledQty,
           notional: view.filledNotional, feeNotional: view.feeNotional, at: market.now() };
       }
-      ordersOf(account).set(intent.clientOrderId, { id, ticker });
+      ordersOf(account).set(intent.clientOrderId, { id, ticker, isMarket });
+      // 即时单的成交尚未证实时只留上游编号查证，不能把未成交部分挂成 GTC。
+      if (immediate) uncertain(id);
       return { ...common, resting: true, type: 'limit', timeInForce: 'GTC', qty, price, createdAt: market.now(),
+        ...(intent.postOnly ? { postOnly: true } : {}),
         filledQty: view?.filledQty ?? 0, filledNotional: view?.filledNotional ?? 0, feeNotional: view?.feeNotional } satisfies RestingOrder;
     },
     ...(canQuery ? {
@@ -264,10 +273,11 @@ export function predictionOrders(market: LiveMarket): Pick<TradingExecutor, 'pla
         try {
           const row = await query(market, client, id, ticker);
           if (!row) uncertain();
-          const view = await progress(market, client, row, id, ticker, order.side, order.price, order.qty);
+          const isMarket = cached?.isMarket ?? (row.type === 'market' || order.type === 'market');
+          const view = await progress(market, client, row, id, ticker, order.side, order.price, order.qty, isMarket);
           if (view.filledQty < order.filledQty || view.filledNotional < (order.filledNotional ?? 0)) uncertain();
           if (view.status !== 'open' && view.status !== 'partial') known.delete(ref);
-          else known.set(ref, { id, ticker });
+          else known.set(ref, { id, ticker, isMarket });
           return view;
         } catch { uncertain(); }
       },

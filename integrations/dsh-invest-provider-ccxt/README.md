@@ -60,7 +60,31 @@ CCXT 4.5.98 的 9 家都支持目录与报价。下表列出另外可用的功�
 | `predictfun` | `API_KEY`、`PRIVATE_KEY`、`WALLET_ADDRESS` | USDT |
 | `sxbet` | `API_KEY`、`PRIVATE_KEY`、`WALLET_ADDRESS` | USDC |
 
-选择具体结果后按份数提交 GTC 限价单，价格在 0 和 1 之间。SX Bet 只接受买入，投入额为份数乘限价。
+选择具体结果后按份数提交限价单或市价单，限价和市价参考价都要在 0 和 1 之间。
+请配合支持 `liveMarketOrder` 的核心版本使用。原有的实盘审批、额度和熔断检查继续生效。
+
+CCXT 4.5.98 的预测市场统一使用 `createOrder`，单独的 `createMarketOrder` 和 `createLimitOrder` 快捷方法标记均为 false。
+插件按各适配器的 `createOrder` 参数声明补齐下表，结合运行时能力生成表单和校验规则。每列首项为默认值。
+
+| 平台 | 限价有效期 | 市价有效期 | 限价只挂单 |
+|---|---|---|---|
+| Binance | GTC | FOK | 否 |
+| Hyperliquid | GTC、IOC | IOC | 是 |
+| Kalshi | GTC、IOC、FOK | IOC、FOK | 否 |
+| Limitless | GTC、IOC | FOK | 是 |
+| Myriad、Polymarket | GTC、IOC、FOK | FOK、IOC | 是 |
+| Opinion | GTC | 平台默认，不传有效期 | 是 |
+| Predict.fun | GTC、FOK | FOK | 是 |
+| SX Bet | GTC、IOC、FOK | IOC、FOK | 否 |
+
+GTC 持续到撤销，IOC 允许部分成交并取消余量，FOK 要求立即全部成交。平台的 FAK 对应 IOC。
+只挂单仅能搭配 GTC。票据没有到期时间字段，因此不开放 GTD。
+Predict.fun 的限价单若在 API 中省略有效期，仍沿用 CCXT 的一小时签名期限。显式选择 GTC 时使用[官方 SDK 的无到期日约定](https://github.com/PredictDotFun/sdk-python/blob/main/src/predict_sdk/order_builder.py#L481)。
+
+- 市价单使用行情参考价估算金额，实际成交按回报或成交明细记账。Kalshi 通过带价格的即时限价单执行，Hyperliquid 使用 CCXT 的滑点设置，均可能无法成交。
+- Binance、Limitless 和 Opinion 的市价买入以份数乘参考价作为支付金额，实际份数可能变化。卖出按份数提交。
+- SX Bet 只接受买入，投入额为份数乘限价或参考价。即时单只返回平台编号时标为待核实，可通过订单同步查证。
+
 撤单、查单和账户查询按平台能力启用。Binance 从订单列表按平台编号查单，现金只统计可用于预测交易的金额。
 Limitless 和 Predict.fun 未声明余额接口，不提供完整资金快照。Limitless 仅查询当前连接跟踪的结果的挂单。
 成交额暂时无法核实时，通过平台订单号继续对账，不重复下单。

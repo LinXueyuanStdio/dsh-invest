@@ -9,6 +9,7 @@ import { createPaperExecutor } from './paper-ledger.ts';
 import { createFullAccessRule, createHumanApprovalRule, type RiskRule } from '../../../src/host/trading/risk.ts';
 import {
   DEFAULT_RISK_LIMITS,
+  parseOrderIntent,
   parseAccount,
   parseExecutorSession,
   type OrderIntent,
@@ -276,6 +277,22 @@ describe('order gate', () => {
       side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
     };
   }
+
+  it('allows only explicit live market capabilities and validates their own time in force', async () => {
+    const liveRun: ExecutorSession = { ...executorSession(), execution: { kind: 'live', accountId: 'a1' } };
+    const executor = {
+      orderTypes: ['limit', 'market'] as const, timeInForces: ['GTC'] as const,
+      liveMarketOrder: { timeInForces: ['FOK'] as const }, place: async () => ({ qty: 0.01, price: 60000, notional: 600 }),
+    };
+    const gate = gateWith(executor);
+    const order = { ...marketIntent(), timeInForce: 'FOK' as const };
+    expect(parseOrderIntent(order)).toMatchObject({ ok: true, value: { timeInForce: 'FOK' } });
+    expect(parseOrderIntent({ ...order, timeInForce: 'GTC' }).ok).toBe(false);
+    const input = { account: { ...account(), mode: 'live' as const }, executorSession: liveRun, config: CONFIG, intent: order };
+    expect(await gate.place({ ...input, intent: { ...order, timeInForce: 'IOC' } })).toMatchObject({ code: 'tif-not-supported' });
+    expect(await gate.place({ ...input, intent: { ...order, notional: 600 } })).toMatchObject({ code: 'market-not-allowed-live' });
+    expect(await gate.place(input)).toMatchObject({ ok: true });
+  });
 
   it('rejects a live market order even when the executor supports market', async () => {
     const liveRun: ExecutorSession = { ...executorSession(), execution: { kind: 'live', accountId: 'a1' } };

@@ -752,6 +752,31 @@ test('recovers pending injections and open orders after attaching a running sess
   expect(recoveredOrders).toEqual([['c1']]);
 });
 
+test('reattaching a live session reconciles unconfirmed orders only with a venue id', async () => {
+  const base = header('exs_live_recover');
+  const executorId = 'live:binance:spot';
+  const live = { ...base, accounts: base.accounts.map(a => ({ ...a, executorId, mode: 'live' as const })) };
+  const recovered: unknown[] = [];
+  const build = () => [{
+    ...fakeExecutor({ recover: async ({ orders }) => { recovered.push(...orders); } }).executor,
+    executorId, account: { ...ACCOUNT, mode: 'live' as const },
+  }];
+  const first = await rig({ build });
+  await first.host.create(live, 'human:lxy');
+  await first.host.close(live.sessionId);
+  const writer = await first.persistence.open(live.sessionId);
+  const seq = (await first.persistence.read(live.sessionId)).at(-1)!.seq;
+  const data = { executorId, accountId: ACCOUNT.accountId, status: 'unknown', mode: 'live', orderType: 'market' };
+  await writer.append([
+    { v: 2, seq: seq + 1, at: NOW, type: 'order/unknown', data: { ...data, clientOrderId: 'c1', venueOrderId: 'v1' } },
+    { v: 2, seq: seq + 2, at: NOW, type: 'order/unknown', data: { ...data, clientOrderId: 'c2' } },
+  ]);
+  await writer.close();
+  const second = await rig({ persistence: first.persistence, build });
+  await second.host.open(live.sessionId);
+  expect(recovered).toEqual([{ clientOrderId: 'c1', venueOrderId: 'v1', orderType: 'market' }]);
+});
+
 test('tick syncs paper open orders through the executor', async () => {
   const synced: string[][] = [];
   let appendEvent: ((event: PendingExecutorEvent) => Promise<void>) | undefined;

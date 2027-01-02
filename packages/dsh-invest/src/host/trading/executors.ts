@@ -122,6 +122,8 @@ export interface TradingExecutor {
   readonly orderTypes?: readonly OrderType[];
   /** 人读的下单类型；缺省回落到 orderTypes。 */
   readonly orderEntryTypes?: readonly OrderEntryType[];
+  /** 实盘普通市价单需单独声明。空列表只接受平台默认有效期，未声明仍禁止。 */
+  readonly liveMarketOrder?: { readonly timeInForces: readonly ('IOC' | 'FOK')[] };
   readonly timeInForces?: readonly TimeInForce[];
   readonly postOnly?: boolean;
   /** 账户页按提供商协议渲染的凭据字段；不声明表示不需要密钥。 */

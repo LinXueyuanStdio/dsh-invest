@@ -10,6 +10,7 @@ import { numberOf, recordOf, stringOf } from './executors.ts';
 import type { PredictionExchange, PredictionMarket } from './prediction.ts';
 import { denied, loadPredictionMarkets, privateRead } from './prediction-client.ts';
 import { predictionOrders } from './prediction-orders.ts';
+import { predictionOrderTypes } from './prediction-order-types.ts';
 import { observeCcxtRequests } from './venue.ts';
 
 type Row = Record<string, unknown>;
@@ -26,6 +27,7 @@ interface Source {
 }
 
 export interface LiveMarket {
+  orders: ReturnType<typeof predictionOrderTypes>;
   venue: string;
   exchangeId: string;
   currency: string;
@@ -192,6 +194,8 @@ export function predictionExecution(source: Source): ExecutionFacet | undefined 
   const { id, exchangeId, paper, label } = source;
   const has = (key: string) => hasFlag(source.metadata.has ?? {}, key);
   if (!has('createOrder')) return paper;
+  const orders = predictionOrderTypes(exchangeId, source.metadata);
+  if (!orders.entries.length) return paper;
   const { info, fields } = liveFields(source);
   if (!fields.length) return paper;
   const store = (factory: CredentialStoreFactory) => ccxtCredentialStore(info.id, fields, factory);
@@ -232,14 +236,14 @@ export function predictionExecution(source: Source): ExecutionFacet | undefined 
       if (mode !== 'live') throw executionError('not-covered', 'ccxt-prediction-live-only');
       const secrets = credentials ?? (scope.credentialStore ? store((options) => scope.credentialStore(options)) : undefined);
       const live: LiveMarket = {
-        venue: id, exchangeId, currency: CURRENCY[exchangeId] ?? 'USDC', has, matches: source.matches,
+        venue: id, exchangeId, currency: CURRENCY[exchangeId] ?? 'USDC', has, matches: source.matches, orders,
         client: clientsFor(source, fields, secrets, scope), now: scope.now,
       };
       return {
         id: liveId, venue: id, mode, modes: [mode], marketType: market, market: 'spot',
         credentialFields: fields, credentials: secrets, accountKind: 'cash', settleCurrency: live.currency,
         supportsLeverage: false, supportsShort: exchangeId === 'kalshi', settlementDays: 0,
-        orderTypes: ['limit'], orderEntryTypes: ['limit'], timeInForces: ['GTC'], postOnly: false,
+        ...orders.caps,
         description: { zh: `${label} 预测市场实盘`, en: `${label} live prediction markets` },
         ...accountMethods(live), ...predictionOrders(live),
       };

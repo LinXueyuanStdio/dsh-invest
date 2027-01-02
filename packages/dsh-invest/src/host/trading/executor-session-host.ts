@@ -800,13 +800,16 @@ export function createExecutorSessionHost(
       totals.set(id, current);
     }
     return Object.values(snapshot.orders)
-      .filter(order => OPEN_ORDER.has(order.status) && belongsTo(order, account))
+      .filter(order => belongsTo(order, account) && (OPEN_ORDER.has(order.status)
+        // 即时委托可能只有平台编号。恢复时按编号查证，不能重发。
+        || (account.mode === 'live' && order.status === 'unknown' && !!order.venueOrderId)))
       .map(order => {
         const total = totals.get(order.clientOrderId);
         const filledQty = Math.max(total?.qty ?? 0, order.filledQty ?? 0);
         const complete = total !== undefined && total.qty === filledQty;
         return {
           clientOrderId: order.clientOrderId,
+          ...(order.orderType === undefined ? {} : { orderType: order.orderType }),
           ...(order.qty === undefined ? {} : { qty: order.qty }),
           ...(order.price === undefined ? {} : { price: order.price }),
           ...(filledQty === 0 && order.filledQty === undefined ? {} : { filledQty }),

@@ -573,7 +573,9 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
       ? value.timeInForce as (typeof TIME_IN_FORCES)[number]
       : undefined;
   if (value.timeInForce !== undefined && timeInForce === undefined) return { ok: false, message: 'intent.timeInForce is invalid' };
-  if (timeInForce !== undefined && !limitLike) return { ok: false, message: 'intent.timeInForce is only valid on limit orders' };
+  if (timeInForce !== undefined && !limitLike && !(entryType === 'market' && (timeInForce === 'IOC' || timeInForce === 'FOK'))) {
+    return { ok: false, message: 'intent.timeInForce is invalid for this order type' };
+  }
   if (value.postOnly !== undefined && typeof value.postOnly !== 'boolean') return { ok: false, message: 'intent.postOnly must be boolean' };
   if (value.postOnly === true && !limitLike) return { ok: false, message: 'intent.postOnly is only valid on limit orders' };
   const leverage = amount(value.leverage);

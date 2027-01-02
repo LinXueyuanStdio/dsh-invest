@@ -153,6 +153,8 @@ export interface ExecutorReceipt {
 /** 恢复时按 clientOrderId 回查的最小订单事实；不重发，只补状态。 */
 export interface RecoveryOrder {
   readonly clientOrderId: string;
+  /** 本地委托类型。平台可能将即时市价单回报为限价单。 */
+  readonly orderType?: string;
   readonly qty?: number;
   readonly price?: number;
   readonly filledQty?: number;

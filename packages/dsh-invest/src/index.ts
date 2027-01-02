@@ -4639,6 +4639,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           const amount = trading.riskNotional;
           return {
             state,
+            liveMarketOrder: trading.orderTypes?.includes('market') ? trading.liveMarketOrder : undefined,
             canonicalTicker: trading.canonicalTicker?.bind(trading),
             snapshot: () => automationSnapshot({ trading, tradingAccount }, handle.id),
             equity: async () => (await trading.snapshot?.(tradingAccount))?.equity,

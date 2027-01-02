@@ -505,6 +505,7 @@ export async function handleTradingRoute(
           orderTypes: executor.orderTypes ?? ['limit'],
           orderEntryTypes: executor.orderEntryTypes ?? executor.orderTypes ?? ['limit'],
           timeInForces: executor.timeInForces ?? ['GTC'],
+          ...(executor.liveMarketOrder && { liveMarketOrder: { timeInForces: executor.liveMarketOrder.timeInForces } }),
           postOnly: executor.postOnly === true,
           ...(executor.market === undefined ? {} : { market: executor.market }),
           ...(executor.timeframe === undefined ? {} : { timeframe: executor.timeframe }),

@@ -21,6 +21,7 @@ import type {
 import { orderEntryTypeOf } from '../../shared/trading/index.ts';
 import { DEFAULT_RISK_RULE_CONFIG } from '../../shared/trading/index.ts';
 import type { ExecutorSessionJournal } from './journal.ts';
+import type { TradingExecutor } from './executors.ts';
 import { aggregateFill, restingOrderOf, type OrderRecord } from './order-state.ts';
 import { evaluateRisk, type RiskInput, type RiskRule, type RiskRuleContext, type RiskVerdict } from './risk.ts';
 
@@ -31,6 +32,7 @@ export interface OrderExecutor {
   readonly orderTypes?: readonly OrderType[];
   /** 人读的下单类型；缺省回落到 orderTypes。 */
   readonly orderEntryTypes?: readonly OrderEntryType[];
+  readonly liveMarketOrder?: TradingExecutor['liveMarketOrder'];
   readonly timeInForces?: readonly TimeInForce[];
   readonly postOnly?: boolean;
 }
@@ -197,8 +199,9 @@ export function createOrderGate(deps: OrderGateDeps) {
       const marketEntry = entryType === 'market' || entryType === 'notional'
         || ((entryType === 'bracket' || entryType === 'oto') && input.intent.type === 'market');
       if (marketEntry) {
-        if (input.executorSession.execution.kind === 'live' || input.account.mode === 'live') {
-          return failure('market-not-allowed-live', 'live accounts only accept limit orders');
+        if ((input.executorSession.execution.kind === 'live' || input.account.mode === 'live')
+          && (entryType !== 'market' || !declaredTypes.includes('market') || !deps.executor.liveMarketOrder)) {
+          return failure('market-not-allowed-live', 'live market orders require explicit executor support');
         }
         if (!entryTypes.includes(entryType)) {
           return entryType === 'market'
@@ -215,7 +218,9 @@ export function createOrderGate(deps: OrderGateDeps) {
         return failure('post-only-requires-limit', 'post-only is only valid on plain limit orders');
       }
       const timeInForce = input.intent.timeInForce;
-      if (timeInForce !== undefined && !(deps.executor.timeInForces ?? ['GTC']).includes(timeInForce)) {
+      const tifs: readonly TimeInForce[] = entryType === 'market'
+        ? deps.executor.liveMarketOrder?.timeInForces ?? [] : deps.executor.timeInForces ?? ['GTC'];
+      if (timeInForce !== undefined && !tifs.includes(timeInForce)) {
         return failure('tif-not-supported', `executor does not advertise ${timeInForce}`);
       }
 
@@ -280,7 +285,7 @@ export function createOrderGate(deps: OrderGateDeps) {
          * 网络层失败不等于交易所拒绝：请求可能已经到了交易所。把它记成 unknown，
          * 保留 clientOrderId，重启/重试时先对账，绝不自动重发。
          */
-        if (/fetch failed|network|timeout|timed out|econn|etimedout|aborted|socket/i.test(message)) {
+        if (closed === 'unknown' || /fetch failed|network|timeout|timed out|econn|etimedout|aborted|socket/i.test(message)) {
           await deps.journal.append('transactions', { type: 'order-unknown', intent: input.intent, error: message });
           unknowns.add(input.intent.clientOrderId);
           return failure('order-unknown', message);

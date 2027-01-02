@@ -302,6 +302,19 @@ it('限制杠杆时不能用起始现金替代远端权益，反向合约用报�
   expect(await check(0.001, 4)).toMatchObject({ reason: 'max-leverage' });
 });
 
+it('explicit live market orders still require approval and obey limits and supported durations', async () => {
+  const base = header('human-approval', [QQQ]);
+  const remote = { ...base, accounts: base.accounts.map(account => ({ ...account, mode: 'live' as const })) };
+  const check = createExecutorRiskGate({
+    sessionOfTarget: () => SESSION, headerOf: () => remote, eventsOf: async () => [],
+    pricingOf: async () => ({ state: 'connected', liveMarketOrder: { timeInForces: ['IOC'] } }),
+  });
+  expect(await check(item({ ...ORDER, timeInForce: 'IOC' }))).toMatchObject({ verdict: 'ask' });
+  expect(await check(item({ ...ORDER, timeInForce: 'FOK' }))).toMatchObject({ verdict: 'deny', reason: 'tif-not-supported' });
+  expect(await check(item({ ...ORDER, qty: 1e6 }))).toMatchObject({ verdict: 'deny' });
+  expect(await check(item({ ...ORDER, type: 'notional', notional: 50 }))).toMatchObject({ reason: 'market-not-allowed-live' });
+});
+
 it.each(['testnet', 'live'] as const)('requires human approval for connected %s strategy writes', async mode => {
   const base = header('human-approval', [QQQ]);
   const remote = { ...base, accounts: base.accounts.map(account => ({ ...account, mode })) };

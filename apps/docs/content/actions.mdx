@@ -13043,6 +13043,17 @@ description: 按功能查询 invest_action 的每个动作、调用示例、参�
           "postOnly": {
             "type": "boolean"
           },
+          "liveMarketOrder": {
+            "type": "object",
+            "properties": {
+              "timeInForces": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "market": {
             "type": "string"
           },

@@ -5,7 +5,7 @@ import type { PredictionExchange } from './prediction.ts';
 type Row = Record<string, unknown>;
 export interface PredictionTrading {
   requiredCredentials?: Row;
-  createOrder(ticker: string, type: 'limit', side: string, amount: number, price: number, params: Row): Promise<Row>;
+  createOrder(ticker: string, type: 'limit' | 'market', side: string, amount: number, price: number, params: Row): Promise<Row>;
   cancelOrder(id: string, ticker?: string): Promise<Row>;
   fetchOrder(id: string, ticker?: string): Promise<Row>;
   fetchOpenOrders(ticker?: string): Promise<Row[]>;

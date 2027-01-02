@@ -674,7 +674,7 @@ invest_action { "name": "executor.submit", "args": {
 | \`binance-order-too-small\`，可数量与名义都够 | 永续 \`exchangeInfo\` **不认** \`?symbol=\`，回整张表且首行是 BTCUSDT；执行器若取首行，所有标的都按 BTC 的 tick/步长/最小名义校验（DOGE 的 0.0775 会被 tick 0.1 取整成 0） | 检查执行器的过滤器是否**按 symbol 匹配那一行**。已修；诊断时先打 \`exchangeInfo\` 看返回是几行 |
 | \`binance-error--4061\` position side 不匹配 | 账户是**双向持仓**，订单必须带 \`positionSide\`，而 \`reduceOnly\` 在双向模式下会被交易所拒 | \`account.update { positionMode: "hedge" }\`；平仓用「反向 + 同一条腿」，不要发 reduceOnly |
 | 杠杆不合法 | 超过该标的适用档位 | 用 data.view_instrument 查询实际档位，账户上的杠杆只是建议值 |
-| \`market-not-allowed-live\` | live 禁止普通市价单和按金额市价单 | 限价单用 \`type: "limit"\` + \`price\`，交易所条件单看执行器能力 |
+| \`market-not-allowed-live\` | 实盘执行器未明确开放普通市价单，或使用了按金额市价单 | 按执行器表单选择订单类型和有效期，限价单用 \`type: "limit"\` + \`price\` |
 | \`order-lot-size\` | A 股/ETF 下单数量不是整手；科创板是 200 股起、1 股递增（\`qty\` 是股数，不是手数） | 改成整手；清仓不足一手才允许零股 |
 | \`t1-not-sellable\` | 当日买入的持仓 T+1 才能卖 | 读 snapshot 的 \`sellableQty\`；今天买的那部分今天不能卖 |
 | \`market-closed\` | 当前不在 09:30–11:30 / 13:00–15:00 或碰上节假日 | 等 \`executor.read_market\` 的 \`session.nextOpenAt\`；限价单可以挂到下一场 |

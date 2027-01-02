@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { EgressPort, InvestHostCtx } from 'dsh-invest';
+import type { EgressPort, ExecutorScope, InvestHostCtx } from 'dsh-invest';
 import { describeVenue } from 'dsh-invest/testing';
 import { loadCcxtNamespace } from '../src/host/discovery.ts';
 import { predictionManifests } from '../src/host/prediction.ts';
@@ -25,6 +25,9 @@ describe('安装的 CCXT 预测市场', () => {
       const execution = manifest.facets.execution!;
       expect(execution.caps.modes).toEqual(manifest.facets.history ? ['paper', 'live'] : ['live']);
       expect(execution.adapter?.executorIds).toContain(`live:${manifest.id}:prediction`);
+      const live = execution.createIn!('live', 'prediction', { now: Date.now } as ExecutorScope);
+      expect(live.orderTypes).toEqual(['limit', 'market']);
+      expect(live.liveMarketOrder).toBeDefined();
       expect(execution.caps.methods).toEqual(expect.arrayContaining(['createOrder', 'cancelOrder', 'fetchPositions']));
       expect(execution.caps.methods.includes('fetchBalance')).toBe(!/\.(predictfun|limitless)$/.test(manifest.id));
       expect(execution.credential.length).toBeGreaterThan(0);
