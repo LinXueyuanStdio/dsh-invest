@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { resolveDshBin } from '../../../packages/dsh-invest/scripts/dsh-bin.mjs';
-import { defaultWorkspace, packPlugin, run, startDsh, stopChild, workspacePatch } from '../../../scripts/e2e/dsh-process.mjs';
+import { defaultWorkspace, packPlugin, run, startDsh, stopChild, welcomeNoticePatch, workspacePatch } from '../../../scripts/e2e/dsh-process.mjs';
 import { startMockTushare } from '../../fixtures/mock-tushare.mjs';
 import { dshHome } from '../../support/env.ts';
 import { clickThroughGates, dismissHostGates } from '../../support/gates.ts';
@@ -74,7 +74,7 @@ for (const scenario of cases) {
         if (!fresh) {
           run(resolveDshBin(), ['plugin', '--profile', 'web', 'add', tarballs[step]], { env });
         }
-        await writeFile(join(profile, 'cordis.patch.yml'), workspacePatch(documents) + '\n');
+        await writeFile(join(profile, 'cordis.patch.yml'), `${workspacePatch(documents)}\n${welcomeNoticePatch()}\n`);
         const installed = (await readdir(join(profile, 'node_modules'))).filter(name => name.startsWith('dsh-invest'));
         expect(installed.sort()).toEqual(plugins.slice(0, step + 1));
         if (stage !== 'tushare') await expect(readdir(chartsDir)).rejects.toMatchObject({ code: 'ENOENT' });

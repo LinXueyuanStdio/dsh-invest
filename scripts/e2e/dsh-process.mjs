@@ -77,6 +77,16 @@ export function workspacePatch(documentsDir) {
   return `- id: workspace-controller\n  config:\n    documentsDirectory: ${JSON.stringify(documentsDir)}\n    documentsLookupTimeoutMs: 10000`;
 }
 
+/**
+ * 宿主预览说明的确认版本（宿主 ui-settings-models 的 WELCOME_NOTICE_VERSION）。
+ *
+ * 写进隔离 profile 的 cordis.patch.yml 后首启不再弹说明。点击「继续」要求宿主
+ * 当场保存配置，Windows runner 偶发保存失败，弹窗会一直挡住导航。
+ */
+export function welcomeNoticePatch() {
+  return `- id: ui-settings-general\n  config:\n    welcomeNoticeVersion: '2026-09-28.1'`;
+}
+
 export async function packPlugin(cwd, destination, env) {
   const { name, version } = JSON.parse(await readFile(join(cwd, 'package.json'), 'utf8'));
   run('pnpm', ['pack', '--pack-destination', destination], { cwd, env, stdio: ['ignore', 'ignore', 'inherit'] });

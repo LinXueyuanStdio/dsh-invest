@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { resolveDshBin } from '../../../packages/dsh-invest/scripts/dsh-bin.mjs';
-import { defaultWorkspace, run, startDsh, stopChild, workspacePatch } from '../../../scripts/e2e/dsh-process.mjs';
+import { defaultWorkspace, run, startDsh, stopChild, welcomeNoticePatch, workspacePatch } from '../../../scripts/e2e/dsh-process.mjs';
 import { dshHome } from '../../support/env.ts';
 import { clickThroughGates, dismissHostGates, passModalGates } from '../../support/gates.ts';
 import { suppressOnboarding } from '../../support/onboarding.ts';
@@ -37,7 +37,7 @@ test('安装 dsh-invest-app-industry-chain 后能打开产业链并保留世界'
     add(chain + '@0.1.1');
     expect(await version(chain)).toBe('0.1.1');
     expect.soft(await version(world).catch(() => undefined), '安装产业链后世界仍在').toBe('0.1.5');
-    await writeFile(join(profile, 'cordis.patch.yml'), workspacePatch(documents) + '\n');
+    await writeFile(join(profile, 'cordis.patch.yml'), `${workspacePatch(documents)}\n${welcomeNoticePatch()}\n`);
     const server = startDsh({ dshHome: home, workspace, env });
     try {
       await suppressOnboarding(page);

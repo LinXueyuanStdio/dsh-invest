@@ -14,7 +14,7 @@
  */
 
 import { resolveDshBin } from '../../packages/dsh-invest/scripts/dsh-bin.mjs';
-import { run, startDsh, stopChild, workspacePatch, defaultWorkspace } from './dsh-process.mjs';
+import { run, startDsh, stopChild, welcomeNoticePatch, workspacePatch, defaultWorkspace } from './dsh-process.mjs';
 import { access, mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -81,7 +81,7 @@ async function main() {
     await mkdir(workspace, { recursive: true });
     run(bin, ['plugin', '--profile', 'web', 'add', CORE_DIR, BINANCE_DIR, CCXT_DIR], { env });
     env.DSH_INVEST_CCXT_MODULE = join(ROOT, 'e2e', 'fixtures', 'mock-ccxt.mjs');
-    await writeFile(join(home, 'profiles', 'web', 'cordis.patch.yml'), workspacePatch(documents) + '\n', 'utf8');
+    await writeFile(join(home, 'profiles', 'web', 'cordis.patch.yml'), `${workspacePatch(documents)}\n${welcomeNoticePatch()}\n`, 'utf8');
 
     if (proxy.url) {
       const dir = join(workspace, '.dsh', 'invest');

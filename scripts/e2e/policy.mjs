@@ -28,6 +28,7 @@ allow(['01-ths', '02-research', '03-period-returns'].map(name => 'integrations/d
 allow(['packages/home/10-scene-second-sources'], '同花顺官方涨停池需要 API Key', 'HITHINK_FINANCE_API_KEY', '可选凭据');
 allow(['packages/executor-session/09-exchange-key'],
   'set DSH_E2E_BINANCE_KEY_FILE to a Binance credentials json', 'DSH_E2E_BINANCE_KEY_FILE', '可选凭据');
+allow(['docs/25-starters'], '先生成并构建三个示例包，再单独运行此文件', 'DSH_E2E_STARTERS_LOADED');
 
 function classify({ file, title, skipReason, attempts, errors }, env) {
   if (!attempts) return '未执行';

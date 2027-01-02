@@ -24,7 +24,7 @@ import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveDshBin } from '../../packages/dsh-invest/scripts/dsh-bin.mjs';
-import { defaultWorkspace, launchCommand, packPlugin, run, startDsh, stopChild, workspacePatch } from './dsh-process.mjs';
+  import { defaultWorkspace, launchCommand, packPlugin, run, startDsh, stopChild, welcomeNoticePatch, workspacePatch } from './dsh-process.mjs';
 import { loadLocalEnv } from './local-env.mjs';
 import { cacheMode, SUITES } from './suites.mjs';
 import { attachMarketCache } from './market-cache.mjs';
@@ -666,7 +666,7 @@ async function main() {
       console.info(`[e2e] 装出来的核心版本：${installed.version}`);
     }
     // 覆盖 workspace-controller 的默认 Documents 位置；patch 替换整行 config。
-    const patchRows = [workspacePatch(documentsDir)];
+    const patchRows = [workspacePatch(documentsDir), welcomeNoticePatch()];
     if (!coreOnly && !marketIsolated) patchRows.push(
       ...(process.env.DSH_E2E_VIBEN_BASE_URL === undefined || process.env.DSH_E2E_VIBEN_BASE_URL === ''
         ? []
