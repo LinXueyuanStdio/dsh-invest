@@ -8,7 +8,7 @@
  */
 
 import type { LocalizedText } from 'dsh-invest';
-import { RANKING_CATEGORIES } from '../../shared/rankings.ts';
+import { RANKING_CATEGORIES, rankingSeedOf } from '../../shared/rankings.ts';
 import { asRecord } from '../services.ts';
 import type { HomeRankingView } from '../../shared/rankings.ts';
 import type {
@@ -88,9 +88,9 @@ function datasetOf(value: unknown): HomeRankingView['dataset'] | undefined {
   return { id, ...(params === null ? {} : { params }) };
 }
 
-function rowOf(value: unknown): RankingEntry['row'] | undefined {
+function rowOf(value: unknown, builtinIdPath?: string): RankingEntry['row'] | undefined {
   const record = asRecord(value);
-  const idPath = textOf(record?.['idPath']);
+  const idPath = builtinIdPath ?? textOf(record?.['idPath']);
   const namePath = textOf(record?.['namePath']);
   if (idPath === undefined || namePath === undefined) return undefined;
   const codePath = textOf(record?.['codePath']);
@@ -114,21 +114,23 @@ function specOf(value: unknown): RankingEntry | undefined {
   const record = asRecord(value);
   if (record === null) return undefined;
   const id = textOf(record['id']);
+  if (id === undefined) return undefined;
+  const seed = rankingSeedOf(id);
   const label = labelOf(record['label']);
   const category = textOf(record['category']);
   const params = asRecord(record['params']);
-  const row = rowOf(record['row']);
+  const row = rowOf(record['row'], seed?.idPath);
   const columns = columnsOf(record['columns']);
-  if (id === undefined || label === undefined || category === undefined
+  if (label === undefined || category === undefined
     || row === undefined || columns === undefined) return undefined;
   const categoryLabel = labelOf(record['categoryLabel']);
   const categoryOrder = numberOf(record['categoryOrder']);
-  const itemsPath = textOf(record['itemsPath']);
+  const itemsPath = seed?.itemsPath ?? textOf(record['itemsPath']);
   const order = numberOf(record['order']);
   const sort = sortOf(record['sort']);
   const revealSize = numberOf(record['revealSize']);
   const unavailablePath = textOf(record['unavailablePath']);
-  const section = textOf(record['section']);
+  const section = seed && unavailablePath ? seed.itemsPath : textOf(record['section']);
   const scene = textOf(record['scene']);
   const normalize = typeof record['normalize'] === 'function'
     ? record['normalize'] as NonNullable<RankingEntry['normalize']>

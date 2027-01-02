@@ -8,15 +8,15 @@
  */
 
 import { aShareInstrumentOf, cryptoInstrumentOf } from '../instrument-link.ts';
-import type { RankingEntry, RankingPanelComponent, RankingPanelProps } from './types.ts';
+import type { BuiltinRankingEntry, RankingPanelComponent, RankingPanelProps } from './types.ts';
 
 /** 一条内置榜。 */
 export interface HomeRankingBuiltin {
-  readonly entry: RankingEntry;
+  readonly entry: BuiltinRankingEntry;
   readonly component: RankingPanelComponent;
 }
 
-function panelFor(entry: RankingEntry): RankingPanelComponent {
+function panelFor(entry: BuiltinRankingEntry): RankingPanelComponent {
   return Object.assign(
     (props: RankingPanelProps) => props.renderDefault(),
     { ranking: entry },
@@ -33,14 +33,12 @@ function textAt(row: Readonly<Record<string, unknown>>, key: string): string | u
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
 }
 
-const THS_HOT: RankingEntry = {
+const THS_HOT: BuiltinRankingEntry = {
   id: 'dsh-invest-home:ths-hot',
   label: { zh: '人气', en: 'Popular' },
   order: 10,
   category: 'a-share',
-  itemsPath: 'items',
   row: {
-    idPath: 'ticker',
     namePath: 'name',
     codePath: 'ticker',
     subtitlePath: 'reason',
@@ -70,15 +68,13 @@ const FUTURES: readonly { id: string; label: { zh: string; en: string }; order: 
   { id: 'dsh-invest-home:futures-ine', label: { zh: '能源中心', en: 'INE' }, order: 40 },
 ];
 
-function futuresEntry(one: (typeof FUTURES)[number]): RankingEntry {
+function futuresEntry(one: (typeof FUTURES)[number]): BuiltinRankingEntry {
   return {
     id: one.id,
     label: one.label,
     order: one.order,
     category: 'futures',
-    itemsPath: 'rows',
     row: {
-      idPath: 'symbol',
       namePath: 'symbol',
       codePath: 'product',
       subtitlePath: 'deliveryMonth',
@@ -105,13 +101,12 @@ function futuresEntry(one: (typeof FUTURES)[number]): RankingEntry {
   };
 }
 
-const CRYPTO_MARKET_CAP: RankingEntry = {
+const CRYPTO_MARKET_CAP: BuiltinRankingEntry = {
   id: 'dsh-invest-home:crypto-market-cap',
   label: { zh: '市值', en: 'Market cap' },
   order: 10,
   category: 'crypto',
-  itemsPath: 'rows',
-  row: { idPath: 'id', namePath: 'name', codePath: 'symbol' },
+  row: { namePath: 'name', codePath: 'symbol' },
   columns: [
     { key: 'price', label: { zh: '价格', en: 'Price' }, path: 'price', kind: 'price', decimals: 2 },
     { key: 'changePct24h', label: { zh: '24h', en: '24h' }, path: 'changePct24h', kind: 'percent', tone: 'change' },
@@ -126,14 +121,14 @@ const CRYPTO_MARKET_CAP: RankingEntry = {
   },
 };
 
-const CRYPTO_GAINERS: RankingEntry = {
+const CRYPTO_GAINERS: BuiltinRankingEntry = {
   ...CRYPTO_MARKET_CAP,
   id: 'dsh-invest-home:crypto-gainers',
   label: { zh: '涨幅', en: 'Gainers' },
   order: 20,
 };
 
-const CRYPTO_VOLUME: RankingEntry = {
+const CRYPTO_VOLUME: BuiltinRankingEntry = {
   ...CRYPTO_MARKET_CAP,
   id: 'dsh-invest-home:crypto-volume',
   label: { zh: '成交额', en: 'Turnover' },

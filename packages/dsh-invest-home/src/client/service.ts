@@ -30,6 +30,7 @@ export type { HomeSurface, HomeTab } from './slots.ts';
 
 /** 榜单的纯类型契约(描述符、列、行、面板 props)。只 type 导出。 */
 export type {
+  BuiltinRankingEntry,
   RankingColumn,
   RankingEntry,
   RankingFeedState,

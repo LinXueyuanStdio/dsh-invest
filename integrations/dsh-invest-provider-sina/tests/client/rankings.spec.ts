@@ -5,14 +5,14 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import type { RankingEntry } from 'dsh-invest-home/client/service';
+import type { BuiltinRankingEntry } from 'dsh-invest-home/client/service';
 import { RANKING_IDS, registerRankings } from '../../src/client/rankings.ts';
 
 const SLOT = 'dsh-invest-home.rankings';
 
 interface Registered {
   readonly spec: Record<string, unknown>;
-  readonly component: { readonly ranking?: RankingEntry };
+  readonly component: { readonly ranking?: BuiltinRankingEntry };
 }
 
 function makeSlots(): { readonly entries: Registered[]; readonly slots: {
@@ -46,7 +46,10 @@ describe('新浪可转债榜单', () => {
     expect(convertibles.map((entry) => entry.component.ranking?.category)).toEqual([
       'convertible', 'convertible', 'convertible',
     ]);
-    expect(convertibles.map((entry) => entry.component.ranking?.itemsPath)).toEqual(['rows', 'rows', 'rows']);
+    for (const { component } of rankings) {
+      expect(component.ranking).not.toHaveProperty('itemsPath');
+      expect(component.ranking?.row).not.toHaveProperty('idPath');
+    }
   });
 
   it('转债行点击映射到东财 stock venue + market:bond', () => {

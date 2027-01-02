@@ -10,7 +10,7 @@
 import type {
   HomeRankingsSlotName,
   RankingColumn,
-  RankingEntry,
+  BuiltinRankingEntry,
   RankingPanelComponent,
   RankingPanelProps,
 } from 'dsh-invest-home/client/service';
@@ -20,11 +20,11 @@ import { instrumentTargetOf } from '../shared/descriptor.ts';
 const HOME_RANKINGS_SLOT: HomeRankingsSlotName = 'dsh-invest-home.rankings';
 
 interface RankingRegistration {
-  readonly entry: RankingEntry;
+  readonly entry: BuiltinRankingEntry;
   readonly component: RankingPanelComponent;
 }
 
-function panelFor(entry: RankingEntry): RankingPanelComponent {
+function panelFor(entry: BuiltinRankingEntry): RankingPanelComponent {
   return Object.assign(
     (props: RankingPanelProps) => props.renderDefault(),
     { ranking: entry },
@@ -114,24 +114,22 @@ function boardInstrument(row: Readonly<Record<string, unknown>>) {
   };
 }
 
-const A_SHARE_GAINERS: RankingEntry = {
+const A_SHARE_GAINERS: BuiltinRankingEntry = {
   id: 'eastmoney:a-share-gainers',
   label: { zh: '涨幅', en: 'Gainers' },
   order: 20,
   category: 'a-share',
-  itemsPath: 'rows',
-  row: { idPath: 'ticker', namePath: 'name', codePath: 'ticker' },
+  row: { namePath: 'name', codePath: 'ticker' },
   columns: [price(), change(), money('turnover', '成交额', 'Turnover')],
   instrumentOf: aShareInstrument,
 };
 
-const A_SHARE_MAIN_INFLOW: RankingEntry = {
+const A_SHARE_MAIN_INFLOW: BuiltinRankingEntry = {
   id: 'eastmoney:a-share-main-inflow',
   label: { zh: '主力净流入', en: 'Main inflow' },
   order: 30,
   category: 'a-share',
-  itemsPath: 'rows',
-  row: { idPath: 'ticker', namePath: 'name', codePath: 'ticker' },
+  row: { namePath: 'name', codePath: 'ticker' },
   columns: [
     money('mainNet', '主力净额', 'Main net', 'primary'),
     { key: 'mainPct', label: { zh: '净占比', en: 'Net %' }, path: 'mainPct', kind: 'percent', tone: 'change', tier: 'secondary' },
@@ -143,15 +141,13 @@ const A_SHARE_MAIN_INFLOW: RankingEntry = {
   instrumentOf: aShareInstrument,
 };
 
-const A_SHARE_LOSERS: RankingEntry = {
+const A_SHARE_LOSERS: BuiltinRankingEntry = {
   id: 'eastmoney:a-share-losers',
   label: { zh: '跌幅', en: 'Losers' },
   order: 30,
   category: 'a-share',
-  itemsPath: 'losers',
   unavailablePath: 'unavailable',
-  section: 'losers',
-  row: { idPath: 'ticker', namePath: 'name', codePath: 'ticker' },
+  row: { namePath: 'name', codePath: 'ticker' },
   columns: [
     price(),
     change(),
@@ -161,15 +157,13 @@ const A_SHARE_LOSERS: RankingEntry = {
   instrumentOf: aShareInstrument,
 };
 
-const A_SHARE_NET_OUTFLOW: RankingEntry = {
+const A_SHARE_NET_OUTFLOW: BuiltinRankingEntry = {
   id: 'eastmoney:a-share-net-outflow',
   label: { zh: '主力净流出', en: 'Net outflow' },
   order: 50,
   category: 'a-share',
-  itemsPath: 'netOutflow',
   unavailablePath: 'unavailable',
-  section: 'netOutflow',
-  row: { idPath: 'ticker', namePath: 'name', codePath: 'ticker' },
+  row: { namePath: 'name', codePath: 'ticker' },
   columns: [
     money('netInflow', '主力净额', 'Main net'),
     { key: 'netAmount', label: { zh: '净额', en: 'Net' }, path: 'netAmount', kind: 'money', tone: 'change', tier: 'secondary' },
@@ -178,13 +172,12 @@ const A_SHARE_NET_OUTFLOW: RankingEntry = {
   instrumentOf: aShareInstrument,
 };
 
-const A_SHARE_LIMIT_UP: RankingEntry = {
+const A_SHARE_LIMIT_UP: BuiltinRankingEntry = {
   id: 'eastmoney:a-share-limit-up',
   label: { zh: '涨停', en: 'Limit up' },
   order: 40,
   category: 'a-share',
-  itemsPath: 'rows',
-  row: { idPath: 'ticker', namePath: 'name', codePath: 'ticker', subtitlePath: 'reason' },
+  row: { namePath: 'name', codePath: 'ticker', subtitlePath: 'reason' },
   columns: [
     change(),
     integer('streak', '连板', 'Streak', 'secondary'),
@@ -193,13 +186,12 @@ const A_SHARE_LIMIT_UP: RankingEntry = {
   instrumentOf: aShareInstrument,
 };
 
-const A_SHARE_LHB: RankingEntry = {
+const A_SHARE_LHB: BuiltinRankingEntry = {
   id: 'eastmoney:a-share-lhb',
   label: { zh: '龙虎榜', en: 'Billboard' },
   order: 50,
   category: 'a-share',
-  itemsPath: 'rows',
-  row: { idPath: 'ticker', namePath: 'name', codePath: 'ticker', subtitlePath: 'reason' },
+  row: { namePath: 'name', codePath: 'ticker', subtitlePath: 'reason' },
   columns: [
     money('netBuy', '净买入', 'Net buy', 'primary'),
     change('secondary'),
@@ -207,83 +199,74 @@ const A_SHARE_LHB: RankingEntry = {
   instrumentOf: aShareInstrument,
 };
 
-const SECTOR_GAINERS: RankingEntry = {
+const SECTOR_GAINERS: BuiltinRankingEntry = {
   id: 'eastmoney:sector-gainers',
   label: { zh: '涨幅', en: 'Gainers' },
   order: 10,
   category: 'sector',
-  itemsPath: 'rows',
-  row: { idPath: 'code', namePath: 'name', codePath: 'code', subtitlePath: 'leader' },
+  row: { namePath: 'name', codePath: 'code', subtitlePath: 'leader' },
   columns: [change(), money('inflow', '主力净流入', 'Main inflow')],
   instrumentOf: boardInstrument,
 };
 
-const SECTOR_INDUSTRY: RankingEntry = {
+const SECTOR_INDUSTRY: BuiltinRankingEntry = {
   id: 'eastmoney:sector-industry',
   label: { zh: '行业热点', en: 'Industry' },
   order: 20,
   category: 'sector',
-  itemsPath: 'industry',
-  row: { idPath: 'code', namePath: 'name', codePath: 'code' },
+  row: { namePath: 'name', codePath: 'code' },
   columns: [change(), price()],
   unavailablePath: 'unavailable',
-  section: 'industry',
   instrumentOf: boardInstrument,
 };
 
-const SECTOR_CONCEPT: RankingEntry = {
+const SECTOR_CONCEPT: BuiltinRankingEntry = {
   id: 'eastmoney:sector-concept',
   label: { zh: '概念热点', en: 'Concepts' },
   order: 30,
   category: 'sector',
-  itemsPath: 'concept',
-  row: { idPath: 'code', namePath: 'name', codePath: 'code' },
+  row: { namePath: 'name', codePath: 'code' },
   columns: [change(), price()],
   unavailablePath: 'unavailable',
-  section: 'concept',
   instrumentOf: boardInstrument,
 };
 
-const SECTOR_FLOW: RankingEntry = {
+const SECTOR_FLOW: BuiltinRankingEntry = {
   id: 'eastmoney:sector-flow',
   label: { zh: '主力资金', en: 'Main funds' },
   order: 40,
   category: 'sector',
-  itemsPath: 'rows',
-  row: { idPath: 'code', namePath: 'name', codePath: 'code', subtitlePath: 'leader' },
+  row: { namePath: 'name', codePath: 'code', subtitlePath: 'leader' },
   columns: [money('mainNet', '主力净额', 'Main net'), change('secondary')],
   instrumentOf: boardInstrument,
 };
 
-const ETF_AMOUNT: RankingEntry = {
+const ETF_AMOUNT: BuiltinRankingEntry = {
   id: 'eastmoney:etf-amount',
   label: { zh: '成交额', en: 'Turnover' },
   order: 10,
   category: 'etf',
-  itemsPath: 'rows',
-  row: { idPath: 'code', namePath: 'name', codePath: 'code' },
+  row: { namePath: 'name', codePath: 'code' },
   columns: [price(3), change(), money('amount', '成交额', 'Turnover')],
   instrumentOf: etfInstrument,
 };
 
-const ETF_GAINERS: RankingEntry = {
+const ETF_GAINERS: BuiltinRankingEntry = {
   id: 'eastmoney:etf-gainers',
   label: { zh: '涨幅', en: 'Gainers' },
   order: 20,
   category: 'etf',
-  itemsPath: 'rows',
-  row: { idPath: 'code', namePath: 'name', codePath: 'code' },
+  row: { namePath: 'name', codePath: 'code' },
   columns: [price(3), change(), money('amount', '成交额', 'Turnover')],
   instrumentOf: etfInstrument,
 };
 
-const ETF_LOSERS: RankingEntry = {
+const ETF_LOSERS: BuiltinRankingEntry = {
   id: 'eastmoney:etf-losers',
   label: { zh: '跌幅', en: 'Losers' },
   order: 30,
   category: 'etf',
-  itemsPath: 'rows',
-  row: { idPath: 'code', namePath: 'name', codePath: 'code' },
+  row: { namePath: 'name', codePath: 'code' },
   columns: [price(3), change(), money('amount', '成交额', 'Turnover')],
   instrumentOf: etfInstrument,
 };
@@ -295,13 +278,12 @@ const INDEX_NAMES: Readonly<Record<string, string>> = {
   star50: '科创50',
 };
 
-const INDEX_QUOTES: RankingEntry = {
+const INDEX_QUOTES: BuiltinRankingEntry = {
   id: 'eastmoney:index-quotes',
   label: { zh: '指数', en: 'Indices' },
   order: 10,
   category: 'index',
-  itemsPath: 'quotes',
-  row: { idPath: 'id', namePath: 'name', codePath: 'ticker' },
+  row: { namePath: 'name', codePath: 'ticker' },
   columns: [price(), change(), money('amount', '成交额', 'Turnover')],
   normalize: (row) => {
     const id = typeof row['id'] === 'string' ? row['id'] : '';
@@ -315,24 +297,21 @@ function overseasEntry(input: {
   label: { zh: string; en: string };
   order: number;
   category: 'hk' | 'us';
-  section: 'gainers' | 'losers';
-  instrumentOf: RankingEntry['instrumentOf'];
-}): RankingEntry {
+  instrumentOf: BuiltinRankingEntry['instrumentOf'];
+}): BuiltinRankingEntry {
   return {
     id: input.id,
     label: input.label,
     order: input.order,
     category: input.category,
-    itemsPath: input.section,
-    row: { idPath: 'code', namePath: 'name', codePath: 'code' },
+    row: { namePath: 'name', codePath: 'code' },
     columns: [price(), change()],
     unavailablePath: 'unavailable',
-    section: input.section,
     ...(input.instrumentOf === undefined ? {} : { instrumentOf: input.instrumentOf }),
   };
 }
 
-const ENTRIES: readonly RankingEntry[] = [
+const ENTRIES: readonly BuiltinRankingEntry[] = [
   A_SHARE_GAINERS,
   A_SHARE_MAIN_INFLOW,
   A_SHARE_LOSERS,
@@ -348,19 +327,19 @@ const ENTRIES: readonly RankingEntry[] = [
   ETF_LOSERS,
   overseasEntry({
     id: 'eastmoney:hk-gainers', label: { zh: '涨幅', en: 'Gainers' }, order: 10,
-    category: 'hk', section: 'gainers', instrumentOf: hkInstrument,
+    category: 'hk', instrumentOf: hkInstrument,
   }),
   overseasEntry({
     id: 'eastmoney:hk-losers', label: { zh: '跌幅', en: 'Losers' }, order: 20,
-    category: 'hk', section: 'losers', instrumentOf: hkInstrument,
+    category: 'hk', instrumentOf: hkInstrument,
   }),
   overseasEntry({
     id: 'eastmoney:us-gainers', label: { zh: '涨幅', en: 'Gainers' }, order: 10,
-    category: 'us', section: 'gainers', instrumentOf: usInstrument,
+    category: 'us', instrumentOf: usInstrument,
   }),
   overseasEntry({
     id: 'eastmoney:us-losers', label: { zh: '跌幅', en: 'Losers' }, order: 20,
-    category: 'us', section: 'losers', instrumentOf: usInstrument,
+    category: 'us', instrumentOf: usInstrument,
   }),
   INDEX_QUOTES,
 ];

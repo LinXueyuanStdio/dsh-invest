@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement, type ReactElement } from 'react';
 import type { DatasetEvent, InvestDataApi } from 'dsh-invest/client/service';
 import { RankingPanel } from '../../../src/client/rankings/panel.tsx';
-import { homeRankingBuiltins } from '../../../src/client/rankings/builtin.ts';
+import { builtinRanking } from './fixtures.ts';
 import type { RankingEntry, RankingPanelComponent, RankingPanelProps } from '../../../src/client/rankings/types.ts';
 import { DICT_ZH } from '../../../src/client/i18nZh.ts';
 import type { HomeRankingView } from '../../../src/shared/rankings.ts';
@@ -140,7 +140,7 @@ describe('榜单面板', () => {
   });
 
   it('人气榜从旧快照到实时帧，缺名称和价格也能点击打开行情', async () => {
-    const hot = homeRankingBuiltins().find(one => one.entry.id === 'dsh-invest-home:ths-hot')!;
+    const hot = builtinRanking('dsh-invest-home:ths-hot');
     const fake = makeData({
       peekScene: () => ({ data: { items: [{ ticker: '601360', rank: 1 }] }, asOf: 1, stale: true }),
     });

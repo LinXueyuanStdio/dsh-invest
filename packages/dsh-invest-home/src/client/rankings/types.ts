@@ -45,7 +45,7 @@ export interface RankingColumn {
   readonly tone?: 'change';
 }
 
-/** 一条榜。 */
+/** 已解析的榜单。自定义榜在注册时自行提供行路径。 */
 export interface RankingEntry {
   /** `<plugin>:<local>`；同 id 由 slot priority 遮蔽。 */
   readonly id: string;
@@ -80,6 +80,13 @@ export interface RankingEntry {
   readonly target?: HomeCardTarget;
 }
 
+/** 内置榜只注册展示逻辑。读取席位时由共享目录补齐行路径和分组。 */
+export type BuiltinRankingEntry = Omit<RankingEntry, 'row' | 'itemsPath' | 'section'> & {
+  readonly row: Omit<RankingEntry['row'], 'idPath'> & { readonly idPath?: never };
+  readonly itemsPath?: never;
+  readonly section?: never;
+};
+
 /** 数据态。 */
 export type RankingFeedState =
   | { readonly status: 'loading' }
@@ -107,5 +114,5 @@ export interface RankingPanelProps {
 
 /** 注册到席位上的组件：描述符是组件属性，不是 slot options。 */
 export type RankingPanelComponent = ((props: RankingPanelProps) => ReactElement) & {
-  readonly ranking: RankingEntry;
+  readonly ranking: RankingEntry | BuiltinRankingEntry;
 };

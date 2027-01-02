@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import type { RankingEntry } from 'dsh-invest-home/client/service';
+import type { BuiltinRankingEntry } from 'dsh-invest-home/client/service';
 import { apply } from '../../src/client/index.tsx';
 import { RANKING_IDS } from '../../src/client/rankings.ts';
 
@@ -13,7 +13,7 @@ const SLOT = 'dsh-invest-home.rankings';
 
 interface Registered {
   readonly spec: Record<string, unknown>;
-  readonly component: { readonly ranking?: RankingEntry };
+  readonly component: { readonly ranking?: BuiltinRankingEntry };
 }
 
 function register(): { readonly entries: Registered[]; readonly ctx: unknown } {
@@ -40,7 +40,7 @@ function register(): { readonly entries: Registered[]; readonly ctx: unknown } {
   return { entries, ctx };
 }
 
-function rankingOf(entries: readonly Registered[], id: string): RankingEntry | undefined {
+function rankingOf(entries: readonly Registered[], id: string): BuiltinRankingEntry | undefined {
   return entries.find((entry) => entry.spec['id'] === id)?.component.ranking;
 }
 
@@ -56,23 +56,19 @@ describe('东财榜单注册', () => {
     ]));
   });
 
-  it('榜单的分类与行路径', () => {
+  it('榜单提供分类和失败标记，行路径交给首页共享目录', () => {
     const { entries, ctx } = register();
     apply(ctx as never);
-    expect(rankingOf(entries, 'eastmoney:a-share-gainers')).toMatchObject({
-      category: 'a-share',
-      itemsPath: 'rows',
-    });
-    expect(rankingOf(entries, 'eastmoney:etf-amount')).toMatchObject({
-      category: 'etf', itemsPath: 'rows',
-    });
-    expect(rankingOf(entries, 'eastmoney:sector-industry')).toMatchObject({
-      section: 'industry',
-      unavailablePath: 'unavailable',
-    });
-    for (const id of ['eastmoney:a-share-losers', 'eastmoney:a-share-net-outflow']) {
-      const entry = rankingOf(entries, id)!;
-      expect(entry).toMatchObject({ section: entry.itemsPath, unavailablePath: 'unavailable' });
+    for (const id of RANKING_IDS) {
+      const ranking = rankingOf(entries, id)!;
+      expect(ranking).not.toHaveProperty('itemsPath');
+      expect(ranking.row).not.toHaveProperty('idPath');
+      expect(ranking).not.toHaveProperty('section');
+    }
+    expect(rankingOf(entries, 'eastmoney:a-share-gainers')?.category).toBe('a-share');
+    expect(rankingOf(entries, 'eastmoney:etf-amount')?.category).toBe('etf');
+    for (const id of ['eastmoney:sector-industry', 'eastmoney:a-share-losers', 'eastmoney:a-share-net-outflow']) {
+      expect(rankingOf(entries, id)?.unavailablePath).toBe('unavailable');
     }
   });
 

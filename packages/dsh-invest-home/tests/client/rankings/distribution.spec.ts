@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { distributionOf } from '../../../src/client/rankings/distribution.tsx';
 import { formatRankingValue } from '../../../src/client/rankings/format.ts';
 import { rowsOf } from '../../../src/client/rankings/rows.ts';
-import { homeRankingBuiltins } from '../../../src/client/rankings/builtin.ts';
+import { builtinRanking } from './fixtures.ts';
 
 const column = { key: 'rank', path: 'rank', label: { zh: '名次变化', en: 'Rank change' }, kind: 'delta' } as const;
 it('保留负数、最大值及重复值，忽略缺失值并按榜内样本计算中位数', () => {
@@ -14,7 +14,7 @@ it('保留负数、最大值及重复值，忽略缺失值并按榜内样本计�
   expect(distributionOf(rows.slice(0, 4), column)).toBeUndefined();
 });
 it('热榜保留热度与概念标签', () => {
-  const { entry } = homeRankingBuiltins().find(b => b.entry.id === 'dsh-invest-home:ths-hot')!;
+  const { entry } = builtinRanking('dsh-invest-home:ths-hot');
   const rows = rowsOf({ items: [{ ticker: '002086', name: '东方海洋', heat: 102, tag: '持续上榜', concepts: ['预制菜'] }] }, entry);
   expect(rows?.[0]?.subtitle).toBe('持续上榜 · 预制菜');
   expect(rows?.[0]?.values.heat).toBe(102);

@@ -11,7 +11,7 @@ import { convertibleExchangeOf } from 'dsh-invest/identity';
 import type {
   HomeRankingsSlotName,
   RankingColumn,
-  RankingEntry,
+  BuiltinRankingEntry,
   RankingPanelComponent,
   RankingPanelProps,
 } from 'dsh-invest-home/client/service';
@@ -25,11 +25,11 @@ interface SlotsLike {
 }
 
 interface RankingRegistration {
-  readonly entry: RankingEntry;
+  readonly entry: BuiltinRankingEntry;
   readonly component: RankingPanelComponent;
 }
 
-function panelFor(entry: RankingEntry): RankingPanelComponent {
+function panelFor(entry: BuiltinRankingEntry): RankingPanelComponent {
   return Object.assign(
     (props: RankingPanelProps) => props.renderDefault(),
     { ranking: entry },
@@ -78,14 +78,13 @@ function instrumentFor(row: Readonly<Record<string, unknown>>) {
   };
 }
 
-function entry(id: string, zh: string, en: string, order: number): RankingEntry {
+function entry(id: string, zh: string, en: string, order: number): BuiltinRankingEntry {
   return {
     id,
     label: { zh, en },
     order,
     category: 'convertible',
-    itemsPath: 'rows',
-    row: { idPath: 'code', namePath: 'name', codePath: 'code' },
+    row: { namePath: 'name', codePath: 'code' },
     columns: [PRICE, CHANGE, AMOUNT],
     instrumentOf: instrumentFor,
   };
@@ -120,14 +119,13 @@ function quoteEntry(
   zh: string,
   en: string,
   names: Readonly<Record<string, string>>,
-): RankingEntry {
+): BuiltinRankingEntry {
   return {
     id,
     label: { zh, en },
     order: 10,
     category,
-    itemsPath: 'quotes',
-    row: { idPath: 'id', namePath: 'name', codePath: 'id' },
+    row: { namePath: 'name', codePath: 'id' },
     columns: [PRICE, CHANGE],
     normalize: (row) => {
       const code = typeof row['id'] === 'string' ? row['id'] : '';
@@ -136,7 +134,7 @@ function quoteEntry(
   };
 }
 
-const ENTRIES: readonly RankingEntry[] = [
+const ENTRIES: readonly BuiltinRankingEntry[] = [
   entry('sina:convertible-gainers', '涨幅', 'Gainers', 10),
   entry('sina:convertible-amount', '成交额', 'Turnover', 20),
   entry('sina:convertible-losers', '跌幅', 'Losers', 30),
