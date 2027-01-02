@@ -334,7 +334,7 @@ async function pinnedUpstreamFailure(
 for (const one of HOME_CASES) {
   test(`US-20 第二源出数：${one.scene} ← ${one.source}`, async ({ page }, testInfo) => {
     test.skip(one.source === 'ths:api-limit-up' && !process.env.HITHINK_FINANCE_API_KEY?.trim(), '同花顺官方涨停池需要 API Key');
-    test.setTimeout(300_000);
+    test.setTimeout(420_000);
     const headers = await pageHeaders(page);
     const candidates = await candidatesOf(page.request, one.scene, headers);
     test.skip(!candidates.includes(one.source), `这个部署没有候选 ${one.source}`);
@@ -412,7 +412,7 @@ for (const one of HOME_CASES) {
       try {
         await expect.poll(() => watched.saw(one.source), {
           // 海外/东财榜单第一帧偶发很慢（同一次运行的下一轮通常 10s 内到）；给它更长的到达窗口。
-          timeout: 180_000,
+          timeout: 240_000,
           message: `页面没有通过场景读到钉住的 ${one.source}（订阅帧 source）`,
         }).toBe(true);
       } catch (error) {
