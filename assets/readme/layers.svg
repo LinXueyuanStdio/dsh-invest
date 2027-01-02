@@ -1,1 +1,130 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="660" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', 'Noto Sans SC', sans-serif" viewBox="0 0 1200 660"><title>dsh-invest 的分层：DSH 宿主、核心的 host / client 两个半、子插件</title><desc>宿主提供右侧栏与 invest_action；核心的 host 半管路由、行情、执行器与工作区文件，client 半管窗口、图表与工作台；同仓库的三个子插件通过 ctx.invest 服务面接入。</desc><defs><marker id="arrow" markerHeight="7" markerWidth="7" orient="auto-start-reverse" refX="8" refY="5" viewBox="0 0 10 10"><path fill="#4d6bfe" d="M0 0 L10 5 L0 10 z"/></marker><marker id="arrow-mint" markerHeight="7" markerWidth="7" orient="auto-start-reverse" refX="8" refY="5" viewBox="0 0 10 10"><path fill="#0b8a5f" d="M0 0 L10 5 L0 10 z"/></marker></defs><rect width="1200" height="660" fill="#f7f9fc" rx="24" ry="24"/><g id="host-band"><text x="64" y="64" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="18" letter-spacing="1.2">01 · DSH 宿主</text><rect width="312" height="56" x="64" y="82" fill="#fff" stroke="#dbe3ef" rx="10"/><text x="88" y="117" fill="#1f2a44" font-size="22">右侧栏 slots</text><rect width="312" height="56" x="392" y="82" fill="#fff" stroke="#dbe3ef" rx="10"/><text x="416" y="117" fill="#1f2a44" font-size="22">会话 · 工作区</text><rect width="416" height="56" x="720" y="82" fill="#fff" stroke="#dbe3ef" rx="10"/><text x="744" y="117" fill="#1f2a44" font-size="22">invest_action（agent 的工具）</text></g><g id="host-to-core"><path stroke="#0b8a5f" stroke-width="1.5" marker-end="url(#arrow-mint)" d="M220 138 V178"/><text x="238" y="164" fill="#6b7c96" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="18">界面席位</text><path stroke="#4d6bfe" stroke-width="1.5" marker-end="url(#arrow)" d="M928 138 V178"/><text x="946" y="164" fill="#6b7c96" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="18">动作</text></g><g id="core"><rect width="1072" height="250" x="64" y="186" fill="#fff" stroke="#dbe3ef" rx="16"/><text x="88" y="222" fill="#0b1220" font-size="26" font-weight="600"><tspan fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="18" font-weight="400">02 · </tspan>dsh-invest 核心 <tspan fill="#6b7a94" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="18" font-weight="400"> MIT</tspan></text><text x="1112" y="222" fill="#6b7c96" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="18" text-anchor="end">两个半 · 一份产物</text><path stroke="#dbe3ef" stroke-width="1" d="M600 240 V414"/><text x="88" y="264" fill="#0b8a5f" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="18" letter-spacing="1">HOST 半 · NODE 进程</text><g fill="#33415c" font-size="20"><circle cx="94" cy="296" r="3" fill="#4d6bfe"/><text x="110" y="302">HTTP 路由 · 仅 loopback</text><circle cx="94" cy="332" r="3" fill="#4d6bfe"/><text x="110" y="338">行情 HostFeed + parquet</text><circle cx="94" cy="368" r="3" fill="#4d6bfe"/><text x="110" y="374">执行器 paper / testnet / live</text><circle cx="94" cy="404" r="3" fill="#4d6bfe"/><text x="110" y="410">文件 · 原子写 · 密钥 0600</text></g><text x="624" y="264" fill="#0b8a5f" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="18" letter-spacing="1">CLIENT 半 · 浏览器</text><g fill="#33415c" font-size="20"><circle cx="630" cy="296" r="3" fill="#0b8a5f"/><text x="646" y="302">窗口管理器 · 容器查询</text><circle cx="630" cy="332" r="3" fill="#0b8a5f"/><text x="646" y="338">Vela 图表 + Pine 指标</text><circle cx="630" cy="368" r="3" fill="#0b8a5f"/><text x="646" y="374">自选 / 策略 / Executor Session 页</text><circle cx="886" cy="296" r="3" fill="#0b8a5f"/><text x="902" y="302">插件宿主 ctx.invest</text><circle cx="886" cy="332" r="3" fill="#0b8a5f"/><text x="902" y="338">动作面板 · 展示面</text><circle cx="886" cy="368" r="3" fill="#0b8a5f"/><text x="902" y="374">断点跟随侧栏宽度</text></g></g><g id="core-to-plugins"><path stroke="#0b8a5f" stroke-width="1.5" marker-end="url(#arrow-mint)" d="M600 436 V476"/><text x="620" y="462" fill="#6b7c96" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="18">ctx.invest 服务面</text></g><g id="plugins-band"><text x="64" y="508" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="18" letter-spacing="1.2">03 · 子插件（3 个 · 同仓库）</text><rect width="330" height="56" x="64" y="524" fill="#fff" stroke="#dbe3ef" rx="10"/><text x="86" y="558" fill="#1f2a44" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="18">dsh-invest-watchlist</text><rect width="300" height="56" x="414" y="524" fill="#fff" stroke="#dbe3ef" rx="10"/><text x="436" y="558" fill="#1f2a44" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="18">dsh-invest-pine</text><rect width="402" height="56" x="734" y="524" fill="#fff" stroke="#dbe3ef" rx="10"/><text x="756" y="558" fill="#1f2a44" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="18">dsh-invest-provider-tencent</text><text x="64" y="614" fill="#78879e" font-size="18">回测已是核心的宿主动作；canvas / board / dashboard / ai-trader 计划中，都建在服务面上。</text><text x="64" y="642" fill="#78879e" font-size="18">许可证边界：MIT 核心从不打包 AGPL 的 pine；两者只通过 investScriptEngines 服务面连接。</text></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 696" width="1160" height="696"
+     role="img" aria-labelledby="title desc"
+     font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif">
+  <title id="title">dsh-invest 插件架构 · Plugin architecture</title>
+  <desc id="desc">核心在 DSH 中挂载工作台并注册 invest_action。浏览器订阅场景，宿主选源并执行回测与交易。页面、脚本引擎和供应商通过各自的接口注册。
+    The core mounts the workbench in DSH and registers invest_action. The browser subscribes to scenes. The host selects sources and handles backtesting and trading. Apps, script engines and providers register independently.</desc>
+  <defs>
+    <linearGradient id="paper" x2="0" y2="1">
+      <stop stop-color="#f7faff"/>
+      <stop offset="1" stop-color="#ebf1fa"/>
+    </linearGradient>
+    <linearGradient id="navy" x2="1" y2="0">
+      <stop stop-color="#14274c"/>
+      <stop offset="1" stop-color="#243e6c"/>
+    </linearGradient>
+    <style>
+      .heading { font-size: 25px; font-weight: 650 }
+      .label { font-size: 22px; font-weight: 500 }
+      .en { font-size: 20px; fill: #51627c }
+      .code { font: 19px ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace }
+      .icon { fill: none; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round }
+    </style>
+  </defs>
+  <rect width="1160" height="696" rx="24" fill="url(#paper)"/>
+
+  <g id="dsh" fill="#fff">
+    <rect x="32" y="28" width="1096" height="104" rx="16" fill="url(#navy)"/>
+    <path d="M306 52v56 M580 52v56 M854 52v56" stroke="#52678c"/>
+    <g text-anchor="middle">
+      <text x="169" y="74" class="heading">DSH 宿主</text>
+      <g class="label">
+        <text x="443" y="74">侧栏与全页</text>
+        <text x="717" y="74">会话与工作区</text>
+        <text x="991" y="74">工具注册</text>
+      </g>
+      <g fill="#c8dcff" font-size="20">
+        <text x="169" y="104">DeepSeek Harness</text>
+        <text x="443" y="104">Sidebar &amp; full page</text>
+        <text x="717" y="104">Sessions &amp; workspaces</text>
+        <text x="991" y="104">Agent tools</text>
+      </g>
+    </g>
+  </g>
+
+  <g id="dsh-interfaces" class="code">
+    <path d="M306 132v56 M854 132v56" stroke="#8199bc" stroke-width="2"/>
+    <text x="320" y="166" fill="#324fa9">slots</text>
+    <text x="868" y="166" fill="#106d61">invest_action</text>
+  </g>
+
+  <g id="core" fill="#152746">
+    <rect x="32" y="188" width="1096" height="288" rx="18" fill="#fff" stroke="#b9cbe7" stroke-width="2"/>
+    <g transform="translate(57 203) scale(1.22)" class="icon">
+      <path d="M6 20.5 16 26 26 20.5" stroke="#60b2ff"/>
+      <path d="M6 16 16 21.5 26 16" stroke="#316afa"/>
+      <path fill="#254cda" fill-rule="evenodd" d="M5 11.5 16 5.5 27 11.5 16 17.5Z M12 11.5 16 9.3 20 11.5 16 13.7Z"/>
+    </g>
+    <text x="108" y="232" font-size="28" font-weight="700">dsh-invest 核心 <tspan fill="#506585" font-weight="500">Core · MIT</tspan></text>
+    <g stroke="#7285a2" class="icon" transform="translate(860 223)">
+      <path d="M0 -5h30l-6 -6 M30 5H0l6 6"/>
+    </g>
+    <text x="1100" y="230" text-anchor="end" class="en">HTTP · WebSocket</text>
+
+    <g id="client">
+      <rect x="50" y="256" width="521" height="202" rx="12" fill="#eff4ff"/>
+      <g transform="translate(77 281)" stroke="#3157ce" class="icon">
+        <rect width="28" height="23" rx="4"/>
+        <path d="M0 7h28 M9 7v16"/>
+      </g>
+      <text x="119" y="302" class="heading" fill="#284cbe">浏览器端 · Client</text>
+      <g class="label">
+        <text x="76" y="349">导航与窗口</text>
+        <text x="76" y="390">场景订阅</text>
+        <text x="76" y="431">Vela 图表与策略页</text>
+      </g>
+      <g class="en" text-anchor="end">
+        <text x="544" y="349">Navigation &amp; windows</text>
+        <text x="544" y="390">Scene subscriptions</text>
+        <text x="544" y="431">Vela charts &amp; strategy page</text>
+      </g>
+    </g>
+    <g id="host">
+      <rect x="589" y="256" width="521" height="202" rx="12" fill="#e9f8f4"/>
+      <g transform="translate(616 280)" stroke="#0a7965" class="icon">
+        <rect width="28" height="10" rx="3"/>
+        <rect y="15" width="28" height="10" rx="3"/>
+        <path d="M6 5h2 M6 20h2"/>
+      </g>
+      <text x="658" y="302" class="heading" fill="#096955">宿主端 · Host (Node.js)</text>
+      <g class="label">
+        <text x="615" y="349">动作注册与调用</text>
+        <text x="615" y="390">选源与行情湖</text>
+        <text x="615" y="431">回测与交易执行</text>
+      </g>
+      <g class="en" text-anchor="end">
+        <text x="1083" y="349">Action registry &amp; dispatch</text>
+        <text x="1083" y="390">Source selection &amp; data lake</text>
+        <text x="1083" y="431">Backtests, paper &amp; live trading</text>
+      </g>
+    </g>
+  </g>
+
+  <g id="plugin-registration" fill="#607ca5">
+    <path d="M208 486v36 M580 486v36 M952 486v36" stroke="#607ca5" stroke-width="2"/>
+    <path d="M201 489l7 -11 7 11Z M573 489l7 -11 7 11Z M945 489l7 -11 7 11Z"/>
+  </g>
+  <g id="plugin-examples" text-anchor="middle" fill="#152746">
+    <g fill="#fff" stroke="#c5d3e8" stroke-width="1.5">
+      <rect x="32" y="522" width="352" height="146" rx="14"/>
+      <rect x="404" y="522" width="352" height="146" rx="14"/>
+      <rect x="776" y="522" width="352" height="146" rx="14"/>
+    </g>
+    <g class="heading">
+      <text x="208" y="563">页面与应用 · Apps</text>
+      <text x="580" y="563">脚本引擎 · Script engine</text>
+      <text x="952" y="563">数据与交易 · Providers</text>
+    </g>
+    <g class="en">
+      <text x="208" y="598">Markets · Watchlist · World</text>
+      <text x="580" y="598">dsh-invest-pine · AGPL-3.0-only</text>
+      <text x="952" y="598">Tencent · Longbridge · Binance</text>
+    </g>
+    <path d="M52 615h312 M424 615h312 M796 615h312" stroke="#dce5f3"/>
+    <g class="code" fill="#3454a3">
+      <text x="208" y="648">ctx.invest.nav.register</text>
+      <text x="580" y="648">investScriptEngines</text>
+      <text x="952" y="648">ctx.invest.provideVenues</text>
+    </g>
+  </g>
+</svg>

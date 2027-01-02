@@ -575,19 +575,22 @@ dsh plugin --profile web add dsh-invest-app-world
 - **Compare countries.** View twelve indicators and annual trends in a country profile. Compare up to three countries side by side and check their observation years.
 - **Continue in chat.** Ask DSH to show a country, indicator and year, or start a research prompt from the current view. Use `world.focus` with `compare` to compare countries.
 
-## 🏗️ Architecture: a small core, everything else registers in
+## 🏗️ Core and plugin architecture
 
 <p align="center">
-  <img src="./assets/readme/layers.svg" width="100%"
-       alt="Layer diagram: the DSH host provides the sidebar and actions; the core splits into a host half and a client half; sub-plugins attach through the service surface">
+  <a href="./assets/readme/layers.svg">
+    <img src="./assets/readme/layers.svg" width="100%"
+         alt="DSH provides UI slots, sessions and tool registration. The dsh-invest browser client manages the workbench and scene subscriptions. The host selects sources, runs backtests and handles trading. Apps, the Pine engine and providers register as peer plugins.">
+  </a>
 </p>
 
-The core owns data, windows and the trading host. Home, Markets, Watchlist, Assets, Pine, the indicator library and every data source are plugins. A new market is a new provider package, not a core change.
+[`dsh-invest-workbench`](./apps/dsh-invest-workbench) bundles the [core](./packages/dsh-invest) with pages, the [Pine engine](./packages/dsh-invest-pine), the indicator library, scheduled tasks and built-in data providers. The separately installed [World](./apps/dsh-invest-app-world) and [Chain](./apps/dsh-invest-app-industry-chain) apps use the same `ctx.invest.nav.register` API as the built-in Markets and Watchlist pages.
+
+On the Markets page, for example, the browser subscribes to a scene and the host selects a source. [Provider plugins](./integrations) handle each vendor’s market data and trading APIs. The core registers the `invest_action` tool for DSH chat. The [CLI](./apps/dsh-invest-cli) and [MCP server](./apps/dsh-invest-mcp) can call the same host actions.
 
 - **Strategy and executor apart**: one strategy runs as backtest, paper or live without knowing which.
 - **The file is the authority**: charts, watchlists and strategies are plain files; backup and migration are file copies.
 - **Live adds "outcome unknown"**: treat it as a first-class state, reconcile continuously, persist before dispatch.
-- **Source selection on the host**: clients subscribe to a scene, so swapping a source needs no UI change.
 
 ## 🗂️ Where your data lives
 

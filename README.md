@@ -569,19 +569,22 @@ dsh plugin --profile web add dsh-invest-app-world
 - 在档案里查看十二项发展指标和年度趋势，最多可**并排比较三个国家**。不同国家的最新数据可能来自不同年份。
 - 在对话中指定国家、指标和年份，或从当前视图**生成 AI 研究提示**。用 `world.focus` 定位国家，传 `compare` 对比多个国家。
 
-## 🏗️ 架构：核心很小，能力都是注册进来的
+## 🏗️ 核心与插件架构
 
 <p align="center">
-  <img src="./assets/readme/layers.svg" width="100%"
-       alt="分层图：DSH 宿主提供侧栏与动作；核心分 host 半与 client 半；子插件通过服务面接入">
+  <a href="./assets/readme/layers.svg">
+    <img src="./assets/readme/layers.svg" width="100%"
+         alt="DSH 提供界面、会话和工具接口。dsh-invest 浏览器端管理工作台和场景订阅，宿主端负责选源、回测和交易。页面、Pine 引擎和数据源作为平级插件接入核心。">
+  </a>
 </p>
 
-核心管数据、窗口和交易宿主；首页、行情、自选、资产、Pine、指标库与每个数据源都是插件。换一个市场，就是加一个 provider 包，不改核心。
+[`dsh-invest-workbench`](./apps/dsh-invest-workbench) 将[核心](./packages/dsh-invest)与页面、[Pine 引擎](./packages/dsh-invest-pine)、指标库、自动化任务和内置数据源一起安装。单独安装的[世界](./apps/dsh-invest-app-world)和[产业链](./apps/dsh-invest-app-industry-chain)与内置的行情、自选页一样，都通过 `ctx.invest.nav.register` 加入工作台。
+
+以行情页为例，浏览器订阅场景，宿主选择数据源。[供应商插件](./integrations)负责对接各家的行情和交易接口。DSH 对话通过核心注册的 `invest_action` 调用动作，[CLI](./apps/dsh-invest-cli) 和 [MCP 服务](./apps/dsh-invest-mcp) 也能调用同一批宿主动作。
 
 - **策略与执行器分开**：同一份策略跑回测、模拟盘、实盘，策略不知道自己在哪种执行里。
 - **文件是权威**：图表、自选、策略都是普通文件，备份与迁移就是拷文件。
 - **实盘多一个「结果未知」**：把未知当一等状态，持续对账，发单前先落盘。
-- **选源在宿主**：客户端只订阅场景，换源不用改界面。
 
 ## 🗂️ 你的数据在哪
 
