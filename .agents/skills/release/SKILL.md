@@ -73,11 +73,13 @@ node scripts/release.mjs publish --channel "$channel" --dry-run
 
 ## 4. 执行发布
 
-**正式上传 latest 前必须通过 GitHub Actions 全量 E2E（含单包）。** Release 自动调用同一提交的 [E2E 工作流](../../../.github/workflows/e2e.yml)，运行 Linux、macOS、Windows 全部套件和打包安装验证。核对 plan 的平台、套件与跳过清单。缺凭据导致缺套件、空矩阵、失败或取消都要先解决。演练和 next 不触发这轮检查。
+**正式上传 latest 前必须通过 GitHub Actions 全量 E2E（含单包）。** Release 自动调用同一提交的 [E2E 工作流](../../../.github/workflows/e2e.yml)，运行 Linux、macOS、Windows 全部套件和打包安装验证。核对 plan 的平台、套件与跳过清单。缺凭据导致缺套件、空矩阵、失败或非预期取消都要先解决；只有完整跑完的一轮能作为验收。演练和 next 不触发这轮检查。
 
 核对各 job 摘要里的非预期跳过和重试后通过，两项都必须为零。公开服务受限、凭据失效、失败后跳过都要先处理。允许的前置条件见 [E2E 跳过规则](../../../scripts/e2e/policy.mjs)。
 
 若在本机上传 latest、晋升到 latest，或目标 tag 仍使用旧版 Release 工作流，先对待发布的确切提交手动触发 E2E，使用 `-f suites=all -f platforms=all -f require_full=true`，不传 grep 或 real_ccxt 过滤条件。旧工作流不支持 require_full 时省略该参数，逐项核对跳过与重试。核对 headSha、完整矩阵及成功结论后再继续。
+
+**修 E2E 失败时别反复重发 Release。** Release 调用的矩阵 job 以 `github.workflow`（即 `Release`）和 ref 作并发键，同一 ref 上再次触发 Release 会取消上一轮还在跑的 E2E，只剩一串取消记录。让当轮 E2E 跑完（`fail-fast: false`），一次收齐所有失败再统一修；需要边改边验证时可以额外手动触发 [E2E 工作流](../../../.github/workflows/e2e.yml)，用 `suites` / `platforms` / `grep` 只跑要修的套件 —— 手动运行属于 `E2E` 并发键，不会取消 Release 里的 E2E。同一 ref 上别重复触发同一「套件 × 平台」的手动运行（它们会互相取消）。局部运行只证明对应范围，失败全部修完、提交后再重新发起一次完整验收。
 
 优先使用手动触发的 **Release** 工作流。推送 tag 不会自动发版。latest 在 Actions 的 “Use workflow from” 选准确 tag，CLI 用 `--ref "$tag"`。单填 `tag` 输入框不会改变 checkout 的提交。next 选目标 ref，例如 main。
 
@@ -111,6 +113,7 @@ node scripts/release.mjs promote --from dist/npm/next --only "$pkg" --dry-run
 | npm 401 / 403 | 本机用 `npm whoami --registry=https://registry.npmjs.org` 检查身份，CI 单独检查 secret、有效期与包写权限。不要输出 token 或复制配置到日志 |
 | npm 已有版本，镜像缺包 | 查看同步步骤，针对原目录重试 `sync-mirror`，不为镜像延迟重复发布 |
 | workflow 失败 | `gh run view <run-id> --log-failed` 定位具体步骤。区分上传、镜像和 GitHub Release 创建失败，按已成功的步骤恢复 |
+| Release 的 E2E 被取消 | 同一 ref 上重发 Release 会经并发键取消在跑的 E2E。别为修失败反复重发：等当轮跑完统一修，局部验证用额外的手动 E2E，修完再完整跑一轮 |
 
 如果 npm 已接受上传但镜像同步超时，先查 registry，再从原目录补同步和缺失的 GitHub Release。重新构建同版本可能得到不同字节。刚发布时若清单可见但 tarball 仍返回 404，短暂等待后有限次重试，仍失败则记录包名、版本和失败步骤。
 
