@@ -32,7 +32,6 @@ for (const venue of ['polymarket', 'kalshi', 'fortytwo']) {
     await expect(tabs.getByTestId('instrument-detail-tab-core:depth')).toHaveCount(venue === 'fortytwo' ? 0 : 1);
     const body = scroll.locator(':scope > [data-testid="instrument-detail-body"]');
     const facts = body.getByTestId('stock-detail-section-facts');
-    await expect(facts).toContainText(venue === 'fortytwo' ? /USDT/ : /\d%/);
     await expect(detail.locator(':scope > header').getByTestId('instrument-detail-identity')).toContainText(question!);
     await expect(scroll.locator(':scope > .dsh-invest-instrument-quote strong').first()).toContainText(/\d/);
 
@@ -45,6 +44,8 @@ for (const venue of ['polymarket', 'kalshi', 'fortytwo']) {
     expect(Array.isArray(result.data.bars)).toBe(true);
     // Kalshi 新挂的合约可能只有买卖报价。仅当历史接口成功且确实没有成交时才接受空态。
     const empty = venue === 'kalshi' && result.data.bars.length === 0;
+    // 无成交的新合约 facts 只有买卖报价（$）；有成交时仍要求出现百分比。
+    await expect(facts).toContainText(venue === 'fortytwo' ? /USDT/ : empty ? /\d%|\$\d/ : /\d%/);
     const chart = detail.getByTestId('instrument-detail-chart').first();
     await expect(chart).toHaveAttribute('data-status', empty ? 'empty' : 'ready');
     const prediction = body.getByTestId('prediction-panel');

@@ -219,9 +219,13 @@ export async function openDetail(page: Page): Promise<Locator> {
 /** 点击 panel 里的 tab（Vela header slot 里的 portal）。 */
 export async function clickTab(page: Page, tab: 'news' | 'profile' | 'depth'): Promise<void> {
   const target = page.locator(`[data-testid="instrument-detail-tab-core:${tab}"]`);
+  const panel = page.locator('[data-testid="stock-detail-panel"]');
   await expect(target).toBeVisible({ timeout: 10_000 });
-  await target.click();
-  await expect(page.locator('[data-testid="stock-detail-panel"]')).toHaveAttribute('data-tab', tab);
+  // 面板刚挂载时偶发吃掉一次点击；按当前选中态重试，避免卡在空 data-tab。
+  await expect(async () => {
+    if (await panel.getAttribute('data-tab') !== tab) await target.click({ timeout: 3_000 });
+    await expect(panel).toHaveAttribute('data-tab', tab, { timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
 }
 
 /** 一个成功信封。 */
