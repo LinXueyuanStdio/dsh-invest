@@ -659,8 +659,11 @@ test.describe('执行会话触屏布局', () => {
     })).toBe(true);
     await expect(ticket.locator('[data-ticket-instrument-picker]')).toBeInViewport();
     await shell.screenshot({ path: testInfo.outputPath('session-ticket-short.png') });
-    await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
-    await expect(ticket.locator('[data-ticket-submit]')).toBeInViewport({ ratio: 0.99 });
+    // 摘要和底部控件可能晚一帧撑开滚动高度；每轮滚到底再确认提交按钮完整入视口。
+    await expect(async () => {
+      await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await expect(ticket.locator('[data-ticket-submit]')).toBeInViewport({ ratio: 0.99, timeout: 3_000 });
+    }).toPass({ timeout: 30_000, intervals: [400, 800] });
     await expect(qty).toHaveValue('100');
     await shell.screenshot({ path: testInfo.outputPath('session-ticket-short-summary.png') });
     await dock.locator('[data-dock-fold]').tap();
