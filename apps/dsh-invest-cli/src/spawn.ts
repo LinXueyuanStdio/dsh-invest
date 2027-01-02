@@ -50,7 +50,7 @@ export interface SpawnHostOptions {
   workspace: string;
   startTimeoutMs: number;
   env?: NodeJS.ProcessEnv;
-  /** 覆盖 `dsh` 可执行文件。测试用假脚本；生产从 PATH 找。 */
+  /** 覆盖 `dsh` 可执行文件或指定 Node 入口脚本，默认从 PATH 找。 */
   bin?: string;
   /**
    * `--keep`：宿主不随 CLI 退出，所以它的 stdout/stderr 必须离开管道。
@@ -94,7 +94,10 @@ export async function spawnHost(options: SpawnHostOptions): Promise<SpawnedHost>
   const keep = options.keep === true;
   const log = keep ? openKeptLog(env) : undefined;
 
-  const child = spawn(bin, [options.profile, '--no-open', '--port', '0'], {
+  // Windows 不识别 shebang，直接启动 Node，保留端点记录依赖的宿主 pid。
+  const script = /\.[cm]?js$/iu.test(bin);
+  const args = [options.profile, '--no-open', '--port', '0'];
+  const child = spawn(script ? process.execPath : bin, script ? [bin, ...args] : args, {
     env,
     // unref 只让 CLI 能退出。保留宿主还要离开启动终端的进程组，否则关终端会一起收到 SIGHUP。
     detached: keep,

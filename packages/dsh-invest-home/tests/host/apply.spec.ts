@@ -174,7 +174,7 @@ function host(options: {
     };
   }
 
-  return {
+  const instance: Host = {
     ctx,
     provided,
     datasets,
@@ -186,6 +186,8 @@ function host(options: {
       for (const fiber of fibers.splice(0)) fiber.dispose();
     },
   };
+  hosts.push(instance);
+  return instance;
 }
 
 /** 响应替身:健康面/写路由的断言要看状态、头与 body。 */
@@ -246,6 +248,7 @@ async function callRoute(
   return { handled, res, json: res.body === '' ? {} : JSON.parse(res.body) as Record<string, unknown> };
 }
 
+const hosts: Host[] = [];
 let dir = '';
 
 beforeEach(() => {
@@ -253,6 +256,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const instance of hosts.splice(0)) instance.cleanup();
   rmSync(dir, { recursive: true, force: true });
 });
 

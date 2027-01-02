@@ -32,7 +32,7 @@ async function scratch(): Promise<string> {
 /** 造一个可执行的假 dsh，脚本体原样落盘。 */
 async function fakeDsh(body: string): Promise<{ dir: string; bin: string }> {
   const dir = await scratch();
-  const bin = join(dir, 'dsh');
+  const bin = join(dir, process.platform === 'win32' ? 'dsh.cjs' : 'dsh');
   await writeFile(bin, body, { mode: 0o755 });
   return { dir, bin };
 }
@@ -73,10 +73,8 @@ setInterval(() => {}, 1000);
 `;
 
 it('起子进程、把 profile/workspace 传下去、等端点记录；stop() 用 SIGTERM 收掉它', async () => {
-  const dir = await scratch();
+  const { dir, bin } = await fakeDsh(COOPERATIVE);
   const argsFile = join(dir, 'argv.json');
-  const bin = join(dir, 'dsh');
-  await writeFile(bin, COOPERATIVE, { mode: 0o755 });
 
   const host = await startHost({
     profile: 'web',
