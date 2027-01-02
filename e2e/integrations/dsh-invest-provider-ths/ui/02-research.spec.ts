@@ -99,13 +99,17 @@ test('首页资讯打开专题、分类快讯和正文，滚动加载历史', as
   await expect(article).toHaveCount(0);
   const items = feed.locator('li');
   await expect.poll(async () => {
-    await items.last().scrollIntoViewIfNeeded();
+    // 历史分页由列表后的「更多」按钮进入视口触发，末行可见时按钮仍可能在屏外。
+    await feed.locator('.dsh-invest-home-news-more').evaluateAll(nodes => {
+      nodes[0]?.scrollIntoView({ block: 'center' });
+    });
     return items.count();
   }, { timeout }).toBeGreaterThan(20);
   await news.locator('[data-news-channel="hk"]').click();
   await expect(first).toBeVisible({ timeout });
-  await feed.locator('header button').click();
-  await expect(feed.locator('header button')).toBeEnabled({ timeout });
+  const refresh = feed.getByRole('button', { name: /^(刷新|Refresh)$/ });
+  await refresh.click();
+  await expect(refresh).toBeEnabled({ timeout });
 });
 
 test('基金从经理资料进入业绩、持仓报告和财务数据', async ({ page }, info) => {

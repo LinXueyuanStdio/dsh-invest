@@ -3,12 +3,9 @@
  * 运行的目录。两者都是公开行情、可删可重建；`invest/` 下的设置、自选、日志、
  * 凭据仍留在临时 HOME，不跨次复用。
  *
- * 湖根里的 `_state`（Intent / 结算 / attempt）不能对所有套件共享：管理页的
- * 「安装行」（`/lake/installations`）和执行器行都从 Intent 投影出来，05 的
- * 上游预算也读它记的 attempt，所以 download 与 executor-session 套件（以及
- * 没指定 DSH_E2E_PATH 的全量本地运行）必须复用它；但历史 Intent 会让后台继续
- * 下载（AVAX 1m 等），占满出站队列并干扰别处故事。其余套件只共享数据与索引，
- * `_state` 在临时 HOME 里新建。
+ * 台账的缺段会被旧分片填平，下载预算也可能因命中缓存而读不到新请求。
+ * 这两类故事用独立 lake。其余下载和执行会话故事可以复用完整的湖。
+ * 其他套件只共享数据与索引，避免历史 Intent 继续占用出站队列。
  *
  * 默认 `<repo>/.tmp/e2e-cache`；`DSH_E2E_CACHE_DIR` 换位置（CI 指向 actions/cache
  * 的路径），`DSH_E2E_NO_CACHE=1` 关掉，回到干净机器判据。
@@ -71,7 +68,7 @@ async function acquireLock(dir) {
  * @param options - 仓库根、环境与日志出口。
  * @returns 释放函数；缓存不可用时是空操作。
  */
-export async function attachMarketCache(dshHome, { root = process.cwd(), env = process.env, log = () => {} } = {}) {
+export async function attachMarketCache(dshHome, { root = process.cwd(), env = process.env, log = () => {}, freshLake = false } = {}) {
   if (env.DSH_E2E_NO_CACHE === '1') return async () => {};
   const dir = cacheDir(env, root);
   let release;
@@ -87,7 +84,7 @@ export async function attachMarketCache(dshHome, { root = process.cwd(), env = p
     const suites = (env.DSH_E2E_PATH ?? '').split(',').map((one) => one.trim()).filter((one) => one !== '');
     const shareLakeState = suites.length === 0
       || suites.some((one) => one.includes('packages/download') || one.includes('packages/executor-session'));
-    for (const name of ['cache', 'lake']) {
+    for (const name of freshLake ? ['cache'] : ['cache', 'lake']) {
       await mkdir(join(dir, name), { recursive: true });
       if (name === 'cache' || shareLakeState) {
         await symlink(join(dir, name), join(dshHome, 'invest', name), linkType);
@@ -100,7 +97,8 @@ export async function attachMarketCache(dshHome, { root = process.cwd(), env = p
         await symlink(join(dir, name, entry.name), join(dshHome, 'invest', name, entry.name), linkType);
       }
     }
-    log(`[e2e] 行情缓存: ${dir}（cache + lake${shareLakeState ? '' : '，lake/_state 隔离'}；DSH_E2E_NO_CACHE=1 关闭）`);
+    const scope = freshLake ? 'cache，独立 lake' : shareLakeState ? 'cache + lake' : 'cache + lake，lake/_state 隔离';
+    log(`[e2e] 行情缓存: ${dir}（${scope}；DSH_E2E_NO_CACHE=1 关闭）`);
     return release;
   } catch (error) {
     await release?.();

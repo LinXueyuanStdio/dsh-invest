@@ -448,7 +448,13 @@ async function main() {
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-invest-e2e-home-'));
   const installMode = process.env.DSH_E2E_INSTALL || 'local';
   // 行情缓存跨次复用：只接 `invest/cache` 与 `invest/lake`，其余数据仍在临时 HOME。
-  const releaseMarketCache = coreOnly || marketIsolated ? undefined : await attachMarketCache(dshHome, { root: ROOT, log: (line) => console.info(line) });
+  const freshLake = suitePaths.length === 0 || [
+    'e2e/packages/executor-session/13-data-ledger.spec.ts',
+    'e2e/packages/download/05-upstream-budget.spec.ts',
+  ].some(file => suitePaths.some(path => file === path || file.startsWith(path + '/') || path.startsWith(file + ':')));
+  const releaseMarketCache = coreOnly || marketIsolated ? undefined : await attachMarketCache(dshHome, {
+    root: ROOT, freshLake, log: (line) => console.info(line),
+  });
   /*
    * 脚本化模型：给「需要 agent」的故事一条不依赖真实凭据的路径。
    * 只替换模型那一层（`DEEPSEEK_BASE_URL` 指到本地），会话、agent loop、

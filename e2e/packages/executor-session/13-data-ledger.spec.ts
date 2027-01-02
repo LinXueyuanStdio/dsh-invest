@@ -11,20 +11,15 @@
  *   3. 其中一只标的只下「九天到七天前那一段」与「五天到三天前那一段」，中间两天
  *      从来没下过 —— 矩阵与缺口里的洞是湖里真的没有数据，不是断言编的。
  *
- * 为什么偏偏用 COIN-M：其它 e2e 故事会读 binance spot（图表）与 binance usdm
- * （历史数据下载）的行情，而「读即订阅」会给湖建意图；COIN-M 没有任何故事会写，
- * 所以这张台账上的每个数字都只可能来自本故事种下的那 7 条真实序列。
+ * 本故事需要独立的湖，避免跨次缓存补上特意留出的缺口。
  *
  * 数字口径（与本文件种下的形状一一对应）：
  *   · 缺口标的 BTCUSD_PERP：3 个周期各有一条带 missing 的序列；
  *   · 完整标的 ETHUSD_PERP：3 个周期各有一条连续序列；
  *   · 只种 1h 的 SOLUSD_PERP：1 条连续序列；
- *   · 因此 1h 列 = 2/3 = 67%，4h/1d 列 = 1/2 = 50%，整体 4/7 = 57%，
- *     缺口表 3 行（4h 50% / 1d 50% / 1h 67%），覆盖环 57%。
- *   · 管理页那一行用的是「标的最近两天有没有新数据」：3 只里 2 只新鲜 → 66%、
- *     状态「需准备」。两个百分比口径不同（`installations.ts` 写明了原因）。
+ *   · 2 只标的共 4 条序列已就绪。覆盖率的分母取全市场标的数 × 类型数 × 周期数。
  *
- * @module e2e/packages/executor-session/23-data-ledger
+ * @module e2e/packages/executor-session/13-data-ledger
  */
 
 import { requireServices } from '../../support/upstream.ts';
@@ -58,7 +53,7 @@ interface SeedTask {
  * 也会把它算成不新鲜。另外两只标的是连续窗口，一直覆盖到最近一根已收盘 bar。
  * 窗口都很小（1h 最多 217 根），一轮调度（默认 50 个请求）就能下完。
  */
-/** 每次测试的 requestId 必须唯一：e2e 行情缓存现在会共享湖的 _state，固定 requestId 会复用上一次失败留下的 stuck Intent。 */
+/** 同一宿主内重试时避免复用上次的 Intent。 */
 const RUN_TAG = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
 const SEED_TASKS: readonly SeedTask[] = [
@@ -94,9 +89,7 @@ interface InstallationRow {
 /**
  * 用 host 的 static 下载入口种数据。
  *
- * 走的是界面「补齐缺口」同一个客户端常量（`/dsh-invest/lake/downloads/static`），
- * 不是直接往湖目录里写文件；`requestId` 固定，重试/重跑时宿主返回原来那条 Intent，
- * 不会在同一个湖里叠出第二份。
+ * 走界面「补齐缺口」使用的 `/dsh-invest/lake/downloads/static`。
  *
  * @param page - 已认证的页面。
  * @returns 建出来的 Intent id 列表（诊断用）。
@@ -204,46 +197,34 @@ async function unfinishedIntents(page: Page, ids: readonly string[]): Promise<nu
     if (!response.ok) throw new Error(`GET /lake/intents 失败（HTTP ${String(response.status)}）：${text.slice(0, 400)}`);
     const body = JSON.parse(text) as { intents?: readonly Record<string, unknown>[] };
     const mine = (body.intents ?? []).filter((one) => wanted.includes(String(one['id'] ?? '')));
-    return mine.filter((one) => one['state'] !== 'done').length;
+    return wanted.length - mine.filter((one) => one['state'] === 'done').length;
   }, { wanted: [...ids] });
 }
 
-/**
- * 等湖的调度器把种下的序列真的下完（一轮 tick 最多 60s，加上取数）。
- *
- * 判据是「事实」而不是状态文案：缺口标的每档都要有 `missing` 段，完整标的不能有，
- * 并且这 10 条 Intent 全部结算完（`state: 'done'`）。超时把最后一次读到的
- * 序列与安装行全打出来 —— 是没建 Intent、还是市场没注册、还是只下了一半，一眼能分清。
- *
- * @param page - 已认证的页面。
- * @param intentIds - 本故事建出来的 Intent id。
- * @returns 最后读到的序列行与安装行。
- */
-/** 读市场的真实规模：名录数（或实时目录 total）与 kinds/timeframes。 */
+/** 按需加载可交易名录，同时读取市场的类型和周期。 */
 async function readMarketSize(
   page: Page,
   venue: string,
   marketType: string,
 ): Promise<{ readonly symbols: number; readonly kinds: number; readonly timeframes: number }> {
   return page.evaluate(async ({ venue, marketType }) => {
-    const headers = {};
     const [marketsResponse, symbolsResponse] = await Promise.all([
-      fetch('/dsh-invest/lake/markets', { headers }),
-      fetch(`/dsh-invest/lake/markets/${encodeURIComponent(venue)}/${encodeURIComponent(marketType)}/symbols?limit=1`, { headers }),
+      fetch('/dsh-invest/lake/markets'),
+      fetch(`/dsh-invest/lake/markets/${encodeURIComponent(venue)}/${encodeURIComponent(marketType)}/symbols?limit=1`),
     ]);
-    const marketsBody = await marketsResponse.json() as { markets?: Array<{ venue?: string; marketType?: string; symbols?: number; kinds?: string[]; timeframes?: string[] }> };
+    if (!marketsResponse.ok || !symbolsResponse.ok) throw new Error(`读取市场与名录失败（HTTP ${marketsResponse.status} / ${symbolsResponse.status}）`);
+    const marketsBody = await marketsResponse.json() as { markets?: Array<{ venue?: string; marketType?: string; kinds?: string[]; timeframes?: string[] }> };
     const symbolsBody = await symbolsResponse.json() as { total?: number };
     const market = (marketsBody.markets ?? []).find((one) => one.venue === venue && one.marketType === marketType);
-    const live = typeof symbolsBody.total === 'number' ? symbolsBody.total : 0;
-    const catalog = typeof market?.symbols === 'number' ? market.symbols : 0;
     return {
-      symbols: catalog > 0 ? catalog : live,
+      symbols: symbolsBody.total ?? 0,
       kinds: market?.kinds?.length ?? 0,
       timeframes: market?.timeframes?.length ?? 0,
     };
   }, { venue, marketType });
 }
 
+/** 等本轮 Intent 全部结算、各周期缺口落盘，并等安装行统计刷新。 */
 async function waitForLake(
   page: Page,
   intentIds: readonly string[],
@@ -272,6 +253,8 @@ async function waitForLake(
     })();
     const settled = lastUnfinished === 0
       && lastInstallation !== undefined
+      // 安装行的统计晚于 Intent 结算，首次读取可能还是空占位。
+      && lastInstallation.bytes > 0
       && lastInstallation.state !== 'installing'
       && lastInstallation.state !== '';
     if (gapReady && fullReady && oneReady && settled) {
@@ -339,14 +322,17 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     await enterTrading(page);
 
     // ── 种数据：真实 Intent，由湖调度器下载 ────────────────────────────────
+    // 安装行按可交易名录 JOIN 序列。冷启动先通过真实标的接口加载名录。
+    const marketSize = await readMarketSize(page, VENUE, MARKET_TYPE);
+    expect(marketSize.symbols).toBeGreaterThan(3);
     const intentIds = await seedLake(page);
     expect(intentIds.filter((id) => id !== '?')).toHaveLength(SEED_TASKS.length);
 
     // ── 等下载：湖里真的出现了这些序列（缺口标的带 missing） ───────────────
     const { rows, installation } = await waitForLake(page, intentIds);
-    const marketSize = await readMarketSize(page, VENUE, MARKET_TYPE);
     const expectedSeries = marketSize.symbols * marketSize.kinds * marketSize.timeframes;
-    const coveragePct = expectedSeries > 0 ? Math.round((installation.seriesDone / expectedSeries) * 100) : 0;
+    expect(expectedSeries).toBeGreaterThan(0);
+    const coveragePct = Math.round((installation.seriesDone / expectedSeries) * 100);
     console.info(`[us23] installation: ${JSON.stringify(installation)}；market: ${JSON.stringify(marketSize)} expected=${expectedSeries} coverage=${coveragePct}%`);
     // 形状守卫：这张台账的数字只可能来自这 7 条序列；多一条就说明别的故事写过 coinm。
     expect(rows).toHaveLength(7);
@@ -364,9 +350,7 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
       symbolsDone: 2,
       seriesDone: 4,
     });
-    // 隔离工作区的目录索引可能没建、实时目录也可能取不到；此时页面显示「—」，
-    // 断言的是「不用 Intent 的 3 只冒充市场」，而不是某个固定数字。
-    expect(marketSize.symbols === 0 || marketSize.symbols > 3).toBe(true);
+    expect(installation.symbolsTotal).toBe(marketSize.symbols);
     expect(installation.bytes).toBeGreaterThan(0);
 
     // ── 管理页：插件 → 市场 → 品种 行 ─────────────────────────────────────
@@ -389,7 +373,8 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     await productRow.scrollIntoViewIfNeeded();
     await expect(productRow).toHaveAttribute('data-state', 'incomplete');
     await expect(productRow).toContainText(/币本位合约|COIN-M/);
-    await expect(productRow).toContainText(marketSize.symbols > 0 ? new RegExp(`${marketSize.symbols.toLocaleString()}\\s*(标的|Symbols)`) : /—/);
+    const symbolsLabel = new RegExp(`^${marketSize.symbols.toLocaleString()}\\s*(标的|symbols)$`, 'i');
+    await expect(productRow.locator('.dsh-invest-simulator-symbols')).toHaveText(symbolsLabel);
     // 覆盖率口径：应下载 = 市场标的 × kinds × 市场周期，最近两天就绪 4 条。
     await expect(productRow).toContainText(`${coveragePct}%`);
     await expect(productRow).toContainText(/需准备|Needs data/);
@@ -406,7 +391,7 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     await expect(ledger).toContainText(/准备历史数据|Prepare history/);
     await expect(ledger).toContainText('binance');
     await expect(ledger).toContainText(/币本位合约|COIN-M/);
-    await expect(ledger).toContainText(marketSize.symbols > 0 ? new RegExp(`${marketSize.symbols.toLocaleString()}\\s*(标的|Symbols)`) : /—\s*(标的|Symbols)/);
+    await expect(ledger.locator('.dsh-invest-data-meta span').last()).toHaveText(symbolsLabel);
 
     // ── 覆盖环：市场级聚合（一次请求，不翻 series 页） ──────────────────
     const ring = ledger.locator('.dsh-invest-data-ring');
@@ -420,11 +405,12 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     // ── KPI 五项 ─────────────────────────────────────────────────────────
     const stats = ledger.locator('.dsh-invest-data-stats > div');
     await expect(stats).toHaveCount(5);
-    await expect(stats.nth(0)).toContainText(marketSize.symbols > 0 ? `${marketSize.symbols}` : '—');
+    await expect(stats.nth(0)).toContainText(marketSize.symbols.toLocaleString());
     await expect(stats.nth(3)).not.toContainText('0 B');
     await expect(stats.nth(4).locator('b')).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
 
     // ── 类型×频率矩阵：市场声明的全部列都在，未知时是 0%/— ────────────────
+    await ledger.locator('details[data-coverage-detail] > summary').click();
     const matrix = ledger.locator('.dsh-invest-data-matrix');
     await expect(matrix).toBeVisible();
     const heads = matrix.locator('.dsh-invest-data-matrix-cell.is-head');
@@ -432,19 +418,18 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     // 行标签 = 表头「数据类型」+ 每个 kind + 表尾「频率」
     await expect(matrix.locator('.dsh-invest-data-matrix-type')).toHaveCount(marketSize.kinds + 2);
 
-    // ── 缺口明细：市场名录未知时没有缺口表（不能把「未知」画成 0 缺口） ────
-    if (marketSize.symbols > 0) {
-      const gapTable = ledger.locator('.dsh-invest-data-gap');
-      await expect(gapTable).toBeVisible();
-      const gapRows = gapTable.locator('tbody tr[data-gap]');
-      await expect(gapRows).toHaveCount(marketSize.kinds * marketSize.timeframes);
-    }
+    // 展开后先看市场缺口，再核查已有序列中的 3 个历史缺段。
+    const gapTable = ledger.locator('.dsh-invest-data-gap');
+    await expect(gapTable).toBeVisible();
+    await expect(gapTable.locator('tbody tr[data-gap]')).toHaveCount(marketSize.kinds * marketSize.timeframes);
+    await ledger.locator('[data-action="check-history"]').click();
+    await expect(verdict.locator('h3')).toHaveText(/已发现 3 个历史缺段|3 gaps in recorded history/);
     // ── 当前方案：要求市场应下载序列、当前 4/应下载、源是 binance ───────────
     const plan = ledger.locator('.dsh-invest-data-plan');
     const planValues = plan.locator('dd');
     await expect(planValues).toHaveCount(5);
-    await expect(planValues.nth(0)).toHaveText(expectedSeries > 0 ? new RegExp(`^${expectedSeries} `) : '—');
-    await expect(planValues.nth(1)).toHaveText(expectedSeries > 0 ? `4 / ${expectedSeries}` : '—');
+    await expect(planValues.nth(0)).toHaveText(new RegExp(`^${expectedSeries.toLocaleString()} `));
+    await expect(planValues.nth(1)).toHaveText(`4 / ${expectedSeries.toLocaleString()}`);
     await expect(planValues.nth(2)).toHaveText('binance');
     await expect(planValues.nth(3)).not.toHaveText('0 B');
     await expect(planValues.nth(4)).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
@@ -461,7 +446,7 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     await ledger.locator('[data-action="install"]').click();
     const prepareDialog = page.getByTestId('downloads-new-dialog');
     await expect(prepareDialog).toBeVisible({ timeout: 10_000 });
-    await expect(prepareDialog.locator('select').first()).not.toHaveValue('');
+    await expect(prepareDialog.getByTestId('downloads-new-market')).toHaveValue(`${VENUE}::${MARKET_TYPE}`);
     const dialogBox = await page.evaluate(() => {
       const backdrop = document.querySelector('.dsh-invest-downloads-modal-backdrop');
       const dialog = document.querySelector('[data-testid="downloads-new-dialog"]');

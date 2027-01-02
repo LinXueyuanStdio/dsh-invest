@@ -21,7 +21,7 @@ import { retryDelayMs } from './backoff.ts';
 import { nextRefreshAt } from './clock.ts';
 import type { CatalogEventHub } from './events.ts';
 import { prepareCatalog, type CatalogContribution } from './merge.ts';
-import type { CatalogSourceRegistry } from './sources.ts';
+import { EmptyLakeCatalogError, type CatalogSourceRegistry } from './sources.ts';
 import type { CatalogStore } from './store.ts';
 import type { CatalogSource } from '../../shared/invest/catalog.ts';
 
@@ -352,6 +352,7 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
       // 全部源都因配置/权限失败才暂停；只要有一个可重试的失败，就按退避再试。
       let blockingFailure: { code: string; message: string } | undefined;
       let transientFailure: { code: string; message: string } | undefined;
+      let emptyLake: { code: string; message: string } | undefined;
       for (const source of sources.slice(0, 3)) {
         if (attempted.has(source.id)) continue;
         if (hasPrimary && !overlayIds.has(source.id)) continue;
@@ -367,9 +368,9 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
           failures += 1;
           const code = source.classifyError?.(error) ?? 'upstream-error';
           const failure = { code, message: error instanceof Error ? error.message : String(error) };
-          if (isCatalogBlockingError(code)) blockingFailure ??= failure;
-          // 首个（仲裁排出的 primary）源的错误才说明目录为什么读不到；overlay 源
-          // 是补字段的，它的「湖名录为空」不该盖掉上游的 403。
+          // 仲裁可能把湖排在 provider 前。空湖本身不能说明上游为何失败或是否该重试。
+          if (error instanceof EmptyLakeCatalogError) emptyLake ??= failure;
+          else if (isCatalogBlockingError(code)) blockingFailure ??= failure;
           else transientFailure ??= failure;
           options.store.record(slot, source.id, {
             at: now(), ms: 0, outcome: 'error', code,
@@ -384,7 +385,7 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
         }
       }
       if (contributions.length === 0) {
-        const failure = transientFailure ?? blockingFailure;
+        const failure = transientFailure ?? blockingFailure ?? emptyLake;
         const message = `${slot}: ${failure?.message ?? `所有源失败（${String(failures)} 个）`}`;
         lastError = message;
         const retryAt = recordFailure(slot, failure?.code ?? 'upstream-error', message);

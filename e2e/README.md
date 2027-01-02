@@ -265,7 +265,7 @@ DSH_E2E_PATH=e2e/packages/watchlist DSH_E2E_KEEP=1 pnpm run e2e:run  # 保留临
 
 本地传 `e2e/apps`、`e2e/install` 或 `e2e/journey` 时，运行器逐个启动独立宿主。`install/{core,upgrade,platform,mirror}` 分别选择 `core`、`versioned`、`local`、`mirror` 安装方式。`journey/workbench` 默认启用脚本化模型；单跑核心 mux、执行会话、会话面板和性能套件中需要模型回执的故事时，本地显式设置 `DSH_E2E_SCRIPTED_MODEL=1`。
 
-普通运行按[缓存策略](../scripts/e2e/market-cache.mjs)复用 `.tmp/e2e-cache`。指定单套件时，下载和执行会话可共享整个 lake，其他套件的 `lake/_state` 与锁留在临时 HOME。核心安装及行情专项模式不接跨次缓存。设置、自选、日志和凭据仍在隔离环境。
+普通运行按[缓存策略](../scripts/e2e/market-cache.mjs)复用 `.tmp/e2e-cache`。不指定路径，或所选路径包含执行会话的 `13-data-ledger`、下载的 `05-upstream-budget` 时，使用独立 lake，避免旧分片填平缺口或省掉预期的上游请求。单跑其他下载和执行会话故事可共享整个 lake，其他套件的 `lake/_state` 与锁留在临时 HOME。核心安装及行情专项模式不接跨次缓存。设置、自选、日志和凭据仍在隔离环境。
 `DSH_E2E_NO_CACHE=1` 跑冷启动，`DSH_E2E_CACHE_DIR=...` 换目录（CI 用工作区里的
 `.e2e-cache` 交给 actions/cache，按套件与平台每周滚动）。两个 e2e 抢同一个目录时，
 后到的自动冷启动。CI 的截图与报告会进入静态站点，原始 trace 留在 artifact，不进入缓存。

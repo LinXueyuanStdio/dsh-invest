@@ -236,6 +236,11 @@ function providerSource(
   };
 }
 
+/** 本地还没有名录时，保留其他目录源的失败原因和重试策略。 */
+export class EmptyLakeCatalogError extends Error {
+  constructor() { super('湖名录为空'); }
+}
+
 /** 湖名录源。 */
 function lakeSource(
   manifest: VenueManifest,
@@ -253,7 +258,7 @@ function lakeSource(
     classifyError: classifyCatalogError,
     async read(ctx) {
       const rows = await lakeIndex({ venue: map.venue, marketType: map.marketType });
-      if (rows === undefined || rows.length === 0) throw new Error('湖名录为空');
+      if (rows === undefined || rows.length === 0) throw new EmptyLakeCatalogError();
       const mapped: CatalogRow[] = rows.map((row) => {
         const decoded = decodeLakeTicker(row.symbol);
         // 湖存的是驱动自己的上游写法；目录必须用行情面的规范 ticker，否则和

@@ -53,8 +53,21 @@ test.describe('provider / massive', () => {
         return { status: response.status, body: await response.json().catch(() => ({})) };
       }, url);
       if (status !== 200) {
+        // 套餐按端点授权。只认可本端点的 403 映射，缺失路由或无效 Key 仍需报错。
+        if (name === 'conversion' && status === 404 && body.error?.code === 'not-covered') {
+          expect(body).toMatchObject({
+            ok: false,
+            error: {
+              providerId: 'massive:fx-conversion', retryable: false,
+              message: expect.stringMatching(/权限.*HTTP 403/),
+            },
+          });
+          test.info().annotations.push({ type: 'upstream-restriction', description: 'Massive fx-conversion 套餐未授权（HTTP 403）' });
+          continue;
+        }
         expectUnavailable('Massive ' + name, status, body.error ?? body);
-        return;
+        test.info().annotations.push({ type: 'upstream-restriction', description: `Massive ${name} HTTP ${status}` });
+        continue;
       }
       expect(status, name).toBe(200);
       expect(body.ok, name).toBe(true);
