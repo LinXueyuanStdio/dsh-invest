@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { StrategyWizard } from '../../src/client/components/strategy-wizard.tsx';
 import { DICT_ZH } from '../../src/client/i18nZh.ts';
-import type { ReconcilePolicyInfo, RiskRuleInfo, TradingApi, TradingState } from '../../src/client/trading-api.ts';
+import type { ReconcilePolicyInfo, RiskRuleInfo, SymbolSearchQuery, TradingApi, TradingState } from '../../src/client/trading-api.ts';
 import type { TradingAccount } from '../../src/shared/trading/index.ts';
 import type { StrategyView } from '../../src/client/trading-workspace.ts';
 import { flush, mount, type Mounted } from './helpers/kit.ts';
@@ -252,6 +252,71 @@ describe('StrategyWizard', () => {
     expect(bodyQuery('[data-testid="wizard-template-base"]')).toBeNull();
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(true);
     expect(bodyQuery('[data-testid="wizard-reason"]')?.textContent).toBe('trading.wizard.reason.template');
+    view.unmount();
+  });
+
+  test('白名单只查勾选的场馆与市场，跨搜索保留同名标的并提交完整身份', async () => {
+    const client = stub();
+    const searchSymbols = vi.fn(async ({ venues, market, q }: SymbolSearchQuery) => {
+      const rows = [
+        { venue: venues[0]!, ticker: q ?? 'BTC/USDT' },
+        { venue: 'outside', market, ticker: 'wrong venue' },
+        { venue: venues[0]!, market: 'inverse-btc', ticker: 'wrong market' },
+      ];
+      return { rows, total: rows.length };
+    });
+    const view = mountWizard(<StrategyWizard t={t} api={{ ...client.api, searchSymbols }}
+      sources={['binance', 'other']}
+      sourceMeta={{ binance: { markets: ['spot', 'linear-usdt'] }, other: { markets: ['spot', 'linear-usdt'] } }}
+      onClose={vi.fn()} onCreated={vi.fn()} />);
+    const waitForSearch = async () => { await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); }); };
+    const rows = () => [...document.querySelectorAll<HTMLInputElement>('.dsh-invest-watchlist-add-row input[type="checkbox"]')];
+    await flush(() => {});
+    await click('[data-testid="wizard-choice-prompt"]');
+    await type('[data-testid="wizard-prompt"]', 'Trade selected markets.');
+    await click('[data-testid="wizard-next"]');
+    await click('[data-testid="wizard-next"]');
+    expect((bodyQuery('[data-testid="wizard-allowlist-pick"]') as HTMLButtonElement).disabled).toBe(true);
+    await click('[data-testid="wizard-back"]');
+    await click('[data-testid="wizard-source-binance:spot"]');
+    await click('[data-testid="wizard-source-binance:linear-usdt"]');
+    await click('[data-testid="wizard-source-other:spot"]');
+    await click('[data-testid="wizard-next"]');
+    await click('[data-testid="wizard-allowlist-pick"]');
+    await waitForSearch();
+    expect(searchSymbols).toHaveBeenCalledWith(expect.objectContaining({ venues: ['binance', 'other'], market: 'spot' }));
+    expect(searchSymbols).toHaveBeenCalledWith(expect.objectContaining({ venues: ['binance'], market: 'linear-usdt' }));
+    expect(rows()).toHaveLength(2);
+    await flush(() => { rows()[0]!.click(); });
+    expect(rows().map((row) => row.checked)).toEqual([true, false]);
+    await flush(() => { rows()[1]!.click(); });
+    await click('[data-testid="batch-submit"]');
+    expect(bodyQuery('[data-testid="wizard-allowlist-items"]')?.children).toHaveLength(2);
+    await click('[data-testid="wizard-allowlist-pick"]');
+    await waitForSearch();
+    expect(rows().map((row) => row.checked)).toEqual([true, true]);
+    // 另一次打开直接搜索新代码，已选 BTC 不在这次返回中，仍应保留。
+    await click('.dsh-invest-watchlist-add-cancel');
+    await click('[data-testid="wizard-allowlist-pick"]');
+    await type('[data-testid="batch-input"]', 'ETH/USDT');
+    await waitForSearch();
+    await flush(() => { rows()[0]!.click(); });
+    await click('[data-testid="batch-submit"]');
+    await click('[data-testid="wizard-back"]');
+    await click('[data-testid="wizard-source-binance:linear-usdt"]');
+    await click('[data-testid="wizard-next"]');
+    expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(bodyQuery('[data-testid="wizard-reason"]')?.textContent).toContain('trading.allowlist.mismatch');
+    await click('[data-testid="wizard-back"]');
+    await click('[data-testid="wizard-source-binance:linear-usdt"]');
+    await click('[data-testid="wizard-next"]');
+    await click('[data-testid="wizard-next"]');
+    await click('[data-testid="wizard-create"]');
+    expect(client.createStrategy.mock.calls[0]?.[0].riskRuleConfig.limits.symbolAllowlist).toEqual([
+      { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' },
+      { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' },
+      { venue: 'binance', market: 'spot', ticker: 'ETH/USDT' },
+    ]);
     view.unmount();
   });
 

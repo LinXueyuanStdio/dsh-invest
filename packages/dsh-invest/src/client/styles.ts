@@ -8862,7 +8862,6 @@ const CSS = `
   align-self: center;
 }
 
-/* 白名单按 venue / ticker / market 三项录入；已选项沿用标的 chips。 */
 .dsh-invest-allowlist {
   display: grid;
   gap: 5px;
@@ -8874,6 +8873,17 @@ const CSS = `
   list-style: none;
 }
 
+.dsh-invest-allowlist .dsh-invest-session-chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-allowlist .dsh-invest-session-chip[data-invalid='true'] {
+  color: var(--dsw-alias-state-error-primary, inherit);
+  border-color: currentColor;
+}
+
 .dsh-invest-allowlist-empty {
   margin: 0;
   color: var(--dsw-alias-label-tertiary, inherit);
@@ -8882,39 +8892,9 @@ const CSS = `
 
 .dsh-invest-allowlist-add {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
-}
-
-.dsh-invest-allowlist-add input {
-  flex: 1 1 72px;
-  min-width: 0;
-  height: 25px;
-  box-sizing: border-box;
-  padding: 0 6px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 4px;
-  background: var(--dsw-alias-bg-base, transparent);
-  color: var(--dsw-alias-label-primary, inherit);
-  font: inherit;
-  font-size: 10px;
-}
-
-.dsh-invest-allowlist-add button {
-  height: 25px;
-  padding: 0 8px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--dsw-alias-label-primary, inherit);
-  font: inherit;
-  font-size: 10px;
-  cursor: pointer;
-}
-
-.dsh-invest-allowlist-add button:disabled {
-  opacity: 0.5;
-  cursor: default;
+  gap: 6px;
 }
 
 /* 风控也是单选行:选中同样靠边框 + 右侧圆点。 */

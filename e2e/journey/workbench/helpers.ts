@@ -10,7 +10,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { openChart } from '../../support/trading.ts';
+import { openChart, pickWizardSymbols } from '../../support/trading.ts';
 import { appUrl } from '../../support/env.ts';
 import { dismissHostGates } from '../../support/gates.ts';
 import { forgetOnboarding, onboardingPage } from '../../support/onboarding.ts';
@@ -100,13 +100,10 @@ export async function createStrategyViaWizard(page: Page, name: string, ticker =
   await page.getByTestId('wizard-name').fill(name);
   await page.getByTestId('wizard-next').click();
 
-  // 第 2 步只有数据源，可以空着：策略不绑账户，执行时再定。
+  await wizard.getByTestId('wizard-source-search').fill('binance');
+  await wizard.getByTestId('wizard-source-binance:spot').check();
   await page.getByTestId('wizard-next').click();
-
-  // 白名单是结构化标的：venue / ticker 分开填，再加一条 chip。
-  await page.getByTestId('wizard-allowlist-venue').fill('binance');
-  await page.getByTestId('wizard-allowlist-ticker').fill(ticker);
-  await page.getByTestId('wizard-allowlist-add').click();
+  await pickWizardSymbols(page, [{ venue: 'binance', market: 'spot', ticker }]);
   await page.getByTestId('wizard-next').click();
 
   await expect(page.getByTestId('wizard-confirm-path')).toContainText('strategies/');

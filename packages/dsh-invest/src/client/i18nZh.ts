@@ -846,10 +846,8 @@ export const DICT_ZH = {
 
   'trading.account.symbols': '标的白名单',
   'trading.allowlist.empty': '不限制标的',
-  'trading.allowlist.venue': '场馆',
-  'trading.allowlist.ticker': '代码',
-  'trading.allowlist.market': '市场（可选）',
-  'trading.allowlist.add': '添加',
+  'trading.allowlist.chooseSource': '请先在上一步选择数据源',
+  'trading.allowlist.mismatch': '请移除白名单中不属于所选市场的标的，或返回上一步重新选择市场。',
   'trading.allowlist.remove': '移除 {label}',
 
   'trading.liqPrice': '强平价',

@@ -12,7 +12,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openTrading, unique } from '../../support/trading.ts';
+import { openTrading, pickWizardSymbols, unique } from '../../support/trading.ts';
 
 /** 从策略列表建一条带 binance 数据源的策略(回测才有引擎覆盖这组源)。 */
 async function createStrategy(page: import('@playwright/test').Page, name: string): Promise<void> {
@@ -34,9 +34,7 @@ async function createStrategy(page: import('@playwright/test').Page, name: strin
   await expect(source).toBeVisible();
   await source.check();
   await wizard.getByTestId('wizard-next').click();
-  await wizard.getByTestId('wizard-allowlist-venue').fill('binance');
-  await wizard.getByTestId('wizard-allowlist-ticker').fill('BTC/USDT');
-  await wizard.getByTestId('wizard-allowlist-add').click();
+  await pickWizardSymbols(page, [{ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' }]);
   await wizard.getByTestId('wizard-next').click();
   await wizard.getByTestId('wizard-create').click();
   await expect(wizard).toBeHidden({ timeout: 30_000 });

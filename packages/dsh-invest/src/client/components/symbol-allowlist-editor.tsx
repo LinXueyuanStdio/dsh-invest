@@ -1,112 +1,55 @@
-/**
- * 策略白名单的结构化编辑器。
- *
- * 白名单按 venue / market / ticker 三个字段收集，不收 `VENUE:TICKER` 这类拼好的串：
- * 比较与落盘都只认结构化身份，字符串只用于展示。
- *
- * @module dsh-invest/client/components/symbol-allowlist-editor
- */
-
-import { useState, type ReactElement } from 'react';
-import { instrumentKeyOf, type OrderInstrumentRef } from '../../shared/trading/index.ts';
+import type { ReactElement } from 'react';
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Search, X } from 'lucide-react';
+import { instrumentRefKey } from '../../shared/invest/identity.ts';
+import type { OrderInstrumentRef } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 
-export interface SymbolAllowlistEditorProps {
+interface SymbolAllowlistEditorProps {
   readonly t: Translate;
   readonly value: readonly OrderInstrumentRef[];
+  readonly outsideScope: readonly OrderInstrumentRef[];
   readonly onChange: (next: readonly OrderInstrumentRef[]) => void;
-  /** 输入框的 testid 前缀：`-venue` / `-ticker` / `-market` / `-add` / `-items`。 */
-  readonly testId: string;
-  readonly disabled?: boolean;
+  readonly labelOf: (instrument: OrderInstrumentRef) => string;
+  readonly onPick: () => void;
+  readonly disabled: boolean;
+  readonly hasSources: boolean;
+  readonly available: boolean;
 }
 
-/**
- * 一间白名单编辑器：已选项是 chips，下面一行录新项。
- * @param props - 当前值、变更回调与 testid。
- * @returns 编辑器。
- */
 export function SymbolAllowlistEditor({
-  t, value, onChange, testId, disabled = false,
+  t, value, outsideScope, labelOf, onChange, onPick, disabled, hasSources, available,
 }: SymbolAllowlistEditorProps): ReactElement {
-  const [venue, setVenue] = useState('');
-  const [ticker, setTicker] = useState('');
-  const [market, setMarket] = useState('');
-
-  const add = (): void => {
-    const nextVenue = venue.trim();
-    const nextTicker = ticker.trim();
-    if (nextVenue === '' || nextTicker === '') return;
-    const nextMarket = market.trim();
-    const entry: OrderInstrumentRef = {
-      venue: nextVenue,
-      ticker: nextTicker,
-      ...(nextMarket === '' ? {} : { market: nextMarket }),
-    };
-    if (value.some((one) => instrumentKeyOf(one) === instrumentKeyOf(entry))) return;
-    onChange([...value, entry]);
-    setVenue('');
-    setTicker('');
-    setMarket('');
-  };
-
+  const hint = !hasSources ? t('trading.allowlist.chooseSource')
+    : !available ? t('trading.session.symbolSearch.unavailable')
+      : value.length === 0 ? t('trading.allowlist.empty') : undefined;
   return (
-    <div className="dsh-invest-allowlist" data-testid={testId}>
-      {value.length === 0 ? (
-        <p className="dsh-invest-allowlist-empty">{t('trading.allowlist.empty')}</p>
-      ) : (
-        <ul className="dsh-invest-session-chips" data-testid={`${testId}-items`}>
+    <div className="dsh-invest-allowlist" data-testid="wizard-allowlist">
+      <div className="dsh-invest-allowlist-add">
+        <Button variant="ghost" size="sm" data-testid="wizard-allowlist-pick"
+          disabled={disabled || !hasSources || !available} onClick={onPick}>
+          <Search size={12} aria-hidden="true" />
+          {t('trading.session.chooseSymbols')}
+        </Button>
+        {hint === undefined ? null : <span className="dsh-invest-allowlist-empty">{hint}</span>}
+      </div>
+      {value.length === 0 ? null : (
+        <ul className="dsh-invest-session-chips" data-testid="wizard-allowlist-items">
           {value.map((entry) => (
-            <li className="dsh-invest-session-chip" key={instrumentKeyOf(entry)}>
-              {entry.venue} · {entry.ticker}{entry.market === undefined ? '' : ` · ${entry.market}`}
+            <li className="dsh-invest-session-chip" key={instrumentRefKey(entry)} data-invalid={outsideScope.includes(entry)}>
+              <span>{labelOf(entry)}</span>
               <button
                 type="button"
                 disabled={disabled}
-                aria-label={t('trading.allowlist.remove', { label: entry.ticker })}
-                onClick={() => { onChange(value.filter((one) => instrumentKeyOf(one) !== instrumentKeyOf(entry))); }}
+                aria-label={t('trading.allowlist.remove', { label: labelOf(entry) })}
+                onClick={() => { onChange(value.filter((one) => one !== entry)); }}
               >
-                ×
+                <X size={10} aria-hidden="true" />
               </button>
             </li>
           ))}
         </ul>
       )}
-      <div className="dsh-invest-allowlist-add">
-        <input
-          data-testid={`${testId}-venue`}
-          autoComplete="off"
-          aria-label={t('trading.allowlist.venue')}
-          placeholder={t('trading.allowlist.venue')}
-          disabled={disabled}
-          value={venue}
-          onChange={(event) => { setVenue(event.target.value); }}
-        />
-        <input
-          data-testid={`${testId}-ticker`}
-          autoComplete="off"
-          aria-label={t('trading.allowlist.ticker')}
-          placeholder={t('trading.allowlist.ticker')}
-          disabled={disabled}
-          value={ticker}
-          onChange={(event) => { setTicker(event.target.value); }}
-        />
-        <input
-          data-testid={`${testId}-market`}
-          autoComplete="off"
-          aria-label={t('trading.allowlist.market')}
-          placeholder={t('trading.allowlist.market')}
-          disabled={disabled}
-          value={market}
-          onChange={(event) => { setMarket(event.target.value); }}
-        />
-        <button
-          type="button"
-          data-testid={`${testId}-add`}
-          disabled={disabled || venue.trim() === '' || ticker.trim() === ''}
-          onClick={add}
-        >
-          {t('trading.allowlist.add')}
-        </button>
-      </div>
     </div>
   );
 }

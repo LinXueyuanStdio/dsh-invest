@@ -529,8 +529,8 @@ interface SymbolSearchPanelBaseProps {
   readonly groupId?: string;
   /** 单选模式:选中一个标的。 */
   readonly onPick?: (entry: SymbolSearchEntry) => void;
-  /** 打开时已经选中的标的(多选模式);可传 `venue:ticker` 或裸 ticker。 */
-  readonly initialSelected?: readonly string[];
+  /** 跨市场多选传结构化身份，单市场下载也可传裸 ticker。 */
+  readonly initialSelected?: readonly (string | SymbolQuoteTarget)[];
   /** 通用多选确认;给定时不写自选,只把选中的目录行交回调用方。 */
   readonly onConfirm?: (entries: readonly SymbolSearchEntry[]) => void;
   /** 通用确认按钮文案;缺省用「加入」的计数文案。 */
@@ -987,7 +987,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const [venueFilter, setVenueFilter] = useState('all');
   const searchVenue = manual?.ok ? manual.venue : venueFilter;
   const [focused, setFocused] = useState('');
-  const [selected, setSelected] = useState<Set<string>>(() => new Set(props.initialSelected ?? []));
+  const [selected, setSelected] = useState(() => new Set((props.initialSelected ?? [])
+    .map((item) => typeof item === 'string' ? item : instrumentRefKey(item))));
   const [saveMenuFor, setSaveMenuFor] = useState<string | undefined>(undefined);
   const [savedIds, setSavedIds] = useState<ReadonlySet<string>>(new Set());
   const [quotes, setQuotes] = useState<Map<string, WatchlistQuote>>(new Map());
@@ -1905,6 +1906,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   };
 
   const count = selected.size;
+  const canSubmit = count > 0 || (props.onConfirm !== undefined
+    && props.initialSelected?.some((item) => typeof item !== 'string') === true);
   /** 空态的重试:既重读源列表,也重读目录。 */
   const retry = (): void => {
     void reloadSources();
@@ -1912,8 +1915,16 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     setRetryToken((value) => value + 1);
   };
   const submit = async (): Promise<void> => {
-    if (count === 0) return;
+    if (!canSubmit) return;
     const byId = new Map(seenEntries.current);
+    // 重开时已选标的可能不在当前页，甚至目录还没加载，确认不能丢失它们。
+    for (const item of props.initialSelected ?? []) {
+      if (typeof item === 'string') continue;
+      const key = instrumentRefKey(item);
+      if (!selected.has(key) || byId.has(key)) continue;
+      const source = sourceById.get(item.venue) ?? { id: item.venue, label: { zh: item.venue, en: item.venue } };
+      byId.set(key, entryOf(source, props.locale, item));
+    }
     /*
      * `initialSelected` 允许裸 ticker；它不是目录的 key，直接查表会丢掉
      * 用户打开面板前已经选中的标的。按 ticker 再对一次。
@@ -2105,7 +2116,11 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
               <strong>{displayNameOf(symbol)}</strong>
               <small>
                 {symbol.eventId === undefined
-                  ? `${displayNameOf(symbol) === symbol.base ? '' : `${symbol.base} · `}${primary.venueLabel} · ${t('add.venues', { n: rowCount })}`
+                  ? [
+                    displayNameOf(symbol) === symbol.base ? '' : symbol.base,
+                    props.search ? symbolVenueLabel(primary, props.locale) : primary.venueLabel,
+                    props.search && rowCount === 1 ? '' : t('add.venues', { n: rowCount }),
+                  ].filter(Boolean).join(' · ')
                   : t('add.outcomes', { n: rowCount })}
               </small>
             </span>
@@ -2409,7 +2424,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                         <SymbolVenueRow
                           title={row.eventId === undefined ? row.ticker
                             : eventMarketCount > 1 ? marketQuestionOf(row) : outcomeLabelOf(row)}
-                          venueLabel={current && !row.eventId ? symbolVenueLabel(row, props.locale) : row.venueLabel}
+                          venueLabel={(current || props.search) && !row.eventId ? symbolVenueLabel(row, props.locale) : row.venueLabel}
                           currency={row.quote} quote={quote}
                           sparkFor={props.sparkFor} priceText={priceText} price={price} chance={t('add.chance')}
                         />
@@ -2436,7 +2451,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
             <button type="button" className="dsh-invest-watchlist-add-cancel" onClick={props.onClose}>
               {t('add.cancel')}
             </button>
-            <button type="submit" className="dsh-invest-watchlist-add-submit" data-testid="batch-submit" disabled={count === 0 || (props.onConfirm === undefined && props.groupId === undefined)} onClick={() => { void submit(); }}>
+            <button type="submit" className="dsh-invest-watchlist-add-submit" data-testid="batch-submit" disabled={!canSubmit || (props.onConfirm === undefined && props.groupId === undefined)} onClick={() => { void submit(); }}>
               {props.confirmLabel ?? t('add.add', { n: count })}
             </button>
           </footer>

@@ -765,7 +765,7 @@ describe('ExecutorSessionLauncher / 标的与风控', () => {
 
   test('searches symbols by the chosen executor venue and stores them as the session allowlist', async () => {
     const listExecutors = vi.fn(async () => [
-      { id: 'paper:binance:spot', modes: ['paper'], mode: 'paper', market: 'spot', venue: 'binance' },
+      { id: 'paper:binance:spot', modes: ['paper'], mode: 'paper', market: 'spot', marketType: 'spot', venue: 'binance' },
     ]);
     const searchSymbols = vi.fn(async () => ({
       rows: [
@@ -778,7 +778,9 @@ describe('ExecutorSessionLauncher / 标的与风控', () => {
       <ExecutorSessionLauncher
         t={t}
         api={api({ listExecutors, searchSymbols })}
-        strategy={strategyOf({ accounts: [] })}
+        strategy={strategyOf({ accounts: [], strategy: { id: 'p1', riskRuleConfig: {
+          limits: { symbolAllowlist: [{ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' }] },
+        } } })}
         onClose={vi.fn()}
         onStarted={vi.fn()}
       />,
@@ -790,7 +792,7 @@ describe('ExecutorSessionLauncher / 标的与风控', () => {
     await flush(() => { (view.query('[data-testid="session-symbol-pick"]') as HTMLButtonElement).click(); });
     // 搜索有 220ms 去抖;等它发出去再读行。
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 300); }); });
-    expect(searchSymbols).toHaveBeenCalledWith(expect.objectContaining({ venues: ['binance'] }));
+    expect(searchSymbols).toHaveBeenCalledWith(expect.objectContaining({ venues: ['binance'], market: 'spot' }));
     const rows = view.queryAll('.dsh-invest-watchlist-add-row');
     expect(rows).toHaveLength(2);
 
@@ -802,8 +804,8 @@ describe('ExecutorSessionLauncher / 标的与风控', () => {
 
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
     expect(lastBody().policies.risk.value.limits.symbolAllowlist).toEqual([
-      { venue: 'binance', ticker: 'BTC/USDT' },
-      { venue: 'binance', ticker: 'ETH/USDT' },
+      { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' },
+      { venue: 'binance', market: 'spot', ticker: 'ETH/USDT' },
     ]);
     view.unmount();
   });

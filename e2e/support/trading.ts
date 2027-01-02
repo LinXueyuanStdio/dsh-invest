@@ -11,12 +11,44 @@
 
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { appUrl, unique, workspaceDir } from './env.ts';
 import { clickThroughGates, passModalGates } from './gates.ts';
 import { suppressOnboarding } from './onboarding.ts';
 
 export { appUrl, clickThroughGates, passModalGates, suppressOnboarding, unique };
+
+/** 仅在向导选标的期间替换目录，按请求中的场馆与市场返回候选。 */
+export async function pickWizardSymbols(
+  page: Page,
+  symbols: readonly { venue: string; market: string; ticker: string }[],
+  screenshot?: string,
+): Promise<void> {
+  const routePattern = '**/dsh-invest/catalog/search**';
+  const catalog = async (route: Route): Promise<void> => {
+    const params = new URL(route.request().url()).searchParams;
+    const venues = params.get('venues')?.split(',');
+    const rows = symbols.filter((item) => venues?.includes(item.venue) && item.market === params.get('market'));
+    await route.fulfill({ json: { ok: true, rows, total: rows.length } });
+  };
+  await page.route(routePattern, catalog);
+  try {
+    await page.getByTestId('wizard-allowlist-pick').click();
+    const picker = page.getByTestId('batch-dialog');
+    for (const { ticker } of symbols) {
+      await picker.getByRole('checkbox', { name: ticker, exact: true }).check();
+    }
+    if (screenshot) {
+      await expect(page.locator('.dsh-invest-search-modal')).toHaveCSS('opacity', '1');
+      await page.screenshot({ path: screenshot });
+    }
+    await picker.getByTestId('batch-submit').click();
+    await expect(picker).toBeHidden();
+    await expect(page.getByTestId('wizard-allowlist-items').locator('li')).toHaveCount(symbols.length);
+  } finally {
+    await page.unroute(routePattern, catalog);
+  }
+}
 
 /**
  * 宽档竖栏自动收起：把指针移到左缘热区，等它滑出来。

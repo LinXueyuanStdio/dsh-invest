@@ -970,6 +970,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       />
       {wizard && client !== undefined ? (
         <StrategyWizard
+          pages={pages}
           t={t}
           api={client}
           sources={sources}

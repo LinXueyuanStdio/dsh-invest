@@ -18,7 +18,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { Copy, FileText, Plus, Sparkles, X } from 'lucide-react';
-import { DEFAULT_RISK_LIMITS, instrumentLabelOf, slugOf, type OrderInstrumentRef } from '../../shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, slugOf, type OrderInstrumentRef } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import type { ReconcilePolicyInfo, RiskRuleInfo, TradingApi } from '../trading-api.ts';
 import type { StrategyView } from '../trading-workspace.ts';
@@ -26,12 +26,15 @@ import { messageOf } from '../trading-errors.ts';
 import { formatMoney, sourceLabel, sourceMarketLabel } from '../trading-format.ts';
 import { SourcePicker, type SourceChoice, type SourceMeta } from './strategy-wizard-source-picker.tsx';
 import { TemplatePicker } from './strategy-wizard-template-picker.tsx';
+import type { InvestPagesApi } from '../invest/pages.ts';
+import { useTradingSymbolPicker } from './trading-symbol-picker.tsx';
 import { SymbolAllowlistEditor } from './symbol-allowlist-editor.tsx';
 
 /** 入参。 */
 export interface StrategyWizardProps {
   readonly t: Translate;
   readonly api: TradingApi;
+  readonly pages?: InvestPagesApi;
   /** 可用的数据源 id;缺省时空态明说,仍允许创建不声明数据源的策略。 */
   readonly sources: readonly string[];
   /** 数据源 id → 人能读的名字;缺失时界面退回 id。 */
@@ -159,6 +162,7 @@ function sourceChoices({ sources, sourceLabels, sourceMeta }: Pick<StrategyWizar
 export function StrategyWizard({
   t,
   api,
+  pages,
   sources,
   sourceLabels,
   sourceMeta,
@@ -192,6 +196,21 @@ export function StrategyWizard({
   const [maxDaily, setMaxDaily] = useState('10000');
   const [maxDailyLoss, setMaxDailyLoss] = useState('500');
   const [allowlist, setAllowlist] = useState<readonly OrderInstrumentRef[]>([]);
+  const { openPicker, pickerShowing } = useTradingSymbolPicker(api, t, pages, sourceLabels);
+  // 白名单清空会解除限制。改选市场时保留失配项，要求用户明确移除或恢复原市场。
+  const outsideScope = allowlist.filter((entry) => !selected.some(({ sourceId, market }) =>
+    sourceId.toLowerCase() === entry.venue.toLowerCase() && (market === undefined || entry.market === market)));
+  const allowlistOk = outsideScope.length === 0;
+  const labelOfInstrument = ({ venue, market, ticker }: OrderInstrumentRef): string =>
+    [sourceMarketLabel(t, sourceLabel(venue, sourceLabels), market), ticker].join(' · ');
+
+  function chooseSymbols(): void {
+    openPicker(selected, {
+      initial: allowlist.filter((entry) => !outsideScope.includes(entry)),
+      onConfirm: (entries) => { setAllowlist([...outsideScope, ...entries]); },
+    });
+  }
+
   const [busy, setBusy] = useState(false);
   /** 有内容时关闭要先问一次「放弃创建?」;确认之后才真的关。 */
   const [discard, setDiscard] = useState(false);
@@ -272,9 +291,9 @@ export function StrategyWizard({
     : step === 2
       ? true
       : step === 3
-        ? limitsOk
+        ? limitsOk && allowlistOk
         : true;
-  const canCreate = !busy && identityReady && limitsOk;
+  const canCreate = !busy && identityReady && limitsOk && allowlistOk;
   /*
    * footer 左侧的禁用原因:只说**当前这一步**要满足什么,不把四步的规则一次倒出来。
    * 按钮为什么不能点,不该让用户逐项去猜(输入 37)。
@@ -292,7 +311,8 @@ export function StrategyWizard({
     ? (identityReason !== ''
       ? identityReason
       : name.trim() === '' ? t('trading.wizard.pathEmpty') : '')
-    : step === 3 && !limitsOk ? t('trading.wizard.reason.limits') : '';
+    : step === 3 && !limitsOk ? t('trading.wizard.reason.limits')
+      : step >= 3 && !allowlistOk ? t('trading.allowlist.mismatch') : '';
 
   /*
    * 每一步都重新聚焦第一个控件:上一步的按钮在换步之后已经不在文档里,焦点会掉到
@@ -617,7 +637,7 @@ export function StrategyWizard({
 
   return (
     <Modal
-      open
+      open={!pickerShowing}
       headless
       title={t('trading.wizard.title')}
       onClose={handleModalClose}
@@ -841,7 +861,11 @@ export function StrategyWizard({
               </div>
               <div className="dsh-invest-wizard-field">
                 {t('trading.wizard.risk.allowlist')}
-                <SymbolAllowlistEditor t={t} value={allowlist} onChange={setAllowlist} testId="wizard-allowlist" disabled={busy} />
+                <SymbolAllowlistEditor
+                  t={t} value={allowlist} onChange={setAllowlist} outsideScope={outsideScope}
+                  disabled={busy} hasSources={selected.length > 0} available={api.searchSymbols !== undefined}
+                  labelOf={labelOfInstrument} onPick={chooseSymbols}
+                />
               </div>
               {/* 本步只收三项;其余上限跟着账户走,不解释清楚会让用户以为它们也归自己填。 */}
               <p className="dsh-invest-wizard-lead">{t('trading.wizard.risk.inherited')}</p>
@@ -861,7 +885,7 @@ export function StrategyWizard({
                 <div><dt>{t('trading.wizard.sources')}</dt><dd>{selected.length === 0 ? '—' : selected.map(({ label, market }) => sourceMarketLabel(t, label, market)).join(', ')}</dd></div>
                 <div><dt>{t('trading.wizard.confirm.rule')}</dt><dd>{`${labelOfRule(riskRuleId)} · ${formatMoney(orderLimit)} / ${formatMoney(dailyLimit)}`}</dd></div>
                 <div><dt>{t('trading.wizard.confirm.limits')}</dt><dd data-testid="wizard-confirm-limits">{`${t('trading.wizard.risk.maxOrder')} ${formatMoney(orderLimit)} · ${t('trading.wizard.risk.maxPosition')} ${formatMoney(positionLimit)} · ${t('trading.wizard.risk.maxDailyLoss')} ${formatMoney(dailyLossLimit)}`}</dd></div>
-                <div><dt>{t('trading.wizard.confirm.allowlist')}</dt><dd>{allowlist.length === 0 ? '—' : allowlist.map(instrumentLabelOf).join(', ')}</dd></div>
+                <div><dt>{t('trading.wizard.confirm.allowlist')}</dt><dd>{allowlist.length === 0 ? '—' : allowlist.map(labelOfInstrument).join(', ')}</dd></div>
               </dl>
             </section>
           ) : null}

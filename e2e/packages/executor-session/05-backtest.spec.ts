@@ -9,7 +9,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openTrading, unique } from '../../support/trading.ts';
+import { openTrading, pickWizardSymbols, unique } from '../../support/trading.ts';
 
 test.describe('US-7 策略回测', () => {
   test('跑完回测后关闭弹窗,从策略详情重新打开这条 Executor Session 仍能看到期末权益', async ({ page }, testInfo) => {
@@ -65,9 +65,7 @@ test.describe('US-7 策略回测', () => {
     // 第 3 步风控默认 human approval;第 4 步确认后创建。
     await expect(wizard.getByTestId('wizard-rule-human-approval')).toHaveAttribute('aria-checked', 'true');
     // 硬上限与白名单在规则配置里;回测只需要标的能通过启动器的校验。
-    await wizard.getByTestId('wizard-allowlist-venue').fill('binance');
-    await wizard.getByTestId('wizard-allowlist-ticker').fill('BTC/USDT');
-    await wizard.getByTestId('wizard-allowlist-add').click();
+    await pickWizardSymbols(page, [{ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' }]);
     await wizard.getByTestId('wizard-next').click();
     await wizard.getByTestId('wizard-create').click();
     await expect(wizard).toBeHidden({ timeout: 20_000 });

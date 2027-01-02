@@ -957,10 +957,8 @@ export const DICT_EN = {
 
   'trading.account.symbols': 'Symbol allowlist',
   'trading.allowlist.empty': 'No symbol restriction',
-  'trading.allowlist.venue': 'Venue',
-  'trading.allowlist.ticker': 'Ticker',
-  'trading.allowlist.market': 'Market (optional)',
-  'trading.allowlist.add': 'Add',
+  'trading.allowlist.chooseSource': 'Choose a data source in the previous step first.',
+  'trading.allowlist.mismatch': 'Remove symbols outside the selected markets or go back and reselect their markets.',
   'trading.allowlist.remove': 'Remove {label}',
 
   'trading.liqPrice': 'Liq. price',

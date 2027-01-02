@@ -20,7 +20,7 @@
  * @module dsh-invest/client/components/session-launcher
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Button, Checkbox, Input, Modal, SegmentedControl, StateDot, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
 import { RefreshCw } from 'lucide-react';
 import type { BacktestCostEstimate, BacktestEngineInfo } from '../../shared/backtest/engines.ts';
@@ -29,9 +29,6 @@ import type {
   ExecutorPageInfo,
   ExecutorPageOptions,
   RiskRuleInfo,
-  SymbolSearchPage,
-  SymbolSearchRow,
-  SymbolSearchQuery,
   TradingApi,
 } from '../trading-api.ts';
 import { executorInfoOf, newExecutorSessionId, paperSessionAccounts, sessionAccountOf } from '../executor-session-create.ts';
@@ -46,8 +43,7 @@ import type { InvestPagesApi } from '../invest/pages.ts';
 import { DEFAULT_LOCALE, resolveText, type LocaleId } from '../../shared/locale.ts';
 import { sourceLabel, sourceMarketLabel } from '../trading-format.ts';
 import { accountVenueOf } from '../trading-account.ts';
-import { SymbolSearchPanel, type SymbolSearchEntry } from './symbol-search-panel.tsx';
-import { openSymbolSearchSurface, type SymbolSearchSurfaceHandle } from '../symbol-search/surface.tsx';
+import { useTradingSymbolPicker } from './trading-symbol-picker.tsx';
 
 /** 启动器的两种模式。 */
 export type ExecutorSessionLauncherMode = 'live' | 'backtest';
@@ -125,15 +121,6 @@ function riskLabel(t: Translate, ruleId: string): string {
   if (ruleId === 'full-access') return t('trading.risk.fullAccess');
   if (ruleId === 'autonomous') return t('trading.risk.autonomous');
   return ruleId;
-}
-
-/** 目录选中项 → 白名单/回测使用的结构化标的。 */
-function orderInstrumentOf(entry: SymbolSearchEntry): OrderInstrumentRef {
-  return {
-    venue: entry.venue,
-    ticker: entry.ticker,
-    ...(entry.market === undefined ? {} : { market: entry.market }),
-  };
 }
 
 /** 品种展示名（未识别时保留原值）。 */
@@ -236,7 +223,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
   /** 用户亲手选过的规则;没选过时跟着策略/账户的默认值走。 */
   const [riskRuleChoice, setRiskRuleChoice] = useState<string | undefined>(undefined);
   /** live/testnet 账户的执行器场馆(异步查 `/executors`;paper 自带 venue)。 */
-  const [accountVenue, setAccountVenue] = useState<string | undefined>(undefined);
+  const [accountScope, setAccountScope] = useState<{ sourceId: string; market?: string }>();
   useEffect(() => {
     if (api.listBacktestEngines === undefined) return undefined;
     let cancelled = false;
@@ -314,92 +301,33 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
   const hasTarget = account !== undefined || paperTarget;
 
   /* 标的候选按执行器的场馆收窄；场馆由 /executors 声明。 */
-  const targetVenues: readonly string[] = paperTarget
-    ? [...new Set(paperSelected.flatMap((item) => (item.venue === undefined || item.venue === '' ? [] : [item.venue])))]
-    : (accountVenue === undefined ? [] : [accountVenue]);
+  const targetScope = paperTarget
+    ? paperSelected.flatMap((item) => item.venue ? [{ sourceId: item.venue, market: item.marketType }] : [])
+    : accountScope?.sourceId ? [accountScope] : [];
   /* 回测没有执行目标,行情从策略的第一个数据源读,所以候选按同一个 venue 收窄。 */
-  const backtestVenues: readonly string[] = backtestVenue ? [backtestVenue] : [];
-
-  const pickerSurface = useRef<SymbolSearchSurfaceHandle | null>(null);
-  const [pickerShowing, setPickerShowing] = useState(false);
-  const alive = useRef(true);
-  useEffect(() => () => {
-    alive.current = false;
-    pickerSurface.current?.close();
-    pickerSurface.current = null;
-  }, []);
-  const openPicker = useCallback((target: ExecutorSessionLauncherMode): void => {
-    pickerSurface.current?.close();
-    const handle = openSymbolSearchSurface({
-      title: t('pick.title'),
-      ...(pages === undefined ? {} : { pages }),
-      onClose: () => {
-        pickerSurface.current = null;
-        if (alive.current) setPickerShowing(false);
-      },
-      render: ({ mode, close, pick }) => (
-        <SymbolSearchPanel
-          t={t}
-          mode={mode}
-          selection={target === 'live' ? 'multiple' : 'single'}
-          venues={target === 'live' ? targetVenues : backtestVenues}
-          {...(sourceLabels === undefined ? {} : { venueLabels: sourceLabels })}
-          initialSelected={target === 'live' ? symbols.map((symbol) => symbol.ticker) : (backtestInstrument === undefined ? [] : [backtestInstrument.ticker])}
-          {...(target === 'live' ? { confirmLabel: t('trading.session.symbolSearch.confirm') } : {})}
-          search={async ({ q, venues, limit, offset }) => {
-            const query = { venues, ...(q === '' ? {} : { q }), limit, offset };
-            if (target === 'live' || backtestMarkets.length === 0) return searchSymbols(query);
-            // 目录按单市场分页。按勾选顺序拼接时，跨过前一个市场的总行数才进入下一个。
-            let total = 0;
-            const rows: SymbolSearchRow[] = [];
-            for (const market of backtestMarkets) {
-              const page = await searchSymbols({
-                ...query, market, offset: Math.max(0, offset - total), limit: Math.max(1, limit - rows.length),
-              });
-              total += page.total;
-              if (rows.length < limit) rows.push(...page.rows.map((row) => ({ ...row, market: row.market ?? market })));
-            }
-            return { rows, total };
-          }}
-          {...(target === 'live' ? {} : {
-            onPick: pick((entry: SymbolSearchEntry) => {
-              setBacktestInstrument(orderInstrumentOf(entry));
-            }),
-          })}
-          onConfirm={target === 'live'
-            ? (entries) => {
-              setSymbols(entries.map(orderInstrumentOf));
-            }
-            : undefined}
-          onClose={close}
-        />
-      ),
-    });
-    pickerSurface.current = handle;
-    /*
-     * 页面栈(工作台内)在宿主 Modal 的遮罩(1000)之下:整页模式打开时先收起
-     * 启动器，等它关了再原样回来（状态在这个组件里，不在 Modal 子树里）。弹窗
-     * 模式的 z-index 本来就高于 Modal，桌面观感不变。
-     */
-    if (handle.mode === 'panel') setPickerShowing(true);
-  }, [backtestInstrument, backtestMarkets, backtestVenues, pages, sourceLabels, symbols, t, targetVenues]);
+  const backtestScope = !backtestVenue ? [] : backtestMarkets.length === 0
+    ? [{ sourceId: backtestVenue }]
+    : backtestMarkets.map((market) => ({ sourceId: backtestVenue, market }));
+  const { openPicker, pickerShowing } = useTradingSymbolPicker(api, t, pages, sourceLabels);
 
   /* 账户场馆:异步查一次执行器;查不到就退回账户自带的 venue。 */
   const accountExecutorId = account?.executorId;
   const accountVenueFallback = account === undefined ? undefined : accountVenueOf(account);
   useEffect(() => {
     if (paperTarget || accountExecutorId === undefined) {
-      setAccountVenue(undefined);
+      setAccountScope(undefined);
       return undefined;
     }
     let cancelled = false;
     void executorInfoOf(api, accountExecutorId).then((info) => {
-      if (!cancelled) setAccountVenue(info?.venue ?? accountVenueFallback);
+      if (cancelled) return;
+      const sourceId = info?.venue ?? accountVenueFallback;
+      setAccountScope(sourceId ? { sourceId, market: info?.marketType ?? account?.market } : undefined);
     }).catch(() => {
-      if (!cancelled) setAccountVenue(accountVenueFallback);
+      if (!cancelled) setAccountScope(accountVenueFallback ? { sourceId: accountVenueFallback, market: account?.market } : undefined);
     });
     return () => { cancelled = true; };
-  }, [api, accountExecutorId, accountVenueFallback, paperTarget]);
+  }, [api, accountExecutorId, accountVenueFallback, account?.market, paperTarget]);
 
   /*
    * 估算跟着「哪一个引擎覆盖这一组数据源」走;范围/刷新只决定重新问一次,不改变
@@ -517,15 +445,6 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
   const symbolSummary = symbols.length > 3
     ? `${symbols.slice(0, 3).map(instrumentLabelOf).join('、')} +${symbols.length - 3}`
     : symbols.map(instrumentLabelOf).join('、');
-
-  /** 标的搜索:宿主没有目录路由时给出可读失败,而不是打开一个空弹窗。 */
-  const apiSearchSymbols = api.searchSymbols;
-  const searchSymbols = useCallback((query: SymbolSearchQuery): Promise<SymbolSearchPage> => {
-    if (apiSearchSymbols === undefined) {
-      return Promise.reject(new Error(t('trading.session.symbolSearch.unavailable')));
-    }
-    return apiSearchSymbols.call(api, query);
-  }, [api, apiSearchSymbols, t]);
 
   /* 选执行目标:账户单选、模拟盘多选。点账户会清掉模拟盘,两种目标不会同时生效。 */
   function chooseAccount(id: string): void {
@@ -727,9 +646,9 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
                   size="sm"
                   className="dsh-invest-session-pick"
                   data-testid="session-symbol-pick"
-                  disabled={busy || targetVenues.length === 0}
-                  title={targetVenues.length === 0 ? t('trading.session.check.noTarget') : undefined}
-                  onClick={() => { openPicker('live'); }}
+                  disabled={busy || targetScope.length === 0}
+                  title={targetScope.length === 0 ? t('trading.session.check.noTarget') : undefined}
+                  onClick={() => { openPicker(targetScope, { initial: symbols, onConfirm: setSymbols }); }}
                 >
                   {t('trading.session.chooseSymbols')}
                 </Button>
@@ -819,8 +738,8 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
                   size="sm"
                   className="dsh-invest-session-pick"
                   data-testid="session-backtest-symbol"
-                  disabled={busy || backtestVenues.length === 0}
-                  onClick={() => { openPicker('backtest'); }}
+                  disabled={busy || backtestScope.length === 0}
+                  onClick={() => { openPicker(backtestScope, { onPick: setBacktestInstrument }); }}
                 >
                   {t('trading.session.chooseSymbols')}
                 </Button>

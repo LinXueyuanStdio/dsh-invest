@@ -391,6 +391,20 @@ describe('SymbolSearchPanel 的索引刷新', () => {
 });
 
 describe('SymbolSearchPanel 的跨搜索多选', () => {
+  it('目录未返回预选项时也能确认完整身份，重名的不同市场不合并', async () => {
+    const onConfirm = vi.fn();
+    const initial = ['spot', 'linear-usdt'].map((market) => ({ venue: 'multi', market, ticker: 'ABC' }));
+    const view = mount(<SymbolSearchPanel
+      t={(key) => key} mode="dialog" venues={['multi']} selection="multiple"
+      initialSelected={initial} search={async () => ({ rows: [], total: 0 })}
+      onConfirm={onConfirm} onClose={() => {}}
+    />);
+    await settleOpen();
+    await act(async () => { (view.query('[data-testid="batch-submit"]') as HTMLButtonElement).click(); });
+    expect(onConfirm.mock.calls[0]?.[0]).toMatchObject(initial);
+    view.unmount();
+  });
+
   it('分两次搜到的标的都在确认时交回', async () => {
     const row = (ticker: string): SymbolCatalogRow => ({
       venue: 'multi', ticker, market: 'spot', base: ticker, quote: 'USDT', name: ticker,
