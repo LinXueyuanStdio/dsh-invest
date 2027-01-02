@@ -41,6 +41,31 @@ const ARTIFACT_BUSY_WINDOW_MS = 10 * 60_000;
 // 本地按组运行时也按套件隔离，尤其不能让安装方式不同的故事共用一个 profile。
 const suitePaths = (process.env.DSH_E2E_PATH ?? '').split(',')
   .map(entry => entry.trim().replaceAll('\\', '/').replace(/^\.\//u, '').replace(/\/+$/u, '')).filter(Boolean);
+// 单独重拍模板时才允许加载指定工作区生成的三个私有包，避免改变其他文档截图的导航与来源。
+const starterSpec = 'e2e/docs/25-starters.spec.ts';
+const starterRun = suitePaths.length === 1 && suitePaths[0] === starterSpec;
+if (process.env.DSH_E2E_STARTERS_ROOT && !starterRun) {
+  throw new Error(`DSH_E2E_STARTERS_ROOT 仅用于 DSH_E2E_PATH=${starterSpec}`);
+}
+const starterBundles = [];
+if (starterRun) {
+  if ((process.env.DSH_E2E_INSTALL || 'local') !== 'local' || process.env.DSH_E2E_MARKET_LIVE === '1'
+    || ['1', '429'].includes(process.env.DSH_E2E_MARKET_OFFLINE)) {
+    throw new Error('模板验收只支持本地文档套件。');
+  }
+  const root = resolve(ROOT, process.env.DSH_E2E_STARTERS_ROOT?.trim() || '.');
+  for (const name of ['dsh-invest-app-sentiment', 'dsh-invest-provider-demo', 'dsh-invest-provider-macro']) {
+    const app = name.startsWith('dsh-invest-app-');
+    const dir = join(root, app ? 'apps' : 'integrations', name);
+    for (const file of ['package.json', 'cordis.patch.yml', 'lib/index.js', ...(app ? ['lib/client.js'] : [])]) {
+      const path = join(dir, file);
+      if (!(await stat(path).catch(() => null))?.isFile()) throw new Error(`请先生成并构建 ${name}，未找到 ${path}`);
+    }
+    const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'));
+    if (pkg.name !== name || pkg.private !== true) throw new Error(`期望生成的私有示例包 ${name}，请检查 ${dir}`);
+    starterBundles.push(dir);
+  }
+}
 // 无筛选时与 e2e:all 共用全量入口。此处已经由上层决定是否构建。
 if (!suitePaths.length && !['GREP', 'PROJECTS', 'INSTALL', 'MARKET_LIVE', 'MARKET_OFFLINE']
   .some(key => process.env['DSH_E2E_' + key])) {
@@ -85,7 +110,7 @@ if (marketIsolated) {
 }
 const coreOnly = process.env.DSH_E2E_INSTALL === 'core';
 if (coreOnly && !process.env.DSH_E2E_PATH) process.env.DSH_E2E_PATH = 'e2e/install/core';
-const loadedEnvKeys = coreOnly || marketOffline ? [] : await loadLocalEnv(ROOT);
+const loadedEnvKeys = coreOnly || marketOffline || starterRun ? [] : await loadLocalEnv(ROOT);
 // 独立估值套件从没有凭据的干净宿主启动，不影响真实源套件。
 if (selected('e2e/packages/valuation')) {
   delete process.env.TUSHARE_TOKEN;
@@ -542,7 +567,7 @@ async function main() {
      * 文档配图拍的是用户真实装法：只装 workbench，核心与各 provider 由它的依赖闭包
      * 带进来。单独跑其它套件时仍按下面的细粒度清单装，免得工作台把没凭据的源也拉进来。
      */
-    const docsRun = (process.env.DSH_E2E_PATH ?? '').split(',').some((entry) => entry.trim().includes('e2e/docs'));
+    const docsRun = starterRun || (process.env.DSH_E2E_PATH ?? '').split(',').some((entry) => entry.trim().includes('e2e/docs'));
     const bundles = [];
     if (marketOffline) {
       bundles.push(CORE_DIR, HOME_DIR, MARKET_DIR, EASTMONEY_DIR);
@@ -564,7 +589,7 @@ async function main() {
       bundles.push(`dsh-invest-workbench@${version}`);
       console.info(`[e2e] 国内用户身份：从 ${mirrorRegistry} 装 dsh-invest-workbench@${version}`);
     } else if (docsRun) {
-      bundles.push(WORKBENCH_DIR);
+      bundles.push(WORKBENCH_DIR, ...starterBundles);
     } else {
       // Pine 引擎是图表脚本/编辑器故事的前置；tencent 缺席时 /sources 里就没有它，
       // 故事里的 tencent:600519 只会得到一行失败。
@@ -718,6 +743,7 @@ async function main() {
         ...(coreOnly || installMode === 'versioned' ? { PATH: env.PATH } : {}),
         ...(coreOnly ? { DSH_E2E_CORE_TARBALL: bundles[0] } : {}),
         DSH_E2E_URL: appUrl,
+        DSH_E2E_STARTERS_LOADED: starterRun ? '1' : '',
         DSH_E2E_WORKSPACE: workspace,
         DSH_E2E_HOME: dshHome,
         DSH_E2E_RUN_ID: String(Date.now()),

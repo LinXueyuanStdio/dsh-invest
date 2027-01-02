@@ -85,7 +85,7 @@ ctx.effect(() => ctx.invest.provideSceneBinding({
 
 绑定可以先于应用声明注册。使用你实现并验证过的 `sceneVersion`，如 §1 的版本 1。
 不要在 `apply` 时查一次 `scenes()` 就因未命中而放弃，也不要照抄当前运行版本来宣称兼容。
-加载完成后用 `scenes()` 或诊断清单确认候选。见[绑定模板](../../templates/provider/src/host/scene-binding.ts)。
+加载完成后用 `scenes()` 或诊断清单确认候选。见[绑定片段](../examples/host/scene-binding.ts)。
 
 - 轮询时 `available` 查凭据配置，`supports` 检查参数覆盖，均不请求上游。返回 false 的候选不进打分。
 - 形状不同时在绑定上实现 `adapt`，原始 dataset 仍可共享。映射可能执行多次，保持纯函数。

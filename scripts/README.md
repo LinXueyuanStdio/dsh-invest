@@ -6,6 +6,7 @@
 
 | 位置 | 内容 |
 | --- | --- |
+| [`create/`](./create/) | 生成私有工作区插件，见[应用、行情和数据集模板](../templates/README.md)。`pnpm run test:starters` 在临时目录检查生成结果 |
 | `action-registry.ts` | 文档生成与契约测试共用的跨包动作注册表，由 esbuild 或 Vitest 加载 |
 | `release.mjs` + `release/` | 双通道发布：顺序、打包、安装验证、发布、晋升；判据用例是 `release/*.test.mjs` |
 | `e2e/` | 端到端运行器与帮手：起隔离 DSH、行情缓存、失败取证、job summary、对话用例夹 |

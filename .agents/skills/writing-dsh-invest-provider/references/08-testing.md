@@ -44,7 +44,7 @@ history 周期可翻 Vela 且 `pageSize` 为正、stream 的 `connKey`/`unwatch`
 `assertVenue(manifest)` 是同一套检查的一次性版本：跑完把所有失败列在一条消息里，
 适合放进一个 `it`。
 
-传 `existing` 才会查跨 manifest 撞 id。新包按模板填写这一段就够了。
+传 `existing` 才会查跨 manifest 撞 id。脚手架初始只含一个 manifest。扩展到多个时加入上面的检查。
 
 ## 2 · 单测：假 EgressPort，不打网
 

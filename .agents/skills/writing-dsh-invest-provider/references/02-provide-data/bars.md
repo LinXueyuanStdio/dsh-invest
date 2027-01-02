@@ -121,9 +121,7 @@ Vela / 自选 / 盯盘
 的解析口味，更别用 slash 串（`2026/10/20` 是本地时间）。
 
 ⚠️ `Bar.eventTime` 的类型是品牌类型 `EpochMs`，而核心**没有从入口导出**构造器
-`epochMs()`。所以本地转换一次：`Math.floor(t) as unknown as Bar['eventTime']`
-（模板的 `barTime()` 就是这么写的）。顺手在这里拒绝 `NaN`/`Infinity` —— 它们会静默污染
-后面所有区间比较。
+`epochMs()`。先核对毫秒单位并拒绝 `NaN` 和 `Infinity`，再做本地转换 `Math.floor(t) as unknown as Bar['eventTime']`。
 
 `NaN` / 空字段要抛；**`0` 是真实价格/成交量**，不能当「缺失」。
 缺的 `volume` 就留 `undefined`，不要补 0。

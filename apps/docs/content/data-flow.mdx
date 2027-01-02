@@ -32,14 +32,14 @@ Router 先检查市场、标的和周期是否匹配。允许自动选源时，�
 
 ## 给卡片提供数据集
 
-当一组数据没有自然的标的和周期，例如某市场的涨跌分布，可以注册命名数据集（dataset）。如果同一张卡片允许多个供应商，再通过<Tooltip tip="为同一类展示约定共同的输出格式，让卡片可以切换数据来源。">场景（scene）</Tooltip>统一输出格式。
+当一组数据没有自然的标的和周期，例如某市场的涨跌分布，可以注册命名数据集（dataset）。工作台页面通过<Tooltip tip="为同一类展示约定共同的输出格式，让卡片可以切换数据来源。">场景（scene）</Tooltip>订阅数据，即使只有一个来源也要绑定场景。可以用[市场情绪应用模板](./starters#app)跟着走一遍。
 
 1. 应用用 `provideScene` 声明场景 ID、版本和数据校验方法。
 2. 提供商用 `provideDataset` 注册实现，提供 `read`，按需提供 `subscribe`。
 3. 用 `provideSceneBinding` 把 `source` 指向数据集 ID，`sceneVersion` 必须与场景版本匹配。
-4. 页面通过 `ctx.invest.data` 订阅场景 ID。根据返回的 `source` 确认实际数据集，`degraded` 可提示发生过回退。
+4. 页面通过 `invest.data.scene.subscribe` 订阅场景 ID。根据返回的 `source` 确认实际数据集，`degraded` 可提示发生过回退。
 
-如果只有一个固定来源，可以直接订阅数据集 ID。浏览器端用 `subscribe` 收更新、`peek` 读最近值、`refresh` 请求刷新。宿主插件或定时任务需要读取一次时，可使用 `ctx.investReads.dataset` 和 `ctx.investReads.detail`。
+浏览器端用 `invest.data.scene.peek` 读最近的场景快照，用 `invest.data.scene.refresh` 请求刷新。宿主插件或定时任务需要读取一次时，可使用 `ctx.investReads.dataset` 和 `ctx.investReads.detail`。
 
 ## 区分两段连接
 

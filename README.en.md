@@ -15,6 +15,15 @@
 
 <p align="center"><strong>One line, DeepSeek Harness scales returns.</strong></p>
 
+<p align="center">
+  <a href="#install-the-investment-workbench">Install</a> ·
+  <a href="https://docs.dsh-invest.com/">Docs</a> ·
+  <a href="#build-an-investment-plugin">Build a plugin</a> ·
+  <a href="#ai-coding-skills">AI coding skills</a> ·
+  <a href="#featured-apps">Example apps</a> ·
+  <a href="./CONTRIBUTING.md">Contribute</a>
+</p>
+
 **dsh-invest-workbench (大烧货 · 投资工作台)** is an investing plugin for [DSH (DeepSeek Harness)](https://github.com/deepseek-ai/deepseek-harness).
 
 A personal financial terminal:
@@ -575,6 +584,46 @@ dsh plugin --profile web add dsh-invest-app-world
 - **Compare countries.** View twelve indicators and annual trends in a country profile. Compare up to three countries side by side and check their observation years.
 - **Continue in chat.** Ask DSH to show a country, indicator and year, or start a research prompt from the current view. Use `world.focus` with `compare` to compare countries.
 
+## Build an investment plugin
+
+Want to build an investment dashboard for DeepSeek Harness or connect your own financial data feed? [Fork this repository](https://github.com/LinXueyuanStdio/dsh-invest/fork), clone your fork and choose a [starter template](./templates/README.md).
+
+| What to build | Run from the repository root | What you can try | Examples |
+| --- | --- | --- | --- |
+| Investment app | `pnpm create:app sentiment` | Track the Crypto Fear & Greed Index from Alternative.me on the **Mood** page | [World](./apps/dsh-invest-app-world) · [Chain](./apps/dsh-invest-app-industry-chain) |
+| Market data provider | `pnpm create:provider demo` | Search for the fictional symbol `DEMO:SAMPLE` and inspect offline quotes and daily candles | [Tencent Finance](./integrations/dsh-invest-provider-tencent-finance) |
+| Financial dataset | `pnpm create:dataset macro` | Query the offline monthly series `macro:sample` and change how many rows it returns | [World Bank](./integrations/dsh-invest-provider-worldbank) |
+
+For your first plugin, try the market sentiment app. Use Node.js 24 and pnpm 11.8.0, then [install the workbench](#install-the-investment-workbench) in the DSH `web` profile. Run these commands from the root of a fresh clone.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm create:app sentiment
+pnpm install
+pnpm --filter dsh-invest-app-sentiment run check:all
+dsh plugin --profile web add ./apps/dsh-invest-app-sentiment
+```
+
+Restart DSH, refresh the browser and open **Invest → Mood**. Switch between 7, 30 and 90 days of history. The index requires internet access. Generated packages are private by default and load separately. See the [walkthrough for all three templates](https://docs.dsh-invest.com/starters) (in Chinese).
+
+For a home card, an instrument detail tab or an AI action, [choose an extension point](https://docs.dsh-invest.com/extend) and explore [Eastmoney cards](./integrations/dsh-invest-provider-eastmoney/src/client/cards), [detail tabs](./.agents/skills/writing-dsh-invest-provider/references/03-provide-ui/instrument-detail.md) or [action registration](./.agents/skills/writing-dsh-invest-provider/references/06-actions.md).
+
+### AI coding skills
+
+Open the repository in a coding assistant that supports Agent Skills and try one of these prompts.
+
+**[Build an investment app](./.agents/skills/writing-dsh-invest-app/SKILL.md)**
+
+> Use writing-dsh-invest-app to extend the sentiment app I just created. Reuse its subscription to show the difference between the latest reading and the previous day's value. Show “Comparison unavailable” if the previous day is missing. Add Chinese and English labels and focused tests.
+
+**[Connect a financial data provider](./.agents/skills/writing-dsh-invest-provider/SKILL.md)**
+
+> Use writing-dsh-invest-provider to review the official API documentation I supply. Check access rights, rate limits and time units before creating a plugin from the provider template. Test symbol search, quotes and daily candles with offline fixtures. List the checks that still need a live connection.
+
+**[Extend a financial dataset](./.agents/skills/writing-dsh-invest-provider/references/02-provide-data/datasets.md)**
+
+> Use writing-dsh-invest-provider to add an optional end month to macro:sample. Return the most recent rows up to and including that month. Keep the existing defaults and add tests for invalid months and empty ranges.
+
 ## 🏗️ Core and plugin architecture
 
 <p align="center">
@@ -776,6 +825,8 @@ a phone layout — both are the same components switching on container width.
 </details>
 
 ## 🛠️ Development
+
+For your own plugin, start with the [three templates](#build-an-investment-plugin). The commands below are for workbench maintainers.
 
 ```bash
 pnpm install

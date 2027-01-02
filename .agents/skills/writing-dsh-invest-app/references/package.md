@@ -2,7 +2,7 @@
 
 ## 包结构与接线
 
-新应用放 `apps/dsh-invest-app-<slug>/`。[工作区](../../../../pnpm-workspace.yaml)已覆盖 `apps/*`。按[世界包](../../../../apps/dsh-invest-app-world/package.json)和[产业链包](../../../../apps/dsh-invest-app-industry-chain/package.json)取最小骨架。先挑唯一的包名、导航 id、页面 kind 和 scene 前缀。例如 `dsh-invest-app-world`、`world`、`world:focus`、`world:snapshot` 分别负责装载、切页、压栈和订阅。
+用[根模板](../../../../templates/README.md)生成 `apps/dsh-invest-app-<slug>/`。[工作区](../../../../pnpm-workspace.yaml)已覆盖 `apps/*`。需要页面栈或跨源聚合时，再读[世界包](../../../../apps/dsh-invest-app-world/package.json)和[产业链包](../../../../apps/dsh-invest-app-industry-chain/package.json)。先挑唯一的包名、导航 id、页面 kind 和 scene 前缀。例如 `dsh-invest-app-world`、`world`、`world:focus`、`world:snapshot` 分别负责装载、切页、压栈和订阅。
 
 | 文件 | 核对 |
 |---|---|
@@ -14,7 +14,7 @@
 | `scripts/`、tsconfig、Vitest | 按本包配置构建和验证，分 host/node 与 client/jsdom。检查从样例带来的 marker、测试夹具、路径、署名、许可证和无用依赖 |
 | `locale/zh.json`、`locale/en.json` | `meta.title` 是短应用名，`meta.description` 说明先装工作台、核心功能和用户能做的事情，与包简介和实际能力一致 |
 
-- 用 pnpm，依赖在本包声明。仓内核心按样例设 `peerDependencies` 的 `workspace:^1.0.0` 和 `devDependencies` 的 `workspace:*`。宿主 React、React DOM、已使用的 UI 原语依照当前样例声明 peer 和开发依赖。实际打包的第三方库声明依赖并补许可。新包同步根 [package.json](../../../../package.json) 的 `build:all`、`check:all` 转发与唯一的 `pnpm-lock.yaml`，实现期间只跑本包定向命令。
+- 用 pnpm，依赖在本包声明。仓内核心按样例设 `peerDependencies` 的 `workspace:^1.0.0` 和 `devDependencies` 的 `workspace:*`。宿主 React、React DOM、已使用的 UI 原语依照当前样例声明 peer 和开发依赖。实际打包的第三方库声明依赖并补许可。生成私有包后在仓库根用 `pnpm install` 更新唯一的 `pnpm-lock.yaml`，只跑本包定向命令。正式纳入仓库发布时再核对根 [package.json](../../../../package.json) 的 `build:all`、`check:all` 转发。
 - 复用[构建配置](../../../../apps/dsh-invest-app-world/scripts/build-config.mjs)里的 `clientBanner(pkg.name)`、`CLIENT_EXTERNAL`、`CLIENT_FOOTER`。host 为 Node ESM `lib/index.js`，client 为浏览器 CJS factory `lib/client.js`。核查构建后无核心副本、重复 React、运行时 CDN 或未声明 external。`files` 要含所有运行时 chunk、patch、locale、icon、截图清单、README、LICENSE、CHANGELOG 和必要的第三方声明，排除源码、测试、脚本、密钥和 map。
 - 工作台是使用前提，独立应用按需安装。参照[组合包验证](../../../../apps/dsh-invest-workbench/scripts/verify.mjs)，不要默认把应用并进 workbench。确认 `latest / next` 与依赖通道相容。新增可公开安装的入口同步检查根中英文 README 和工作台说明。创建、验证应用不意味着发布。
 

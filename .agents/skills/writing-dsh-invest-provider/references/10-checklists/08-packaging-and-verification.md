@@ -4,8 +4,7 @@
 
 适用：每个包，交付前。这里回答「用户装得上吗、我怎么证明」。
 
-背景与模板见 `<skill_dir>/references/04-package.md` 与
-`<skill_dir>/templates/README.md`。
+参见[打包与安装](../04-package.md)和[模板指南](../../../../../templates/README.md)。
 
 ## 1 · 包清单
 
@@ -18,7 +17,7 @@
   README/CHANGELOG/LICENSE/THIRD-PARTY-NOTICES；不含 `*.map`/`src`/`tests`/`scripts`。
 - [ ] **P0** 默认**没有运行期 `dependencies`**（真有上游 SDK / `xlsx` 才写，并改
   `verify-pack` 的断言，见 `<skill_dir>/references/04-package.md` §2/§6）；核心只在
-  `peerDependencies` 里用 semver 范围。
+  `peerDependencies` 和 `devDependencies` 声明，实际发布包的 peer 使用 semver 范围。
 - [ ] **P0** 按目标包脚本验证实际发布内容。模板用 `verify:pack`，已有包核对 `verify` 覆盖面，缺包内容检查时另跑打包预览。
 - [ ] **P1** `engines.node` 与核心一致；`publishConfig`、`repository`、`keywords` 按现有包
   复制。
@@ -30,19 +29,16 @@
   `dsh-invest/identity` 与 `@deepseek-ai/*`。
 - [ ] **P0** 构建自检至少拦：运行期 `import 'dsh-invest…'`（`identity` 子路径例外，判前先
   剥掉）、核心被打进来、包名漂移、`*.map` 进 `files`、**关键上游 marker 没被打包**
-  （域名 + 关键路径 + 上游字段名）。
+  （真实上游的域名、关键路径和字段名，离线示例跳过此项）。
 - [ ] **P0** `tsconfig.json`：`types: ["node"]`、`allowImportingTsExtensions`、
-  `verbatimModuleSyntax`、`noUncheckedIndexedAccess`、`strict`、`noEmit`；**不需要**指到核心
-  源码的 paths —— 类型从已安装的 `dsh-invest` 解析。
-- [ ] **P0** `vitest.config.ts` 不需要 alias：`identity` 与 `testing` 是已发布的值入口。
+  `verbatimModuleSyntax`、`noUncheckedIndexedAccess`、`strict`、`noEmit`，覆盖源码和测试。
+- [ ] **P0** 仓内保留生成的 paths 和 Vitest alias。独立包按已发布的公开入口解析类型与测试。
 - [ ] **P0** 所有核心 import 都是 `import type`（唯二例外：`identity` 与 `testing`）。
-- [ ] **P1** `tsconfig.tests.json` 继承 Node 类型；vitest `environment: 'node'`。
-- [ ] **P1** pnpm 默认不跑依赖安装脚本；`pnpm approve-builds` 允许 esbuild，否则 `build`
-  会失败。
+- [ ] **P1** 宿主测试用 Node 环境。检查 pnpm 对 esbuild 的构建许可，仓库内沿用现有配置。
 
 ## 3 · 装进 DSH
 
-- [ ] **P0** `pnpm install` 能解析已发布的 `dsh-invest`；没有 `workspace:` 残留。
+- [ ] **P0** 仓内执行 `pnpm install` 更新根锁文件。分发时核对 tarball 中没有 `workspace:` 残留。
 - [ ] **P0** `dsh plugin --profile web add .`（本地）或 `add <包名>`（npm）成功；重启 DSH 后
   `dsh --profile web --dump-config` 里能看到这个包。
 - [ ] **P0** `manifest.plugin` 写了包名：`/provider-status` 按它归属。
@@ -51,8 +47,7 @@
 
 ## 4 · 测试层
 
-- [ ] **P0** 涉及 venue 时，`tests/conformance.spec.ts`：`describeVenue` 的一致性检查全绿（按模板填写的
-  循环）。
+- [ ] **P0** 涉及 venue 时，`tests/conformance.spec.ts`：`describeVenue` 的一致性检查全绿。
 - [ ] **P0** `tests/index.spec.ts`：apply 注册/撤销；假 ctx 不抛。
 - [ ] **P0** 涉及对应切面时测试：列序、时区（日线 UTC / 分钟 DST）、空页、分页 tail、limit 夹紧、
   错误分类、目录分页与去重；有 `quote` 时再测「未覆盖的目标进 `missing`，不抛整批」。
@@ -60,7 +55,7 @@
 - [ ] **P1** 客户端半（如有）：`entrySeated` 去重、`visible === false` 停轮询。
 - [ ] **P0** 替换实际出站端口（HTTP、TCP 等），测试不联网、不读真实凭据。
 - [ ] **P0** 每个新增行为有正常、合法空值与异常用例。修复缺陷先复现，再断言修复后的返回值、状态和调用次数。
-  记录定向命令、通过数、失败或跳过原因。模板只含注册撤销和 venue 一致性，业务夹具按[测试说明](../08-testing.md)补齐。
+  记录定向命令、通过数、失败或跳过原因。示例仅覆盖离线行为，真实接口的业务夹具按[测试说明](../08-testing.md)补齐。
 
 ## 5 · 真实页面层
 

@@ -152,5 +152,5 @@ export function apply(ctx: ClientCtx): void {
 | 一级页面、页面栈、打开详情 | `<skill_dir>/references/03-provide-ui/pages.md` |
 | 工作台、自选、图表 16 接缝、执行会话页签、插件页 | `<skill_dir>/references/03-provide-ui/other-surfaces.md` |
 | 界面里怎么拿数据、五态与重试 | `<skill_dir>/references/03-provide-ui/data-in-ui.md` |
-| 客户端半的构建与打包（双入口、banner、verify-pack） | `<skill_dir>/templates/provider/src/client/README.md` |
+| 客户端半的构建与打包（双入口、banner、verify-pack） | [浏览器扩展示例](../examples/client/README.md) |
 | 真实浏览器验收 | `<skill_dir>/references/08-testing.md` §4 |

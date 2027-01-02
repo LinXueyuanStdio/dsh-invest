@@ -1,0 +1,3 @@
+- insert:
+    - id: __package__
+      name: __package__

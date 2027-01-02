@@ -1,9 +1,26 @@
 # 贡献指南
 
-谢谢你愿意花时间。这个仓库不大，但有几条约定不写下来就会被踩反 —— 先扫一遍，能省下一轮来回。
+开发自己的插件，先从下面的模板开始。维护核心时直接看[本地开发](#本地开发)，改动前查阅 [AGENTS.md](./AGENTS.md) 中的服务注入、数据订阅、国际化和验证约定。
 
-> 深水区在 [AGENTS.md](./AGENTS.md)：三层验证链的分工、服务注入的判据、数据态约定，以及
-> i18n / 设置 / 样式的铁律。这篇讲四件事：**从这里怎么跑起来、改完怎么证明没坏、怎么提交、怎么发布**。
+## 从模板创建插件
+
+[Fork 本仓库](https://github.com/LinXueyuanStdio/dsh-invest/fork)并克隆到本地。用 Node.js 24 和 pnpm 11.8.0 在根目录运行 `pnpm install --frozen-lockfile`，然后从下表选一条创建命令。示例名可以替换为自己的名称。
+
+| 目标 | 创建命令 | 生成目录 | 首次验收 |
+| --- | --- | --- | --- |
+| 开发工作台应用 | `pnpm create:app sentiment` | `apps/dsh-invest-app-sentiment` | 在「市场情绪」切换时间范围，核对读数、日期和来源 |
+| 接入可搜索的行情源 | `pnpm create:provider demo` | `integrations/dsh-invest-provider-demo` | 搜索 `DEMO:SAMPLE`，检查离线报价和多根日 K 线 |
+| 提供独立数据集 | `pnpm create:dataset macro` | `integrations/dsh-invest-provider-macro` | 用 `limit: 3` 读取 `macro:sample`，确认返回三个月的示例数据 |
+
+1. 在根目录运行 `pnpm install`，让工作区识别新包并更新锁文件。
+2. 运行 `pnpm --filter <包名> run check:all`。将 `<包名>` 换成生成目录的最后一段，如 `dsh-invest-app-sentiment`。该命令只检查指定包。
+3. 在[已启用工作台的配置](./README.md#安装投资工作台)中加载具体包目录。例如 `dsh plugin --profile web add ./apps/dsh-invest-app-sentiment`。重启 DSH 并刷新页面，按上表验证结果。
+
+生成的插件默认是私有包，工作台不会自动安装它们。真实行情接入前，先核对数据发布方、许可、配额和时间单位。提交时请区分离线样本与真实接口的验证结果。
+
+[模板说明](./templates/README.md) · [开发教程](https://docs.dsh-invest.com/starters) · [AI 编程技能与提示词](./README.md#ai-编程技能)
+
+<a id="本地开发"></a>
 
 ## 🚀 五分钟跑起来
 
@@ -70,9 +87,8 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
 
 ## 🗺️ 代码在哪
 
-仓库分三类包：核心 `packages/dsh-invest`、应用子插件 `packages/dsh-invest-*` 与数据源 / 交易所
-接入 `integrations/dsh-invest-provider-*`。核心是**双半插件**：
-`src/index.ts` 是 host 半（路由、行情、存储、订单门、执行器），`src/client/index.ts` 是浏览器半（窗口、图表、工作台）。
+工作台应用在 `apps/dsh-invest-app-*`，数据源与交易所接入在 `integrations/dsh-invest-provider-*`。
+内置页面与引擎在 `packages/dsh-invest-*`。核心 `packages/dsh-invest` 的宿主入口 `src/index.ts` 负责路由、行情、存储、订单门和执行器，浏览器入口 `src/client/index.ts` 负责窗口、图表和工作台。
 
 | 路径（相对 `packages/dsh-invest`） | 是什么 |
 |---|---|

@@ -45,6 +45,7 @@ export default defineConfig({
       { href: "/watchlist", label: "按条件选股", icon: "list-filter" },
       { href: "/automation", label: "设置价格预警", icon: "bell" },
       { href: "/trading", label: "开始第一次回测", icon: "history" },
+      { href: "/starters", label: "从模板创建插件", icon: "blocks" },
       { href: "/provider-manifest", label: "接入新数据源", icon: "plug" },
     ],
   },
@@ -57,7 +58,7 @@ export default defineConfig({
       { label: "看盘与研究", icon: "chart-candlestick", items: ["/data-sources", "/venues", "/watchlist", "/charts"] },
       { label: "提醒与交易", icon: "bell", items: ["/automation", "/trading"] },
       { label: "数据与隐私", icon: "shield-check", items: ["/privacy", "/compliance"] },
-      { label: "开发插件", icon: "blocks", items: ["/extend", "/page-tabs", "/chart-provider", "/data-flow"] },
+      { label: "开发插件", icon: "blocks", items: ["/extend", "/starters", "/page-tabs", "/chart-provider", "/data-flow"] },
       {
         label: "接入数据源",
         icon: "plug",
