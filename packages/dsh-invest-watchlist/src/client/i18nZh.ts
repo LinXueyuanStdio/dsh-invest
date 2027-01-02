@@ -203,7 +203,12 @@ export const DICT_ZH = {
   'chrome.sort': '排序',
 
   'column.name': '名称 / 代码',
-  /* A 股第一列第二行末尾的标签。 */
+  'column.source': '数据来源',
+  'column.exchange': '交易所',
+  'column.board': '板块',
+  'column.settle': '交收周期',
+  'column.tradeType': '交易类型',
+  'tag.margin': '杠杆',
   'tag.board.main': '主板',
   'tag.board.chinext': '创业板',
   'tag.board.star': '科创板',

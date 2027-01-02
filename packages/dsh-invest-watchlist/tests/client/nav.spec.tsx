@@ -143,7 +143,7 @@ describe('注册', () => {
     const host = makeHost();
     apply(host.ctx as never);
     expect(host.windows).toHaveLength(1);
-    expect(host.columns).toHaveLength(10);
+    expect(host.columns).toHaveLength(15);
     host.disposeAll();
     expect(host.navEntries).toHaveLength(0);
     expect(host.windows).toHaveLength(0);

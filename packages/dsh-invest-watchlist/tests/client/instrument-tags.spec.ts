@@ -7,55 +7,55 @@ import { ashareTagsOf } from '../../src/client/instrument-tags.ts';
 
 describe('ashareTagsOf', () => {
   it('沪市主板与科创板', () => {
-    expect(ashareTagsOf({ ticker: '600519', family: 'stock' })).toEqual({ board: 'main', settle: 't1' });
-    expect(ashareTagsOf({ ticker: '601318' })).toEqual({ board: 'main', settle: 't1' });
-    expect(ashareTagsOf({ ticker: '603986', family: 'stock' })).toEqual({ board: 'main', settle: 't1' });
-    expect(ashareTagsOf({ ticker: '688981', family: 'stock' })).toEqual({ board: 'star', settle: 't1' });
-    expect(ashareTagsOf({ ticker: '689009' })).toEqual({ board: 'star', settle: 't1' });
+    expect(ashareTagsOf({ ticker: '600519', family: 'stock' })).toEqual({ exchange: 'sh', board: 'main', settle: 't1' });
+    expect(ashareTagsOf({ ticker: '601318' })).toEqual({ exchange: 'sh', board: 'main', settle: 't1' });
+    expect(ashareTagsOf({ ticker: '603986', family: 'stock' })).toEqual({ exchange: 'sh', board: 'main', settle: 't1' });
+    expect(ashareTagsOf({ ticker: '688981', family: 'stock' })).toEqual({ exchange: 'sh', board: 'star', settle: 't1' });
+    expect(ashareTagsOf({ ticker: '689009' })).toEqual({ exchange: 'sh', board: 'star', settle: 't1' });
   });
 
   it('深市主板与创业板', () => {
-    expect(ashareTagsOf({ ticker: '000001', family: 'stock' })).toEqual({ board: 'main', settle: 't1' });
-    expect(ashareTagsOf({ ticker: '002594' })).toEqual({ board: 'main', settle: 't1' });
-    expect(ashareTagsOf({ ticker: '300750', family: 'stock' })).toEqual({ board: 'chinext', settle: 't1' });
-    expect(ashareTagsOf({ ticker: '301308' })).toEqual({ board: 'chinext', settle: 't1' });
+    expect(ashareTagsOf({ ticker: '000001', family: 'stock' })).toEqual({ exchange: 'sz', board: 'main', settle: 't1' });
+    expect(ashareTagsOf({ ticker: '002594' })).toEqual({ exchange: 'sz', board: 'main', settle: 't1' });
+    expect(ashareTagsOf({ ticker: '300750', family: 'stock' })).toEqual({ exchange: 'sz', board: 'chinext', settle: 't1' });
+    expect(ashareTagsOf({ ticker: '301308' })).toEqual({ exchange: 'sz', board: 'chinext', settle: 't1' });
   });
 
   it('北交所按 43/83/87/92 段', () => {
-    expect(ashareTagsOf({ ticker: '920593' })).toEqual({ board: 'bse', settle: 't1' });
-    expect(ashareTagsOf({ ticker: 'bj430047' })).toEqual({ board: 'bse', settle: 't1' });
-    expect(ashareTagsOf({ ticker: '831010' })).toEqual({ board: 'bse', settle: 't1' });
-    expect(ashareTagsOf({ ticker: '870299' })).toEqual({ board: 'bse', settle: 't1' });
+    expect(ashareTagsOf({ ticker: '920593' })).toEqual({ exchange: 'bj', board: 'bse', settle: 't1' });
+    expect(ashareTagsOf({ ticker: 'bj430047' })).toEqual({ exchange: 'bj', board: 'bse', settle: 't1' });
+    expect(ashareTagsOf({ ticker: '831010' })).toEqual({ exchange: 'bj', board: 'bse', settle: 't1' });
+    expect(ashareTagsOf({ ticker: '870299' })).toEqual({ exchange: 'bj', board: 'bse', settle: 't1' });
   });
 
   it('显式交易所前缀与后缀都能识别', () => {
-    expect(ashareTagsOf({ ticker: 'sh600519' })).toEqual({ board: 'main', settle: 't1' });
-    expect(ashareTagsOf({ ticker: 'SZ300750' })).toEqual({ board: 'chinext', settle: 't1' });
-    expect(ashareTagsOf({ ticker: '600519.SH' })).toEqual({ board: 'main', settle: 't1' });
+    expect(ashareTagsOf({ ticker: 'sh600519' })).toEqual({ exchange: 'sh', board: 'main', settle: 't1' });
+    expect(ashareTagsOf({ ticker: 'SZ300750' })).toEqual({ exchange: 'sz', board: 'chinext', settle: 't1' });
+    expect(ashareTagsOf({ ticker: '600519.SH' })).toEqual({ exchange: 'sh', board: 'main', settle: 't1' });
     // Yahoo 的上交所后缀。
-    expect(ashareTagsOf({ ticker: '600519.SS' })).toEqual({ board: 'main', settle: 't1' });
+    expect(ashareTagsOf({ ticker: '600519.SS' })).toEqual({ exchange: 'sh', board: 'main', settle: 't1' });
   });
 
-  it('指数不是可交易标的,不给标签', () => {
-    expect(ashareTagsOf({ ticker: 'sh000001' })).toEqual({});
-    expect(ashareTagsOf({ ticker: 'sz399006' })).toEqual({});
-    expect(ashareTagsOf({ ticker: 'sh000300' })).toEqual({});
+  it('指数保留显式交易所，不给板块和交收', () => {
+    expect(ashareTagsOf({ ticker: 'sh000001' })).toEqual({ exchange: 'sh' });
+    expect(ashareTagsOf({ ticker: 'sz399006' })).toEqual({ exchange: 'sz' });
+    expect(ashareTagsOf({ ticker: 'sh000300' })).toEqual({ exchange: 'sh' });
   });
 
   it('场内基金按代码段与名称判交收', () => {
-    expect(ashareTagsOf({ ticker: '510300', family: 'etf' })).toEqual({ settle: 't1' });
-    expect(ashareTagsOf({ ticker: '513100', family: 'etf' })).toEqual({ settle: 't0' });
-    expect(ashareTagsOf({ ticker: '511010', family: 'etf' })).toEqual({ settle: 't0' });
-    expect(ashareTagsOf({ ticker: '518880', family: 'etf' })).toEqual({ settle: 't0' });
+    expect(ashareTagsOf({ ticker: '510300', family: 'etf' })).toEqual({ exchange: 'sh', settle: 't1' });
+    expect(ashareTagsOf({ ticker: '513100', family: 'etf' })).toEqual({ exchange: 'sh', settle: 't0' });
+    expect(ashareTagsOf({ ticker: '511010', family: 'etf' })).toEqual({ exchange: 'sh', settle: 't0' });
+    expect(ashareTagsOf({ ticker: '518880', family: 'etf' })).toEqual({ exchange: 'sh', settle: 't0' });
     // 深市 159 段混在一起,只能看名称。
-    expect(ashareTagsOf({ ticker: '159915', name: '创业板ETF易方达', family: 'etf' })).toEqual({ settle: 't1' });
-    expect(ashareTagsOf({ ticker: '159920', name: '恒生ETF', family: 'etf' })).toEqual({ settle: 't0' });
-    expect(ashareTagsOf({ ticker: '159934', name: '黄金ETF', family: 'etf' })).toEqual({ settle: 't0' });
-    expect(ashareTagsOf({ ticker: '159509', name: '纳指科技ETF' })).toEqual({ settle: 't0' });
-    expect(ashareTagsOf({ ticker: '510300', name: '黄金概念ETF' })).toEqual({ settle: 't1' });
+    expect(ashareTagsOf({ ticker: '159915', name: '创业板ETF易方达', family: 'etf' })).toEqual({ exchange: 'sz', settle: 't1' });
+    expect(ashareTagsOf({ ticker: '159920', name: '恒生ETF', family: 'etf' })).toEqual({ exchange: 'sz', settle: 't0' });
+    expect(ashareTagsOf({ ticker: '159934', name: '黄金ETF', family: 'etf' })).toEqual({ exchange: 'sz', settle: 't0' });
+    expect(ashareTagsOf({ ticker: '159509', name: '纳指科技ETF' })).toEqual({ exchange: 'sz', settle: 't0' });
+    expect(ashareTagsOf({ ticker: '510300', name: '黄金概念ETF' })).toEqual({ exchange: 'sh', settle: 't1' });
     expect(ashareTagsOf({ ticker: '123001' })).toEqual({});
     // 名称缺席按 T+1,不猜。
-    expect(ashareTagsOf({ ticker: '159999' })).toEqual({ settle: 't1' });
+    expect(ashareTagsOf({ ticker: '159999' })).toEqual({ exchange: 'sz', settle: 't1' });
   });
 
   it('非 A 股与判不出的写法一律不给标签', () => {

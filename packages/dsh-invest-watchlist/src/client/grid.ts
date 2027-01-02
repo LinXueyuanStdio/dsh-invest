@@ -34,9 +34,9 @@ export interface PayloadColumn {
   };
 }
 import { aiCellKey, isAiColumnId } from '../shared/ai.ts';
-import { columnKind, isBuiltInColumnId, type ResolvedColumn } from './columns.ts';
+import { columnKind, isBuiltInColumnId, TAG_WIDTHS, type ResolvedColumn } from './columns.ts';
 import type { AiCellLine } from './ai-columns.ts';
-import { ashareTagsOf, type AshareTags } from './instrument-tags.ts';
+import { instrumentTagsOf, isTagColumn, type InstrumentTag } from './instrument-tags.ts';
 import type { Translate } from './i18n.ts';
 import type { WatchlistRowKey } from './store.ts';
 import {
@@ -638,6 +638,7 @@ export const COLUMN_MIN_WIDTHS: Readonly<Record<string, number>> = {
   vr: 68,
   status: 56,
   funding: 84,
+  ...TAG_WIDTHS,
 };
 
 /**
@@ -775,12 +776,6 @@ function gridColumnOf(
            * (名字就是代码/短代码,例如币圈的 BTCUSDT)时仍是短代码做标题。
            *
            * `presentation.fullNames` 是用户开关:关掉就回到「代码做标题」。
-           *
-           * 第二行保留完整代码与市场(BTCUSDT · BINANCE / 603986 · TENCENT):
-           * 既像专业行情表,又不丢 venue/计价货币。
-           *
-           * 聚合行在第二行写「N 个交易场所」:那是**行里真实合并掉的场所数**,
-           * 不是估的;只有一个场所时不写(那与平表是同一件事)。
            */
           const named = presentation.fullNames && name !== '' && name !== full && name !== symbol;
           const primary = named ? name : symbol;
@@ -796,6 +791,14 @@ function gridColumnOf(
             + '</span></div>';
         },
         className: 'dsh-invest-watchlist-name-cell',
+      },
+    };
+  }
+  if (isTagColumn(kind)) {
+    return {
+      ...base,
+      cells: {
+        formatter(this: { value: unknown }) { return escapeHtml((this.value as InstrumentTag | undefined)?.label ?? '—'); },
       },
     };
   }
@@ -877,29 +880,6 @@ function maxPctMagnitude(rows: readonly GridRow[], quotes: ReadonlyMap<string, W
 }
 
 /**
- * 名称格第七段:A 股板块与交收标签的色调与文案(`tone:label,tone:label`)。
- *
- * 色调就是 `AshareTags` 的键,渲染格按它取标签底色;文案已经按当前语言取好 ——
- * 数据表里的字符串不随语言切换重建,只能在造表时用当时的 `t` 求值。
- * 非 A 股返回空串,那一行就不带第七段。
- * @param item - 自选行。
- * @param name - 显示名(深市 159 段靠它判 ETF 的交收)。
- * @param t - 翻译。
- * @returns 逗号分隔的 `tone:label`;没有标签时是空串。
- */
-function tagsFieldOf(item: WatchlistItem, name: string, t: Translate): string {
-  const tags: AshareTags = ashareTagsOf({
-    ticker: item.ticker,
-    name,
-    ...(item.family === undefined ? {} : { family: item.family }),
-  });
-  const parts: string[] = [];
-  if (tags.board !== undefined) parts.push(`${tags.board}:${t(`tag.board.${tags.board}`)}`);
-  if (tags.settle !== undefined) parts.push(`${tags.settle}:${t(`tag.settle.${tags.settle}`)}`);
-  return parts.join(',');
-}
-
-/**
  * 造一张表的数据与列。
  * @param rows - 已过滤/排序的行;可以夹分组标题行。
  * @param quotes - 行情。
@@ -962,6 +942,7 @@ export function buildGridPayload(
     const item = row;
     const quote = quotes.get(quoteKeyOf(item));
     const display = displayNameOf(item, quote);
+    const tags = instrumentTagsOf(item, display, t);
     // 一行只判一次新鲜度:名字格的小圆点与 status 列必须是同一个答案。
     const status = quoteStatusOf(quote, now);
     // 聚合行才写场所数(>1 时);平表没有第二个场所可数。
@@ -980,24 +961,16 @@ export function buildGridPayload(
           refreshing: columnId !== undefined && ai?.refreshing?.has(aiCellKey(columnId, item.id)) === true,
         });
       } else if (kind === 'name') {
-        const fields = [display.name, display.code, display.market ?? '', status];
-        // 第五段只在聚合时出现:平表的名字数据形状与引入分组之前完全一样。
-        if (venues !== undefined) fields.push(String(venues));
-        /*
-         * 第六段是交易类型(spot/perp)。ticker 里的市场段已经在解析时拆掉了,
-         * 名字格还欠它一段才能把加密货币的副行写成「现货 · BINANCE」。
-         */
-        if (item.market !== undefined && item.market !== '') fields.push(item.market);
-        /*
-         * 第七段是 A 股标签(板块 + 交收)。段位是固定的,所以前面的段缺席时要先
-         * 补齐 —— 否则标签会顶到第五/第六段,被当成场所数或交易类型。
-         */
-        const tags = tagsFieldOf(item, display.name, t);
-        if (tags !== '') {
-          while (fields.length < 6) fields.push('');
-          fields.push(tags);
+        const fields = [display.name, display.code, tags.exchange?.label ?? '', status];
+        // 第五段保留给聚合场所数，交易类型与板块/交收不能随缺省字段向前移位。
+        if (venues !== undefined || tags.tradeType || tags.board || tags.settle) fields.push(String(venues ?? ''));
+        if (tags.tradeType || tags.board || tags.settle) fields.push(tags.tradeType?.label ?? '');
+        if (tags.board || tags.settle) {
+          fields.push([tags.board, tags.settle].flatMap((tag) => tag ? [tag.tone + ':' + tag.label] : []).join(','));
         }
         list.push(fields.join('\u0000'));
+      } else if (isTagColumn(kind)) {
+        list.push(tags[kind]);
       } else if (kind === 'price') {
         list.push(quote === undefined ? '—' : quote.price);
       } else if (kind === 'pct') {

@@ -44,6 +44,7 @@ import {
   type GridRow,
   type PayloadColumn,
 } from '../grid.ts';
+import { TAG_COLUMNS } from '../instrument-tags.ts';
 import type { Translate } from '../i18n.ts';
 import {
   AI_CELL_REFRESH_ZONE,
@@ -179,7 +180,7 @@ export function fitColumnsToWidth(
     if (used + width <= availableWidth) add(column);
   }
   // 时间序列/状态优先;成交额、涨跌额等在更宽时再出现。
-  for (const kind of ['spark', 'status', 'amount', 'chg', 'turnover', 'vr', 'funding']) {
+  for (const kind of ['spark', 'status', 'amount', 'chg', 'turnover', 'vr', 'funding', ...TAG_COLUMNS]) {
     const column = byKind.get(kind);
     if (column === undefined) continue;
     const width = widthOf(column);

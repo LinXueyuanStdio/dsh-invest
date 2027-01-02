@@ -203,7 +203,12 @@ export const DICT_EN = {
   'chrome.sort': 'Sort',
 
   'column.name': 'Name / Code',
-  /* A 股第一列第二行末尾的标签。 */
+  'column.source': 'Data source',
+  'column.exchange': 'Exchange',
+  'column.board': 'Board',
+  'column.settle': 'Settlement',
+  'column.tradeType': 'Trade type',
+  'tag.margin': 'Margin',
   'tag.board.main': 'Main',
   'tag.board.chinext': 'ChiNext',
   'tag.board.star': 'STAR',

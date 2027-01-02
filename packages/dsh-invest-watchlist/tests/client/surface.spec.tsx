@@ -1273,7 +1273,7 @@ describe('视图弹层(列)', () => {
     const popover = part(view, 'columns-popover');
     expect(popover?.textContent ?? '').toContain(DICT_EN['field.high']);
     expect(popover?.textContent ?? '').toContain(DICT_EN['field.pe']);
-    expect(popover?.querySelectorAll('.dsh-invest-watchlist-check')).toHaveLength(12);
+    expect(popover?.querySelectorAll('.dsh-invest-watchlist-check')).toHaveLength(17);
     view.unmount();
   });
 
@@ -1286,7 +1286,7 @@ describe('视图弹层(列)', () => {
     expect(part(view, 'sort-select')).toBeUndefined();
     expect(part(view, 'sort-dir')).toBeUndefined();
     const rows = [...(part(view, 'columns-popover')?.querySelectorAll('.dsh-invest-watchlist-check') ?? [])];
-    expect(rows).toHaveLength(10);
+    expect(rows).toHaveLength(15);
     for (const row of rows) {
       expect(row.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
       expect(row.querySelectorAll('input[type="number"]')).toHaveLength(1);
@@ -2120,6 +2120,7 @@ describe('窄表面的列与横向滚动', () => {
       'dsh-invest-watchlist:price',
       'dsh-invest-watchlist:amount',
       'dsh-invest-watchlist:status',
+      'dsh-invest-watchlist:source',
     ]);
     await flush(() => { resize.resize(500); });
     expect(columnIds(view)).toEqual(narrow);
@@ -2134,13 +2135,13 @@ describe('窄表面的列与横向滚动', () => {
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(700); });
-    expect(columnIds(view)).toHaveLength(5);
+    expect(columnIds(view)).toHaveLength(6);
     expect(columnIds(view)).toContain('dsh-invest-watchlist:amount');
     expect(columnIds(view)).not.toContain('dsh-invest-watchlist:chg');
     view.unmount();
   });
 
-  it('缩放不改视图:不发 PUT;列菜单仍有全部 10 列', async () => {
+  it('缩放不改视图:不发 PUT;列菜单仍有全部 15 列', async () => {
     const fake = makeFetch();
     const resize = stubResizeObserver();
     const { view } = render();
@@ -2148,7 +2149,7 @@ describe('窄表面的列与横向滚动', () => {
     await flush(() => { resize.resize(400); });
     expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false);
     await click(part(view, 'columns-button'));
-    expect(part(view, 'columns-popover')?.querySelectorAll('input[type="checkbox"]')).toHaveLength(10);
+    expect(part(view, 'columns-popover')?.querySelectorAll('input[type="checkbox"]')).toHaveLength(15);
     view.unmount();
   });
 
