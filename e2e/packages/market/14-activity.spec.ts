@@ -65,6 +65,10 @@ async function checkCards(page: Page, info: TestInfo) {
   // 上方卡片还在陆续落位时时间轴会被挤动：滚到中间、按当前坐标拖动，落空就再试一次。
   await line.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
   await expect(async () => {
+    // 悬浮导航晚一步揭示会把面板挤窄，按旧坐标拖动会落错分钟；先确认它已收回。
+    await expect(page.locator('[data-nav-autohide="true"][data-nav-revealed="true"]')).toHaveCount(0, { timeout: 3_000 });
+    // 上一次拖动可能留下 15:00 的 pin；pinned 时悬停预览不再响应，先清掉再拖。
+    await line.press('Escape');
     const box = (await line.boundingBox())!;
     await page.mouse.move(box.x + box.width * .25, box.y + box.height / 2);
     await expect(line).toHaveAttribute('aria-valuetext', /^10:30 /);

@@ -60,17 +60,19 @@ test('全球行情补充源返回真实报价，汇率进入同一标的的详�
   }
   for (const [card, pair] of [['fx', 'EUR/USD'], ['cny', 'USD/CNH']] as const) {
     const panel = global.locator('[data-module-slot="global.' + card + '"]');
-    // 布局还在落定，滚入后要确认真的在视口里，避免卡片的可见性订阅还没开就等数据。
+    const quote = panel.locator('button.dsh-invest-market-world-row').filter({ hasText: pair });
+    // 其它卡片还在落位，这块可能被挤出去错过可见性订阅；每次重试都滚回中间再等行。
     await expect(async () => {
       await panel.evaluate(el => el.scrollIntoView({ block: 'center' }));
-      await expect(panel).toBeInViewport({ ratio: 0.3, timeout: 800 });
-    }).toPass({ timeout: 15_000 });
-    const quote = panel.locator('button.dsh-invest-market-world-row').filter({ hasText: pair });
-    await expect(quote).toBeVisible({ timeout: 30_000 });
+      await expect(quote).toBeVisible({ timeout: 2_500 });
+    }).toPass({ timeout: 45_000 });
     await page.mouse.move(1, 1);
     const color = await quote.evaluate(el => getComputedStyle(el).backgroundColor);
-    await quote.hover();
-    await expect.poll(() => quote.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(color);
+    await expect(async () => {
+      await quote.hover();
+      await expect.poll(() => quote.evaluate(el => getComputedStyle(el).backgroundColor), { timeout: 2_000 })
+        .not.toBe(color);
+    }).toPass({ timeout: 15_000 });
     await expect(quote).toHaveAttribute('title', /[0-9]/);
     await panel.screenshot({ path: info.outputPath(card + '-hover.png') });
     await quote.click();
