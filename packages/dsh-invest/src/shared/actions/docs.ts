@@ -218,6 +218,7 @@ const strategyView = fields(
     description: str,
     riskRuleConfig: obj,
     sourceIds: strings,
+    sourceMarkets: array(fields({ sourceId: str, market: str }, ['sourceId', 'market'])),
     reconcilePolicyId: str,
     reconcilePolicyConfig: obj,
     instrumentLeverage: obj,
