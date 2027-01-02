@@ -219,7 +219,9 @@ describe('全链路', () => {
     expect(pineBuildAt).toBeGreaterThan(-1);
     expect(coreBuildAt).toBeGreaterThan(pineBuildAt);
 
-    const checkAll = root.scripts['check:all'] ?? '';
+    const checkAll = (root.scripts['check:all'] ?? '')
+      .replace('pnpm run check:prepare', root.scripts['check:prepare'] ?? '')
+      .replace('pnpm run check:built', root.scripts['check:built'] ?? '');
     const buildAllAt = checkAll.indexOf('build:all');
     const coreCheckAt = checkAll.indexOf('--filter dsh-invest run check:all');
     const pineCheckAt = checkAll.indexOf('--filter dsh-invest-pine run check:all');

@@ -29,7 +29,8 @@ describe('createJsonlSink', () => {
     await sink.flush();
 
     expect(await readFile(file, 'utf8')).toBe('{"a":1}\n{"b":2}\n');
-    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    // Windows 的 stat.mode 没有 POSIX 用户和组权限位。
+    if (process.platform !== 'win32') expect((await stat(file)).mode & 0o777).toBe(0o600);
     expect(sink.writeErrors).toBe(0);
   });
 

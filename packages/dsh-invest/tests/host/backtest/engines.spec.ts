@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { apply } from '../../../src/index.ts';
 import { createBacktestEngineRegistry, createBuiltinBacktestEngine } from '../../../src/host/backtest/engines.ts';
 import type { InvestRuntime } from '../../../src/host/invest/runtime.ts';
@@ -86,7 +86,10 @@ describe('apply provides investBacktestEngines', () => {
   function fakeCtx(): { provided: Map<string, unknown>; ctx: Record<string, unknown> } {
     const provided = new Map<string, unknown>();
     const ctx = {
-      effect(fn: () => void) { fn(); },
+      effect(fn: () => void | (() => void)) {
+        const dispose = fn();
+        if (dispose) onTestFinished(dispose);
+      },
       provide(name: string, value: unknown) { provided.set(name, value); },
       inject() { return { dispose() { /* none */ } }; },
     };

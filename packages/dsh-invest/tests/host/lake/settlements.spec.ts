@@ -10,10 +10,11 @@ import {
   settleOnce,
   settlementsPath,
 } from '../../../src/host/lake/settlements.ts';
-import { stateDbFor, stateDbPath } from '../../../src/host/lake/state.ts';
+import { closeStateDbs, stateDbFor, stateDbPath } from '../../../src/host/lake/state.ts';
 
 let root = '';
 afterEach(async () => {
+  closeStateDbs();
   if (root !== '') await rm(root, { recursive: true, force: true });
   root = '';
 });

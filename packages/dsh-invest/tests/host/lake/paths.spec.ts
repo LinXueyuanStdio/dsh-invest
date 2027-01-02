@@ -32,7 +32,7 @@ describe('lake paths', () => {
 
   it('接受中文 venue', () => {
     expect(seriesDir('/lake', { ...key, venue: '上交所', marketType: '股票', symbol: '600519' }))
-      .toBe(['', 'lake', '上交所', '股票', '600519', 'trade', '5m'].join('/'));
+      .toBe(join('/lake', '上交所', '股票', '600519', 'trade', '5m'));
   });
 
   it('seriesId 恒 5 段且可往返', () => {
@@ -76,8 +76,8 @@ describe('lake paths', () => {
     const saved = process.env.DSH_HOME;
     process.env.DSH_HOME = '/tmp/dsh-home';
     try {
-      expect(lakeRoot()).toBe('/tmp/dsh-home/invest/lake');
-      expect(tailPath('/lake', key)).toBe('/lake/binance/usdm/BTCUSDT/trade/5m/tail.jsonl');
+      expect(lakeRoot()).toBe(join('/tmp/dsh-home', 'invest', 'lake'));
+      expect(tailPath('/lake', key)).toBe(join('/lake', 'binance', 'usdm', 'BTCUSDT', 'trade', '5m', 'tail.jsonl'));
     } finally {
       if (saved === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = saved;
     }

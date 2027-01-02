@@ -42,7 +42,8 @@ describe('端点文件', () => {
     expect(hostsDir({ DSH_HOME: home } as NodeJS.ProcessEnv)).toBe(dir());
     const file = await writeEndpoint(record(12345), { DSH_HOME: home } as NodeJS.ProcessEnv);
     expect(file).toBe(join(dir(), '12345.json'));
-    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    // Windows 的 stat.mode 没有 POSIX 用户和组权限位。
+    if (process.platform !== 'win32') expect((await stat(file)).mode & 0o777).toBe(0o600);
     expect(JSON.parse(await readFile(file, 'utf8')).token).toBe('a'.repeat(32));
   });
 

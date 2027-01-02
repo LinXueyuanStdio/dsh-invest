@@ -24,6 +24,8 @@ export interface DetailChartStore {
   read(instrument: string): DetailChartRecord | undefined;
   /** 写一只标的；返回落盘时刻。 */
   write(instrument: string, state: unknown): DetailChartRecord;
+  /** 释放 SQLite 文件句柄。 */
+  close(): void;
 }
 
 /** 状态 JSON 的硬上限：详情图状态里不该有图片/二进制。 */
@@ -50,6 +52,7 @@ export function createDetailChartStore(options: {
     try {
       mkdirSync(dirname(options.file), { recursive: true });
       const opened = new DatabaseSync(options.file);
+      db = opened;
       opened.exec('PRAGMA busy_timeout = 1000');
       opened.exec(`
         CREATE TABLE IF NOT EXISTS detail_chart_state (
@@ -58,9 +61,10 @@ export function createDetailChartStore(options: {
           updated_at INTEGER NOT NULL
         )
       `);
-      db = opened;
       return db;
     } catch (error) {
+      db?.close();
+      db = undefined;
       failed = true;
       warn(`[dsh-invest] 详情图表数据库打不开(${options.file}):${error instanceof Error ? error.message : String(error)}`);
       return undefined;
@@ -76,6 +80,11 @@ export function createDetailChartStore(options: {
   }
 
   return {
+    close() {
+      db?.close();
+      db = undefined;
+    },
+
     read(instrument) {
       const key = instrumentOf(instrument);
       const opened = open();

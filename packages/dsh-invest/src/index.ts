@@ -6495,6 +6495,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 文档、写队列与 CAS 必须落在同一个 `ChartsStore` 上。
    */
   const detailChartByRoot = new Map<string, DetailChartStore>();
+  disposers.push(() => {
+    for (const store of detailChartByRoot.values()) store.close();
+    detailChartByRoot.clear();
+  });
   const detailChartFor = (root: string): DetailChartStore => {
     let store = detailChartByRoot.get(root);
     if (store === undefined) {

@@ -12,7 +12,7 @@ import {
   type Intent,
   type IntentsFile,
 } from '../../../src/host/lake/intents.ts';
-import { stateDbFor, stateDbPath } from '../../../src/host/lake/state.ts';
+import { closeStateDbs, stateDbFor, stateDbPath } from '../../../src/host/lake/state.ts';
 
 const T0 = Date.UTC(2026, 10, 2, 0, 0, 0);
 const TF = 300_000;
@@ -26,6 +26,7 @@ async function tempRoot(): Promise<string> {
 }
 
 afterEach(async () => {
+  closeStateDbs();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 

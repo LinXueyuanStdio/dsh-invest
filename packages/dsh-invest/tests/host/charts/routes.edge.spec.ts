@@ -10,7 +10,7 @@ import { EventEmitter } from 'node:events';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { ROUTE_PREFIX, apply, createInvestHandler } from '../../../src/index.ts';
 import { chartsRoot, createChartsStore, type ChartsStore } from '../../../src/host/charts/index.ts';
 import type { CommitResult, DocumentStore, LoadResult } from '../../../src/host/document/index.ts';
@@ -232,6 +232,11 @@ describe('/data 不碰图库', () => {
 });
 
 describe('apply 的接线', () => {
+  function effect(fn: () => void | (() => void)) {
+    const dispose = fn();
+    if (dispose) onTestFinished(dispose);
+  }
+
   /** 用真实图库与临时工作区跑一次处理器。 */
   async function withApply(
     run: (invokeWith: (options: Parameters<typeof invoke>[1]) => Promise<FakeResponse>) => Promise<void>,
@@ -270,7 +275,7 @@ describe('apply 的接线', () => {
     try {
       const routes: Array<{ handler: Handler }> = [];
       apply({
-        effect() { return { dispose() {} }; },
+        effect,
         provide() { /* noop */ },
         inject(deps: string[], fn: (scope: { get: (name: string) => unknown }) => void) {
           const webServer = { register(route: { handler: Handler }) { routes.push(route); return () => {}; } };
@@ -302,7 +307,7 @@ describe('apply 的接线', () => {
     try {
       const routes: Array<{ handler: Handler }> = [];
       apply({
-        effect() { return { dispose() {} }; },
+        effect,
         provide() { /* noop */ },
         inject(deps: string[], fn: (scope: { get: (name: string) => unknown }) => void) {
           const webServer = { register(route: { handler: Handler }) { routes.push(route); return () => {}; } };
@@ -339,7 +344,7 @@ describe('apply 的接线', () => {
     try {
       const routes: Array<{ handler: Handler }> = [];
       apply({
-        effect() { return { dispose() {} }; },
+        effect,
         provide() { /* noop */ },
         inject(deps: string[], fn: (scope: { get: (name: string) => unknown }) => void) {
           const webServer = { register(route: { handler: Handler }) { routes.push(route); return () => {}; } };
@@ -373,7 +378,7 @@ describe('apply 的接线', () => {
     try {
       const routes: Array<{ handler: Handler }> = [];
       expect(() => apply({
-        effect() { return { dispose() {} }; },
+        effect,
         provide() { /* noop */ },
         inject(deps: string[], fn: (scope: { get: (name: string) => unknown }) => void) {
           const webServer = { register(route: { handler: Handler }) { routes.push(route); return () => {}; } };
@@ -400,7 +405,7 @@ describe('apply 的接线', () => {
     try {
       const routes: Array<{ handler: Handler }> = [];
       expect(() => apply({
-        effect() { return { dispose() {} }; },
+        effect,
         provide() { /* noop */ },
         inject(deps: string[], fn: (scope: { get: (name: string) => unknown }) => void) {
           if (deps.includes('webServer')) {

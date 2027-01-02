@@ -7,6 +7,7 @@ import { createCatalogStore, type CatalogStore } from '../../../src/host/catalog
 import type { CatalogRow, CatalogSlotDecl } from '../../../src/shared/invest/catalog.ts';
 
 const dirs: string[] = [];
+const stores: CatalogStore[] = [];
 let clock = 1_000;
 
 function slot(): CatalogSlotDecl {
@@ -27,15 +28,15 @@ function make(): { store: CatalogStore; archive: string } {
   const dir = mkdtempSync(join(tmpdir(), 'catalog-gc-'));
   dirs.push(dir);
   const archive = join(dir, 'archive.sqlite');
-  return {
-    store: createCatalogStore({
-      file: join(dir, 'catalog.sqlite'), archiveFile: archive, now: () => clock, warn: () => {},
-    }),
-    archive,
-  };
+  const store = createCatalogStore({
+    file: join(dir, 'catalog.sqlite'), archiveFile: archive, now: () => clock, warn: () => {},
+  });
+  stores.push(store);
+  return { store, archive };
 }
 
 afterEach(() => {
+  for (const store of stores.splice(0)) store.close();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   clock = 1_000;
 });

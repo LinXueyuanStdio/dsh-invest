@@ -11,12 +11,15 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { createBacktestStore } from '../../../src/host/backtest/store.ts';
 
 let root: string;
+let store: ReturnType<typeof createBacktestStore> | undefined;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-backtest-store-'));
 });
 
 afterEach(async () => {
+  store?.close();
+  store = undefined;
   await rm(root, { recursive: true, force: true });
 });
 
@@ -44,7 +47,7 @@ describe('backtest store', () => {
     await writeFile(join(directory, 'spec.json'), JSON.stringify({ source: 'strategy("S")', studyId: 's1', from: 100, to: 200 }));
     await writeFile(join(directory, 'request.json'), JSON.stringify({ chart: 'main', createdAt: 123 }));
 
-    const store = createBacktestStore({ file: join(root, 'backtest.sqlite'), runsDir });
+    store = createBacktestStore({ file: join(root, 'backtest.sqlite'), runsDir });
     const rows = store.list();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -62,7 +65,7 @@ describe('backtest store', () => {
 
   test('暂存和提交更新同一行，并按图过滤', async () => {
     const runsDir = join(root, 'backtest');
-    const store = createBacktestStore({ file: join(root, 'backtest.sqlite'), runsDir });
+    store = createBacktestStore({ file: join(root, 'backtest.sqlite'), runsDir });
     store.record({
       name: 'run-1',
       chart: 'main',

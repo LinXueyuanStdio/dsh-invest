@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LakeRouteDeps } from '../../../src/host/lake/routes.ts';
 import type { LakeCache, SeriesKey } from '../../../src/host/lake/types.ts';
 import { readSettlements, settleOnce, settlementsPath } from '../../../src/host/lake/settlements.ts';
-import { stateDbFor } from '../../../src/host/lake/state.ts';
+import { closeStateDbs, stateDbFor } from '../../../src/host/lake/state.ts';
 import { createLakeReader } from '../../../src/host/lake/venues/reader.ts';
 import { createVenueRegistry } from '../../../src/host/lake/venues/registry.ts';
 import { createLakeService, type LakeReader } from '../../../src/host/lake/venues/service.ts';
@@ -12,7 +12,10 @@ import { createMarket, type Market } from '../../../src/host/lake/market.ts';
 import { cleanupTempLakes, fakeBars, fundingKey, tempLake } from './helpers.ts';
 import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
-afterEach(cleanupTempLakes);
+afterEach(async () => {
+  closeStateDbs();
+  await cleanupTempLakes();
+});
 
 const key: SeriesKey = {
   venue: 'binance',

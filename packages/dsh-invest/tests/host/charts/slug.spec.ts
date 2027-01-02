@@ -6,6 +6,7 @@
  * @module tests/host/charts/slug
  */
 
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
   RESERVED_SLUGS,
@@ -82,7 +83,7 @@ describe('uniqueSlug', () => {
 
 describe('chartDir', () => {
   test('合法 slug 拼在 charts 根下', () => {
-    expect(chartDir('/w/.dsh/invest/charts', 'btc')).toBe('/w/.dsh/invest/charts/btc');
+    expect(chartDir('/w/.dsh/invest/charts', 'btc')).toBe(join('/w/.dsh/invest/charts', 'btc'));
   });
 
   test('非法 slug 一律 undefined（围栏第一道）', () => {

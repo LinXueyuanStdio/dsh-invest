@@ -11,7 +11,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import net from 'node:net';
@@ -32,8 +32,11 @@ function selfSignedTls(): { readonly key: string; readonly cert: string } {
   if (tlsFixture !== undefined) return tlsFixture;
   const dir = mkdtempSync(join(tmpdir(), 'dsh-invest-tls-'));
   try {
+    // Windows 上的 OpenSSL 可能没有全局 openssl.cnf，夹具只需最小配置。
+    const config = join(dir, 'openssl.cnf');
+    writeFileSync(config, '[req]\ndistinguished_name=dn\n[dn]\n');
     execFileSync('openssl', [
-      'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
+      'req', '-config', config, '-x509', '-newkey', 'rsa:2048', '-nodes',
       '-keyout', join(dir, 'key.pem'),
       '-out', join(dir, 'cert.pem'),
       '-days', '1', '-subj', '/CN=localhost',

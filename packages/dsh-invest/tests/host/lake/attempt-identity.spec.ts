@@ -2,10 +2,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
+import { closeStateDbs } from '../../../src/host/lake/state.ts';
 import { appendAttempt, readAttempts } from '../../../src/host/lake/attempts.ts';
 
 let root = '';
 afterEach(async () => {
+  closeStateDbs();
   if (root !== '') await rm(root, { recursive: true, force: true });
   root = '';
 });

@@ -4,10 +4,11 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ensureLake } from '../../../src/host/lake/init.ts';
 import { acquireWriterLock } from '../../../src/host/lake/lock.ts';
-import { stateDbFor } from '../../../src/host/lake/state.ts';
+import { closeStateDbs, stateDbFor } from '../../../src/host/lake/state.ts';
 
 let root = '';
 afterEach(async () => {
+  closeStateDbs();
   if (root !== '') await rm(root, { recursive: true, force: true });
   root = '';
 });

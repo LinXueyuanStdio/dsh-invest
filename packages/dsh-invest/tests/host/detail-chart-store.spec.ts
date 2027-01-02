@@ -9,15 +9,19 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createDetailChartStore } from '../../src/host/detail-chart-store.ts';
 
 const dirs: string[] = [];
+const stores: ReturnType<typeof createDetailChartStore>[] = [];
 
 afterEach(async () => {
+  for (const store of stores.splice(0)) store.close();
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 async function storeOf(): Promise<ReturnType<typeof createDetailChartStore>> {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-detail-chart-'));
   dirs.push(dir);
-  return createDetailChartStore({ file: join(dir, '.dsh', 'invest', 'detail-chart.sqlite') });
+  const store = createDetailChartStore({ file: join(dir, '.dsh', 'invest', 'detail-chart.sqlite') });
+  stores.push(store);
+  return store;
 }
 
 describe('详情图表状态库', () => {
@@ -29,6 +33,8 @@ describe('详情图表状态库', () => {
     expect(store.read('binance:BTCUSDT')?.state).toEqual({ charts: [{ timeframe: '60' }] });
     const second = store.write('binance:BTCUSDT', { charts: [{ timeframe: 'D' }] });
     expect(second.state).toEqual({ charts: [{ timeframe: 'D' }] });
+    store.close();
+    store.close();
     expect(store.read('binance:BTCUSDT')?.state).toEqual({ charts: [{ timeframe: 'D' }] });
     expect(store.read('binance:ETHUSDT')).toBeUndefined();
   });
