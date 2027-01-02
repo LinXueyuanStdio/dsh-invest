@@ -694,10 +694,18 @@ function rankRowsOf(
   return rows;
 }
 
+/** 整批解析失败不能在进入场景校验前变成空榜。仅用于没有业务筛选的榜单。 */
+function checkRankingRows(raw: readonly unknown[], rows: readonly unknown[], what: string): void {
+  if (raw.length && !rows.length) {
+    throw new FeedError('upstream-error', `${what}没有可解析的行，接口可能已变。`);
+  }
+}
+
 /** 把 clist 的行映射成热门股票载荷；缺任一必需字段的行丢掉。 */
 function parseHotStocks(body: Record<string, unknown>): HotStocksPayload {
   const rows: HotStockRow[] = [];
-  for (const row of rankRowsOf(dataOf(body, '东财涨幅榜'), 'diff', '东财涨幅榜')) {
+  const raw = rankRowsOf(dataOf(body, '东财涨幅榜'), 'diff', '东财涨幅榜');
+  for (const row of raw) {
     const ticker = tickerOf(row['f12']);
     const name = textOf(row['f14']);
     const price = numberOf(row['f2']);
@@ -707,13 +715,15 @@ function parseHotStocks(body: Record<string, unknown>): HotStocksPayload {
     if (price === undefined || changePct === undefined || turnover === undefined) continue;
     rows.push({ ticker, target: instrumentTargetOf(ticker), name, price, changePct, turnover });
   }
+  checkRankingRows(raw, rows, '东财涨幅榜');
   return { rows };
 }
 
 /** 把 clist 的板块行映射成热门板块载荷；`leader` 可缺。 */
 function parseHotSectors(body: Record<string, unknown>): HotSectorsPayload {
   const rows: HotSectorRow[] = [];
-  for (const row of rankRowsOf(dataOf(body, '东财行业板块'), 'diff', '东财行业板块')) {
+  const raw = rankRowsOf(dataOf(body, '东财行业板块'), 'diff', '东财行业板块');
+  for (const row of raw) {
     const code = textOf(row['f12']);
     const name = textOf(row['f14']);
     const changePct = numberOf(row['f3']);
@@ -729,6 +739,7 @@ function parseHotSectors(body: Record<string, unknown>): HotSectorsPayload {
       ...(inflow === undefined ? {} : { inflow }),
     });
   }
+  checkRankingRows(raw, rows, '东财行业板块');
   return { rows };
 }
 
@@ -748,7 +759,8 @@ function sealTimeOf(value: unknown): string | undefined {
 function parseLimitUp(body: Record<string, unknown>): LimitUpPayload {
   const data = dataOf(body, '东财涨停池');
   const rows: LimitUpRow[] = [];
-  for (const row of rankRowsOf(data, 'pool', '东财涨停池')) {
+  const raw = rankRowsOf(data, 'pool', '东财涨停池');
+  for (const row of raw) {
     const ticker = tickerOf(row['c']);
     const name = textOf(row['n']);
     const scaled = numberOf(row['p']);
@@ -778,6 +790,7 @@ function parseLimitUp(body: Record<string, unknown>): LimitUpPayload {
       ...(industry === undefined ? {} : { reason: industry, industry }),
     });
   }
+  checkRankingRows(raw, rows, '东财涨停池');
   return { count: countOf(data, rows.length), rows };
 }
 
@@ -1501,7 +1514,8 @@ function parseIndexQuotes(body: Record<string, unknown>, now: number): IndexQuot
 /** 把 `clist` 的行映射成个股排行；名称/价格/涨跌幅必需，净流入可缺。 */
 function parseMoverRows(body: Record<string, unknown>, what: string): MoverRow[] {
   const rows: MoverRow[] = [];
-  for (const row of rankRowsOf(dataOf(body, what), 'diff', what)) {
+  const raw = rankRowsOf(dataOf(body, what), 'diff', what);
+  for (const row of raw) {
     const ticker = tickerOf(row['f12']);
     const name = textOf(row['f14']);
     const price = numberOf(row['f2']);
@@ -1517,13 +1531,15 @@ function parseMoverRows(body: Record<string, unknown>, what: string): MoverRow[]
       ...(netInflow === undefined ? {} : { netInflow }),
     });
   }
+  checkRankingRows(raw, rows, what);
   return rows;
 }
 
 /** 把 `clist` 的行映射成主力资金榜；价格/涨跌/净额/净占比必需，缺一行丢一行。 */
 function parseCapitalFlow(body: Record<string, unknown>): CapitalFlowPayload {
   const rows: CapitalFlowRow[] = [];
-  for (const row of rankRowsOf(dataOf(body, '东财主力资金榜'), 'diff', '东财主力资金榜')) {
+  const raw = rankRowsOf(dataOf(body, '东财主力资金榜'), 'diff', '东财主力资金榜');
+  for (const row of raw) {
     const ticker = tickerOf(row['f12']);
     const name = textOf(row['f14']);
     const price = numberOf(row['f2']);
@@ -1535,6 +1551,7 @@ function parseCapitalFlow(body: Record<string, unknown>): CapitalFlowPayload {
     if (mainNet === undefined || mainPct === undefined) continue;
     rows.push({ ticker, target: instrumentTargetOf(ticker), name, price, changePct, mainNet, mainPct });
   }
+  checkRankingRows(raw, rows, '东财主力资金榜');
   return { rows };
 }
 
@@ -1622,6 +1639,7 @@ function parseRankQuoteRows(body: Record<string, unknown>, what: string): EtfQuo
       ...(low === undefined ? {} : { low }),
     });
   }
+  checkRankingRows(raw, rows, what);
   return rows;
 }
 
@@ -1695,7 +1713,8 @@ const OVERSEAS_CODE = /^(\d{5}|[A-Z][A-Z.]{0,7})$/;
 /** 解析一张海外涨跌榜。 */
 function parseOverseasMoverRows(body: Record<string, unknown>, what: string): OverseasMoverRow[] {
   const rows: OverseasMoverRow[] = [];
-  for (const row of rankRowsOf(dataOf(body, what), 'diff', what)) {
+  const raw = rankRowsOf(dataOf(body, what), 'diff', what);
+  for (const row of raw) {
     const rawCode = textOf(row['f12']);
     const code = rawCode === undefined ? undefined : rawCode.trim().toUpperCase();
     const name = textOf(row['f14']);
@@ -1712,6 +1731,7 @@ function parseOverseasMoverRows(body: Record<string, unknown>, what: string): Ov
       ...(market === undefined ? {} : { market }),
     });
   }
+  checkRankingRows(raw, rows, what);
   return rows;
 }
 
@@ -1735,12 +1755,14 @@ function overseasMovers(
     params: { limit: { type: 'number', description: `1–${OVERSEAS_MOVERS_LIMIT_MAX}，缺省 ${DEFAULT_OVERSEAS_MOVERS_LIMIT}` } },
     async read(ctx) {
       const limit = Math.min(OVERSEAS_MOVERS_LIMIT_MAX, limitOf(ctx.params, DEFAULT_OVERSEAS_MOVERS_LIMIT));
+      const readSide = async (order: 'desc' | 'asc', what: string) =>
+        parseOverseasMoverRows(await getClist(ctx.port, overseasMoverQuery(fs, order, limit), what), what);
       const settled = await Promise.allSettled([
-        getClist(ctx.port, overseasMoverQuery(fs, 'desc', limit), `${title.zh}涨幅`),
-        getClist(ctx.port, overseasMoverQuery(fs, 'asc', limit), `${title.zh}跌幅`),
+        readSide('desc', `${title.zh}涨幅`),
+        readSide('asc', `${title.zh}跌幅`),
       ]);
-      const gainers = settled[0].status === 'fulfilled' ? parseOverseasMoverRows(settled[0].value, title.zh) : [];
-      const losers = settled[1].status === 'fulfilled' ? parseOverseasMoverRows(settled[1].value, title.zh) : [];
+      const gainers = settled[0].status === 'fulfilled' ? settled[0].value : [];
+      const losers = settled[1].status === 'fulfilled' ? settled[1].value : [];
       const unavailable: Array<'gainers' | 'losers'> = [];
       if (settled[0].status === 'rejected') unavailable.push('gainers');
       if (settled[1].status === 'rejected') unavailable.push('losers');
@@ -1764,7 +1786,8 @@ function hotspotQuery(fs: string, limit: number): string {
 /** 把 `clist` 的板块行映射成热点；代码/名称/涨跌幅必需。 */
 function parseHotspotRows(body: Record<string, unknown>, what: string): HotspotRow[] {
   const rows: HotspotRow[] = [];
-  for (const row of rankRowsOf(dataOf(body, what), 'diff', what)) {
+  const raw = rankRowsOf(dataOf(body, what), 'diff', what);
+  for (const row of raw) {
     const code = textOf(row['f12']);
     const name = textOf(row['f14']);
     const changePct = numberOf(row['f3']);
@@ -1775,6 +1798,7 @@ function parseHotspotRows(body: Record<string, unknown>, what: string): HotspotR
     rows.push({ code, name, changePct, ...(price === undefined ? {} : { price }),
       ...(leader && leader !== '-' ? { leader, ...(leaderPct === undefined ? {} : { leaderPct }) } : {}) });
   }
+  checkRankingRows(raw, rows, what);
   return rows;
 }
 
@@ -2241,6 +2265,10 @@ function parseLhb(
 ): LhbPayload {
   const rows: LhbRow[] = [];
   const seen = new Set<string>();
+  // 只有 B 股或转债时，过滤后确实没有 A 股。
+  if (raw.length && !raw.some(row => tickerOf(row['SECURITY_CODE']) !== undefined)) {
+    throw new FeedError('upstream-error', '东财龙虎榜缺少可用的证券代码。');
+  }
   for (const row of raw) {
     const ticker = tickerOf(row['SECURITY_CODE']);
     const name = textOf(row['SECURITY_NAME_ABBR']);
@@ -2419,6 +2447,7 @@ function hotRankRows(rows: readonly Record<string, unknown>[]): HotRankRow[] {
     const rankChange = numberOf(row['hisRc']);
     out.push({ ticker, market, rank, ...(rankChange === undefined ? {} : { rankChange }) });
   }
+  checkRankingRows(rows, out, '东财人气榜');
   return out.sort((left, right) => left.rank - right.rank);
 }
 
@@ -2701,7 +2730,8 @@ function parseBoardFlow(
 ): BoardFlowPayload {
   const spec = BOARD_FLOW_FIELDS[period];
   const rows: BoardFlowRow[] = [];
-  for (const row of rankRowsOf(dataOf(body, what), 'diff', what)) {
+  const raw = rankRowsOf(dataOf(body, what), 'diff', what);
+  for (const row of raw) {
     const code = textOf(row['f12']);
     const name = textOf(row['f14']);
     if (code === undefined || name === undefined) continue;
@@ -2727,6 +2757,7 @@ function parseBoardFlow(
       ...(tiers === undefined || Object.keys(tiers).length === 0 ? {} : { tiers }),
     });
   }
+  checkRankingRows(raw, rows, what);
   return { boardType, period, rows };
 }
 

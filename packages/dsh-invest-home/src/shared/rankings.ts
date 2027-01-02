@@ -52,6 +52,10 @@ export interface HomeRankingSeed {
   readonly order: number;
   /** 载荷里的行数组路径。 */
   readonly itemsPath: string;
+  /** 场景适配后、客户端排版前的行标识。 */
+  readonly idPath: string;
+  /** 可选的标识格式约束，作用于去除首尾空白后的值。 */
+  readonly acceptId?: (id: string) => boolean;
   readonly dataset: RankingDatasetRef;
   /** 期望提供方（诊断用）。 */
   readonly provider?: string;
@@ -120,13 +124,20 @@ export function rankingSceneTitle(category: LocalizedText | undefined, label: Lo
   };
 }
 
+/** 数据源适配后的行结构由每条榜声明，类目只负责展示分组。 */
+function rows(itemsPath: string, idPath: string, acceptId?: (id: string) => boolean) {
+  return { itemsPath, idPath, ...(acceptId ? { acceptId } : {}) };
+}
+
+const sixDigits = (id: string) => /^\d{6}$/.test(id);
+
 const seed = (
   id: string,
   category: string,
   zh: string,
   en: string,
   order: number,
-  itemsPath: string,
+  shape: ReturnType<typeof rows>,
   datasetId: string,
   params: Readonly<Record<string, unknown>> | undefined,
   provider: string,
@@ -136,7 +147,7 @@ const seed = (
   category,
   label: { zh, en },
   order,
-  itemsPath,
+  ...shape,
   provider,
   ...(candidates === undefined ? {} : { sceneOrder: candidates }),
   dataset: {
@@ -148,47 +159,61 @@ const seed = (
 
 /** 内置榜目录。 */
 export const HOME_RANKING_SEED: readonly HomeRankingSeed[] = Object.freeze([
-  seed('dsh-invest-home:ths-hot', 'a-share', '人气', 'Popular', 10, 'items', 'ths:hot-list', { limit: 100, period: 'day' }, 'ths'),
-  seed('eastmoney:a-share-gainers', 'a-share', '涨幅', 'Gainers', 20, 'rows', 'eastmoney:hot-stocks', { limit: 100 }, 'eastmoney'),
-  seed('eastmoney:a-share-losers', 'a-share', '跌幅', 'Losers', 30, 'losers', 'eastmoney:a-share-movers', { limit: 100 }, 'eastmoney', ['eastmoney:a-share-movers', 'sina:a-share-losers']),
-  seed('eastmoney:a-share-main-inflow', 'a-share', '主力净流入', 'Main inflow', 40, 'rows', 'eastmoney:capital-flow', { limit: 100 }, 'eastmoney', ['eastmoney:capital-flow', 'sina:a-share-inflow']),
-  seed('eastmoney:a-share-net-outflow', 'a-share', '主力净流出', 'Net outflow', 50, 'netOutflow', 'eastmoney:a-share-movers', { limit: 100 }, 'eastmoney', ['eastmoney:a-share-movers', 'sina:a-share-outflow']),
-  seed('eastmoney:a-share-limit-up', 'a-share', '涨停', 'Limit up', 60, 'rows', 'eastmoney:limit-up', { limit: 100 }, 'eastmoney'),
-  seed('eastmoney:a-share-lhb', 'a-share', '龙虎榜', 'Billboard', 70, 'rows', 'eastmoney:lhb', { limit: 100 }, 'eastmoney'),
+  seed('dsh-invest-home:ths-hot', 'a-share', '人气', 'Popular', 10, rows('items', 'ticker'), 'ths:hot-list', { limit: 100, period: 'day' }, 'ths'),
+  seed('eastmoney:a-share-gainers', 'a-share', '涨幅', 'Gainers', 20, rows('rows', 'ticker'), 'eastmoney:hot-stocks', { limit: 100 }, 'eastmoney'),
+  seed('eastmoney:a-share-losers', 'a-share', '跌幅', 'Losers', 30, rows('losers', 'ticker'), 'eastmoney:a-share-movers', { limit: 100 }, 'eastmoney', ['eastmoney:a-share-movers', 'sina:a-share-losers']),
+  seed('eastmoney:a-share-main-inflow', 'a-share', '主力净流入', 'Main inflow', 40, rows('rows', 'ticker'), 'eastmoney:capital-flow', { limit: 100 }, 'eastmoney', ['eastmoney:capital-flow', 'sina:a-share-inflow']),
+  seed('eastmoney:a-share-net-outflow', 'a-share', '主力净流出', 'Net outflow', 50, rows('netOutflow', 'ticker'), 'eastmoney:a-share-movers', { limit: 100 }, 'eastmoney', ['eastmoney:a-share-movers', 'sina:a-share-outflow']),
+  seed('eastmoney:a-share-limit-up', 'a-share', '涨停', 'Limit up', 60, rows('rows', 'ticker'), 'eastmoney:limit-up', { limit: 100 }, 'eastmoney'),
+  seed('eastmoney:a-share-lhb', 'a-share', '龙虎榜', 'Billboard', 70, rows('rows', 'ticker'), 'eastmoney:lhb', { limit: 100 }, 'eastmoney'),
 
-  seed('eastmoney:sector-gainers', 'sector', '涨幅', 'Gainers', 10, 'rows', 'eastmoney:hot-sectors', { limit: 100 }, 'eastmoney', ['eastmoney:hot-sectors', 'sina:sector-boards']),
-  seed('eastmoney:sector-industry', 'sector', '行业热点', 'Industry', 20, 'industry', 'eastmoney:hotspots', { limit: 20 }, 'eastmoney', ['eastmoney:hotspots', 'sina:sector-boards']),
-  seed('eastmoney:sector-concept', 'sector', '概念热点', 'Concepts', 30, 'concept', 'eastmoney:hotspots', { limit: 20 }, 'eastmoney', ['eastmoney:hotspots', 'sina:concept-boards']),
-  seed('eastmoney:sector-flow', 'sector', '主力资金', 'Main funds', 40, 'rows', 'eastmoney:board-flow', { limit: 100, boardType: 'industry', period: 'today' }, 'eastmoney'),
+  seed('eastmoney:sector-gainers', 'sector', '涨幅', 'Gainers', 10, rows('rows', 'code'), 'eastmoney:hot-sectors', { limit: 100 }, 'eastmoney', ['eastmoney:hot-sectors', 'sina:sector-boards']),
+  seed('eastmoney:sector-industry', 'sector', '行业热点', 'Industry', 20, rows('industry', 'code'), 'eastmoney:hotspots', { limit: 20 }, 'eastmoney', ['eastmoney:hotspots', 'sina:sector-boards']),
+  seed('eastmoney:sector-concept', 'sector', '概念热点', 'Concepts', 30, rows('concept', 'code'), 'eastmoney:hotspots', { limit: 20 }, 'eastmoney', ['eastmoney:hotspots', 'sina:concept-boards']),
+  seed('eastmoney:sector-flow', 'sector', '主力资金', 'Main funds', 40, rows('rows', 'code'), 'eastmoney:board-flow', { limit: 100, boardType: 'industry', period: 'today' }, 'eastmoney'),
 
-  seed('eastmoney:etf-amount', 'etf', '成交额', 'Turnover', 10, 'rows', 'eastmoney:etf-quotes', { limit: 100, sort: 'amount' }, 'eastmoney'),
-  seed('eastmoney:etf-gainers', 'etf', '涨幅', 'Gainers', 20, 'rows', 'eastmoney:etf-quotes', { limit: 100, sort: 'gainers' }, 'eastmoney'),
-  seed('eastmoney:etf-losers', 'etf', '跌幅', 'Losers', 30, 'rows', 'eastmoney:etf-quotes', { limit: 100, sort: 'losers' }, 'eastmoney'),
+  seed('eastmoney:etf-amount', 'etf', '成交额', 'Turnover', 10, rows('rows', 'code', sixDigits), 'eastmoney:etf-quotes', { limit: 100, sort: 'amount' }, 'eastmoney'),
+  seed('eastmoney:etf-gainers', 'etf', '涨幅', 'Gainers', 20, rows('rows', 'code', sixDigits), 'eastmoney:etf-quotes', { limit: 100, sort: 'gainers' }, 'eastmoney'),
+  seed('eastmoney:etf-losers', 'etf', '跌幅', 'Losers', 30, rows('rows', 'code', sixDigits), 'eastmoney:etf-quotes', { limit: 100, sort: 'losers' }, 'eastmoney'),
 
-  seed('sina:convertible-gainers', 'convertible', '涨幅', 'Gainers', 10, 'rows', 'sina:convertibles', { limit: 100, sort: 'gainers' }, 'sina'),
-  seed('sina:convertible-amount', 'convertible', '成交额', 'Turnover', 20, 'rows', 'sina:convertibles', { limit: 100, sort: 'amount' }, 'sina'),
-  seed('sina:convertible-losers', 'convertible', '跌幅', 'Losers', 30, 'rows', 'sina:convertibles', { limit: 100, sort: 'losers' }, 'sina'),
+  seed('sina:convertible-gainers', 'convertible', '涨幅', 'Gainers', 10, rows('rows', 'code', sixDigits), 'sina:convertibles', { limit: 100, sort: 'gainers' }, 'sina'),
+  seed('sina:convertible-amount', 'convertible', '成交额', 'Turnover', 20, rows('rows', 'code', sixDigits), 'sina:convertibles', { limit: 100, sort: 'amount' }, 'sina'),
+  seed('sina:convertible-losers', 'convertible', '跌幅', 'Losers', 30, rows('rows', 'code', sixDigits), 'sina:convertibles', { limit: 100, sort: 'losers' }, 'sina'),
 
-  seed('dsh-invest-home:futures-cffex', 'futures', '中金所', 'CFFEX', 10, 'rows', 'cffex:futures-daily', { limit: 4000 }, 'cffex', ['cffex:futures-daily', 'sina:futures-movers']),
-  seed('dsh-invest-home:futures-shfe', 'futures', '上期所', 'SHFE', 20, 'rows', 'shfe:futures-daily', { limit: 4000 }, 'shfe', ['shfe:futures-daily', 'sina:futures-movers']),
-  seed('dsh-invest-home:futures-czce', 'futures', '郑商所', 'CZCE', 30, 'rows', 'czce:futures-daily', { limit: 4000 }, 'czce', ['czce:futures-daily', 'sina:futures-movers']),
-  seed('dsh-invest-home:futures-ine', 'futures', '能源中心', 'INE', 40, 'rows', 'ine:futures-daily', { limit: 4000 }, 'ine', ['ine:futures-daily', 'sina:futures-movers']),
+  seed('dsh-invest-home:futures-cffex', 'futures', '中金所', 'CFFEX', 10, rows('rows', 'symbol'), 'cffex:futures-daily', { limit: 4000 }, 'cffex', ['cffex:futures-daily', 'sina:futures-movers']),
+  seed('dsh-invest-home:futures-shfe', 'futures', '上期所', 'SHFE', 20, rows('rows', 'symbol'), 'shfe:futures-daily', { limit: 4000 }, 'shfe', ['shfe:futures-daily', 'sina:futures-movers']),
+  seed('dsh-invest-home:futures-czce', 'futures', '郑商所', 'CZCE', 30, rows('rows', 'symbol'), 'czce:futures-daily', { limit: 4000 }, 'czce', ['czce:futures-daily', 'sina:futures-movers']),
+  seed('dsh-invest-home:futures-ine', 'futures', '能源中心', 'INE', 40, rows('rows', 'symbol'), 'ine:futures-daily', { limit: 4000 }, 'ine', ['ine:futures-daily', 'sina:futures-movers']),
 
-  seed('eastmoney:hk-gainers', 'hk', '涨幅', 'Gainers', 10, 'gainers', 'eastmoney:hk-movers', { limit: 50 }, 'eastmoney', ['eastmoney:hk-movers', 'sina:hk-gainers']),
-  seed('eastmoney:hk-losers', 'hk', '跌幅', 'Losers', 20, 'losers', 'eastmoney:hk-movers', { limit: 50 }, 'eastmoney', ['eastmoney:hk-movers', 'sina:hk-losers']),
-  seed('eastmoney:us-gainers', 'us', '涨幅', 'Gainers', 10, 'gainers', 'eastmoney:us-movers', { limit: 50 }, 'eastmoney'),
-  seed('eastmoney:us-losers', 'us', '跌幅', 'Losers', 20, 'losers', 'eastmoney:us-movers', { limit: 50 }, 'eastmoney'),
+  seed('eastmoney:hk-gainers', 'hk', '涨幅', 'Gainers', 10, rows('gainers', 'code'), 'eastmoney:hk-movers', { limit: 50 }, 'eastmoney', ['eastmoney:hk-movers', 'sina:hk-gainers']),
+  seed('eastmoney:hk-losers', 'hk', '跌幅', 'Losers', 20, rows('losers', 'code'), 'eastmoney:hk-movers', { limit: 50 }, 'eastmoney', ['eastmoney:hk-movers', 'sina:hk-losers']),
+  seed('eastmoney:us-gainers', 'us', '涨幅', 'Gainers', 10, rows('gainers', 'code'), 'eastmoney:us-movers', { limit: 50 }, 'eastmoney'),
+  seed('eastmoney:us-losers', 'us', '跌幅', 'Losers', 20, rows('losers', 'code'), 'eastmoney:us-movers', { limit: 50 }, 'eastmoney'),
 
-  seed('eastmoney:index-quotes', 'index', '指数', 'Indices', 10, 'quotes', 'eastmoney:index-quotes', undefined, 'eastmoney'),
+  seed('eastmoney:index-quotes', 'index', '指数', 'Indices', 10, rows('quotes', 'id'), 'eastmoney:index-quotes', undefined, 'eastmoney'),
 
-  seed('dsh-invest-home:crypto-market-cap', 'crypto', '市值', 'Market cap', 10, 'rows', 'coingecko:top-coins', { limit: 50, sort: 'market_cap' }, 'coingecko'),
-  seed('dsh-invest-home:crypto-gainers', 'crypto', '涨幅', 'Gainers', 20, 'rows', 'coingecko:top-coins', { limit: 50, sort: 'gainers' }, 'coingecko', ['coingecko:top-coins', 'binance:top-tickers']),
-  seed('dsh-invest-home:crypto-volume', 'crypto', '成交额', 'Turnover', 30, 'rows', 'coingecko:top-coins', { limit: 50, sort: 'volume' }, 'coingecko'),
+  seed('dsh-invest-home:crypto-market-cap', 'crypto', '市值', 'Market cap', 10, rows('rows', 'id'), 'coingecko:top-coins', { limit: 50, sort: 'market_cap' }, 'coingecko'),
+  seed('dsh-invest-home:crypto-gainers', 'crypto', '涨幅', 'Gainers', 20, rows('rows', 'id'), 'coingecko:top-coins', { limit: 50, sort: 'gainers' }, 'coingecko', ['coingecko:top-coins', 'binance:top-tickers']),
+  seed('dsh-invest-home:crypto-volume', 'crypto', '成交额', 'Turnover', 30, rows('rows', 'id'), 'coingecko:top-coins', { limit: 50, sort: 'volume' }, 'coingecko'),
 
-  seed('sina:metals', 'commodity', '黄金白银', 'Metals', 10, 'quotes', 'sina:metals', undefined, 'sina'),
+  seed('sina:metals', 'commodity', '黄金白银', 'Metals', 10, rows('quotes', 'id'), 'sina:metals', undefined, 'sina'),
 
-  seed('sina:world-indices', 'global', '全球指数', 'World indices', 10, 'quotes', 'sina:world-indices', undefined, 'sina'),
+  seed('sina:world-indices', 'global', '全球指数', 'World indices', 10, rows('quotes', 'id'), 'sina:world-indices', undefined, 'sina'),
 ]);
+
+const SEED_BY_ID = new Map(HOME_RANKING_SEED.map(entry => [entry.id, entry]));
+
+/** 内置榜的标识契约，供宿主和客户端共同使用。 */
+export function rankingSeedOf(id: string): HomeRankingSeed | undefined {
+  return SEED_BY_ID.get(id);
+}
+
+/** 按榜单声明检查行标识。 */
+export function validRankingId(value: unknown, entry: HomeRankingSeed): value is string {
+  if (typeof value !== 'string') return false;
+  const id = value.trim();
+  return id !== '' && (entry.acceptId?.(id) ?? true);
+}
 
 const SCENE_BY_RANKING = new Map<string, HomeRankingResolved>();
 for (const { id, dataset } of HOME_RANKING_SEED) {

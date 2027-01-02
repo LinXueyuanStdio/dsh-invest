@@ -43,7 +43,7 @@ describe('行构建', () => {
         { code: 'b', name: 'B', raw: 3 },
         { code: '', name: 'C', raw: 5 },
       ],
-    }, entry);
+    }, entry)!;
     expect(rows.map((row) => row.name)).toEqual(['B', 'A']);
     expect(rows.map((row) => row.key)).toEqual(['b#0', 'a#1']);
     expect(rows[0]?.values['c']).toBe(3);

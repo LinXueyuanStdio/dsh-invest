@@ -221,6 +221,7 @@ export const DICT_ZH = {
   'ranking.name': '名称',
   'ranking.empty': '还没有榜单',
   'ranking.noData': '暂无数据',
+  'ranking.invalidPayload': '榜单数据格式异常，请重试或切换数据源。',
   'ranking.loading': '正在加载…',
   'ranking.allLoaded': '已加载全部 {count} 条',
   'ranking.cachedAt': '上次更新 {time}',

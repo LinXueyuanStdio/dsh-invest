@@ -20,6 +20,7 @@ import {
   RANKING_DATASET_ID,
   RANKING_SCENE_VERSION,
   rankingSceneTitle,
+  validRankingId,
   type HomeRankingView,
 } from '../shared/rankings.ts';
 import type { InvestHomeRankingsService } from './ranking-catalog.ts';
@@ -116,7 +117,15 @@ export function rankingScenes(seed = HOME_RANKING_SEED): readonly SceneDeclarati
       title: rankingSceneTitle(categoryLabels.get(entry.category), entry.label),
       validate: (data) => {
         const rows = rowsAt(data, entry.itemsPath);
-        return Array.isArray(rows) ? true : `榜单载荷缺少 ${entry.itemsPath} 数组`;
+        if (!Array.isArray(rows)) return `榜单载荷缺少 ${entry.itemsPath} 数组`;
+        const unavailable = asRecord(data)?.['unavailable'];
+        if (Array.isArray(unavailable) && unavailable.includes(entry.itemsPath)) {
+          return `榜单分组 ${entry.itemsPath} 暂不可用`;
+        }
+        if (rows.length && !rows.some(row => validRankingId(rowsAt(row, entry.idPath), entry))) {
+          return `榜单 ${entry.itemsPath} 没有有效的 ${entry.idPath} 行标识`;
+        }
+        return true;
       },
       /*
        * 没显式写候选顺序时也把种子自己的主源排第一：否则按 provider 注册顺序排，

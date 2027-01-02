@@ -88,6 +88,59 @@ function Probe(props: { data: InvestDataApi; entry?: RankingEntry; active: boole
 }
 
 describe('榜单数据 hook', () => {
+  it('忽略坏缓存，实时坏帧可重试，保留上一帧及来源，真空榜能清空', async () => {
+    const fake = makeData();
+    const entry = { ...ENTRY, id: 'sina:convertible-gainers', category: 'convertible',
+      itemsPath: 'rows', row: { idPath: 'code', namePath: 'name' } };
+    const bad = { rows: [{ ticker: '113050' }, { code: 123001 }, { code: 'invalid' }] };
+    vi.mocked(fake.api.scene.peek).mockReturnValue({ asOf: 1, data: bad });
+    mounted = mount(createElement(Probe, { data: fake.api, entry, active: true }));
+    expect(latest?.state.status).toBe('loading');
+    await flush(() => fake.emit(bad));
+    expect(latest?.state).toMatchObject({ status: 'error', code: 'invalid-payload' });
+    await flush(() => latest!.retry());
+    expect(fake.api.scene.refresh).toHaveBeenCalledOnce();
+    await flush(() => {
+      fake.emit({ rows: [...bad.rows, { code: '113050', name: '南银转债' }] }, 'sina:convertibles');
+      fake.emit(bad, 'eastmoney:convertible-quotes');
+    });
+    expect(latest?.state).toMatchObject({ status: 'ready', stale: true, source: 'sina:convertibles' });
+    expect(latest?.rows.map(row => row.name)).toEqual(['南银转债']);
+    await flush(() => fake.emit({ rows: [] }, 'eastmoney:convertible-quotes'));
+    expect(latest?.state).toEqual({ status: 'empty', source: 'eastmoney:convertible-quotes' });
+    expect(latest?.rows).toHaveLength(0);
+  });
+
+  it('实时首帧解析失败后，迟到的空快照不能覆盖错误提示', async () => {
+    const fake = makeData();
+    let release!: () => void;
+    const ready = new Promise<void>(resolve => { release = resolve; });
+    fake.api.ready = () => ready;
+    mounted = mount(createElement(Probe, { data: fake.api, active: true }));
+    await flush(() => fake.emit({ items: [{}] }));
+    vi.mocked(fake.api.scene.peek).mockReturnValue({ asOf: 1, data: { items: [] } });
+    await flush(release);
+    expect(latest?.state).toMatchObject({ status: 'error', code: 'invalid-payload' });
+  });
+
+  it('自定义榜区分归一化异常与主动过滤，支持嵌套字段和数字标识', async () => {
+    const fake = makeData();
+    const entry: RankingEntry = { ...ENTRY, itemsPath: 'group.items', row: { idPath: 'key.id', namePath: 'name' },
+      normalize(row) {
+        if (row.broken) throw new Error('bad row');
+        return row.hidden ? undefined : row;
+      } };
+    mounted = mount(createElement(Probe, { data: fake.api, entry, active: true }));
+    for (const frame of [{}, { group: { items: [{}] } }, { group: { items: [{ broken: true }] } }]) {
+      await flush(() => fake.emit(frame));
+      expect(latest?.state).toMatchObject({ status: 'error', code: 'invalid-payload' });
+    }
+    await flush(() => fake.emit({ group: { items: [{ hidden: true }] } }));
+    expect(latest?.state.status).toBe('empty');
+    await flush(() => fake.emit({ group: { items: [{ key: { id: 0 } }] } }));
+    expect(latest?.state.status).toBe('ready');
+  });
+
   it('保留空榜的真实来源，缺凭据时清空旧行，补好后原订阅恢复', async () => {
     const fake = makeData();
     mounted = mount(createElement(Probe, { data: fake.api, active: true }));

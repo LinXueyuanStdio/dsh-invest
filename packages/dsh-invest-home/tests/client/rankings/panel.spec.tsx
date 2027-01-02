@@ -181,6 +181,23 @@ describe('榜单面板', () => {
     expect(fake.subscribeScene).toHaveBeenCalledTimes(1);
   });
 
+  it('行标识丢失可重试，有数据后再失败保留旧行并提示', async () => {
+    const fake = makeData();
+    mounted = render(fake);
+    await flush(() => fake.emit({ items: [{ ticker: 'bad' }] }));
+    expect(mounted.query('[role="alert"]')?.textContent).toContain('榜单数据格式异常');
+    expect(mounted.text()).not.toContain(DICT_ZH['ranking.noData']);
+    await flush(() => { (mounted!.query('.dsh-invest-home-ranking-retry') as HTMLElement).click(); });
+    expect(fake.api.scene.refresh).toHaveBeenCalledOnce();
+    await flush(() => fake.emit({ items: [{ id: 'a', name: '有效行' }] }));
+    await flush(() => fake.emit({ items: [null] }));
+    expect(mounted.text()).toContain('有效行');
+    expect(mounted.text()).toContain(DICT_ZH['ranking.stale']);
+    await flush(() => fake.emit({ items: [{ id: 'b', name: '新行' }] }));
+    expect(mounted.text()).toContain('新行');
+    expect(mounted.text()).not.toContain(DICT_ZH['ranking.stale']);
+  });
+
   it('空数据说暂无数据', async () => {
     const fake = makeData();
     mounted = render(fake);

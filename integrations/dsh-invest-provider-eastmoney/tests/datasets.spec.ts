@@ -229,6 +229,18 @@ describe('dataset 声明', () => {
   });
 });
 
+describe('榜单整批坏行', () => {
+  it.each([
+    HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, CAPITAL_FLOW_DATASET, BOARD_FLOW_DATASET,
+    ETF_QUOTES_DATASET, CONVERTIBLE_QUOTES_DATASET, LIMIT_UP_DATASET, MOVERS_DATASET,
+    HK_MOVERS_DATASET, US_MOVERS_DATASET, HOTSPOTS_DATASET,
+  ])('%s 上游有行但没有可用标识时报告失败', async id => {
+    const invalid = [{ f14: '缺代码', f2: 100, f3: 1 }];
+    const { port } = fakePort(() => ({ body: { rc: 0, data: { diff: invalid, pool: invalid } } }));
+    await expect(read(providerOf(id), {}, port)).rejects.toMatchObject({ code: 'upstream-error' });
+  });
+});
+
 describe('eastmoney:hot-stocks', () => {
   it('把涨幅榜 fixture 解析成稳定载荷', async () => {
     const { port, urls } = fakePort(() => ({ body: HOT_STOCKS_FIXTURE }));
@@ -2168,6 +2180,15 @@ describe('eastmoney:hk-movers / us-movers', () => {
     expect(new URL(urls[2]!).searchParams.get('pz')).toBe('10');
   });
 
+  it('港股涨幅榜整批缺代码时只标记涨幅榜，跌幅榜照常返回', async () => {
+    const { port } = fakePort(url => ({
+      body: new URL(url).searchParams.get('po') === '1' ? { rc: 0, data: { diff: [{}] } } : OVERSEAS,
+    }));
+    const payload = await read(providerOf(HK_MOVERS_DATASET), {}, port);
+    expect(payload).toMatchObject({ gainers: [], unavailable: ['gainers'], losers: expect.any(Array) });
+    expect((payload as { losers: unknown[] }).losers).toHaveLength(2);
+  });
+
   it('两张榜都失败才抛错；只失败一张时另一张照常返回并记 unavailable', async () => {
     let n = 0;
     const { port } = fakePort(() => {
@@ -2398,6 +2419,14 @@ describe('eastmoney:lockup', () => {
 });
 
 describe('eastmoney:lhb', () => {
+  it('整批缺代码时失败，只有转债时可返回空榜', async () => {
+    const query = (row: unknown) => read(providerOf(LHB_DATASET), { date: '2026-11-27' },
+      fakePort(() => ({ body: { success: true, result: { count: 1, data: [row] } } })).port);
+    await expect(query({})).rejects.toMatchObject({ code: 'upstream-error' });
+    await expect(query({ SECURITY_CODE: '123255', SECURITY_NAME_ABBR: '鼎龙转债',
+      EXPLANATION: '日涨幅', BILLBOARD_NET_AMT: 100 })).resolves.toMatchObject({ rows: [] });
+  });
+
   it('缺省问最近交易日；剔除可转债/B 股，重复原因只留一条', async () => {
     const urls: string[] = [];
     const { port } = fakePort((url) => {
@@ -2627,7 +2656,7 @@ describe('eastmoney:hot-rank', () => {
   });
 
   it('data 不是行集合 / 返回错误码都抛', async () => {
-    for (const body of [{ code: 0, data: null }, { code: -1, data: [] }]) {
+    for (const body of [{ code: 0, data: null }, { code: -1, data: [] }, { code: 0, data: [{ rk: 1 }] }]) {
       const { port } = fakePort(() => ({ body }));
       await expect(read(providerOf(HOT_RANK_DATASET), {}, port))
         .rejects.toMatchObject({ code: 'upstream-error' });

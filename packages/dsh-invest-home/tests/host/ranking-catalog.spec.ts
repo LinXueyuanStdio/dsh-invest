@@ -10,6 +10,7 @@ const SEED: readonly HomeRankingSeed[] = [
     label: { zh: '涨幅', en: 'Gainers' },
     order: 10,
     itemsPath: 'rows',
+    idPath: 'ticker',
     dataset: { id: 'demo:rows', scene: 'home:ranking:demo.rows', params: { limit: 5 } },
   },
   {
@@ -18,6 +19,7 @@ const SEED: readonly HomeRankingSeed[] = [
     label: { zh: '兜底', en: 'Fallback' },
     order: 20,
     itemsPath: 'rows',
+    idPath: 'ticker',
     dataset: { id: 'demo:fallback', scene: 'home:ranking:demo.fallback' },
   },
 ];

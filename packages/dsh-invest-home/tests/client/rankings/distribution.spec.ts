@@ -16,8 +16,8 @@ it('保留负数、最大值及重复值，忽略缺失值并按榜内样本计�
 it('热榜保留热度与概念标签', () => {
   const { entry } = homeRankingBuiltins().find(b => b.entry.id === 'dsh-invest-home:ths-hot')!;
   const rows = rowsOf({ items: [{ ticker: '002086', name: '东方海洋', heat: 102, tag: '持续上榜', concepts: ['预制菜'] }] }, entry);
-  expect(rows[0]?.subtitle).toBe('持续上榜 · 预制菜');
-  expect(rows[0]?.values.heat).toBe(102);
+  expect(rows?.[0]?.subtitle).toBe('持续上榜 · 预制菜');
+  expect(rows?.[0]?.values.heat).toBe(102);
 });
 
 it('极端涨幅保留在尾部，负收益、平盘与常见涨幅仍能区分', () => {

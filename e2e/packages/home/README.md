@@ -15,6 +15,7 @@ Viben 的 `baseUrl` 指过去）与东财、腾讯、新浪、同花顺的公开
 | `03-page-stack` | 打开卡片详情，返回后再看窄屏与宽屏标的详情 | 核对整页栈与退栈后的可见区域 | `us2-page-stack.png`、`us2-page-exit.png` |
 | `04-ranking` | A 股人气榜仅有代码和名次时，点击 601360 | 详情请求腾讯 sh601360 的历史行情，K 线加载完成 | `ranking-code-detail.png` |
 | `04-ranking` · `@live` | 人气榜、可转债涨幅与成交额榜 | 保留真实订阅、上游错误取证与加载全部 | `ranking-live-convertible.png`、`ranking-live-turnover.png`、`ranking-live-loaded.png` |
+| `04-ranking-ui` · `@ui` | 可转债依次收到缺代码、有效、缺代码、空数组四帧 | 首帧失败可重试，恢复后再失败保留旧行，显式空榜才清空 | `ranking-invalid.png`、`ranking-stale.png` |
 | `04-ranking-ui` · `@ui` | 切换类目和榜单，打开标的详情后返回，切深色与窄屏 | 用固定帧验证 45 行自动加载、榜单切换和详情标的 | `ranking-convertible.png`、`ranking-turnover.png`、`ranking-loaded.png`、`ranking-etf.png`、`ranking-a-share.png`、`ranking-row-detail.png`、`ranking-dark.png`、`ranking-narrow.png` |
 | `05-card-details` | 发现页按顺序点开全部 10 张卡 → 每页详情首屏（页面自身可滚时再滚到底补一张）→ 数据中心卡进行情页后从导航回首页 | 10 张卡都点得开；详情都画出了内容；返回键退栈后回到网格；每页留图（含长页的 `-end`） | `card-<序号>-<card-id>.png`，如 `card-1-dsh-invest-home-today.png`、`card-9-dsh-invest-home-calendar.png`、`card-10-data-center.png`（长页另有 `-end`；结尾补一张 `card-9-dsh-invest-home-calendar-dark.png` 守住深色底） |
 | `06-update` | 发现更新 → 确认更新 → 查看结果，再测失败与窄屏 | 检查确认、应用成功和失败反馈 | `update-available.png`、`update-confirm.png`、`update-applied.png`、`update-failed.png`、`update-narrow.png` |

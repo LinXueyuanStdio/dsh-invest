@@ -13,6 +13,7 @@ import type { InvestDataApi } from 'dsh-invest/client/service';
 import type { HomeRankingResolved, HomeRankingView } from '../../shared/rankings.ts';
 import { rankingSceneOf } from '../../shared/rankings.ts';
 import { canonicalSceneKey, staleAfterMs } from '../discover/use-card-data.ts';
+import { DICT_EN, DICT_ZH } from '../i18n.ts';
 import { asRecord } from '../services.ts';
 import { rowsOf } from './rows.ts';
 import type { RankingEntry, RankingFeedState, RankingRow } from './types.ts';
@@ -105,6 +106,10 @@ function stateOf(
     }
   }
   const rows = rowsOf(value, entry);
+  if (rows === undefined) {
+    const message = (english(locale) ? DICT_EN : DICT_ZH)['ranking.invalidPayload'];
+    return { state: { status: 'error', code: 'invalid-payload', message }, rows: [] };
+  }
   return {
     state: rows.length === 0
       ? { status: 'empty', ...(source ? { source } : {}) }
@@ -128,10 +133,8 @@ function peekState(
     return undefined;
   }
   if (!event || !Number.isFinite(event.asOf)) return undefined;
-  const items = readPath(event.data, entry.itemsPath ?? 'items');
-  if (!Array.isArray(items)) return undefined;
   const seeded = stateOf(event, entry, locale);
-  if (items.length > 0 && seeded.state.status === 'empty') return undefined;
+  if (seeded.state.status === 'error') return undefined;
   return {
     ...seeded,
     state: seeded.state.status === 'ready' ? { ...seeded.state, cached: true } : seeded.state,
@@ -255,7 +258,8 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
       if (stopped || received || stateRef.current.status === 'ready' || stateRef.current.status === 'empty') return;
       if (stateRef.current.status === 'error' && stateRef.current.code === 'unconfigured') return;
       const hit = peekState(data, target, entryRef.current, locale);
-      if (!hit) return;
+      // 首次推送已失败时，只允许有可显示行的迟到快照替换错误提示。
+      if (!hit || (stateRef.current.status === 'error' && hit.state.status !== 'ready')) return;
       finish();
       publish(hit.state.status === 'ready' ? { ...hit.state, stale: true } : hit.state, hit.rows);
     };
@@ -279,9 +283,13 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
           if (stopped) return;
           const prev = stateRef.current;
           if (event.stale && prev.status === 'ready' && event.asOf < prev.asOf) return;
-          received = true;
           finish();
           const next = stateOf(event, entryRef.current, locale);
+          if (next.state.status === 'error' && prev.status === 'ready') {
+            markStale();
+            return;
+          }
+          if (next.state.status !== 'error') received = true;
           publish(next.state, next.rows);
         },
         (failure: unknown) => {

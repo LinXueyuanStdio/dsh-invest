@@ -3,6 +3,43 @@ import { routeDataset } from '../../support/dataset-fixture.ts';
 import { openRanking } from '../../support/home.ts';
 import { expectFits, scrollToPage } from '../../support/viewport.ts';
 
+test('可转债坏帧提示失败，恢复后保留旧行，真实空榜清空', { tag: '@ui' }, async ({ page }, testInfo) => {
+  const scene = 'home:ranking:sina.convertible-gainers';
+  const bad = { rows: [{ ticker: '113050', name: '缺少代码' }] };
+  let publish!: (payload: unknown, source: string) => void;
+  await routeDataset(page, (id, _params, push) => {
+    if (id === 'home:ranking:dsh-invest-home.ths-hot') return { items: [] };
+    if (id !== scene) return;
+    publish = push;
+    return bad;
+  }, { [scene]: 'sina:convertibles' });
+  const { ranking } = await openRanking(page);
+  await ranking.getByRole('tab', { name: /可转债|Convertibles/ }).click();
+  const board = ranking.locator(`[data-ranking-scene="${scene}"]`);
+  const alert = board.getByRole('alert');
+  await expect(alert).toContainText(/榜单数据格式异常|Invalid ranking data/);
+  // 桌面将重试折到榜名上，悬停后显示。
+  await alert.hover();
+  const status = board.locator('.dsh-invest-home-ranking-sources').getByRole('status');
+  await expect(status.getByRole('button', { name: /重试|Retry/i })).toBeVisible();
+  await expect(status).toHaveCSS('opacity', '1');
+  await page.screenshot({ path: testInfo.outputPath('ranking-invalid.png') });
+
+  const row = board.locator('.dsh-invest-home-ranking-row');
+  publish({ rows: [{ code: '113050', name: '南银转债', price: 106, changePct: 1.1 }] }, 'eastmoney:convertible-quotes');
+  await expect(row).toContainText('南银转债');
+  await expect(alert).toHaveCount(0);
+  publish(bad, 'sina:convertibles');
+  await row.hover();
+  await expect(status).toContainText(/旧数据|Stale/);
+  await expect(status).toHaveCSS('opacity', '1');
+  await expect(row).toContainText('南银转债');
+  await page.screenshot({ path: testInfo.outputPath('ranking-stale.png') });
+  publish({ rows: [] }, 'sina:convertibles');
+  await expect(board.getByText(/^(暂无数据|No data)$/)).toBeVisible();
+  await expect(row).toHaveCount(0);
+});
+
 test('类目/榜单/自动加载/深色/窄屏', { tag: '@ui' }, async ({ page }, testInfo) => {
   await routeDataset(page, id => {
     if (id === 'home:ranking:dsh-invest-home.ths-hot') {
@@ -16,7 +53,7 @@ test('类目/榜单/自动加载/深色/窄屏', { tag: '@ui' }, async ({ page }
       })) };
     }
     if (id.startsWith('home:ranking:eastmoney.etf-')) {
-      return { rows: [{ code: '510050', ticker: '510050', name: '上证50ETF', price: 3.1, changePct: 1.1 }] };
+      return { rows: [{ code: '510050', name: '上证50ETF', price: 3.1, changePct: 1.1 }] };
     }
   });
   const { ranking } = await openRanking(page);
@@ -54,7 +91,7 @@ test('类目/榜单/自动加载/深色/窄屏', { tag: '@ui' }, async ({ page }
 
   // ── 切类目：ETF / A 股 ──
   await ranking.getByRole('tab', { name: /ETF/ }).first().click();
-  await expect(ranking.locator('.dsh-invest-home-ranking-catpanel:not([hidden])')).toBeVisible();
+  await expect(rows.first()).toContainText('上证50ETF');
   await page.screenshot({ path: testInfo.outputPath('ranking-etf.png') });
 
   await ranking.getByRole('tab', { name: /A股|A-shares/ }).first().click();

@@ -70,6 +70,10 @@ describe('东财榜单注册', () => {
       section: 'industry',
       unavailablePath: 'unavailable',
     });
+    for (const id of ['eastmoney:a-share-losers', 'eastmoney:a-share-net-outflow']) {
+      const entry = rankingOf(entries, id)!;
+      expect(entry).toMatchObject({ section: entry.itemsPath, unavailablePath: 'unavailable' });
+    }
   });
 
   it('行点击映射：A 股 / ETF / 港股 / 美股 / 指数', () => {

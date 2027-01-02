@@ -4,6 +4,47 @@ import { HOME_RANKING_SEED, RANKING_DATASET_ID } from '../../src/shared/rankings
 import type { InvestHomeRankingsService } from '../../src/host/ranking-catalog.ts';
 
 describe('榜单控制 dataset 与场景声明', () => {
+  it('每条内置榜只接受自己的行标识，允许显式空榜和部分可用的行', () => {
+    const scenes = new Map(rankingScenes().map(scene => [scene.id, scene]));
+    for (const seed of HOME_RANKING_SEED) {
+      const scene = scenes.get(seed.dataset.scene!)!;
+      const check = (...rows: unknown[]) => scene.validate({ [seed.itemsPath]: rows });
+      const field = seed.idPath;
+      expect(check(), seed.id).toBe(true);
+      expect(check(null, {}, { [field]: '   ' }, { [field]: 123001 }), seed.id).toContain(field);
+      expect(check({}, { [field]: '123001' }), seed.id).toBe(true);
+    }
+  });
+
+  it('同一类目允许不同的行路径、标识路径和格式约束', () => {
+    const base = HOME_RANKING_SEED[0]!;
+    const [first, second] = rankingScenes([
+      { ...base, itemsPath: 'rows', idPath: 'ticker' },
+      {
+        ...base, id: 'demo:custom', dataset: { id: 'demo:list', scene: 'home:ranking:demo.custom' },
+        itemsPath: 'group.items', idPath: 'instrument.code', acceptId: id => id.startsWith('SZ'),
+      },
+    ]);
+    const data = { rows: [{ ticker: '000001' }], group: { items: [{ instrument: { code: 'SZ000001' } }] } };
+    expect(first!.validate(data)).toBe(true);
+    expect(second!.validate(data)).toBe(true);
+    expect(second!.validate({ group: { items: [{ ticker: '000001' }, { instrument: { code: '000001' } }] } }))
+      .toContain('instrument.code');
+  });
+
+  it('可转债要求六位字符串 code，不能用 ticker 代替', () => {
+    const scene = rankingScenes().find(one => one.id === 'home:ranking:sina.convertible-gainers')!;
+    expect(scene.validate({ rows: [{ ticker: '113050' }, { code: '12345' }, { code: 'abcdef' }] })).toContain('code');
+    expect(scene.validate({ rows: [{ code: '113050' }] })).toBe(true);
+  });
+
+  it('分组失败只拒绝被点名的榜，其他组仍可用', () => {
+    const scenes = new Map(rankingScenes().map(scene => [scene.id, scene]));
+    const data = { losers: [], netOutflow: [], unavailable: ['losers'] };
+    expect(scenes.get('home:ranking:eastmoney.a-share-losers')!.validate(data)).toContain('losers');
+    expect(scenes.get('home:ranking:eastmoney.a-share-net-outflow')!.validate(data)).toBe(true);
+  });
+
   it('每条内置榜一个有 itemsPath 校验的场景', () => {
     const scenes = rankingScenes();
     expect(scenes).toHaveLength(HOME_RANKING_SEED.length);

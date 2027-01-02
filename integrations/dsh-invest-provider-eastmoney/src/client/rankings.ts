@@ -149,6 +149,8 @@ const A_SHARE_LOSERS: RankingEntry = {
   order: 30,
   category: 'a-share',
   itemsPath: 'losers',
+  unavailablePath: 'unavailable',
+  section: 'losers',
   row: { idPath: 'ticker', namePath: 'name', codePath: 'ticker' },
   columns: [
     price(),
@@ -165,6 +167,8 @@ const A_SHARE_NET_OUTFLOW: RankingEntry = {
   order: 50,
   category: 'a-share',
   itemsPath: 'netOutflow',
+  unavailablePath: 'unavailable',
+  section: 'netOutflow',
   row: { idPath: 'ticker', namePath: 'name', codePath: 'ticker' },
   columns: [
     money('netInflow', '主力净额', 'Main net'),

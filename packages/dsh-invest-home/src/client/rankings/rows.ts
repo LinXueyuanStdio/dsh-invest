@@ -4,6 +4,7 @@
  * @module dsh-invest-home/client/rankings/rows
  */
 
+import { rankingSeedOf, validRankingId } from '../../shared/rankings.ts';
 import { asRecord } from '../services.ts';
 import type { RankingEntry, RankingInstrument, RankingRow } from './types.ts';
 
@@ -57,28 +58,36 @@ function compare(left: unknown, right: unknown): number {
  * 折行。
  * @param value - dataset 载荷。
  * @param entry - 榜单描述符。
- * @returns 已排序、带 key 的行。
+ * @returns 已排序、带 key 的行。缺数组或整批解析失败返回 undefined，主动过滤仍可得到空榜。
  */
-export function rowsOf(value: unknown, entry: RankingEntry): readonly RankingRow[] {
+export function rowsOf(value: unknown, entry: RankingEntry): readonly RankingRow[] | undefined {
   const items = readPath(value, entry.itemsPath ?? 'items');
-  if (!Array.isArray(items)) return [];
-  const records: Array<{ readonly row: Readonly<Record<string, unknown>>; readonly index: number }> = [];
-  items.forEach((item, index) => {
+  if (!Array.isArray(items)) return undefined;
+  const builtin = rankingSeedOf(entry.id);
+  const records: Array<{ readonly row: Readonly<Record<string, unknown>>; readonly id: string }> = [];
+  let filtered = 0;
+  items.forEach((item) => {
     const raw = asRecord(item);
     if (raw === null) return;
     let row: Readonly<Record<string, unknown>> = raw;
     if (entry.normalize !== undefined) {
       try {
         const next = entry.normalize(raw);
-        if (next === undefined) return;
+        if (next === undefined) {
+          filtered++;
+          return;
+        }
         row = next;
       } catch {
         return;
       }
     }
-    if (textOf(readPath(row, entry.row.idPath)) === undefined) return;
-    records.push({ row, index });
+    const value = readPath(row, entry.row.idPath);
+    if (builtin && !validRankingId(value, builtin)) return;
+    const id = textOf(value);
+    if (id !== undefined) records.push({ row, id });
   });
+  if (!records.length && filtered < items.length) return undefined;
   if (entry.sort !== undefined) {
     const { by, dir } = entry.sort;
     records.sort((left, right) => {
@@ -86,8 +95,7 @@ export function rowsOf(value: unknown, entry: RankingEntry): readonly RankingRow
       return dir === 'desc' ? -order : order;
     });
   }
-  return records.map(({ row }, index) => {
-    const id = textOf(readPath(row, entry.row.idPath)) ?? '';
+  return records.map(({ row, id }, index) => {
     const values: Record<string, string | number | null> = {};
     for (const column of entry.columns) values[column.key] = valueOf(readPath(row, column.path));
     const name = textOf(readPath(row, entry.row.namePath)) ?? id;
