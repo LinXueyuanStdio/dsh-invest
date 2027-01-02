@@ -97,6 +97,19 @@ export interface StrategyWizardOptions {
 export async function createStrategyViaWizard(
   page: Page, name: string, ticker = 'BTC/USDT', options: StrategyWizardOptions = {},
 ): Promise<string> {
+  /*
+   * 向导的数据源来自交易状态；读取偶发超时时列表上方只多一个重试，向导仍能打开
+   * 但数据源是空的。先等列表可用（必要时点页面自己的重试），再开向导。
+   */
+  const list = page.locator('.dsh-invest-strategy-list');
+  const signalTimedOut = page.getByRole('alert').filter({ hasText: /signal timed out/i });
+  await expect.poll(async () => {
+    if (await signalTimedOut.isVisible().catch(() => false)) {
+      await page.getByTestId('workspace-retry').click().catch(() => undefined);
+      return false;
+    }
+    return list.isVisible().catch(() => false);
+  }, { timeout: 45_000 }).toBe(true);
   await page.getByRole('button', { name: /New strategy|新建策略/ }).first().click();
   const disclaimer = page.locator('.dsh-invest-disclaimer');
   if (await disclaimer.isVisible().catch(() => false)) {
@@ -132,7 +145,6 @@ export async function createStrategyViaWizard(
   await expect(wizard).toBeHidden({ timeout: 30_000 });
 
   // 创建后列表会重读一次；reload/HMR 把页面弹回图表时补一次导航。
-  const list = page.locator('.dsh-invest-strategy-list');
   if (!(await list.isVisible().catch(() => false))) {
     const nav = page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]');
     if (await nav.isVisible().catch(() => false)) await nav.click();

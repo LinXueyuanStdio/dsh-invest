@@ -13,6 +13,7 @@ import { writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { openDiscover } from '../../../support/home.ts';
 import { shot } from '../../../support/shot.ts';
+import { upstreamEvidence } from '../../../support/upstream.ts';
 
 test('首页搜索行的价格与迷你走势', async ({ page }, testInfo) => {
   test.setTimeout(180_000);
@@ -50,16 +51,43 @@ test('首页搜索行的价格与迷你走势', async ({ page }, testInfo) => {
   await root.getByRole('button', { name: /^搜索$|^Search$/ }).click();
   const dialog = page.locator('.dsh-invest-watchlist-adddialog');
   await expect(dialog).toBeVisible({ timeout: 15_000 });
+  const quoteFailures: Promise<string | undefined>[] = [];
+  page.on('response', (response) => {
+    const request = response.request();
+    if (request.method() !== 'POST' || !request.url().endsWith('/dsh-invest/watchlist/quotes') || response.ok()) return;
+    quoteFailures.push((async () => {
+      const body = await response.text().catch(() => '');
+      let payload: { code?: unknown; message?: unknown } = {};
+      try { payload = JSON.parse(body) as typeof payload; } catch { /* 没有正文就只能按状态判断 */ }
+      const message = typeof payload.message === 'string' ? payload.message : '';
+      const proof = upstreamEvidence(message);
+      if (response.status() !== 502 || payload.code !== 'quote-failed' || proof === undefined) return undefined;
+      return `HTTP 502 quote-failed（${proof}）`;
+    })());
+  });
   await dialog.getByTestId('batch-input').fill('600000');
 
   const rows = dialog.locator('.dsh-invest-watchlist-add-row');
   await expect(rows.first()).toBeVisible({ timeout: 60_000 });
 
   // 价格：不再是占位符。
+  let quoteRestriction: string | undefined;
   await expect.poll(async () => {
     const texts = await dialog.locator('.dsh-invest-watchlist-add-price strong').allTextContents();
-    return texts.filter((text) => /\d/.test(text)).length;
+    if (texts.some((text) => /\d/.test(text))) return 1;
+    // 报价整批失败时行里只剩占位符；宿主已把它折成 502 quote-failed，证实是上游才收口。
+    const failures = (await Promise.all(quoteFailures)).filter((text): text is string => text !== undefined);
+    if (failures.length > 0) {
+      quoteRestriction = failures[0];
+      return 1;
+    }
+    return 0;
   }, { timeout: 60_000 }).toBeGreaterThan(0);
+  if (quoteRestriction !== undefined) {
+    testInfo.annotations.push({ type: 'upstream-restriction', description: `搜索行报价 ${quoteRestriction}` });
+    await shot(page, testInfo, 'symbol-search-prices-restricted');
+    return;
+  }
 
   // 走势：至少一行拿到了 SVG data URI 背景（没有分时的行是 none）。
   const sparkNodes = dialog.locator('.dsh-invest-watchlist-add-spark');
