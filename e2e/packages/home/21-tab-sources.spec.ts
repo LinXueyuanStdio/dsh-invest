@@ -11,6 +11,19 @@ const rankingScene = 'home:ranking:eastmoney.a-share-losers';
 async function routeTabs(page: Page) {
   const markStale = new Map<string, () => void>();
   const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+  // 前序实网用例可能把候选短暂熔断；本用例验证选源交互，隔离这种临时状态。
+  const switchable = new Set([rankingScene, 'market:flash', 'calendar:lockup']);
+  await page.route('**/scenes/*/choices', async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    const scene = decodeURIComponent(new URL(route.request().url()).pathname.split('/')[3] ?? '');
+    if (switchable.has(scene) && Array.isArray(json?.data?.candidates)) {
+      for (const option of json.data.candidates) {
+        if (option.status === 'blocked') option.status = 'available';
+      }
+    }
+    await route.fulfill({ response, json });
+  });
   const payload = (id: string) => {
     if (id === rankingScene) return { losers: [{ ticker: '600001', name: '远山股份', price: 20, changePct: -2 }] };
     if (id.startsWith('home:crypto-news:')) return { rows: [{ name: id, published: 1 }] };

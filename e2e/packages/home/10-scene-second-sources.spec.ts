@@ -297,8 +297,8 @@ async function pinnedUpstreamFailure(
         confirmed = `${one.source} 本轮订阅 ${code}，可重试，${proof}`;
         return true;
       }
-      return await panel.locator('.dsh-invest-home-ranking-row').first().isVisible();
-    }, { timeout: 60_000 }).toBe(true);
+      return false;
+    }, { timeout: 90_000 }).toBe(true).catch(() => undefined);
     if (confirmed) return confirmed;
   }
   const alert = await panel.locator('[role="alert"]').allTextContents();
@@ -313,7 +313,12 @@ async function pinnedUpstreamFailure(
   const failedPinned = candidate?.lastError !== null
     && candidate?.lastError !== undefined
     && candidate.lastError.at > sampleAt;
-  if (!usedPinned || !failedPinned) return undefined;
+  const blockedPinned = candidate?.blocked === true
+    && candidate?.lastError !== null
+    && candidate?.lastError !== undefined
+    && ['rate-limited', 'upstream-error'].includes(candidate.lastError.code)
+    && (candidate.lastError.evidence ?? watched.evidenceFor(one.source)) !== undefined;
+  if (!(usedPinned && failedPinned) && !blockedPinned) return undefined;
   const code = candidate.lastError.code;
   const reason = alert.join(' ').trim();
   // 不能仅凭一次失败采样跳过。必须看见可操作的错误态，或旧数据仍可读。
@@ -328,7 +333,9 @@ async function pinnedUpstreamFailure(
   const evidence = candidate.lastError.evidence ?? upstreamEvidence(reason)
     ?? (candidate.blocked ? watched.evidenceFor(one.source) : undefined);
   if (!evidence || !['rate-limited', 'upstream-error'].includes(code)) return undefined;
-  return `${one.source} 本轮采样 ${code}，${reason ? '可重试' : '保留已验证的旧数据'}，${evidence}`;
+  return usedPinned && failedPinned
+    ? `${one.source} 本轮采样 ${code}，${reason ? '可重试' : '保留已验证的旧数据'}，${evidence}`
+    : `${one.source} 仍在熔断冷却中（上次 ${code}），${reason ? '可重试' : '保留已验证的旧数据'}，${evidence}`;
 }
 
 for (const one of HOME_CASES) {
