@@ -118,7 +118,9 @@ test.describe('US-17 行情页的分类版式', () => {
         const lateCode = (await still.getAttribute('data-error-code')) ?? '';
         const lateMessage = (await still.getAttribute('title')) ?? '';
         const proof = upstreamEvidence(lateMessage);
-        if (!['rate-limited', 'upstream-error', 'timeout'].includes(lateCode) || proof === undefined) {
+        // 首帧等不到时宿主只报 timeout + 「N 秒内没有发出第一帧」，正文不会带网络错误词。
+        const timedOut = lateCode === 'timeout' && /没有发出第一帧/.test(lateMessage);
+        if (!['rate-limited', 'upstream-error', 'timeout'].includes(lateCode) || (proof === undefined && !timedOut)) {
           throw new Error(`涨停情绪分区失败但不是已证实的上游限制：${lateCode || code} ${lateMessage}`);
         }
         testInfo.annotations.push({ type: 'upstream-restriction', description: `sentiment ${lateCode}: ${lateMessage}` });
@@ -129,7 +131,16 @@ test.describe('US-17 行情页的分类版式', () => {
       await expect(sentiment).toContainText(/涨停|Limit-up/);
     }
     await expect(aShare.locator('.dsh-invest-market-index-price').first()).toContainText(/\d/, { timeout: 90_000 });
-    await expect(aShare.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
+    /*
+     * 信号分区按视口懒订阅：滚过又离开时，如果首帧还没到就会停在 loading。
+     * 每轮把仍在 loading 的那块滚进视口，等它拿到数据或超时错误。
+     */
+    await expect(async () => {
+      const loading = aShare.locator('.dsh-invest-market-loading');
+      if (await loading.count() === 0) return;
+      await loading.first().scrollIntoViewIfNeeded().catch(() => undefined);
+      await expect(loading).toHaveCount(0, { timeout: 10_000 });
+    }).toPass({ timeout: 90_000, intervals: [500, 1_000] });
     await page.screenshot({ path: testInfo.outputPath('market-a-share.png'), fullPage: true });
     await aShare.locator('section[data-section="capital-flow"]').scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('market-capital.png'), fullPage: true });

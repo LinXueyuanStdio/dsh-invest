@@ -22,6 +22,22 @@ test('CCXT 预测市场按限价单能力开放 GTD 到期时间', async ({ page
     return state.accounts.items.find((a: { executorId: string }) => a.executorId === 'live:ccxt.prediction.kalshi:prediction')?.id;
   });
   expect(accountId).toBeTruthy();
+  // CI 恢复的是跨运行共用的目录缓存；预测场馆不在缓存里时票据只查一次目录，会永远没有标的。
+  const catalog = await page.evaluate(async () => {
+    const refresh = await fetch('/dsh-invest/catalog/refresh?venue=ccxt.prediction.kalshi&force=true', { method: 'POST' });
+    if (!refresh.ok) return '';
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const response = await fetch('/dsh-invest/catalog/search?q=CPI&venues=ccxt.prediction.kalshi&market=prediction&limit=20');
+      if (response.ok) {
+        const body = await response.json() as { rows?: Array<{ venue?: unknown; ticker?: unknown }> };
+        const row = (body.rows ?? []).find(entry => entry.venue === 'ccxt.prediction.kalshi' && /^CPI:/u.test(String(entry.ticker)));
+        if (row !== undefined) return String(row.ticker);
+      }
+      await new Promise((resolve) => { setTimeout(resolve, 1_000); });
+    }
+    return '';
+  });
+  expect(catalog).toMatch(/^CPI:/u);
   await closeSettings(page);
   await useChinese(page);
   await openChart(page);
