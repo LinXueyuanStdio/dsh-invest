@@ -60,8 +60,13 @@ test('行情详情选源随帧更新，窄屏悬停重试不改变首行布局',
   expect(Math.abs(edge)).toBeLessThan(1);
   expect(await layout()).toEqual(before);
   await head.screenshot({ path: info.outputPath('market-hover.png') });
-  await head.evaluate(el => el.scrollIntoView({ block: 'center' }));
-  await status.locator('button').click({ timeout: 6000 });
+  // 滚动会把悬停移走；重试入口只在标题悬停时接事件，先重新悬停再点，被拦就再试一轮。
+  await expect(async () => {
+    await head.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    await head.locator('h3').hover({ position: { x: 8, y: 6 }, timeout: 1500 });
+    await expect(status).toHaveCSS('opacity', '1', { timeout: 500 });
+    await status.locator('button').click({ timeout: 3000 });
+  }).toPass({ timeout: 20_000 });
   await expect(status).toHaveCount(0);
   expect(await layout()).toEqual(before);
   send!('eastmoney:a-share-heat', true);
